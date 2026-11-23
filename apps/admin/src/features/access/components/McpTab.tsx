@@ -4,9 +4,10 @@ import { API_URL, apiFetch } from '../../../shared/api/http';
 import { useAuth } from '../lib/auth';
 import { useCan } from '../lib/permissions';
 import { pushErro } from '../../../shared/lib/notify';
-import { Badge, EmptyState, PopupDialog } from '../../../shared/components/ui';
+import { EmptyState, PopupDialog } from '../../../shared/components/ui';
 import { copyText, LoadError, Offline, Skeleton } from './Access';
 import { ProviderLogo } from './ProviderLogo';
+import { LabelBadge, StatusBadge } from '../../../shared/components/badges';
 
 // Aba "MCP e agentes" (Configurações). Qualquer agente que fale MCP (claude.ai, ChatGPT, Cursor, Claude Code…) se
 // conecta pelo endereço do servidor e entra por OAuth: abre a tela de consentimento do admin, a pessoa aprova e
@@ -120,7 +121,7 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
             <code className="mcp-url">{url}</code>
           </div>
           <div className="mcp-card-actions">
-            <Badge tone={info.enabled ? 'success' : 'neutral'}>{info.enabled ? 'Ligado' : 'Desligado'}</Badge>
+            <StatusBadge tone={info.enabled ? 'success' : 'neutral'}>{info.enabled ? 'Ligado' : 'Desligado'}</StatusBadge>
             <CopyButton text={url} />
           </div>
         </div>
@@ -189,7 +190,7 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
                     </td>
                     <td>{c.person || '—'}</td>
                     <td><code className="text-xs">{c.tool}</code></td>
-                    <td>{c.ok ? <Badge tone="success">Ok</Badge> : <Badge tone="danger">Erro</Badge>}</td>
+                    <td>{c.ok ? <StatusBadge tone="success">Ok</StatusBadge> : <StatusBadge tone="danger">Erro</StatusBadge>}</td>
                     <td className="text-muted" style={{ whiteSpace: 'nowrap' }} title={`${new Date(c.at).toLocaleString('pt-BR')} · ${c.ms} ms`}>{ago(c.at)}</td>
                   </tr>
                 ))}
@@ -211,7 +212,7 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
                   <td><div className="cell-stack"><span className="cell-primary">{t.title}</span><code className="text-xs text-muted">{t.name}</code></div></td>
                   <td className="text-muted">{t.description}</td>
                   <td><code className="acc-chip">{t.scope}</code></td>
-                  <td>{t.readOnly ? <Badge tone="neutral">Consulta</Badge> : <Badge tone="warning">Grava</Badge>}</td>
+                  <td>{t.readOnly ? <LabelBadge tone="neutral">Consulta</LabelBadge> : <LabelBadge tone="warning">Grava</LabelBadge>}</td>
                 </tr>
               ))}
             </tbody>

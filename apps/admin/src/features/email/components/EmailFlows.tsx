@@ -4,7 +4,8 @@ import { useCan } from '../../access/lib/permissions';
 import { JOB_STATUS, delayText, refreshJobs, retryJob, saveFlow, useEmailBoot } from '../lib/emailApi';
 import type { EmailFlow, EmailJob } from '../lib/emailApi';
 import { HUBSPOT_PREFIX, loadHubspotEmails, useHubspotEmails, useHubspotOn } from '../lib/hubspotApi';
-import { Badge, CustomSelect, EmptyState, SampleBanner, Switch } from '../../../shared/components/ui';
+import { CustomSelect, EmptyState, SampleBanner, Switch } from '../../../shared/components/ui';
+import { StatusBadge } from '../../../shared/components/badges';
 
 // Fluxos de e-mail que rodam NO SERVIDOR (apps/api/email_automations.go): um por linha, liga e desliga, com o
 // modelo e o atraso. Diferente das automações de exemplo da página, estes disparam mesmo com o admin fechado.
@@ -108,7 +109,7 @@ export function EmailFlowsTab({ onEditTemplates }: { onEditTemplates?: () => voi
                   </td>
                   <td data-label="Enviados">
                     <span title={`${f.queued} na fila · ${f.failed} com falha`}>{f.sent}</span>
-                    {f.failed > 0 && <> <Badge tone="danger">{f.failed} falha{f.failed > 1 ? 's' : ''}</Badge></>}
+                    {f.failed > 0 && <> <StatusBadge tone="danger">{f.failed} falha{f.failed > 1 ? 's' : ''}</StatusBadge></>}
                   </td>
                   <td data-label="Ligado">
                     <Switch checked={f.active} onChange={(v) => void change(f, { active: v })} label={`${f.active ? 'Desligar' : 'Ligar'} ${f.name}`} />
@@ -171,7 +172,7 @@ export function EmailJobsTable({ limit }: { limit?: number }) {
                     <td data-label="Assunto">{j.subject || <span className="text-muted">—</span>}</td>
                     <td data-label="Fluxo">{j.automation}</td>
                     <td data-label="Status">
-                      <span title={j.lastError || undefined}><Badge tone={st.tone}>{st.label}</Badge></span>
+                      <span title={j.lastError || undefined}><StatusBadge tone={st.tone}>{st.label}</StatusBadge></span>
                       {j.lastError && j.status !== 'SENT' && <div className="text-xs text-muted">{j.lastError}{j.attempts > 1 ? ` (tentativa ${j.attempts})` : ''}</div>}
                     </td>
                     <td data-label="">

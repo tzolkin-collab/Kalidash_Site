@@ -1,7 +1,7 @@
 import { Compass, UserPlus } from 'lucide-react';
-import type { LeadOrigin } from '../domain';
+import type { LeadOrigin } from '../../../shared/domain';
 import { isSiteSource, shortSource } from '../lib/sourceName';
-import { SourceBadge } from './FieldBadge';
+import { SourceBadge } from '../../../shared/components/badges';
 
 /**
  * Origem do lead num selo só: "Inbound · Formulário da LP" ou "Outbound · Iago Braz" (quem trouxe).

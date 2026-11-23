@@ -1,5 +1,4 @@
 import TagChip from '../../tags/components/TagChip';
-import { TaskStatusPicker } from './FieldBadge';
 import { useMemo, useState } from 'react';
 import { Check, Circle, Pencil, Trash2, X } from 'lucide-react';
 import type { EntityKind, TaskItem } from '../../../shared/domain';
@@ -13,8 +12,8 @@ import { useStore } from '../../../shared/lib/store';
 import { pipelinesStore } from '../../workflow/mocks/pipelines';
 import { addTask, tasksStore } from '../../workflow/mocks/tasks';
 import { teamStore } from '../../access/mocks/team';
-import { Badge, EmptyState } from '../../../shared/components/ui';
-import { CustomSelect } from '../../../shared/components/ui';
+import { CustomSelect, EmptyState } from '../../../shared/components/ui';
+import { LabelBadge, TaskStatusPicker } from '../../../shared/components/badges';
 
 const when = (iso: string) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 
@@ -128,7 +127,7 @@ export function TasksTab({ entity, id, name, ctx }: { entity: EntityKind; id: st
                 {t.done && t.doneAt && <> · concluída em {formatDate(t.doneAt)}</>}
               </span>
             </div>
-            <div className="tag-row"><TaskStatusPicker task={t} onChange={(s) => setTaskStatus(t, s)} /><TagChip name={t.tag} category="TASK" /><Badge>{t.source === 'passo' ? 'Passo do ciclo' : t.source === 'requisito' ? 'Requisito' : 'Manual'}</Badge>
+            <div className="tag-row"><TaskStatusPicker task={t} onChange={(s) => setTaskStatus(t, s)} /><TagChip name={t.tag} category="TASK" /><LabelBadge>{t.source === 'passo' ? 'Passo do ciclo' : t.source === 'requisito' ? 'Requisito' : 'Manual'}</LabelBadge>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => startEdit(t)} aria-label="Editar tarefa"><Pencil size={14} /></button>
               {/* Tarefa de requisito não se exclui: o gate a recriaria na próxima checagem. */}
               {canDeleteTask(t) && <button type="button" className="btn btn-ghost btn-sm" onClick={() => remove(t)} aria-label="Excluir tarefa"><Trash2 size={14} /></button>}

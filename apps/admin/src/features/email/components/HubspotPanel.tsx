@@ -3,7 +3,8 @@ import { ArrowRight, ExternalLink, RefreshCw, RotateCcw } from 'lucide-react';
 import { useCan } from '../../access/lib/permissions';
 import { EVENT_PT, hubspotLinks, loadHubspot, retryHubspot, syncHubspot, useHubspot } from '../lib/hubspotApi';
 import type { HubspotJobStatus, HubspotStatus } from '../lib/hubspotApi';
-import { Badge, EmptyState, StatCard } from '../../../shared/components/ui';
+import { EmptyState, StatCard } from '../../../shared/components/ui';
+import { StatusBadge } from '../../../shared/components/badges';
 
 // Painel da integração com o HubSpot (apps/api/hubspot.go): estado da conexão, o que o Kalidash manda para lá e
 // como montar os fluxos de e-mail no HubSpot a partir das propriedades "Kalidash · …".
@@ -155,7 +156,7 @@ export function HubspotPanel({ compact }: { compact?: boolean }) {
                       <td data-label="Contato">{j.email}</td>
                       <td data-label="Evento">{EVENT_PT[j.event] ?? j.event}</td>
                       <td data-label="Status">
-                        <Badge tone={st.tone}>{st.label}</Badge>
+                        <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
                         {j.lastError && j.status !== 'SENT' && <div className="text-xs text-muted">{j.lastError}{j.attempts > 1 ? ` (tentativa ${j.attempts})` : ''}</div>}
                       </td>
                     </tr>

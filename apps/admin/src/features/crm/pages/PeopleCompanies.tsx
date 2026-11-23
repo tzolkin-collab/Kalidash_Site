@@ -1,6 +1,5 @@
 import TagChip from '../../tags/components/TagChip';
 import { TagManagerButton } from '../../tags/components/TagsAdmin';
-import { StatusBadge } from '../components/FieldBadge';
 import { useMemo, useState } from 'react';
 import { Building2, Plus, User } from 'lucide-react';
 import type { Lifecycle } from '../../../shared/domain';
@@ -14,7 +13,8 @@ import { companiesOf, companiesStore, peopleStore } from '../mocks/people';
 import NewPartyPanels from '../components/NewPartyHost';
 import PartySheets from '../components/PartySheets';
 import type { PartyRef } from '../components/PartySheets';
-import { Badge, CustomSelect, EmptyState, LifecycleBadge, Page, PageHeader, Pagination, SampleBanner, SearchBox, Tabs } from '../../../shared/components/ui';
+import { CustomSelect, EmptyState, Page, PageHeader, Pagination, SampleBanner, SearchBox, Tabs } from '../../../shared/components/ui';
+import { StatusBadge, LifecycleBadge } from '../../../shared/components/badges';
 
 type View = 'people' | 'companies';
 

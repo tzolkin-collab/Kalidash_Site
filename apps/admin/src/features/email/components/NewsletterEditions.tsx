@@ -8,7 +8,8 @@ import {
   EDITION_STATUS, articleEmailHTML, deleteEdition, loadNewsletter, saveEdition, sendEdition, startSync, testEdition, useNewsletterBoot,
 } from '../lib/newsletterApi';
 import type { EditionInput, NewsletterEdition } from '../lib/newsletterApi';
-import { Badge, CustomSelect, EmptyState, Field, PopupDialog, SampleBanner } from '../../../shared/components/ui';
+import { CustomSelect, EmptyState, Field, PopupDialog, SampleBanner } from '../../../shared/components/ui';
+import { StatusBadge } from '../../../shared/components/badges';
 
 // Aba "Edições" da página Newsletter: monta a edição com um modelo de E-mails, manda um teste para quem está
 // logado e envia (ou agenda) pelo Resend Broadcasts para o público escolhido.
@@ -138,7 +139,7 @@ export function NewsletterEditions({ onOpenTemplates }: { onOpenTemplates: () =>
                     <td data-label="Modelo">{e.template || <span className="text-muted">Sem modelo</span>}</td>
                     <td data-label="Público">{audience(e.audience)?.label ?? e.audience}</td>
                     <td data-label="Status">
-                      <Badge tone={st.tone}>{st.label}</Badge>
+                      <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
                       {e.lastError && e.status === 'FAILED' && <div className="text-xs text-muted">{e.lastError}</div>}
                     </td>
                     <td className="text-muted" data-label="Quando">

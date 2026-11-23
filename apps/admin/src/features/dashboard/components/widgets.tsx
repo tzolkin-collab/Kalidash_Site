@@ -4,18 +4,17 @@ import { Activity, ArrowDownRight, ArrowUpRight, BarChart3, Clock, FileSearch, M
 import type { LucideIcon } from 'lucide-react';
 import { formatCurrency } from '../../../shared/lib/format';
 import type { LeadMetrics, OriginRow, TaskMetrics } from '../lib/dashboardMetrics';
-import type { SalesMetrics, Period } from '../lib/salesMetrics';
+import type { Period, SalesMetrics } from '../lib/salesMetrics';
 import { PERIODS } from '../lib/salesMetrics';
 import { shortSource } from '../../crm/lib/sourceName';
 import { topRows } from '../lib/commercialMetrics';
 import type { Cycle, DayPoint, FirstContact, Row, WeekPoint, WinRate } from '../lib/commercialMetrics';
-import type { ChangeEntry } from '../../../shared/domain';
-import type { TaskItem } from '../../../shared/domain';
+import type { ChangeEntry, TaskItem } from '../../../shared/domain';
 import type { Opportunity } from '../../../shared/types';
-import type { WidgetSpec, Span } from '../lib/dashboardLayout';
-import { StageBadge } from '../../../shared/components/cells';
-import { Badge, CustomSelect, EmptyState, StatCard } from '../../../shared/components/ui';
+import type { Span, WidgetSpec } from '../lib/dashboardLayout';
+import { CustomSelect, EmptyState, StatCard } from '../../../shared/components/ui';
 import { FunnelShape } from './FunnelShape';
+import { SampleBadge, StageBadge } from '../../../shared/components/badges';
 
 // Catálogo de widgets da Dashboard. Cada widget sabe se desenhar a partir dos mesmos números de sempre
 // (DashData, calculado em pages/Dashboard.tsx); o layout (ordem, largura, quem aparece) é de cada pessoa
@@ -147,7 +146,7 @@ function Panel({ title, children, badge }: { title: string; children: ReactNode;
   );
 }
 
-const ExampleBadge = <span className="dash-example-tag"><Badge tone="info">Exemplo</Badge></span>;
+const ExampleBadge = <span className="dash-example-tag"><SampleBadge /></span>;
 
 function example(id: string, title: string, Icon: LucideIcon, note: string, defaultSpan: Span, body: ReactNode): WidgetDef {
   return {

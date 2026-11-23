@@ -26,11 +26,12 @@ import { MAX_NAME, MAX_VIEWS, addView, loadViews, removeView, saveViews, viewsKe
 import type { ChartCtx } from '../lib/chartData';
 import { PRESETS } from '../lib/dashboardPresets';
 import type { Layout, Span } from '../lib/dashboardLayout';
-import { GROUPS, WIDGETS, WIDGET_BY_ID } from '../components/widgets';
+import { GROUPS, WIDGET_BY_ID, WIDGETS } from '../components/widgets';
 import ChartBuilder from '../components/ChartBuilder';
 import ChartWidget from '../components/ChartWidget';
 import type { DashData, SiteMetrics, SiteState } from '../components/widgets';
-import { Badge, CustomSelect, EmptyState, ErrorBanner, Page, PageHeader, PopupDialog, SidePanel } from '../../../shared/components/ui';
+import { CustomSelect, EmptyState, ErrorBanner, Page, PageHeader, PopupDialog, SidePanel } from '../../../shared/components/ui';
+import { SampleBadge } from '../../../shared/components/badges';
 
 // A Dashboard é uma grade de widgets (components/dashboard/widgets.tsx). Cada pessoa escolhe o que ver, em que
 // ordem e com que largura (modo "Personalizar"); o layout fica no navegador (lib/dashboardLayout.ts).
@@ -308,7 +309,7 @@ export default function Dashboard() {
                       onPointerUp={() => { if (dragId === item.id && overId) onDrop(overId); setDragId(null); setOverId(null); }}
                       onPointerCancel={() => { setDragId(null); setOverId(null); }}
                     ><GripVertical size={15} /></span>
-                    <span className="dash-edit-title" title={def.title}>{def.title}{def.example && <Badge tone="info">Exemplo</Badge>}</span>
+                    <span className="dash-edit-title" title={def.title}>{def.title}{def.example && <SampleBadge />}</span>
                     <CustomSelect
                       className="select select-sm dash-width"
                       value={String(item.span)}
@@ -361,7 +362,7 @@ export default function Dashboard() {
                     <li key={w.id} className="row-item">
                       <w.Icon size={16} aria-hidden="true" style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
                       <div className="cell-stack">
-                        <span className="cell-primary">{w.title}{w.example && <> <Badge tone="info">Exemplo</Badge></>}</span>
+                        <span className="cell-primary">{w.title}{w.example && <> <SampleBadge /></>}</span>
                         <span className="text-xs text-muted">{w.description}</span>
                       </div>
                       {added

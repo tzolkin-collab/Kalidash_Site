@@ -4,8 +4,6 @@ import SourceName from '../components/SourceName';
 import { useMemo, useState } from 'react';
 import { ArrowRightCircle, Plus, User, XCircle } from 'lucide-react';
 import type { Lead, LeadOrigin } from '../../../shared/domain';
-import { StageBadge } from '../../../shared/components/cells';
-import { StatusBadge } from '../components/FieldBadge';
 import { formatCnpj, formatCpf, isValidCnpj, isValidCpf, stripDoc } from '../lib/documents';
 import { formatCurrency, formatDate, parseMoney } from '../../../shared/lib/format';
 import { createLead } from '../lib/leadFlow';
@@ -21,8 +19,9 @@ import { teamStore } from '../../access/mocks/team';
 import LeadSheet from '../components/LeadSheet';
 import PartySheets from '../components/PartySheets';
 import type { PartyRef } from '../components/PartySheets';
-import { Badge, CustomSelect, EmptyState, Field, Page, PageHeader, Pagination, SampleBanner, SearchBox, SidePanel, Tabs } from '../../../shared/components/ui';
+import { CustomSelect, EmptyState, Field, Page, PageHeader, Pagination, SampleBanner, SearchBox, SidePanel, Tabs } from '../../../shared/components/ui';
 import { lostReasonLabel } from '../lib/lostReasons';
+import { EmptyBadge, StageBadge, StatusBadge } from '../../../shared/components/badges';
 
 type Status = Lead['status'];
 
@@ -139,7 +138,7 @@ export default function Leads() {
                   <td data-label="Dono">
                     {ownerLabel(l)
                       ? <span className="owner-inline" title={ownerLabel(l)}><User size={14} aria-hidden="true" /><span>{ownerLabel(l)}</span></span>
-                      : <span className="tagc" data-cat="EMPTY">Sem dono</span>}
+                      : <EmptyBadge>Sem dono</EmptyBadge>}
                   </td>
                   <td data-label="Valor est." className="cell-num">{l.estimatedValue ? formatCurrency(l.estimatedValue) : <span className="text-muted">—</span>}</td>
                   <td data-label="Tags">{l.tags.length > 0 ? <div className="tag-row">{l.tags.map((t) => <TagChip key={t} name={t} />)}</div> : <span className="text-muted">—</span>}</td>

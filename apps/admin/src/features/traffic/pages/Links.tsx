@@ -7,7 +7,8 @@ import {
   CHANNELS, SITE_PAGES, archiveLink, createLink, fullUrl, linkInputFor, listLinks, normalizeUTM, shortLabel, shortUrl,
 } from '../lib/campaignLinks';
 import type { CampaignLink, ChannelPreset } from '../lib/campaignLinks';
-import { Badge, CustomSelect, EmptyState, ErrorBanner, Field, InfoPop, Page, PageHeader, StatCard, Tabs } from '../../../shared/components/ui';
+import { CustomSelect, EmptyState, ErrorBanner, Field, InfoPop, Page, PageHeader, StatCard, Tabs } from '../../../shared/components/ui';
+import { LabelBadge } from '../../../shared/components/badges';
 
 // Links de divulgação (tagueamento orgânico). A equipe escolhe o conteúdo e recebe, para cada canal orgânico, o link
 // curto (kalidash.com.br/l/…) e o link completo com as UTMs da convenção (docs/tracking.md). Assim todo clique que
@@ -286,7 +287,7 @@ function CreatedList({ links, onArchived }: { links: CampaignLink[]; onArchived:
                   <td className="text-xs">{l.destination}</td>
                   <td>
                     <div className="tag-row">
-                      <Badge tone="info">{l.utm_campaign}</Badge>
+                      <LabelBadge tone="info">{l.utm_campaign}</LabelBadge>
                       <span className="text-xs text-muted">{l.utm_source} / {l.utm_medium}{l.utm_content ? ` / ${l.utm_content}` : ''}</span>
                     </div>
                   </td>

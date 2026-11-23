@@ -24,18 +24,8 @@ import CustomFieldsSection from './CustomFieldsSection';
 import { ContactListField, DocumentField, ReadOnlyField, SelectField, TagsField, TextField } from '../../../shared/components/fields';
 import { HistoryTab, TasksTab } from './RecordTabs';
 import RecordSheet from './RecordSheet';
-import { Badge, CustomSelect, LifecycleBadge } from '../../../shared/components/ui';
-import { StageBadge } from '../../../shared/components/cells';
-import { StatusBadge } from './FieldBadge';
-import type { Lead } from '../../../shared/domain';
-
-// Situação do lead nas listas de relacionados da ficha: mesma pílula de estado do resto.
-const LEAD_STATUS: Record<Lead['status'], { label: string; tone: 'info' | 'success' | 'neutral' }> = {
-  ACTIVE: { label: 'Ativo', tone: 'info' },
-  QUALIFIED: { label: 'Qualificado', tone: 'success' },
-  DISCARDED: { label: 'Descartado', tone: 'neutral' },
-};
-const LeadStatusBadge = ({ status }: { status: Lead['status'] }) => <StatusBadge tone={LEAD_STATUS[status].tone}>{LEAD_STATUS[status].label}</StatusBadge>;
+import { CustomSelect } from '../../../shared/components/ui';
+import { LeadStatusBadge, LifecycleBadge, StageBadge, StatusBadge } from '../../../shared/components/badges';
 
 export type PartyRef = { kind: 'person' | 'company'; id: string } | null;
 

@@ -14,7 +14,8 @@ import type { Material, MaterialAccess, MaterialFile, MaterialLink, MaterialSett
 import { formatDate } from '../../../shared/lib/format';
 import { SITE_URL } from '../../../shared/lib/site';
 import { useShell } from '../../../shared/lib/shell';
-import { Badge, EmptyState, ErrorBanner, Field, Page, PageHeader, PopupDialog, SearchBox, Switch } from '../../../shared/components/ui';
+import { EmptyState, ErrorBanner, Field, Page, PageHeader, PopupDialog, SearchBox, Switch } from '../../../shared/components/ui';
+import { LabelBadge, StatusBadge } from '../../../shared/components/badges';
 
 // Materiais Kalidash (apps/api/materials.go): páginas de entrega no site, em /materiais/<slug>. Cada material tem
 // conteúdo no editor do blog, arquivos para baixar, links e o modo de acesso (livre ou por código).
@@ -94,11 +95,11 @@ function MaterialList() {
                     </td>
                     <td data-label="Acesso">
                       {m.access === 'CODE'
-                        ? <span className="material-codes"><Badge tone="info"><KeyRound size={11} /> Código</Badge> <span className="text-xs text-muted">{(m.codes ?? []).slice(0, 3).join(', ')}{(m.codes ?? []).length > 3 ? ` +${(m.codes ?? []).length - 3}` : ''}</span></span>
-                        : <Badge tone="neutral"><Unlock size={11} /> Livre</Badge>}
+                        ? <span className="material-codes"><LabelBadge tone="info" icon={<KeyRound size={11} aria-hidden="true" className="tagc-icon" />}>Código</LabelBadge> <span className="text-xs text-muted">{(m.codes ?? []).slice(0, 3).join(', ')}{(m.codes ?? []).length > 3 ? ` +${(m.codes ?? []).length - 3}` : ''}</span></span>
+                        : <LabelBadge tone="neutral" icon={<Unlock size={11} aria-hidden="true" className="tagc-icon" />}>Livre</LabelBadge>}
                     </td>
                     <td data-label="Arquivos">{m.files.length || <span className="text-muted">—</span>}</td>
-                    <td data-label="Status"><Badge tone={m.published ? 'success' : 'neutral'}>{m.published ? 'Publicado' : 'Rascunho'}</Badge></td>
+                    <td data-label="Status"><StatusBadge tone={m.published ? 'success' : 'neutral'}>{m.published ? 'Publicado' : 'Rascunho'}</StatusBadge></td>
                     <td className="text-muted" data-label="Atualizado">{formatDate(m.updatedAt)}</td>
                     <td data-label="" onClick={(e) => e.stopPropagation()}>
                       <div className="row-actions">
