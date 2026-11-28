@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"time"
 
 	"kalidash-logs/internal/blog"
 	"kalidash-logs/internal/materials"
+	"kalidash-logs/internal/newsletter"
+	kmail "kalidash-logs/internal/platform/mail"
 	"kalidash-logs/internal/platform/storage"
 )
 
@@ -27,4 +30,31 @@ func materialsModule() *materials.Module {
 func blogModule() *blog.Module {
 	wrap, allow, up := appDeps()
 	return blog.New(db, blog.Deps{Wrap: wrap, Actor: actorOf, NotifySite: notifySite, Allow: allow, Uploader: up})
+}
+
+// resendJobMailer envia pelo resendSendJob (o mesmo envio das automações, trocável nos testes do main).
+type resendJobMailer struct{}
+
+func (resendJobMailer) Send(_ context.Context, m kmail.Message) (string, error) {
+	to := ""
+	if len(m.To) > 0 {
+		to = m.To[0]
+	}
+	return resendSendJob(to, m.Subject, m.HTML, m.IdempotencyKey)
+}
+
+func newsletterModule() *newsletter.Module {
+	wrap, _, _ := appDeps()
+	return newsletter.New(db, newsletter.Deps{
+		Wrap: wrap, Actor: actorOf, Mailer: resendJobMailer{}, HubSpotOn: hubspotEnabled, Subscribers: newsletterSubscribers,
+		Tester: func(r *http.Request) (string, string, bool) {
+			m, ok := principalOf(r)
+			return m.Name, m.Email, ok
+		},
+	})
+}
+
+// dispatchNewsletter: inscrição vinda do site vai para o segmento da newsletter (internal/newsletter).
+func dispatchNewsletter(in leadInput) {
+	newsletterModule().Dispatch(newsletter.Subscriber{Name: in.Name, Email: in.Email, Source: in.Source})
 }

@@ -1,4 +1,4 @@
-package main
+package newsletter
 
 import (
 	"errors"
@@ -81,7 +81,9 @@ func TestSendBroadcastCriaEEnviaOuAgenda(t *testing.T) {
 	if _, err := sendBroadcast("seg1", "E", "A", "", "<p>x</p>", nil); err == nil || !strings.Contains(err.Error(), "segment not found") {
 		t.Errorf("erro do Resend deve chegar à tela: %v", err)
 	}
-	resendJSON = func(method, path string, body, out any) (int, string, error) { return 0, "", errors.New("sem conexão com o Resend") }
+	resendJSON = func(method, path string, body, out any) (int, string, error) {
+		return 0, "", errors.New("sem conexão com o Resend")
+	}
 	if _, err := sendBroadcast("seg1", "E", "A", "", "<p>x</p>", nil); err == nil {
 		t.Error("falha de rede deve virar erro")
 	}
@@ -96,11 +98,11 @@ func TestSendBroadcastSemConfiguracao(t *testing.T) {
 
 func TestValidateEditionPublicoEAssunto(t *testing.T) {
 	in := editionInput{Subject: "Linha\nquebrada", Audience: "newsletter"}
-	if err := validateEdition(&in); err == nil {
+	if err := mod.validateEdition(&in); err == nil {
 		t.Error("assunto com quebra de linha")
 	}
 	in = editionInput{Subject: "Ok", Audience: "todo-mundo"}
-	if err := validateEdition(&in); err == nil {
+	if err := mod.validateEdition(&in); err == nil {
 		t.Error("público desconhecido")
 	}
 }

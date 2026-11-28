@@ -24,3 +24,13 @@ func TestTruncAndURL(t *testing.T) {
 		t.Fatal("FirstNonEmpty")
 	}
 }
+
+func TestRender(t *testing.T) {
+	vars := map[string]string{"nome": "Ana <b>", "linha": "a\nb"}
+	if got := Render("Oi {{ Nome }}{{x}}!", vars, true); got != "Oi Ana &lt;b&gt;!" {
+		t.Errorf("html: %q", got)
+	}
+	if got := Render("{{linha}} {{", vars, false); got != "a b {{" {
+		t.Errorf("texto: %q", got)
+	}
+}

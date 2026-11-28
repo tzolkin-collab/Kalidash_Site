@@ -1,4 +1,4 @@
-package main
+package newsletter
 
 import (
 	"net/http"
@@ -27,7 +27,7 @@ func stubResendContacts(t *testing.T, statuses ...int) *[]resendContactCall {
 }
 
 func TestNewsletterContactFor(t *testing.T) {
-	in := leadInput{Name: "Ana Maria Ribeiro", Email: "ana@empresa.com", Source: "blog-newsletter-topo"}
+	in := Subscriber{Name: "Ana Maria Ribeiro", Email: "ana@empresa.com", Source: "blog-newsletter-topo"}
 
 	t.Setenv("RESEND_API_KEY", "")
 	t.Setenv("RESEND_NEWSLETTER_SEGMENT_ID", "seg-news")

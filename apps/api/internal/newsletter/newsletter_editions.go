@@ -1,4 +1,4 @@
-package main
+package newsletter
 
 import (
 	"context"
@@ -6,7 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"kalidash-logs/internal/platform/dbx"
+	"kalidash-logs/internal/platform/httpx"
+	"kalidash-logs/internal/platform/mail"
 	"kalidash-logs/internal/platform/mail/resend"
+	"kalidash-logs/internal/platform/text"
 	"log"
 	"net/http"
 	"os"
@@ -27,7 +31,8 @@ import (
 //
 // O envio de teste ("Enviar para mim") vai só para o e-mail de quem está logado, como e-mail avulso.
 
-const newsletterSchema = `
+// Schema cria NewsletterEdition (rodado junto com o schema das automações, que tem EmailTemplate).
+const Schema = `
 CREATE TABLE IF NOT EXISTS NewsletterEdition (
 	id VARCHAR(64) PRIMARY KEY,
 	name VARCHAR(160) NOT NULL,
@@ -108,24 +113,24 @@ func scanEdition(sc interface{ Scan(...any) error }) (NewsletterEditionDTO, erro
 	return e, err
 }
 
-func getEdition(id string) (NewsletterEditionDTO, error) {
-	return scanEdition(db.QueryRow(`SELECT `+editionCols+editionFrom+` WHERE e.id = ?`, id))
+func (mod *Module) getEdition(id string) (NewsletterEditionDTO, error) {
+	return scanEdition(mod.db.QueryRow(`SELECT `+editionCols+editionFrom+` WHERE e.id = ?`, id))
 }
 
-func registerNewsletterRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/email/newsletter", enableCORS(handleNewsletterOverview))
-	mux.HandleFunc("/api/email/newsletter/editions", enableCORS(handleNewsletterEditions))
-	mux.HandleFunc("/api/email/newsletter/editions/{id}", enableCORS(handleNewsletterEditionByID))
-	mux.HandleFunc("/api/email/newsletter/editions/{id}/test", enableCORS(handleNewsletterEditionTest))
-	mux.HandleFunc("/api/email/newsletter/editions/{id}/send", enableCORS(handleNewsletterEditionSend))
-	mux.HandleFunc("/api/email/newsletter/sync", enableCORS(handleNewsletterSync))
+func (mod *Module) registerNewsletterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/email/newsletter", mod.deps.Wrap(mod.handleNewsletterOverview))
+	mux.HandleFunc("/api/email/newsletter/editions", mod.deps.Wrap(mod.handleNewsletterEditions))
+	mux.HandleFunc("/api/email/newsletter/editions/{id}", mod.deps.Wrap(mod.handleNewsletterEditionByID))
+	mux.HandleFunc("/api/email/newsletter/editions/{id}/test", mod.deps.Wrap(mod.handleNewsletterEditionTest))
+	mux.HandleFunc("/api/email/newsletter/editions/{id}/send", mod.deps.Wrap(mod.handleNewsletterEditionSend))
+	mux.HandleFunc("/api/email/newsletter/sync", mod.deps.Wrap(mod.handleNewsletterSync))
 }
 
 // ---- visão geral ----
 
-func handleNewsletterOverview(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handleNewsletterOverview(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		methodNotAllowed(w)
+		httpx.MethodNotAllowed(w)
 		return
 	}
 	type aud struct {
@@ -136,9 +141,9 @@ func handleNewsletterOverview(w http.ResponseWriter, r *http.Request) {
 	for _, a := range newsletterAudiences {
 		auds = append(auds, aud{a, strings.TrimSpace(os.Getenv(a.Env)) != ""})
 	}
-	rows, err := db.Query(`SELECT ` + editionCols + editionFrom + ` ORDER BY e.createdAt DESC LIMIT 200`)
+	rows, err := mod.db.Query(`SELECT ` + editionCols + editionFrom + ` ORDER BY e.createdAt DESC LIMIT 200`)
 	if err != nil {
-		writeErr(w, err)
+		httpx.Err(w, err)
 		return
 	}
 	defer rows.Close()
@@ -146,12 +151,12 @@ func handleNewsletterOverview(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		e, err := scanEdition(rows)
 		if err != nil {
-			writeErr(w, err)
+			httpx.Err(w, err)
 			return
 		}
 		eds = append(eds, e)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	httpx.JSON(w, http.StatusOK, map[string]any{
 		"configured": resend.FromEnv().CanSend(),
 		"from":       os.Getenv("RESEND_FROM_EMAIL"),
 		"audiences":  auds,
@@ -170,7 +175,7 @@ type editionInput struct {
 	Audience    string `json:"audience"`
 }
 
-func validateEdition(in *editionInput) error {
+func (mod *Module) validateEdition(in *editionInput) error {
 	in.Name, in.Subject, in.PreviewText = strings.TrimSpace(in.Name), strings.TrimSpace(in.Subject), strings.TrimSpace(in.PreviewText)
 	if in.Name == "" {
 		in.Name = in.Subject
@@ -188,22 +193,22 @@ func validateEdition(in *editionInput) error {
 	}
 	if in.TemplateID != "" {
 		var n int
-		if err := db.QueryRow(`SELECT COUNT(*) FROM EmailTemplate WHERE id = ?`, in.TemplateID).Scan(&n); err != nil || n == 0 {
+		if err := mod.db.QueryRow(`SELECT COUNT(*) FROM EmailTemplate WHERE id = ?`, in.TemplateID).Scan(&n); err != nil || n == 0 {
 			return errors.New("o modelo escolhido não existe mais")
 		}
 	}
 	return nil
 }
 
-func decodeEdition(w http.ResponseWriter, r *http.Request) (editionInput, bool) {
+func (mod *Module) decodeEdition(w http.ResponseWriter, r *http.Request) (editionInput, bool) {
 	var in editionInput
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "corpo inválido"})
+		httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "corpo inválido"})
 		return in, false
 	}
-	if err := validateEdition(&in); err != nil {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+	if err := mod.validateEdition(&in); err != nil {
+		httpx.JSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
 		return in, false
 	}
 	return in, true
@@ -216,104 +221,104 @@ func nullIfEmpty(s string) any {
 	return s
 }
 
-func handleNewsletterEditions(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handleNewsletterEditions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		methodNotAllowed(w)
+		httpx.MethodNotAllowed(w)
 		return
 	}
-	in, ok := decodeEdition(w, r)
+	in, ok := mod.decodeEdition(w, r)
 	if !ok {
 		return
 	}
-	id, now := wfID("ne"), time.Now()
-	if _, err := db.Exec(`INSERT INTO NewsletterEdition (id, name, templateId, subject, previewText, audience, status, createdBy, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)`,
-		id, in.Name, nullIfEmpty(in.TemplateID), in.Subject, in.PreviewText, in.Audience, actorOf(r), now, now); err != nil {
-		writeErr(w, err)
+	id, now := dbx.NewID("ne"), time.Now()
+	if _, err := mod.db.Exec(`INSERT INTO NewsletterEdition (id, name, templateId, subject, previewText, audience, status, createdBy, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)`,
+		id, in.Name, nullIfEmpty(in.TemplateID), in.Subject, in.PreviewText, in.Audience, mod.deps.Actor(r), now, now); err != nil {
+		httpx.Err(w, err)
 		return
 	}
-	e, err := getEdition(id)
+	e, err := mod.getEdition(id)
 	if err != nil {
-		writeErr(w, err)
+		httpx.Err(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, e)
+	httpx.JSON(w, http.StatusCreated, e)
 }
 
 func editionNotFound(w http.ResponseWriter) {
-	writeJSON(w, http.StatusNotFound, map[string]string{"error": "edição não encontrada"})
+	httpx.JSON(w, http.StatusNotFound, map[string]string{"error": "edição não encontrada"})
 }
 
-func handleNewsletterEditionByID(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handleNewsletterEditionByID(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	switch r.Method {
 	case http.MethodGet:
-		e, err := getEdition(id)
+		e, err := mod.getEdition(id)
 		if errors.Is(err, sql.ErrNoRows) {
 			editionNotFound(w)
 			return
 		}
 		if err != nil {
-			writeErr(w, err)
+			httpx.Err(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, e)
+		httpx.JSON(w, http.StatusOK, e)
 	case http.MethodPut:
-		in, ok := decodeEdition(w, r)
+		in, ok := mod.decodeEdition(w, r)
 		if !ok {
 			return
 		}
-		res, err := db.Exec(`UPDATE NewsletterEdition SET name = ?, templateId = ?, subject = ?, previewText = ?, audience = ?, status = 'DRAFT', lastError = '', updatedAt = ? WHERE id = ? AND status IN ('DRAFT', 'FAILED')`,
+		res, err := mod.db.Exec(`UPDATE NewsletterEdition SET name = ?, templateId = ?, subject = ?, previewText = ?, audience = ?, status = 'DRAFT', lastError = '', updatedAt = ? WHERE id = ? AND status IN ('DRAFT', 'FAILED')`,
 			in.Name, nullIfEmpty(in.TemplateID), in.Subject, in.PreviewText, in.Audience, time.Now(), id)
 		if err != nil {
-			writeErr(w, err)
+			httpx.Err(w, err)
 			return
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
-			if _, err := getEdition(id); errors.Is(err, sql.ErrNoRows) {
+			if _, err := mod.getEdition(id); errors.Is(err, sql.ErrNoRows) {
 				editionNotFound(w)
 				return
 			}
 			// Sem mudança de valor o MySQL também responde 0: só é conflito se a edição já saiu.
-			if e, _ := getEdition(id); e.Status != "DRAFT" {
-				writeJSON(w, http.StatusConflict, map[string]string{"error": "esta edição já foi enviada ou agendada e não pode mais mudar"})
+			if e, _ := mod.getEdition(id); e.Status != "DRAFT" {
+				httpx.JSON(w, http.StatusConflict, map[string]string{"error": "esta edição já foi enviada ou agendada e não pode mais mudar"})
 				return
 			}
 		}
-		e, err := getEdition(id)
+		e, err := mod.getEdition(id)
 		if err != nil {
-			writeErr(w, err)
+			httpx.Err(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, e)
+		httpx.JSON(w, http.StatusOK, e)
 	case http.MethodDelete:
-		res, err := db.Exec(`DELETE FROM NewsletterEdition WHERE id = ? AND status IN ('DRAFT', 'FAILED')`, id)
+		res, err := mod.db.Exec(`DELETE FROM NewsletterEdition WHERE id = ? AND status IN ('DRAFT', 'FAILED')`, id)
 		if err != nil {
-			writeErr(w, err)
+			httpx.Err(w, err)
 			return
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
-			if _, err := getEdition(id); errors.Is(err, sql.ErrNoRows) {
+			if _, err := mod.getEdition(id); errors.Is(err, sql.ErrNoRows) {
 				editionNotFound(w)
 				return
 			}
-			writeJSON(w, http.StatusConflict, map[string]string{"error": "só rascunhos e edições com falha podem ser apagados"})
+			httpx.JSON(w, http.StatusConflict, map[string]string{"error": "só rascunhos e edições com falha podem ser apagados"})
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		methodNotAllowed(w)
+		httpx.MethodNotAllowed(w)
 	}
 }
 
 // ---- conteúdo ----
 
 // editionContent devolve o assunto e o HTML do modelo da edição.
-func editionContent(e NewsletterEditionDTO) (string, error) {
+func (mod *Module) editionContent(e NewsletterEditionDTO) (string, error) {
 	if e.TemplateID == "" {
 		return "", errors.New("escolha o modelo da edição antes de enviar")
 	}
 	var body string
-	err := db.QueryRow(`SELECT html FROM EmailTemplate WHERE id = ?`, e.TemplateID).Scan(&body)
+	err := mod.db.QueryRow(`SELECT html FROM EmailTemplate WHERE id = ?`, e.TemplateID).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", errors.New("o modelo desta edição foi apagado")
 	}
@@ -332,11 +337,11 @@ var broadcastVars = map[string]string{
 
 // toResendVars troca as variáveis do Kalidash pelas do Resend (assunto, prévia e corpo). O que já está no formato
 // do Resend ({{{...}}}) fica como está.
-func toResendVars(text string) string {
+func toResendVars(s string) string {
 	const open, closeTok = "\x00RS_OPEN\x00", "\x00RS_CLOSE\x00"
-	text = strings.NewReplacer("{{{", open, "}}}", closeTok).Replace(text)
-	text = renderTemplate(text, broadcastVars, false)
-	return strings.NewReplacer(open, "{{{", closeTok, "}}}").Replace(text)
+	s = strings.NewReplacer("{{{", open, "}}}", closeTok).Replace(s)
+	s = text.Render(s, broadcastVars, false)
+	return strings.NewReplacer(open, "{{{", closeTok, "}}}").Replace(s)
 }
 
 // toBroadcastHTML troca as variáveis e garante o link de descadastro (o Resend exige um em broadcast).
@@ -351,7 +356,7 @@ func toBroadcastHTML(body string) string {
 // toTestHTML preenche as variáveis com os dados de quem testa; o descadastro vira um link inerte.
 func toTestHTML(body string, vars map[string]string) string {
 	body = strings.ReplaceAll(body, unsubscribeToken, "#")
-	body = renderTemplate(body, vars, true)
+	body = text.Render(body, vars, true)
 	if !strings.Contains(body, `data-unsubscribe`) {
 		body = withFooter(body, unsubscribeFooter("#"))
 	}
@@ -372,41 +377,41 @@ func withFooter(body, footer string) string {
 
 // ---- envio de teste ----
 
-func handleNewsletterEditionTest(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handleNewsletterEditionTest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		methodNotAllowed(w)
+		httpx.MethodNotAllowed(w)
 		return
 	}
-	m, ok := principalOf(r)
-	if !ok || m.Email == "" {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "o teste vai para o e-mail de quem está logado, e esta API está sem login"})
+	name, email, ok := mod.deps.Tester(r)
+	if !ok || email == "" {
+		httpx.JSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "o teste vai para o e-mail de quem está logado, e esta API está sem login"})
 		return
 	}
-	e, err := getEdition(r.PathValue("id"))
+	e, err := mod.getEdition(r.PathValue("id"))
 	if errors.Is(err, sql.ErrNoRows) {
 		editionNotFound(w)
 		return
 	}
 	if err != nil {
-		writeErr(w, err)
+		httpx.Err(w, err)
 		return
 	}
-	body, err := editionContent(e)
+	body, err := mod.editionContent(e)
 	if err != nil {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+		httpx.JSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
 		return
 	}
-	vars := map[string]string{"nome": m.Name, "email": m.Email}
-	if parts := strings.Fields(m.Name); len(parts) > 0 {
+	vars := map[string]string{"nome": name, "email": email}
+	if parts := strings.Fields(name); len(parts) > 0 {
 		vars["primeiro_nome"] = parts[0]
 	}
-	subject := "[Teste] " + renderTemplate(e.Subject, vars, false)
+	subject := "[Teste] " + text.Render(e.Subject, vars, false)
 	key := fmt.Sprintf("newsletter-test:%s:%d", e.ID, time.Now().UnixNano())
-	if _, err := resendSendJob(m.Email, truncRunes(subject, 200), toTestHTML(body, vars), key); err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+	if _, err := mod.deps.Mailer.Send(r.Context(), mail.Message{To: []string{email}, Subject: text.Trunc(subject, 200), HTML: toTestHTML(body, vars), IdempotencyKey: key}); err != nil {
+		httpx.JSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"to": m.Email})
+	httpx.JSON(w, http.StatusOK, map[string]string{"to": email})
 }
 
 // ---- envio de verdade (broadcast) ----
@@ -419,7 +424,7 @@ var resendJSON = func(method, path string, body, out any) (int, string, error) {
 func resendFail(step string, status int, msg string) error {
 	s := fmt.Sprintf("o Resend recusou %s (%d)", step, status)
 	if msg != "" {
-		s += ": " + truncRunes(msg, 300)
+		s += ": " + text.Trunc(msg, 300)
 	}
 	return errors.New(s)
 }
@@ -461,13 +466,13 @@ func sendBroadcast(segment, name, subject, preview, htmlBody string, scheduledAt
 	return created.ID, nil
 }
 
-func handleNewsletterEditionSend(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handleNewsletterEditionSend(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		methodNotAllowed(w)
+		httpx.MethodNotAllowed(w)
 		return
 	}
-	if hubspotEnabled() {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "a newsletter agora é enviada pelo HubSpot"})
+	if mod.deps.HubSpotOn() {
+		httpx.JSON(w, http.StatusConflict, map[string]string{"error": "a newsletter agora é enviada pelo HubSpot"})
 		return
 	}
 	var in struct {
@@ -479,43 +484,43 @@ func handleNewsletterEditionSend(w http.ResponseWriter, r *http.Request) {
 	if s := strings.TrimSpace(in.ScheduledAt); s != "" {
 		t, err := time.Parse(time.RFC3339, s)
 		if err != nil {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "data de agendamento inválida"})
+			httpx.JSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "data de agendamento inválida"})
 			return
 		}
 		if t.Before(time.Now().Add(2*time.Minute)) || t.After(time.Now().Add(30*24*time.Hour)) {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "agende entre alguns minutos e 30 dias a partir de agora"})
+			httpx.JSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "agende entre alguns minutos e 30 dias a partir de agora"})
 			return
 		}
 		when = &t
 	}
 	id := r.PathValue("id")
-	e, err := getEdition(id)
+	e, err := mod.getEdition(id)
 	if errors.Is(err, sql.ErrNoRows) {
 		editionNotFound(w)
 		return
 	}
 	if err != nil {
-		writeErr(w, err)
+		httpx.Err(w, err)
 		return
 	}
 	_, segment, _ := audienceSegment(e.Audience)
 	if segment == "" {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "o segmento deste público não está configurado na API"})
+		httpx.JSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "o segmento deste público não está configurado na API"})
 		return
 	}
-	body, err := editionContent(e)
+	body, err := mod.editionContent(e)
 	if err != nil {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+		httpx.JSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
 		return
 	}
 	// Trava: só um envio por edição, mesmo com clique duplo ou duas abas.
-	res, err := db.Exec(`UPDATE NewsletterEdition SET status = 'SENDING', updatedAt = ? WHERE id = ? AND status IN ('DRAFT', 'FAILED')`, time.Now(), id)
+	res, err := mod.db.Exec(`UPDATE NewsletterEdition SET status = 'SENDING', updatedAt = ? WHERE id = ? AND status IN ('DRAFT', 'FAILED')`, time.Now(), id)
 	if err != nil {
-		writeErr(w, err)
+		httpx.Err(w, err)
 		return
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "esta edição já foi enviada ou está sendo enviada"})
+		httpx.JSON(w, http.StatusConflict, map[string]string{"error": "esta edição já foi enviada ou está sendo enviada"})
 		return
 	}
 	final := toBroadcastHTML(body)
@@ -523,22 +528,22 @@ func handleNewsletterEditionSend(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	switch {
 	case sendErr != nil:
-		_, _ = db.Exec(`UPDATE NewsletterEdition SET status = 'FAILED', broadcastId = ?, lastError = ?, updatedAt = ? WHERE id = ?`, bid, truncRunes(sendErr.Error(), 500), now, id)
+		_, _ = mod.db.Exec(`UPDATE NewsletterEdition SET status = 'FAILED', broadcastId = ?, lastError = ?, updatedAt = ? WHERE id = ?`, bid, text.Trunc(sendErr.Error(), 500), now, id)
 	case when != nil:
-		_, _ = db.Exec(`UPDATE NewsletterEdition SET status = 'SCHEDULED', broadcastId = ?, html = ?, scheduledAt = ?, sentBy = ?, lastError = '', updatedAt = ? WHERE id = ?`, bid, final, *when, actorOf(r), now, id)
+		_, _ = mod.db.Exec(`UPDATE NewsletterEdition SET status = 'SCHEDULED', broadcastId = ?, html = ?, scheduledAt = ?, sentBy = ?, lastError = '', updatedAt = ? WHERE id = ?`, bid, final, *when, mod.deps.Actor(r), now, id)
 	default:
-		_, _ = db.Exec(`UPDATE NewsletterEdition SET status = 'SENT', broadcastId = ?, html = ?, sentAt = ?, sentBy = ?, lastError = '', updatedAt = ? WHERE id = ?`, bid, final, now, actorOf(r), now, id)
+		_, _ = mod.db.Exec(`UPDATE NewsletterEdition SET status = 'SENT', broadcastId = ?, html = ?, sentAt = ?, sentBy = ?, lastError = '', updatedAt = ? WHERE id = ?`, bid, final, now, mod.deps.Actor(r), now, id)
 	}
-	got, err := getEdition(id)
+	got, err := mod.getEdition(id)
 	if err != nil {
-		writeErr(w, err)
+		httpx.Err(w, err)
 		return
 	}
 	if sendErr != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": sendErr.Error(), "edition": got})
+		httpx.JSON(w, http.StatusBadGateway, map[string]any{"error": sendErr.Error(), "edition": got})
 		return
 	}
-	writeJSON(w, http.StatusOK, got)
+	httpx.JSON(w, http.StatusOK, got)
 }
 
 // ---- sincronizar inscritos antigos com o segmento ----
@@ -566,66 +571,37 @@ func newsletterSyncState() syncState {
 // syncPause respeita o limite de requisições por segundo do Resend (trocável nos testes).
 var syncPause = 600 * time.Millisecond
 
-func newsletterSubscribers() ([]leadInput, error) {
-	rows, err := db.Query(`SELECT name, email, COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.formSource')), '') FROM ` + leadTbl + `
-		WHERE archivedAt IS NULL AND email <> '' AND (JSON_UNQUOTE(JSON_EXTRACT(customData, '$.formSource')) LIKE 'blog-newsletter%' OR JSON_CONTAINS(tags, '"Newsletter"'))
-		ORDER BY createdAt`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	seen := map[string]int{}
-	out := []leadInput{}
-	for rows.Next() {
-		var in leadInput
-		if err := rows.Scan(&in.Name, &in.Email, &in.Source); err != nil {
-			return nil, err
-		}
-		key := strings.ToLower(strings.TrimSpace(in.Email))
-		if i, ok := seen[key]; ok {
-			// Mesma pessoa em mais de um formulário: o material gratuito vence (entra nos dois segmentos).
-			if strings.HasPrefix(in.Source, newsletterSource+"-material") {
-				out[i].Source = in.Source
-			}
-			continue
-		}
-		seen[key] = len(out)
-		out = append(out, in)
-	}
-	return out, rows.Err()
-}
-
-func handleNewsletterSync(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handleNewsletterSync(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		methodNotAllowed(w)
+		httpx.MethodNotAllowed(w)
 		return
 	}
-	if hubspotEnabled() {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "a newsletter agora é enviada pelo HubSpot"})
+	if mod.deps.HubSpotOn() {
+		httpx.JSON(w, http.StatusConflict, map[string]string{"error": "a newsletter agora é enviada pelo HubSpot"})
 		return
 	}
 	if !resend.FromEnv().Configured() || strings.TrimSpace(os.Getenv("RESEND_NEWSLETTER_SEGMENT_ID")) == "" {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "falta RESEND_API_KEY ou RESEND_NEWSLETTER_SEGMENT_ID na API"})
+		httpx.JSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "falta RESEND_API_KEY ou RESEND_NEWSLETTER_SEGMENT_ID na API"})
 		return
 	}
-	subs, err := newsletterSubscribers()
+	subs, err := mod.deps.Subscribers()
 	if err != nil {
-		writeErr(w, err)
+		httpx.Err(w, err)
 		return
 	}
 	syncMu.Lock()
 	if syncNow.Running {
 		syncMu.Unlock()
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "a sincronização já está rodando"})
+		httpx.JSON(w, http.StatusConflict, map[string]string{"error": "a sincronização já está rodando"})
 		return
 	}
 	syncNow = syncState{Running: true, Total: len(subs)}
 	syncMu.Unlock()
 	go runNewsletterSync(subs)
-	writeJSON(w, http.StatusAccepted, newsletterSyncState())
+	httpx.JSON(w, http.StatusAccepted, newsletterSyncState())
 }
 
-func runNewsletterSync(subs []leadInput) {
+func runNewsletterSync(subs []Subscriber) {
 	var lastErr string
 	for i, in := range subs {
 		c, ok := newsletterContactFor(in)

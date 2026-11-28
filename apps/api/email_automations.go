@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
+	"kalidash-logs/internal/newsletter"
 	"kalidash-logs/internal/platform/dbx"
 	"kalidash-logs/internal/platform/mail"
 	"kalidash-logs/internal/platform/mail/resend"
@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS EmailJob (
 `
 
 func ensureEmailSchema() {
-	for _, stmt := range splitStatements(emailSchema + newsletterSchema) {
+	for _, stmt := range splitStatements(emailSchema + newsletter.Schema) {
 		if _, err := db.Exec(stmt); err != nil {
 			log.Fatalf("❌ Erro ao criar tabelas de e-mail: %v", err)
 		}
@@ -236,33 +236,8 @@ func movedToWon(stage string, wonAt any) bool {
 
 // ---- modelo → e-mail ----
 
-// renderTemplate troca {{chave}} pelos valores. No HTML o valor é escapado; no assunto vai como texto (sem quebra
-// de linha). Chave desconhecida vira vazio, para nunca mandar "{{nome}}" para o lead.
-func renderTemplate(text string, vars map[string]string, escape bool) string {
-	var b strings.Builder
-	for {
-		i := strings.Index(text, "{{")
-		if i < 0 {
-			b.WriteString(text)
-			break
-		}
-		j := strings.Index(text[i:], "}}")
-		if j < 0 {
-			b.WriteString(text)
-			break
-		}
-		b.WriteString(text[:i])
-		key := strings.ToLower(strings.TrimSpace(text[i+2 : i+j]))
-		val := vars[key]
-		if escape {
-			val = html.EscapeString(val)
-		} else {
-			val = strings.NewReplacer("\r", " ", "\n", " ").Replace(val)
-		}
-		b.WriteString(val)
-		text = text[i+j+2:]
-	}
-	return b.String()
+func renderTemplate(tpl string, vars map[string]string, escape bool) string {
+	return text.Render(tpl, vars, escape)
 }
 
 func truncRunes(s string, max int) string { return text.Trunc(s, max) }
@@ -444,7 +419,7 @@ func registerEmailRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/email/automations/{id}", enableCORS(handleEmailAutomationByID))
 	mux.HandleFunc("/api/email/jobs", enableCORS(handleEmailJobs))
 	mux.HandleFunc("/api/email/jobs/{id}/retry", enableCORS(handleEmailJobRetry))
-	registerNewsletterRoutes(mux)
+	newsletterModule().Register(mux) // internal/newsletter
 }
 
 type EmailTemplateDTO struct {

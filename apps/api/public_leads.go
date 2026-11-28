@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"kalidash-logs/internal/newsletter"
 	"kalidash-logs/internal/platform/httpx"
 	"log"
 	"net/http"
@@ -74,7 +75,7 @@ func digits(s string) string {
 // newsletterSource: inscrição para receber os conteúdos do blog por e-mail (CTA do blog, jornada J3). Pede só
 // nome e e-mail, então o WhatsApp é opcional; entra no CRM como lead, mas não dispara a conversão Lead da mídia
 // paga (Meta e GA4), que fica para quem pede diagnóstico ou contato.
-const newsletterSource = "blog-newsletter"
+const newsletterSource = newsletter.Source
 
 func isNewsletter(source string) bool { return strings.HasPrefix(source, newsletterSource) }
 

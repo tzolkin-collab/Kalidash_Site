@@ -1,4 +1,4 @@
-package main
+package newsletter
 
 import (
 	"context"
@@ -32,7 +32,7 @@ type newsletterContact struct {
 }
 
 // newsletterContactFor monta o contato a partir da inscrição; ok=false quando o Resend não está configurado.
-func newsletterContactFor(in leadInput) (newsletterContact, bool) {
+func newsletterContactFor(in Subscriber) (newsletterContact, bool) {
 	seg := strings.TrimSpace(os.Getenv("RESEND_NEWSLETTER_SEGMENT_ID"))
 	if !resend.FromEnv().Configured() || seg == "" {
 		return newsletterContact{}, false
@@ -41,7 +41,7 @@ func newsletterContactFor(in leadInput) (newsletterContact, bool) {
 	if parts := strings.Fields(in.Name); len(parts) > 0 {
 		c.First, c.Last = parts[0], strings.Join(parts[1:], " ")
 	}
-	if mat := strings.TrimSpace(os.Getenv("RESEND_MATERIAL_SEGMENT_ID")); mat != "" && strings.HasPrefix(in.Source, newsletterSource+"-material") {
+	if mat := strings.TrimSpace(os.Getenv("RESEND_MATERIAL_SEGMENT_ID")); mat != "" && strings.HasPrefix(in.Source, Source+"-material") {
 		c.Segments = append(c.Segments, mat)
 	}
 	return c, true
@@ -90,9 +90,10 @@ func syncNewsletterContact(c newsletterContact) error {
 	}
 }
 
-// dispatchNewsletter roda depois da resposta ao site (trocável nos testes). O log não leva o e-mail.
-var dispatchNewsletter = func(in leadInput) {
-	if hubspotEnabled() { // a newsletter mora no HubSpot: o contato vai pela fila do HubSpot (hubspot.go)
+// Dispatch põe quem se inscreveu no segmento da newsletter no Resend, em segundo plano (roda depois da resposta ao
+// site). O log não leva o e-mail.
+func (mod *Module) Dispatch(in Subscriber) {
+	if mod.deps.HubSpotOn() { // a newsletter mora no HubSpot: o contato vai pela fila do HubSpot (hubspot.go)
 		return
 	}
 	c, ok := newsletterContactFor(in)

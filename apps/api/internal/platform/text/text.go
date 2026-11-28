@@ -5,6 +5,7 @@ package text
 import (
 	"crypto/sha256"
 	"fmt"
+	"html"
 	"net/url"
 	"regexp"
 	"strings"
@@ -60,4 +61,33 @@ func FirstNonEmpty(vals ...string) string {
 func IsHTTPURL(s string) bool {
 	u, err := url.Parse(s)
 	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" && !strings.ContainsAny(s, " \t\r\n\"<>")
+}
+
+// Render troca {{chave}} pelos valores. No HTML o valor é escapado; no assunto vai como texto (sem quebra
+// de linha). Chave desconhecida vira vazio, para nunca mandar "{{nome}}" para o lead.
+func Render(text string, vars map[string]string, escape bool) string {
+	var b strings.Builder
+	for {
+		i := strings.Index(text, "{{")
+		if i < 0 {
+			b.WriteString(text)
+			break
+		}
+		j := strings.Index(text[i:], "}}")
+		if j < 0 {
+			b.WriteString(text)
+			break
+		}
+		b.WriteString(text[:i])
+		key := strings.ToLower(strings.TrimSpace(text[i+2 : i+j]))
+		val := vars[key]
+		if escape {
+			val = html.EscapeString(val)
+		} else {
+			val = strings.NewReplacer("\r", " ", "\n", " ").Replace(val)
+		}
+		b.WriteString(val)
+		text = text[i+j+2:]
+	}
+	return b.String()
 }
