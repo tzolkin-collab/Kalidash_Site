@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"kalidash-logs/internal/platform/httpx"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -138,16 +137,7 @@ func allowRateLimit(ip string, limit int, now time.Time) bool {
 }
 
 // clientIP: atrás do proxy do EasyPanel/Traefik o IP real vem em X-Forwarded-For.
-func clientIP(r *http.Request) string {
-	if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
-		return strings.TrimSpace(strings.Split(xf, ",")[0])
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
+func clientIP(r *http.Request) string { return httpx.ClientIP(r) }
 
 // ---- origem permitida ----
 

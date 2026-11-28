@@ -1,6 +1,7 @@
 package main
 
 import (
+	"kalidash-logs/internal/platform/dbx"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hmac"
@@ -226,24 +227,9 @@ type ContactPoint struct {
 }
 
 // jsonOrNull guarda nil/vazio como NULL e o resto como JSON.
-func jsonOrNull(v any) any {
-	b, err := json.Marshal(v)
-	if err != nil || string(b) == "null" || string(b) == "[]" || string(b) == "{}" {
-		return nil
-	}
-	return b
-}
+func jsonOrNull(v any) any { return dbx.JSONOrNull(v) }
 
-func decodeJSON[T any](raw []byte, def T) T {
-	if len(raw) == 0 {
-		return def
-	}
-	var out T
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return def
-	}
-	return out
-}
+func decodeJSON[T any](raw []byte, def T) T { return dbx.DecodeJSON(raw, def) }
 
 func cleanStrings(in []string, max int) []string {
 	out := []string{}

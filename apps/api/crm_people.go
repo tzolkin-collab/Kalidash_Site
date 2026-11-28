@@ -1,6 +1,7 @@
 package main
 
 import (
+	"kalidash-logs/internal/platform/dbx"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -197,12 +198,7 @@ func savePerson(p *PersonDTO, replace bool) error {
 	return nil
 }
 
-func nullStr(s string) any {
-	if s == "" {
-		return nil
-	}
-	return s
-}
+func nullStr(s string) any { return dbx.NullStr(s) }
 
 func getPerson(id string) (PersonDTO, error) {
 	p, err := scanPerson(db.QueryRow(`SELECT `+personCols+` FROM Contact WHERE id = ?`, id))

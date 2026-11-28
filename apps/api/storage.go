@@ -26,7 +26,7 @@ import (
 const maxUploadBytes = 8 << 20 // 8MB brutos aceitos na entrada (a saída processada fica bem menor)
 const maxImageWidth = 2000     // px — nenhuma imagem de blog precisa ser mais larga que isso
 const maxImagePixels = 40_000_000
-const uploadsPerMinute = 30
+const uploadsPerMinute = storage.UploadsPerMinute
 
 // uploader é nil quando o R2 não está configurado (upload desligado). internal/platform/storage.
 var uploader storage.Uploader

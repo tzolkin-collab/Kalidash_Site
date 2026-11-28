@@ -1,4 +1,4 @@
-package main
+package materials
 
 import (
 	"context"
@@ -7,7 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"kalidash-logs/internal/platform/dbx"
+	"kalidash-logs/internal/platform/httpx"
 	"kalidash-logs/internal/platform/storage"
+	"kalidash-logs/internal/platform/text"
 	"log"
 	"mime"
 	"net/http"
@@ -103,21 +106,21 @@ CREATE TABLE IF NOT EXISTS Material (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 `
 
-func ensureMaterialSchema() {
-	if _, err := db.Exec(materialSchema); err != nil {
+func (mod *Module) ensureMaterialSchema() {
+	if _, err := mod.db.Exec(materialSchema); err != nil {
 		log.Fatal("❌ Erro ao criar tabela Material:", err)
 	}
-	ensureMaterialSettingsSchema()
+	mod.ensureMaterialSettingsSchema()
 }
 
-func registerMaterialRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/materials", enableCORS(handleMaterials))
-	mux.HandleFunc("/api/materials/upload", enableCORS(handleMaterialUpload))
-	mux.HandleFunc("/api/materials/settings", enableCORS(handleMaterialSettings))
-	mux.HandleFunc("/api/materials/{id}", enableCORS(handleMaterialByID))
-	mux.HandleFunc("/api/public/materials/unlock", enableCORS(handleMaterialUnlock))
-	mux.HandleFunc("/api/public/materials/settings", enableCORS(handlePublicMaterialSettings))
-	mux.HandleFunc("/api/public/materials/{slug}", enableCORS(handlePublicMaterial))
+func (mod *Module) registerMaterialRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/materials", mod.deps.Wrap(mod.handleMaterials))
+	mux.HandleFunc("/api/materials/upload", mod.deps.Wrap(mod.handleMaterialUpload))
+	mux.HandleFunc("/api/materials/settings", mod.deps.Wrap(mod.handleMaterialSettings))
+	mux.HandleFunc("/api/materials/{id}", mod.deps.Wrap(mod.handleMaterialByID))
+	mux.HandleFunc("/api/public/materials/unlock", mod.deps.Wrap(mod.handleMaterialUnlock))
+	mux.HandleFunc("/api/public/materials/settings", mod.deps.Wrap(mod.handlePublicMaterialSettings))
+	mux.HandleFunc("/api/public/materials/{slug}", mod.deps.Wrap(mod.handlePublicMaterial))
 }
 
 // ---- códigos ----
@@ -180,14 +183,14 @@ func scanMaterial(sc interface{ Scan(...any) error }) (Material, error) {
 	if pub.Valid {
 		m.PublishedAt = &pub.Time
 	}
-	m.Codes = decodeJSON(codes, []string{})
-	m.Files = decodeJSON(files, []MaterialFile{})
-	m.Links = decodeJSON(links, []MaterialLink{})
+	m.Codes = dbx.DecodeJSON(codes, []string{})
+	m.Files = dbx.DecodeJSON(files, []MaterialFile{})
+	m.Links = dbx.DecodeJSON(links, []MaterialLink{})
 	return m, nil
 }
 
-func getMaterial(cond string, arg any) (Material, error) {
-	return scanMaterial(db.QueryRow(`SELECT `+materialCols+` FROM Material WHERE `+cond, arg))
+func (mod *Module) getMaterial(cond string, arg any) (Material, error) {
+	return scanMaterial(mod.db.QueryRow(`SELECT `+materialCols+` FROM Material WHERE `+cond, arg))
 }
 
 // publicView: o que o site pode ver. Material com código e ainda não liberado perde corpo, arquivos e links. Os
@@ -242,7 +245,7 @@ func validateMaterial(in *materialInput) string {
 	}
 	// O endereço é sempre automático, a partir do título (o que vier do admin é ignorado). handleMaterialSave
 	// garante que ele não repete e que não muda depois de publicado.
-	in.Slug = slugify(in.Title)
+	in.Slug = text.Slugify(in.Title)
 	if in.Slug == "" {
 		in.Slug = "material"
 	}
@@ -279,13 +282,13 @@ func validateMaterial(in *materialInput) string {
 		if f.URL == "" {
 			continue
 		}
-		if !isHTTPURL(f.URL) {
+		if !text.IsHTTPURL(f.URL) {
 			return "endereço de arquivo inválido: " + f.URL
 		}
 		if f.Name == "" {
 			f.Name = filepath.Base(f.URL)
 		}
-		f.Name = truncRunes(f.Name, 160)
+		f.Name = text.Trunc(f.Name, 160)
 		files = append(files, f)
 	}
 	if len(files) > 30 {
@@ -298,10 +301,10 @@ func validateMaterial(in *materialInput) string {
 		if l.URL == "" {
 			continue
 		}
-		if !isHTTPURL(l.URL) {
+		if !text.IsHTTPURL(l.URL) {
 			return "link inválido: " + l.URL
 		}
-		l.Label = truncRunes(firstNonEmpty(l.Label, l.URL), 120)
+		l.Label = text.Trunc(text.FirstNonEmpty(l.Label, l.URL), 120)
 		links = append(links, l)
 	}
 	if len(links) > 20 {
@@ -309,24 +312,24 @@ func validateMaterial(in *materialInput) string {
 	}
 	in.Links = links
 	in.CoverImageURL = strings.TrimSpace(in.CoverImageURL)
-	if in.CoverImageURL != "" && !isHTTPURL(in.CoverImageURL) {
+	if in.CoverImageURL != "" && !text.IsHTTPURL(in.CoverImageURL) {
 		return "endereço da capa inválido"
 	}
-	in.GateTitle = truncRunes(strings.TrimSpace(in.GateTitle), 255)
-	in.GateText = truncRunes(strings.TrimSpace(in.GateText), 600)
-	in.ButtonLabel = truncRunes(strings.TrimSpace(in.ButtonLabel), 80)
-	in.SeoTitle = truncRunes(strings.TrimSpace(in.SeoTitle), 255)
-	in.SeoDescription = truncRunes(strings.TrimSpace(in.SeoDescription), 500)
+	in.GateTitle = text.Trunc(strings.TrimSpace(in.GateTitle), 255)
+	in.GateText = text.Trunc(strings.TrimSpace(in.GateText), 600)
+	in.ButtonLabel = text.Trunc(strings.TrimSpace(in.ButtonLabel), 80)
+	in.SeoTitle = text.Trunc(strings.TrimSpace(in.SeoTitle), 255)
+	in.SeoDescription = text.Trunc(strings.TrimSpace(in.SeoDescription), 500)
 	in.Excerpt = strings.TrimSpace(in.Excerpt)
 	return ""
 }
 
-// codeTaken devolve o título do outro material que já usa um destes códigos ("" = livre).
-func codeTaken(codes []string, exceptID string) (string, string, error) {
+// mod.codeTaken devolve o título do outro material que já usa um destes códigos ("" = livre).
+func (mod *Module) codeTaken(codes []string, exceptID string) (string, string, error) {
 	if len(codes) == 0 {
 		return "", "", nil
 	}
-	rows, err := db.Query(`SELECT id, title, codes FROM Material WHERE id <> ? AND codes IS NOT NULL`, exceptID)
+	rows, err := mod.db.Query(`SELECT id, title, codes FROM Material WHERE id <> ? AND codes IS NOT NULL`, exceptID)
 	if err != nil {
 		return "", "", err
 	}
@@ -341,7 +344,7 @@ func codeTaken(codes []string, exceptID string) (string, string, error) {
 		if err := rows.Scan(&id, &title, &raw); err != nil {
 			return "", "", err
 		}
-		for _, c := range decodeJSON(raw, []string{}) {
+		for _, c := range dbx.DecodeJSON(raw, []string{}) {
 			if want[c] {
 				return title, c, nil
 			}
@@ -350,8 +353,8 @@ func codeTaken(codes []string, exceptID string) (string, string, error) {
 	return "", "", rows.Err()
 }
 
-// uniqueMaterialSlug devolve base, ou base-2, base-3... o primeiro livre (sem contar o próprio material).
-func uniqueMaterialSlug(base, id string) (string, error) {
+// mod.uniqueMaterialSlug devolve base, ou base-2, base-3... o primeiro livre (sem contar o próprio material).
+func (mod *Module) uniqueMaterialSlug(base, id string) (string, error) {
 	for n := 1; n < 1000; n++ {
 		slug := base
 		if n > 1 {
@@ -361,7 +364,7 @@ func uniqueMaterialSlug(base, id string) (string, error) {
 			continue
 		}
 		var other string
-		err := db.QueryRow(`SELECT id FROM Material WHERE slug = ? AND id <> ? LIMIT 1`, slug, id).Scan(&other)
+		err := mod.db.QueryRow(`SELECT id FROM Material WHERE slug = ? AND id <> ? LIMIT 1`, slug, id).Scan(&other)
 		if errors.Is(err, sql.ErrNoRows) {
 			return slug, nil
 		}
@@ -384,12 +387,12 @@ func materialPaths(slugs ...string) []string {
 
 // ---- admin: /api/materials ----
 
-func handleMaterials(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handleMaterials(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		rows, err := db.Query(`SELECT ` + materialCols + ` FROM Material ORDER BY updatedAt DESC`)
+		rows, err := mod.db.Query(`SELECT ` + materialCols + ` FROM Material ORDER BY updatedAt DESC`)
 		if err != nil {
-			writeErr(w, err)
+			httpx.Err(w, err)
 			return
 		}
 		defer rows.Close()
@@ -397,77 +400,77 @@ func handleMaterials(w http.ResponseWriter, r *http.Request) {
 		for rows.Next() {
 			m, err := scanMaterial(rows)
 			if err != nil {
-				writeErr(w, err)
+				httpx.Err(w, err)
 				return
 			}
 			m.Body, m.BodyJSON = "", nil // a lista não precisa do conteúdo
 			out = append(out, m)
 		}
-		writeJSON(w, http.StatusOK, out)
+		httpx.JSON(w, http.StatusOK, out)
 	case http.MethodPost:
-		saveMaterial(w, r, "")
+		mod.saveMaterial(w, r, "")
 	default:
-		methodNotAllowed(w)
+		httpx.MethodNotAllowed(w)
 	}
 }
 
-func handleMaterialByID(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handleMaterialByID(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	switch r.Method {
 	case http.MethodGet:
-		m, err := getMaterial("id = ?", id)
+		m, err := mod.getMaterial("id = ?", id)
 		if errors.Is(err, sql.ErrNoRows) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "material não encontrado"})
+			httpx.JSON(w, http.StatusNotFound, map[string]string{"error": "material não encontrado"})
 			return
 		}
 		if err != nil {
-			writeErr(w, err)
+			httpx.Err(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, m)
+		httpx.JSON(w, http.StatusOK, m)
 	case http.MethodPut:
-		saveMaterial(w, r, id)
+		mod.saveMaterial(w, r, id)
 	case http.MethodDelete:
 		var slug string
-		if err := db.QueryRow(`SELECT slug FROM Material WHERE id = ?`, id).Scan(&slug); errors.Is(err, sql.ErrNoRows) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "material não encontrado"})
+		if err := mod.db.QueryRow(`SELECT slug FROM Material WHERE id = ?`, id).Scan(&slug); errors.Is(err, sql.ErrNoRows) {
+			httpx.JSON(w, http.StatusNotFound, map[string]string{"error": "material não encontrado"})
 			return
 		} else if err != nil {
-			writeErr(w, err)
+			httpx.Err(w, err)
 			return
 		}
-		if _, err := db.Exec(`DELETE FROM Material WHERE id = ?`, id); err != nil {
-			writeErr(w, err)
+		if _, err := mod.db.Exec(`DELETE FROM Material WHERE id = ?`, id); err != nil {
+			httpx.Err(w, err)
 			return
 		}
-		log.Printf("AUTH: %s excluiu o material %s (%s)", actorName(r), slug, id)
-		notifySite(materialPaths(slug))
+		log.Printf("AUTH: %s excluiu o material %s (%s)", mod.deps.Actor(r), slug, id)
+		mod.deps.NotifySite(materialPaths(slug))
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		methodNotAllowed(w)
+		httpx.MethodNotAllowed(w)
 	}
 }
 
-func saveMaterial(w http.ResponseWriter, r *http.Request, id string) {
+func (mod *Module) saveMaterial(w http.ResponseWriter, r *http.Request, id string) {
 	var in materialInput
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "corpo inválido"})
+		httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "corpo inválido"})
 		return
 	}
 	if msg := validateMaterial(&in); msg != "" {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": msg})
+		httpx.JSON(w, http.StatusUnprocessableEntity, map[string]string{"error": msg})
 		return
 	}
 	var prev *Material
 	if id != "" {
-		m, err := getMaterial("id = ?", id)
+		m, err := mod.getMaterial("id = ?", id)
 		if errors.Is(err, sql.ErrNoRows) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "material não encontrado"})
+			httpx.JSON(w, http.StatusNotFound, map[string]string{"error": "material não encontrado"})
 			return
 		}
 		if err != nil {
-			writeErr(w, err)
+			httpx.Err(w, err)
 			return
 		}
 		prev = &m
@@ -475,17 +478,17 @@ func saveMaterial(w http.ResponseWriter, r *http.Request, id string) {
 	// Já publicado uma vez: o endereço fica fixo, para não quebrar link compartilhado (vídeo, post, QR code).
 	if prev != nil && prev.PublishedAt != nil {
 		in.Slug = prev.Slug
-	} else if slug, err := uniqueMaterialSlug(in.Slug, id); err != nil {
-		writeErr(w, err)
+	} else if slug, err := mod.uniqueMaterialSlug(in.Slug, id); err != nil {
+		httpx.Err(w, err)
 		return
 	} else {
 		in.Slug = slug
 	}
-	if title, code, err := codeTaken(in.Codes, id); err != nil {
-		writeErr(w, err)
+	if title, code, err := mod.codeTaken(in.Codes, id); err != nil {
+		httpx.Err(w, err)
 		return
 	} else if title != "" {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("o código %q já é do material %q", code, title)})
+		httpx.JSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("o código %q já é do material %q", code, title)})
 		return
 	}
 	now := time.Now()
@@ -500,78 +503,78 @@ func saveMaterial(w http.ResponseWriter, r *http.Request, id string) {
 			publishedAt = *prev.PublishedAt
 		}
 	}
-	actor := actorName(r)
-	args := []any{in.Title, in.Slug, in.Excerpt, in.Body, in.BodyJSON, nullStr(in.CoverImageURL), pos, in.Published, in.Access,
-		jsonOrNull(in.Codes), jsonOrNull(in.Files), jsonOrNull(in.Links), in.GateTitle, in.GateText, in.ButtonLabel,
-		nullStr(in.SeoTitle), nullStr(in.SeoDescription), in.Noindex, now, publishedAt, actor}
+	actor := mod.deps.Actor(r)
+	args := []any{in.Title, in.Slug, in.Excerpt, in.Body, in.BodyJSON, dbx.NullStr(in.CoverImageURL), pos, in.Published, in.Access,
+		dbx.JSONOrNull(in.Codes), dbx.JSONOrNull(in.Files), dbx.JSONOrNull(in.Links), in.GateTitle, in.GateText, in.ButtonLabel,
+		dbx.NullStr(in.SeoTitle), dbx.NullStr(in.SeoDescription), in.Noindex, now, publishedAt, actor}
 	var err error
 	if id == "" {
-		id = wfID("mat")
-		_, err = db.Exec(`INSERT INTO Material (title, slug, excerpt, body, bodyJson, coverImageUrl, coverImagePos, published, access, codes, files, links,
+		id = dbx.NewID("mat")
+		_, err = mod.db.Exec(`INSERT INTO Material (title, slug, excerpt, body, bodyJson, coverImageUrl, coverImagePos, published, access, codes, files, links,
 			gateTitle, gateText, buttonLabel, seoTitle, seoDescription, noindex, updatedAt, publishedAt, updatedBy, id, createdAt)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, append(args, id, now)...)
 	} else {
-		_, err = db.Exec(`UPDATE Material SET title = ?, slug = ?, excerpt = ?, body = ?, bodyJson = ?, coverImageUrl = ?, coverImagePos = ?, published = ?,
+		_, err = mod.db.Exec(`UPDATE Material SET title = ?, slug = ?, excerpt = ?, body = ?, bodyJson = ?, coverImageUrl = ?, coverImagePos = ?, published = ?,
 			access = ?, codes = ?, files = ?, links = ?, gateTitle = ?, gateText = ?, buttonLabel = ?, seoTitle = ?, seoDescription = ?, noindex = ?,
 			updatedAt = ?, publishedAt = ?, updatedBy = ? WHERE id = ?`, append(args, id)...)
 	}
-	if isDuplicateKey(err) {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("já existe um material no endereço /materiais/%s", in.Slug)})
+	if httpx.IsDuplicateKey(err) {
+		httpx.JSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("já existe um material no endereço /materiais/%s", in.Slug)})
 		return
 	}
 	if err != nil {
-		writeErr(w, err)
+		httpx.Err(w, err)
 		return
 	}
-	m, err := getMaterial("id = ?", id)
+	m, err := mod.getMaterial("id = ?", id)
 	if err != nil {
-		writeErr(w, err)
+		httpx.Err(w, err)
 		return
 	}
 	slugs := []string{m.Slug}
 	if prev != nil && prev.Slug != m.Slug {
 		slugs = append(slugs, prev.Slug)
 	}
-	notifySite(materialPaths(slugs...))
+	mod.deps.NotifySite(materialPaths(slugs...))
 	status := http.StatusOK
 	if prev == nil {
 		status = http.StatusCreated
 	}
-	writeJSON(w, status, m)
+	httpx.JSON(w, status, m)
 }
 
 // ---- público ----
 
-func handlePublicMaterial(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handlePublicMaterial(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		methodNotAllowed(w)
+		httpx.MethodNotAllowed(w)
 		return
 	}
-	m, err := getMaterial("slug = ? AND published = 1", r.PathValue("slug"))
+	m, err := mod.getMaterial("slug = ? AND published = 1", r.PathValue("slug"))
 	if errors.Is(err, sql.ErrNoRows) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "material não encontrado"})
+		httpx.JSON(w, http.StatusNotFound, map[string]string{"error": "material não encontrado"})
 		return
 	}
 	if err != nil {
-		writeErr(w, err)
+		httpx.Err(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, publicView(m, false))
+	httpx.JSON(w, http.StatusOK, publicView(m, false))
 }
 
 // unlocksPerMinute limita tentativas de código por IP (evita adivinhar código na força bruta).
 const unlocksPerMinute = 20
 
-// handleMaterialUnlock confere o código. Com slug, o código precisa ser daquele material; sem slug (a tela geral
+// mod.handleMaterialUnlock confere o código. Com slug, o código precisa ser daquele material; sem slug (a tela geral
 // /materiais), o código leva ao material dono dele. Devolve o material inteiro.
-func handleMaterialUnlock(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handleMaterialUnlock(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		methodNotAllowed(w)
+		httpx.MethodNotAllowed(w)
 		return
 	}
-	if !allowRateLimit("material-unlock:"+clientIP(r), unlocksPerMinute, time.Now()) {
+	if !mod.deps.Allow("material-unlock:"+httpx.ClientIP(r), unlocksPerMinute) {
 		w.Header().Set("Retry-After", "60")
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "Muitas tentativas. Espere um minuto e tente de novo."})
+		httpx.JSON(w, http.StatusTooManyRequests, map[string]string{"error": "Muitas tentativas. Espere um minuto e tente de novo."})
 		return
 	}
 	var in struct {
@@ -580,34 +583,34 @@ func handleMaterialUnlock(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "corpo inválido"})
+		httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "corpo inválido"})
 		return
 	}
 	code := normalizeCode(in.Code)
 	wrong := func() {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Código não encontrado. Confira e tente de novo."})
+		httpx.JSON(w, http.StatusNotFound, map[string]string{"error": "Código não encontrado. Confira e tente de novo."})
 	}
 	if code == "" {
 		wrong()
 		return
 	}
 	cond, arg := "published = 1 AND JSON_CONTAINS(codes, ?)", any(string(must(json.Marshal(code))))
-	rows, err := db.Query(`SELECT `+materialCols+` FROM Material WHERE `+cond, arg)
+	rows, err := mod.db.Query(`SELECT `+materialCols+` FROM Material WHERE `+cond, arg)
 	if err != nil {
-		writeErr(w, err)
+		httpx.Err(w, err)
 		return
 	}
 	defer rows.Close()
 	for rows.Next() {
 		m, err := scanMaterial(rows)
 		if err != nil {
-			writeErr(w, err)
+			httpx.Err(w, err)
 			return
 		}
 		if in.Slug != "" && m.Slug != in.Slug {
 			continue
 		}
-		writeJSON(w, http.StatusOK, publicView(m, true))
+		httpx.JSON(w, http.StatusOK, publicView(m, true))
 		return
 	}
 	wrong()
@@ -651,67 +654,67 @@ func fileNameSafe(name string) string {
 	if out == "" {
 		out = "arquivo"
 	}
-	return truncRunes(out, 80)
+	return text.Trunc(out, 80)
 }
 
-func handleMaterialUpload(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handleMaterialUpload(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		methodNotAllowed(w)
+		httpx.MethodNotAllowed(w)
 		return
 	}
-	if uploader == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Upload não configurado no servidor (faltam as variáveis do R2)."})
+	if mod.deps.Uploader() == nil {
+		httpx.JSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Upload não configurado no servidor (faltam as variáveis do R2)."})
 		return
 	}
-	if !allowRateLimit("upload:"+clientIP(r), uploadsPerMinute, time.Now()) {
+	if !mod.deps.Allow("upload:"+httpx.ClientIP(r), storage.UploadsPerMinute) {
 		w.Header().Set("Retry-After", "60")
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "Muitos envios em pouco tempo. Tente de novo em instantes."})
+		httpx.JSON(w, http.StatusTooManyRequests, map[string]string{"error": "Muitos envios em pouco tempo. Tente de novo em instantes."})
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxMaterialFileBytes+(1<<20))
 	if err := r.ParseMultipartForm(8 << 20); err != nil {
-		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "Arquivo maior que 50 MB ou formulário inválido."})
+		httpx.JSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "Arquivo maior que 50 MB ou formulário inválido."})
 		return
 	}
 	file, hdr, err := r.FormFile("file")
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Envie o arquivo no campo 'file'."})
+		httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "Envie o arquivo no campo 'file'."})
 		return
 	}
 	defer file.Close()
 	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(hdr.Filename)), ".")
 	ctype, ok := materialFileTypes[ext]
 	if !ok {
-		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "Formato não aceito. Envie PDF, planilha, documento, apresentação, ZIP, imagem, áudio ou vídeo."})
+		httpx.JSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "Formato não aceito. Envie PDF, planilha, documento, apresentação, ZIP, imagem, áudio ou vídeo."})
 		return
 	}
 	data, err := io.ReadAll(io.LimitReader(file, maxMaterialFileBytes+1))
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Não foi possível ler o arquivo."})
+		httpx.JSON(w, http.StatusInternalServerError, map[string]string{"error": "Não foi possível ler o arquivo."})
 		return
 	}
 	if len(data) > maxMaterialFileBytes {
-		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "Arquivo maior que 50 MB."})
+		httpx.JSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "Arquivo maior que 50 MB."})
 		return
 	}
 	// Conteúdo que o navegador executaria (HTML disfarçado de .txt, por exemplo) não entra.
 	if sniff := http.DetectContentType(data); strings.HasPrefix(sniff, "text/html") || strings.HasPrefix(sniff, "text/xml") {
-		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "O conteúdo do arquivo parece uma página HTML. Envie o arquivo original."})
+		httpx.JSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "O conteúdo do arquivo parece uma página HTML. Envie o arquivo original."})
 		return
 	}
 	name := fileNameSafe(hdr.Filename) + "." + ext
 	key := fmt.Sprintf("materiais/%d-%s/%s", time.Now().Unix(), storage.RandomToken(8), name)
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	url, err := uploader.Put(ctx, storage.Object{
+	url, err := mod.deps.Uploader().Put(ctx, storage.Object{
 		Key: key, Body: data, ContentType: ctype,
 		ContentDisposition: mime.FormatMediaType("attachment", map[string]string{"filename": name}),
 	})
 	if err != nil {
 		log.Println("Erro ao subir arquivo de material pro R2:", err)
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Não foi possível subir o arquivo pro storage."})
+		httpx.JSON(w, http.StatusBadGateway, map[string]string{"error": "Não foi possível subir o arquivo pro storage."})
 		return
 	}
 	display := strings.TrimSuffix(filepath.Base(hdr.Filename), filepath.Ext(hdr.Filename))
-	writeJSON(w, http.StatusOK, MaterialFile{Name: truncRunes(display, 160), URL: url, Size: int64(len(data)), Type: ext})
+	httpx.JSON(w, http.StatusOK, MaterialFile{Name: text.Trunc(display, 160), URL: url, Size: int64(len(data)), Type: ext})
 }

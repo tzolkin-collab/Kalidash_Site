@@ -1,7 +1,7 @@
 package main
 
 import (
-	"crypto/sha256"
+	"kalidash-logs/internal/platform/text"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -11,9 +11,7 @@ import (
 	"kalidash-logs/internal/platform/settings"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -174,8 +172,6 @@ func ensureBlogSchema() {
 	seedDefaultBlogCategories()
 }
 
-var slugInvalidChars = regexp.MustCompile(`[^a-z0-9]+`)
-var slugTrim = regexp.MustCompile(`^-+|-+$`)
 
 // defaultReservedSlugs: slugs protegidos que não podem ser usados por artigos normais
 var defaultReservedSlugs = map[string]bool{
@@ -209,27 +205,7 @@ func isReservedSlug(slug string) bool {
 // (ex.: "Éxito na Operação" -> "exito-na-operacao", "Öffnung" -> "offnung"), troca vogais e consoantes
 // acentuadas e substitui caracteres não-alfanuméricos por hífen. Se o título contiver apenas símbolos
 // ou alfabetos sem mapeamento direto, gera deterministricamente "artigo-<hash-curto>".
-func slugify(s string) string {
-	lower := strings.ToLower(s)
-	replacer := strings.NewReplacer(
-		"á", "a", "à", "a", "ã", "a", "â", "a", "ä", "a", "å", "a", "ā", "a", "ă", "a", "ą", "a",
-		"é", "e", "è", "e", "ê", "e", "ë", "e", "ē", "e", "ĕ", "e", "ė", "e", "ę", "e", "ě", "e",
-		"í", "i", "ì", "i", "î", "i", "ï", "i", "ĩ", "i", "ī", "i", "ĭ", "i", "į", "i",
-		"ó", "o", "ò", "o", "õ", "o", "ô", "o", "ö", "o", "ø", "o", "ō", "o", "ŏ", "o", "ő", "o",
-		"ú", "u", "ù", "u", "û", "u", "ü", "u", "ũ", "u", "ū", "u", "ŭ", "u", "ů", "u", "ű", "u", "ų", "u",
-		"ç", "c", "ć", "c", "č", "c",
-		"ñ", "n", "ń", "n", "ň", "n",
-		"ß", "ss", "æ", "ae", "œ", "oe", "ł", "l", "đ", "d", "ð", "d", "þ", "th", "ı", "i",
-	)
-	normalized := replacer.Replace(lower)
-	dashed := slugInvalidChars.ReplaceAllString(normalized, "-")
-	res := slugTrim.ReplaceAllString(dashed, "")
-	if res == "" {
-		h := sha256.Sum256([]byte(s))
-		return fmt.Sprintf("artigo-%x", h[:4])
-	}
-	return res
-}
+func slugify(s string) string { return text.Slugify(s) }
 
 // isDuplicateKey: erro 1062 do MySQL/MariaDB (o texto varia: "Duplicate entry" no real,
 // "duplicate unique key given" no go-mysql-server dos testes).
@@ -1099,7 +1075,4 @@ func normalizeArticleSEO(a *Article) error {
 	return nil
 }
 
-func isHTTPURL(s string) bool {
-	u, err := url.Parse(s)
-	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" && !strings.ContainsAny(s, " \t\r\n\"<>")
-}
+func isHTTPURL(s string) bool { return text.IsHTTPURL(s) }

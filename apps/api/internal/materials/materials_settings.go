@@ -1,8 +1,10 @@
-package main
+package materials
 
 import (
 	"encoding/json"
+	"kalidash-logs/internal/platform/httpx"
 	"kalidash-logs/internal/platform/settings"
+	"kalidash-logs/internal/platform/text"
 	"log"
 	"net/http"
 	"strings"
@@ -23,8 +25,8 @@ var defaultMaterialSettings = MaterialSettings{
 	ButtonLabel: "Acessar material",
 }
 
-func ensureMaterialSettingsSchema() {
-	if _, err := db.Exec(`
+func (mod *Module) ensureMaterialSettingsSchema() {
+	if _, err := mod.db.Exec(`
 		CREATE TABLE IF NOT EXISTS MaterialSettings (
 			id VARCHAR(10) PRIMARY KEY,
 			gateTitle VARCHAR(255) NOT NULL DEFAULT '',
@@ -36,23 +38,23 @@ func ensureMaterialSettingsSchema() {
 	}
 }
 
-// loadMaterialSettings devolve os textos salvos, com o padrão no lugar do que estiver em branco.
-func materialSettingsStore() settings.Singleton {
-	return settings.Singleton{DB: db, Table: "MaterialSettings", Columns: []string{"gateTitle", "gateText", "buttonLabel"}}
+// mod.loadMaterialSettings devolve os textos salvos, com o padrão no lugar do que estiver em branco.
+func (mod *Module) materialSettingsStore() settings.Singleton {
+	return settings.Singleton{DB: mod.db, Table: "MaterialSettings", Columns: []string{"gateTitle", "gateText", "buttonLabel"}}
 }
 
-func loadMaterialSettings() (MaterialSettings, error) {
+func (mod *Module) loadMaterialSettings() (MaterialSettings, error) {
 	var s MaterialSettings
-	if _, err := materialSettingsStore().Load(&s.GateTitle, &s.GateText, &s.ButtonLabel); err != nil {
+	if _, err := mod.materialSettingsStore().Load(&s.GateTitle, &s.GateText, &s.ButtonLabel); err != nil {
 		return s, err
 	}
 	return withMaterialDefaults(s), nil
 }
 
 func withMaterialDefaults(s MaterialSettings) MaterialSettings {
-	s.GateTitle = firstNonEmpty(strings.TrimSpace(s.GateTitle), defaultMaterialSettings.GateTitle)
-	s.GateText = firstNonEmpty(strings.TrimSpace(s.GateText), defaultMaterialSettings.GateText)
-	s.ButtonLabel = firstNonEmpty(strings.TrimSpace(s.ButtonLabel), defaultMaterialSettings.ButtonLabel)
+	s.GateTitle = text.FirstNonEmpty(strings.TrimSpace(s.GateTitle), defaultMaterialSettings.GateTitle)
+	s.GateText = text.FirstNonEmpty(strings.TrimSpace(s.GateText), defaultMaterialSettings.GateText)
+	s.ButtonLabel = text.FirstNonEmpty(strings.TrimSpace(s.ButtonLabel), defaultMaterialSettings.ButtonLabel)
 	return s
 }
 
@@ -70,47 +72,47 @@ func validateMaterialSettings(s *MaterialSettings) string {
 }
 
 // GET/PUT /api/materials/settings (admin). Campo em branco volta ao texto padrão.
-func handleMaterialSettings(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handleMaterialSettings(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		s, err := loadMaterialSettings()
+		s, err := mod.loadMaterialSettings()
 		if err != nil {
-			writeErr(w, err)
+			httpx.Err(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"settings": s, "defaults": defaultMaterialSettings})
+		httpx.JSON(w, http.StatusOK, map[string]any{"settings": s, "defaults": defaultMaterialSettings})
 	case http.MethodPut:
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 		var s MaterialSettings
 		if err := json.NewDecoder(r.Body).Decode(&s); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "corpo inválido"})
+			httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "corpo inválido"})
 			return
 		}
 		if msg := validateMaterialSettings(&s); msg != "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": msg})
+			httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": msg})
 			return
 		}
-		if err := materialSettingsStore().Save(s.GateTitle, s.GateText, s.ButtonLabel); err != nil {
-			writeErr(w, err)
+		if err := mod.materialSettingsStore().Save(s.GateTitle, s.GateText, s.ButtonLabel); err != nil {
+			httpx.Err(w, err)
 			return
 		}
-		notifySite([]string{"/materiais"})
-		writeJSON(w, http.StatusOK, map[string]any{"settings": withMaterialDefaults(s), "defaults": defaultMaterialSettings})
+		mod.deps.NotifySite([]string{"/materiais"})
+		httpx.JSON(w, http.StatusOK, map[string]any{"settings": withMaterialDefaults(s), "defaults": defaultMaterialSettings})
 	default:
-		methodNotAllowed(w)
+		httpx.MethodNotAllowed(w)
 	}
 }
 
 // GET /api/public/materials/settings (o site, sem login): os textos da tela de código.
-func handlePublicMaterialSettings(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handlePublicMaterialSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		methodNotAllowed(w)
+		httpx.MethodNotAllowed(w)
 		return
 	}
-	s, err := loadMaterialSettings()
+	s, err := mod.loadMaterialSettings()
 	if err != nil {
-		writeErr(w, err)
+		httpx.Err(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, s)
+	httpx.JSON(w, http.StatusOK, s)
 }

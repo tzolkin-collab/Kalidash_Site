@@ -108,3 +108,6 @@ func firstNonEmpty(a, b string) string {
 	}
 	return b
 }
+
+// UploadsPerMinute: limite de uploads por IP (blog e Materiais dividem a mesma cota).
+const UploadsPerMinute = 30

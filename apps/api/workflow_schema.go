@@ -1,13 +1,12 @@
 package main
 
 import (
+	"kalidash-logs/internal/platform/dbx"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"strings"
-	"sync/atomic"
-	"time"
 )
 
 // Funis, etapas, requisitos de etapa e tarefas (docs/plano-schema.md §2 e §6, recorte do que o
@@ -169,12 +168,7 @@ func splitStatements(sqlText string) []string {
 	return out
 }
 
-var idCounter atomic.Uint64
-
-// wfID gera ids únicos mesmo em laços rápidos (nanossegundo + contador).
-func wfID(prefix string) string {
-	return fmt.Sprintf("%s-%d%d", prefix, time.Now().UnixNano(), idCounter.Add(1)%1000)
-}
+func wfID(prefix string) string { return dbx.NewID(prefix) }
 
 // registerWorkflowRoutes só é chamada com WORKFLOW_API=1.
 func registerWorkflowRoutes(mux *http.ServeMux) {

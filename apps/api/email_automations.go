@@ -1,6 +1,7 @@
 package main
 
 import (
+	"kalidash-logs/internal/platform/text"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -266,13 +267,7 @@ func renderTemplate(text string, vars map[string]string, escape bool) string {
 	return b.String()
 }
 
-func truncRunes(s string, max int) string {
-	r := []rune(s)
-	if len(r) <= max {
-		return s
-	}
-	return string(r[:max])
-}
+func truncRunes(s string, max int) string { return text.Trunc(s, max) }
 
 // ---- worker ----
 

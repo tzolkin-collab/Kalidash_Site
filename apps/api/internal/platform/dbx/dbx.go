@@ -1,0 +1,45 @@
+// Package dbx tem as ajudas de banco usadas por vários módulos: ids, colunas JSON e texto que vira NULL.
+package dbx
+
+import (
+	"encoding/json"
+	"fmt"
+	"sync/atomic"
+	"time"
+)
+
+var idCounter atomic.Uint64
+
+// NewID gera ids únicos mesmo em laços rápidos (nanossegundo + contador): "<prefixo>-<número>".
+func NewID(prefix string) string {
+	return fmt.Sprintf("%s-%d%d", prefix, time.Now().UnixNano(), idCounter.Add(1)%1000)
+}
+
+// JSONOrNull guarda nil/vazio como NULL e o resto como JSON.
+func JSONOrNull(v any) any {
+	b, err := json.Marshal(v)
+	if err != nil || string(b) == "null" || string(b) == "[]" || string(b) == "{}" {
+		return nil
+	}
+	return b
+}
+
+// DecodeJSON lê uma coluna JSON; vazia ou inválida devolve def.
+func DecodeJSON[T any](raw []byte, def T) T {
+	if len(raw) == 0 {
+		return def
+	}
+	var out T
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return def
+	}
+	return out
+}
+
+// NullStr guarda texto vazio como NULL.
+func NullStr(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}

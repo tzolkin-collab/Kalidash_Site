@@ -31,7 +31,7 @@ var apiTables = []string{
 	"EmailTemplate", "EmailAutomation", "EmailJob", "NewsletterEdition", // email_automations.go, newsletter_editions.go
 	"McpOAuthClient", "McpOAuthCode", "McpOAuthGrant", // mcp_oauth.go
 	"HubspotJob", // hubspot.go
-	"Material", "MaterialSettings", // materials.go, materials_settings.go
+	"Material", "MaterialSettings", // internal/materials
 }
 
 var collationName = regexp.MustCompile(`^[a-z0-9_]+$`)

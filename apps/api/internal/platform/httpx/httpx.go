@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"strings"
 
@@ -62,4 +63,16 @@ func Err(w http.ResponseWriter, err error) {
 		log.Println("❌ api:", err)
 		Error(w, http.StatusInternalServerError, "erro interno")
 	}
+}
+
+// ClientIP: atrás do proxy (EasyPanel/Traefik) o IP real vem em X-Forwarded-For.
+func ClientIP(r *http.Request) string {
+	if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
+		return strings.TrimSpace(strings.Split(xf, ",")[0])
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }

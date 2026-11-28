@@ -102,9 +102,9 @@ func initDB() {
 		ensureConnectSchema()
 	}
 	ensureBlogSchema()
-	ensureMaterialSchema() // Materiais (materials.go)
-	ensureTrackingSchema() // tabela nova TrackingEvent (idempotência da captura de lead); não altera nada existente
-	alignCollations()      // tabelas da API na mesma collation das do Prisma (collation.go)
+	materialsModule().EnsureSchema() // Materiais (internal/materials)
+	ensureTrackingSchema()           // tabela nova TrackingEvent (idempotência da captura de lead); não altera nada existente
+	alignCollations()                // tabelas da API na mesma collation das do Prisma (collation.go)
 	initStorage()
 }
 
@@ -425,7 +425,7 @@ func main() {
 	mux.HandleFunc("/api/blog/upload", enableCORS(handleBlogUpload))
 	mux.HandleFunc("/api/blog/settings", enableCORS(handleBlogSettings))
 	mux.HandleFunc("/api/blog/categories", enableCORS(handleBlogCategories))
-	registerMaterialRoutes(mux)                                        // Materiais: páginas de entrega no site (materials.go)
+	materialsModule().Register(mux)                                    // Materiais: páginas de entrega no site (internal/materials)
 	mux.HandleFunc("/api/public/leads", handlePublicLead)              // pública: CORS e limites próprios (public_leads.go)
 	mux.HandleFunc("/api/site-metrics", enableCORS(handleSiteMetrics)) // relatórios do GA4 na Dashboard (site_metrics.go)
 
