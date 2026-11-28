@@ -1,61 +1,65 @@
 /* Materiais Kalidash (/materiais e /materiais/[slug]). Usa as variáveis de .page do article.module.css. */
 
-.crumbs { margin-bottom: 18px; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; }
-.crumbs a { color: var(--gold-light, #c4a673); text-decoration: none; }
-.crumbs a:hover { text-decoration: underline; }
+.crumbs { margin: 0 0 18px; color: var(--gold-light, #c4a673); font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; }
 
-.entry { padding-top: clamp(32px, 4vw, 56px); }
+.loading { padding: clamp(64px, 10vw, 120px) 0; text-align: center; font-size: 16px; color: var(--text-muted); }
 
-/* Tela de código */
-.gate {
-  max-width: 640px;
-  margin: clamp(32px, 4vw, 56px) 0;
-  padding: clamp(24px, 3vw, 36px) 0;
-  border-top: 2px solid var(--gold, #a88a58);
-  border-bottom: 1px solid var(--rule, #dcdcdc);
+/* Tela de código (/materiais): página própria, escura, com o formulário no centro. */
+.codePage { min-height: 100vh; background: var(--imperial, #28183b); }
+.codeScreen {
+  min-height: calc(100vh - 80px);
+  display: grid;
+  place-items: center;
+  padding: clamp(32px, 6vw, 80px) 24px clamp(48px, 8vw, 96px);
+  background: var(--imperial, #28183b);
 }
-.entry .gate { margin-top: 0; }
-.gateTitle {
-  margin: 0 0 10px;
+.codeCard { width: 100%; max-width: 520px; display: grid; gap: 0; color: #f8f9fa; text-align: center; }
+.codeEyebrow { margin: 0 0 16px; font-size: 12px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold-light, #c4a673); }
+.codeTitle {
+  margin: 0 0 14px;
   font-family: var(--font-title);
   font-weight: 400;
-  font-size: clamp(24px, 2.4vw, 32px);
-  line-height: 1.15;
-  color: var(--ink);
+  font-size: clamp(32px, 4.4vw, 48px);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  color: #f8f9fa;
+  text-wrap: balance;
 }
-.gateText { margin: 0 0 22px; font-size: 17px; line-height: 1.6; color: var(--text-secondary); max-width: 52ch; }
-.gateRow { display: flex; gap: 12px; flex-wrap: wrap; }
-.gateInput {
-  flex: 1 1 240px;
-  min-height: 52px;
-  padding: 0 16px;
+.codeText { margin: 0 auto 32px; max-width: 42ch; font-size: 17px; line-height: 1.6; color: rgba(248, 249, 250, 0.74); text-wrap: pretty; }
+.codeInput {
+  width: 100%;
+  min-height: 56px;
+  padding: 0 18px;
   font: inherit;
-  font-size: 18px;
-  color: var(--ink);
-  background: #fff;
-  border: 1px solid var(--rule, #dcdcdc);
-  border-bottom: 2px solid var(--gold, #a88a58);
-  border-radius: 4px;
+  font-size: 20px;
+  letter-spacing: 0.06em;
+  text-align: center;
+  color: #f8f9fa;
+  background: rgba(248, 249, 250, 0.06);
+  border: 1px solid rgba(196, 166, 115, 0.45);
+  border-radius: 6px;
+  transition: border-color 160ms ease, background-color 160ms ease;
 }
-.gateInput:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.gateInput[aria-invalid="true"] { border-bottom-color: var(--brand-text, #a4533c); }
-.gateButton {
-  min-height: 52px;
-  padding: 0 24px;
+.codeInput::placeholder { color: rgba(248, 249, 250, 0.4); letter-spacing: 0; }
+.codeInput:focus-visible { outline: none; border-color: var(--gold-light, #c4a673); background: rgba(248, 249, 250, 0.1); box-shadow: 0 0 0 3px rgba(196, 166, 115, 0.25); }
+.codeInput[aria-invalid="true"] { border-color: #e8a58f; }
+.codeButton {
+  margin-top: 12px;
+  min-height: 56px;
   font: inherit;
   font-size: 16px;
   font-weight: 600;
   color: #fff;
-  background: var(--imperial, #28183b);
+  background: var(--gold, #a88a58);
   border: 0;
-  border-radius: 4px;
+  border-radius: 6px;
   cursor: pointer;
   transition: background-color 160ms ease, transform 120ms ease;
 }
-.gateButton:hover:not(:disabled) { background: var(--gold, #a88a58); }
-.gateButton:active:not(:disabled) { transform: scale(0.98); }
-.gateButton:disabled { opacity: 0.55; cursor: default; }
-.gateError { margin: 12px 0 0; font-size: 15px; color: var(--brand-text, #a4533c); }
+.codeButton:hover:not(:disabled) { background: #8a6f45; }
+.codeButton:active:not(:disabled) { transform: scale(0.98); }
+.codeButton:disabled { opacity: 0.5; cursor: default; }
+.codeError { margin: 14px 0 0; font-size: 15px; color: #f2b8a6; }
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Arquivos e links */
@@ -90,6 +94,5 @@
 
 /* Mesmo recuo do título e do texto do artigo no desktop (article.module.css, min-width 1024px). */
 @media (min-width: 1024px) {
-  .crumbs, .entry, .downloads, .gate { margin-left: min(16.66%, 213px); }
-  .entry .gate { margin-left: 0; }
+  .crumbs, .downloads { margin-left: min(16.66%, 213px); }
 }

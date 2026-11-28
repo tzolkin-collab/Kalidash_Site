@@ -5,7 +5,7 @@ import HomeHeader from "../../home/HomeHeader";
 import SiteFooter from "../../home/SiteFooter";
 import { fraunces } from "../../solucoes/kit-font";
 import { MaterialContent, MaterialHead } from "../MaterialView";
-import { MaterialGate } from "../MaterialGate";
+import { LockedMaterial } from "../MaterialGate";
 import { fetchPublicMaterial } from "@/lib/materials";
 import { sanitizeArticleHtml } from "@/lib/sanitizeHtml";
 import { SITE_URL } from "@/lib/siteUrl";
@@ -25,7 +25,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     title: /kalidash/i.test(title) ? { absolute: title } : title,
     description,
     alternates: { canonical: url },
-    // Material por código não entra na busca: a página só mostra a tela de código.
+    // Material por código não entra na busca: sem o código, a página leva para a tela de código.
     robots: m.noindex || m.access === "CODE" ? { index: false, follow: false } : undefined,
     openGraph: {
       title, description, url, siteName: "Kalidash", locale: "pt_BR", type: "article",
@@ -34,6 +34,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
+// Página do material: só o material. Por código, ela confere o código salvo no navegador e, sem ele, leva para a
+// tela de código (/materiais), que é outra página.
 export default async function MaterialPage({ params }: PageProps) {
   const { slug } = await params;
   const material = await fetchPublicMaterial(slug);
@@ -44,11 +46,13 @@ export default async function MaterialPage({ params }: PageProps) {
       <HomeHeader />
       <main className={articleStyles.mainContainer}>
         <article className={articleStyles.articleContent}>
-          <MaterialHead material={material} />
           {material.access === "CODE" ? (
-            <MaterialGate material={material} />
+            <LockedMaterial slug={material.slug} />
           ) : (
-            <MaterialContent material={material} html={sanitizeArticleHtml(material.body ?? "")} />
+            <>
+              <MaterialHead material={material} />
+              <MaterialContent material={material} html={sanitizeArticleHtml(material.body ?? "")} />
+            </>
           )}
         </article>
       </main>

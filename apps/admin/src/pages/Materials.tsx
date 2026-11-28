@@ -9,8 +9,8 @@ import '@blocknote/core/fonts/inter.css';
 import { ArrowDown, ArrowLeft, ArrowUp, Columns, Divide, ExternalLink, FileText, ImagePlus, KeyRound, Layout, Link2, Plus, Trash2, Unlock, Upload, X } from 'lucide-react';
 import { blogSchema, SPLIT_MEDIA_TYPE, TWO_COLUMNS_TYPE } from './articleCardBlock';
 import { uploadImage, uploadImageNotifying } from '../lib/blog';
-import { deleteMaterial, emptyMaterial, fileSize, getMaterial, listMaterials, MATERIAL_FILE_ACCEPT, normalizeCode, saveMaterial, uploadMaterialFile } from '../lib/materials';
-import type { Material, MaterialAccess, MaterialFile, MaterialLink } from '../lib/materials';
+import { deleteMaterial, emptyMaterial, fileSize, generateCode, getMaterial, getMaterialSettings, listMaterials, MATERIAL_FILE_ACCEPT, normalizeCode, saveMaterial, saveMaterialSettings, uploadMaterialFile } from '../lib/materials';
+import type { Material, MaterialAccess, MaterialFile, MaterialLink, MaterialSettings } from '../lib/materials';
 import { formatDate } from '../lib/format';
 import { SITE_URL } from '../lib/site';
 import { useShell } from '../lib/shell';
@@ -37,6 +37,7 @@ function MaterialList() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [removing, setRemoving] = useState<Material | null>(null);
+  const [gateOpen, setGateOpen] = useState(false);
 
   const load = () => {
     setError(null);
@@ -71,7 +72,7 @@ function MaterialList() {
       {error && <ErrorBanner title="Não foi possível carregar." onRetry={load}>{error}</ErrorBanner>}
       <div className="toolbar">
         <SearchBox value={search} onChange={setSearch} placeholder="Buscar por título, endereço ou código…" />
-        <a className="btn btn-sm" href={`${SITE_URL}/materiais`} target="_blank" rel="noreferrer"><KeyRound size={13} /> Tela de código do site <ExternalLink size={12} /></a>
+        <button type="button" className="btn btn-sm" onClick={() => setGateOpen(true)}><KeyRound size={13} /> Tela de código</button>
       </div>
       {items === null && !error && <EmptyState title="Carregando os materiais…" />}
       {items !== null && items.length === 0 && (
@@ -112,6 +113,7 @@ function MaterialList() {
           </div>
         </div>
       )}
+      {gateOpen && <CodeScreenDialog onClose={() => setGateOpen(false)} />}
       {removing && (
         <PopupDialog
           title="Excluir material?"
@@ -125,9 +127,68 @@ function MaterialList() {
   );
 }
 
+// ---- tela de código (uma só, para todos os materiais) ----
+
+function CodeScreenDialog({ onClose }: { onClose: () => void }) {
+  const [form, setForm] = useState<MaterialSettings | null>(null);
+  const [defaults, setDefaults] = useState<MaterialSettings | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    getMaterialSettings()
+      .then(({ settings, defaults: d }) => {
+        // Campo igual ao padrão aparece vazio, com o padrão em cinza: fica claro que não precisa preencher.
+        const blankIfDefault = (k: keyof MaterialSettings) => (settings[k] === d[k] ? '' : settings[k]);
+        setDefaults(d);
+        setForm({ gateTitle: blankIfDefault('gateTitle'), gateText: blankIfDefault('gateText'), buttonLabel: blankIfDefault('buttonLabel') });
+      })
+      .catch((e: Error) => setError(e.message));
+  }, []);
+
+  const set = (k: keyof MaterialSettings, v: string) => { setForm((p) => (p ? { ...p, [k]: v } : p)); setSaved(false); };
+  const save = async () => {
+    if (!form || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await saveMaterialSettings(form);
+      setSaved(true);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <PopupDialog
+      title="Tela de código"
+      description="A tela onde a pessoa digita o código. É uma só para todos os materiais; o código leva cada um ao seu material. Em branco, vale o texto em cinza."
+      onClose={onClose}
+      footer={<>
+        <a className="btn" href={`${SITE_URL}/materiais`} target="_blank" rel="noreferrer">Ver no site <ExternalLink size={12} /></a>
+        <button type="button" className="btn btn-solid" disabled={!form || saving} onClick={() => void save()}>{saving ? 'Salvando…' : saved ? 'Salvo' : 'Salvar'}</button>
+      </>}
+    >
+      {error && <ErrorBanner title="Não deu certo.">{error}</ErrorBanner>}
+      {!form && !error && <p className="material-gate-note">Carregando…</p>}
+      {form && defaults && (
+        <div className="material-gate-form">
+          <Field label="Título"><input className="input" value={form.gateTitle} maxLength={255} onChange={(e) => set('gateTitle', e.target.value)} placeholder={defaults.gateTitle} /></Field>
+          <Field label="Texto"><textarea className="input" rows={3} value={form.gateText} maxLength={600} onChange={(e) => set('gateText', e.target.value)} placeholder={defaults.gateText} /></Field>
+          <Field label="Botão"><input className="input" value={form.buttonLabel} maxLength={80} onChange={(e) => set('buttonLabel', e.target.value)} placeholder={defaults.buttonLabel} /></Field>
+        </div>
+      )}
+    </PopupDialog>
+  );
+}
+
 // ---- editor ----
 
 function MaterialEditorLoader({ id }: { id: string }) {
+  const { navigate } = useShell();
   const [material, setMaterial] = useState<Material | null>(id === 'novo' ? emptyMaterial() : null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -135,6 +196,15 @@ function MaterialEditorLoader({ id }: { id: string }) {
     setMaterial(null);
     getMaterial(id).then(setMaterial).catch((e: Error) => setError(e.message));
   }, [id]);
+  // 404: o material foi excluído (por outra pessoa ou em outra aba) depois que a lista foi carregada.
+  if (error && /não encontrado/i.test(error)) return (
+    <Page>
+      <PageHeader title="Material" back={{ label: 'Materiais', to: '/materiais' }} />
+      <EmptyState title="Esse material não existe mais" action={<button type="button" className="btn btn-solid" onClick={() => navigate('/materiais')}>Ver a lista atualizada</button>}>
+        Ele foi excluído depois que a lista foi aberta. Volte para a lista para ver os materiais que existem agora.
+      </EmptyState>
+    </Page>
+  );
   if (error) return <Page><PageHeader title="Material" back={{ label: 'Materiais', to: '/materiais' }} /><ErrorBanner title="Não foi possível abrir.">{error}</ErrorBanner></Page>;
   if (!material) return <Page><EmptyState title="Abrindo o material…" /></Page>;
   return <MaterialEditor key={material.id || 'novo'} initial={material} />;
@@ -145,7 +215,6 @@ function MaterialEditor({ initial }: { initial: Material }) {
   const { navigate } = shell;
   const isNew = !initial.id;
   const [m, setM] = useState<Material>(initial);
-  const [slugTouched, setSlugTouched] = useState(!isNew);
   const [codeDraft, setCodeDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -172,7 +241,14 @@ function MaterialEditor({ initial }: { initial: Material }) {
   }, []);
 
   const onTitle = (v: string) => {
-    setM((p) => ({ ...p, title: v, slug: slugTouched ? p.slug : slugify(v) }));
+    // Endereço automático pelo título; depois de publicado uma vez ele fica fixo (a API faz a mesma regra).
+    setM((p) => ({ ...p, title: v, slug: p.publishedAt ? p.slug : slugify(v) }));
+    setDirty(true);
+  };
+
+  // Material por código sempre tem ao menos um código: se não tiver, o editor cria um sozinho.
+  const chooseAccess = (v: MaterialAccess) => {
+    setM((p) => ({ ...p, access: v, codes: v === 'CODE' && !(p.codes ?? []).length ? [generateCode()] : p.codes }));
     setDirty(true);
   };
 
@@ -228,7 +304,11 @@ function MaterialEditor({ initial }: { initial: Material }) {
     setError(null);
     setNotice(null);
     try {
-      const pendingCodes = codeDraft.trim() ? [...new Set([...(m.codes ?? []), ...codeDraft.split(/[,;\n]/).map(normalizeCode).filter(Boolean)])] : (m.codes ?? []);
+      let pendingCodes = codeDraft.trim() ? [...new Set([...(m.codes ?? []), ...codeDraft.split(/[,;\n]/).map(normalizeCode).filter(Boolean)])] : (m.codes ?? []);
+      if (m.access === 'CODE' && !pendingCodes.length) {
+        pendingCodes = [generateCode()];
+        setM((p) => ({ ...p, codes: pendingCodes }));
+      }
       const saved = await saveMaterial(isNew ? null : m.id, {
         title: m.title, slug: m.slug, excerpt: m.excerpt, body: editor.blocksToHTMLLossy(editor.document), bodyJson: JSON.stringify(editor.document),
         coverImageUrl: m.coverImageUrl ?? '', coverImagePos: m.coverImagePos, published: m.published, access: m.access, codes: pendingCodes,
@@ -319,14 +399,14 @@ function MaterialEditor({ initial }: { initial: Material }) {
             <h2 className="section-title">Acesso</h2>
             <div className="material-access" role="radiogroup" aria-label="Acesso ao material">
               {([['CODE', 'Por código', 'A pessoa digita o código que aparece no vídeo ou no post.'], ['FREE', 'Livre', 'Qualquer pessoa com o link vê tudo.']] as [MaterialAccess, string, string][]).map(([v, label, hint]) => (
-                <button key={v} type="button" role="radio" aria-checked={m.access === v} className={`material-access-opt ${m.access === v ? 'on' : ''}`} onClick={() => set('access', v)}>
+                <button key={v} type="button" role="radio" aria-checked={m.access === v} className={`material-access-opt ${m.access === v ? 'on' : ''}`} onClick={() => chooseAccess(v)}>
                   {v === 'CODE' ? <KeyRound size={14} /> : <Unlock size={14} />}<span><strong>{label}</strong><small>{hint}</small></span>
                 </button>
               ))}
             </div>
             {m.access === 'CODE' && (
               <>
-                <Field label="Códigos" hint={'Sem diferença de maiúsculas, acentos e espaços: "138 DR" é o mesmo que "138dr". Cada código é de um material só.'}>
+                <Field label="Código" hint="Criado sozinho. Pode trocar por um mais fácil de falar no vídeo (ex.: 138dr) ou ter mais de um. Maiúsculas, acentos e espaços não importam.">
                   <div className="material-code-chips">
                     {(m.codes ?? []).map((c) => (
                       <span key={c} className="material-chip">{c}<button type="button" aria-label={`Tirar o código ${c}`} onClick={() => set('codes', (m.codes ?? []).filter((x) => x !== c))}><X size={11} /></button></span>
@@ -336,10 +416,11 @@ function MaterialEditor({ initial }: { initial: Material }) {
                       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addCodes(codeDraft); } }}
                       onBlur={() => addCodes(codeDraft)} aria-label="Novo código" />
                   </div>
+                  {!(m.codes ?? []).length && (
+                    <button type="button" className="material-link-btn" onClick={() => set('codes', [generateCode()])}>Gerar um código</button>
+                  )}
                 </Field>
-                <Field label="Título da tela de código"><input className="input" value={m.gateTitle} onChange={(e) => set('gateTitle', e.target.value)} placeholder="Digite o código do seu vídeo" /></Field>
-                <Field label="Texto da tela de código"><textarea className="input" rows={2} value={m.gateText} onChange={(e) => set('gateText', e.target.value)} placeholder="Coloque abaixo o código que apareceu no vídeo para liberar o material completo." /></Field>
-                <Field label="Texto do botão"><input className="input" value={m.buttonLabel} onChange={(e) => set('buttonLabel', e.target.value)} placeholder="Acessar material" /></Field>
+                <p className="material-gate-note">Sem o código, quem abre o link cai na tela de código do site, que é a mesma para todos os materiais (em Materiais → Tela de código).</p>
               </>
             )}
           </section>
@@ -387,11 +468,22 @@ function MaterialEditor({ initial }: { initial: Material }) {
 
           <section className="panel-card">
             <h2 className="section-title">Endereço e Google</h2>
-            <Field label="Endereço" hint={`${SITE_URL.replace(/^https?:\/\//, '')}/materiais/${m.slug || '…'}`}>
-              <input className="input" value={m.slug} onChange={(e) => { setSlugTouched(true); set('slug', slugify(e.target.value)); }} placeholder="guia-de-agentes" />
+            <div className="material-address">
+              <span className="material-address-label">Endereço</span>
+              <code>{SITE_URL.replace(/^https?:\/\//, '')}/materiais/{m.slug || slugify(m.title) || '…'}</code>
+              <small>{m.publishedAt ? 'Fixo desde a primeira publicação, para não quebrar links já compartilhados.' : 'Automático pelo título. Se já existir, ganha um número no fim. Fica fixo quando publicar.'}</small>
+            </div>
+            <div className="material-serp" aria-label="Prévia no Google">
+              <span className="material-serp-url">{SITE_URL.replace(/^https?:\/\//, '')} › materiais › {m.slug || slugify(m.title) || '…'}</span>
+              <span className="material-serp-title">{(m.seoTitle || m.title || 'Título do material').trim()}</span>
+              <span className="material-serp-desc">{(m.seoDescription || m.excerpt || 'A descrição aparece aqui. Sem descrição, o Google usa o resumo do material.').trim()}</span>
+            </div>
+            <Field label="Título no Google" hint={`${(m.seoTitle || m.title).length}/60 · em branco, usa o título do material`}>
+              <input className="input" value={m.seoTitle ?? ''} maxLength={255} onChange={(e) => set('seoTitle', e.target.value)} placeholder={m.title || 'Título do material'} />
             </Field>
-            <Field label="Título no Google (opcional)"><input className="input" value={m.seoTitle ?? ''} onChange={(e) => set('seoTitle', e.target.value)} placeholder={m.title} /></Field>
-            <Field label="Descrição no Google (opcional)"><textarea className="input" rows={2} value={m.seoDescription ?? ''} onChange={(e) => set('seoDescription', e.target.value)} placeholder={m.excerpt} /></Field>
+            <Field label="Descrição no Google" hint={`${(m.seoDescription || m.excerpt).length}/160 · em branco, usa o resumo`}>
+              <textarea className="input" rows={3} value={m.seoDescription ?? ''} maxLength={500} onChange={(e) => set('seoDescription', e.target.value)} placeholder={m.excerpt || 'Uma ou duas frases dizendo o que a pessoa leva.'} />
+            </Field>
             <label className="material-check">
               <Switch checked={m.noindex || m.access === 'CODE'} onChange={(v) => set('noindex', v)} label="Esconder do Google" />
               <span>Esconder do Google{m.access === 'CODE' && <small> · material por código fica sempre fora do Google</small>}</span>

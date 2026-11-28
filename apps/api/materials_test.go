@@ -70,3 +70,21 @@ func TestFileNameSafe(t *testing.T) {
 		}
 	}
 }
+
+func TestMaterialSettingsDefaults(t *testing.T) {
+	s := withMaterialDefaults(MaterialSettings{GateTitle: "  Seu código  "})
+	if s.GateTitle != "Seu código" || s.GateText != defaultMaterialSettings.GateText || s.ButtonLabel != defaultMaterialSettings.ButtonLabel {
+		t.Fatalf("padrões errados: %+v", s)
+	}
+	long := MaterialSettings{ButtonLabel: strings.Repeat("a", 81)}
+	if validateMaterialSettings(&long) == "" {
+		t.Fatal("botão longo deveria falhar")
+	}
+}
+
+func TestMaterialSlugFromTitle(t *testing.T) {
+	in := materialInput{Title: "Guia de Agentes 2026", Slug: "outro-endereco", Access: "FREE"}
+	if msg := validateMaterial(&in); msg != "" || in.Slug != "guia-de-agentes-2026" {
+		t.Fatalf("endereço deveria vir do título: %q, %q", in.Slug, msg)
+	}
+}

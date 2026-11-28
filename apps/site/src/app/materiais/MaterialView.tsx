@@ -1,4 +1,3 @@
-import Link from "next/link";
 import articleStyles from "../blog/[slug]/article.module.css";
 import styles from "./materiais.module.css";
 import { fileSize, type PublicMaterial } from "@/lib/materials";
@@ -37,9 +36,7 @@ export function MaterialHead({ material }: { material: PublicMaterial }) {
   return (
     <>
       <header className={articleStyles.articleHead} data-tone="dark">
-        <nav className={styles.crumbs} aria-label="Navegação">
-          <Link href="/materiais">Materiais</Link>
-        </nav>
+        <p className={styles.crumbs}>Material Kalidash</p>
         <h1 className={articleStyles.title}>{material.title}</h1>
         {material.excerpt && <div className={articleStyles.excerpt}>{material.excerpt}</div>}
       </header>

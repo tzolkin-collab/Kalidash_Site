@@ -112,13 +112,16 @@ func ensureMaterialSchema() {
 	if _, err := db.Exec(materialSchema); err != nil {
 		log.Fatal("❌ Erro ao criar tabela Material:", err)
 	}
+	ensureMaterialSettingsSchema()
 }
 
 func registerMaterialRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/materials", enableCORS(handleMaterials))
 	mux.HandleFunc("/api/materials/upload", enableCORS(handleMaterialUpload))
+	mux.HandleFunc("/api/materials/settings", enableCORS(handleMaterialSettings))
 	mux.HandleFunc("/api/materials/{id}", enableCORS(handleMaterialByID))
 	mux.HandleFunc("/api/public/materials/unlock", enableCORS(handleMaterialUnlock))
+	mux.HandleFunc("/api/public/materials/settings", enableCORS(handlePublicMaterialSettings))
 	mux.HandleFunc("/api/public/materials/{slug}", enableCORS(handlePublicMaterial))
 }
 
@@ -231,6 +234,9 @@ type materialInput struct {
 }
 
 // validateMaterial normaliza a entrada e devolve uma mensagem para a pessoa quando algo não serve.
+// reservedMaterialSlugs: endereços que são rotas da API ou do site, não materiais (o endereço pula para -2).
+var reservedMaterialSlugs = map[string]bool{"unlock": true, "settings": true, "upload": true}
+
 func validateMaterial(in *materialInput) string {
 	in.Title = strings.TrimSpace(in.Title)
 	if in.Title == "" {
@@ -239,9 +245,11 @@ func validateMaterial(in *materialInput) string {
 	if len([]rune(in.Title)) > 255 {
 		return "o título passa de 255 caracteres"
 	}
-	in.Slug = slugify(firstNonEmpty(strings.TrimSpace(in.Slug), in.Title))
+	// O endereço é sempre automático, a partir do título (o que vier do admin é ignorado). handleMaterialSave
+	// garante que ele não repete e que não muda depois de publicado.
+	in.Slug = slugify(in.Title)
 	if in.Slug == "" {
-		return "o endereço (slug) ficou vazio"
+		in.Slug = "material"
 	}
 	in.Access = strings.ToUpper(strings.TrimSpace(in.Access))
 	if in.Access == "" {
@@ -347,6 +355,28 @@ func codeTaken(codes []string, exceptID string) (string, string, error) {
 	return "", "", rows.Err()
 }
 
+// uniqueMaterialSlug devolve base, ou base-2, base-3... o primeiro livre (sem contar o próprio material).
+func uniqueMaterialSlug(base, id string) (string, error) {
+	for n := 1; n < 1000; n++ {
+		slug := base
+		if n > 1 {
+			slug = fmt.Sprintf("%s-%d", base, n)
+		}
+		if reservedMaterialSlugs[slug] {
+			continue
+		}
+		var other string
+		err := db.QueryRow(`SELECT id FROM Material WHERE slug = ? AND id <> ? LIMIT 1`, slug, id).Scan(&other)
+		if errors.Is(err, sql.ErrNoRows) {
+			return slug, nil
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("não achei um endereço livre para %q", base)
+}
+
 func materialPaths(slugs ...string) []string {
 	paths := []string{"/materiais"}
 	for _, s := range slugs {
@@ -446,6 +476,15 @@ func saveMaterial(w http.ResponseWriter, r *http.Request, id string) {
 			return
 		}
 		prev = &m
+	}
+	// Já publicado uma vez: o endereço fica fixo, para não quebrar link compartilhado (vídeo, post, QR code).
+	if prev != nil && prev.PublishedAt != nil {
+		in.Slug = prev.Slug
+	} else if slug, err := uniqueMaterialSlug(in.Slug, id); err != nil {
+		writeErr(w, err)
+		return
+	} else {
+		in.Slug = slug
 	}
 	if title, code, err := codeTaken(in.Codes, id); err != nil {
 		writeErr(w, err)

@@ -99,11 +99,38 @@ export function fileSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB`;
 }
 
+// Sem letras e números que se confundem (0/o, 1/l/i), para a pessoa copiar do vídeo sem errar.
+const CODE_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
+
+/** Código curto e aleatório (ex.: "k7m2qa"), criado sozinho para todo material por código. */
+export function generateCode(length = 6): string {
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
+}
+
+/** Textos da tela de código do site (/materiais): uma tela só para todos os materiais. */
+export type MaterialSettings = { gateTitle: string; gateText: string; buttonLabel: string };
+
+export async function getMaterialSettings(): Promise<{ settings: MaterialSettings; defaults: MaterialSettings }> {
+  const res = await fetch(`${BASE}/settings`, { credentials: 'include' });
+  if (!res.ok) return fail(res, 'abrir a tela de código');
+  return res.json();
+}
+
+export async function saveMaterialSettings(s: MaterialSettings): Promise<{ settings: MaterialSettings; defaults: MaterialSettings }> {
+  const res = await fetch(`${BASE}/settings`, {
+    method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s),
+  });
+  if (!res.ok) return fail(res, 'salvar a tela de código');
+  return res.json();
+}
+
 export function emptyMaterial(): Material {
   const now = new Date().toISOString();
   return {
     id: '', title: '', slug: '', excerpt: '', body: '', bodyJson: null, coverImageUrl: null, coverImagePos: 50, published: false,
-    access: 'CODE', codes: [], files: [], links: [], gateTitle: '', gateText: '', buttonLabel: '', seoTitle: null, seoDescription: null,
+    access: 'CODE', codes: [generateCode()], files: [], links: [], gateTitle: '', gateText: '', buttonLabel: '', seoTitle: null, seoDescription: null,
     noindex: false, createdAt: now, updatedAt: now,
   };
 }

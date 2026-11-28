@@ -15,9 +15,6 @@ export type PublicMaterial = {
   access: "FREE" | "CODE";
   files: MaterialFile[];
   links: MaterialLink[];
-  gateTitle: string;
-  gateText: string;
-  buttonLabel: string;
   seoTitle?: string | null;
   seoDescription?: string | null;
   noindex: boolean;
@@ -45,9 +42,28 @@ export async function fetchPublicMaterial(slug: string): Promise<PublicMaterial 
   return res.json();
 }
 
-export const DEFAULT_GATE_TITLE = "Digite o código do seu material";
-export const DEFAULT_GATE_TEXT = "Coloque abaixo o código que apareceu no vídeo ou no post para liberar o material completo.";
-export const DEFAULT_BUTTON = "Acessar material";
+// Textos da tela de código (/materiais): uma tela só, configurada no admin (Materiais → Tela de código).
+export type MaterialSettings = { gateTitle: string; gateText: string; buttonLabel: string };
+export const DEFAULT_MATERIAL_SETTINGS: MaterialSettings = {
+  gateTitle: "Digite o código do seu material",
+  gateText: "Coloque o código que apareceu no vídeo, no post ou na aula para abrir o material.",
+  buttonLabel: "Acessar material",
+};
+
+export async function fetchMaterialSettings(): Promise<MaterialSettings> {
+  try {
+    const res = await fetch(`${API_URL}/api/public/materials/settings`, { next: { revalidate: 60 } });
+    if (!res.ok) return DEFAULT_MATERIAL_SETTINGS;
+    const s = (await res.json()) as Partial<MaterialSettings>;
+    return {
+      gateTitle: s.gateTitle || DEFAULT_MATERIAL_SETTINGS.gateTitle,
+      gateText: s.gateText || DEFAULT_MATERIAL_SETTINGS.gateText,
+      buttonLabel: s.buttonLabel || DEFAULT_MATERIAL_SETTINGS.buttonLabel,
+    };
+  } catch {
+    return DEFAULT_MATERIAL_SETTINGS;
+  }
+}
 
 export function fileSize(bytes: number): string {
   if (!bytes) return "";

@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MaterialContent } from "./MaterialView";
-import { DEFAULT_BUTTON, DEFAULT_GATE_TEXT, DEFAULT_GATE_TITLE, type PublicMaterial } from "@/lib/materials";
+import { useRouter } from "next/navigation";
+import { MaterialContent, MaterialHead } from "./MaterialView";
+import type { MaterialSettings, PublicMaterial } from "@/lib/materials";
 import styles from "./materiais.module.css";
 
+// O código liberado fica salvo no navegador, por material, para a pessoa não digitar de novo ao voltar.
 export const codeKey = (slug: string) => `kalidash-material:${slug}`;
 
 export async function unlockMaterial(code: string, slug?: string): Promise<PublicMaterial> {
@@ -18,24 +20,40 @@ export async function unlockMaterial(code: string, slug?: string): Promise<Publi
   return data as PublicMaterial;
 }
 
-// Material por código: pede o código e, liberado, mostra o conteúdo. O código fica salvo no navegador para a
-// pessoa não precisar digitar de novo ao voltar.
-export function MaterialGate({ material }: { material: PublicMaterial }) {
-  const [unlocked, setUnlocked] = useState<PublicMaterial | null>(null);
-  const [code, setCode] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [checking, setChecking] = useState(true);
+// Página de um material por código. Ela não tem tela de código própria: sem código salvo (ou com um que não vale
+// mais), manda para a tela de código em /materiais. Com o código certo, mostra o material inteiro.
+export function LockedMaterial({ slug }: { slug: string }) {
+  const router = useRouter();
+  const [material, setMaterial] = useState<PublicMaterial | null>(null);
 
   useEffect(() => {
     let saved = "";
-    try { saved = localStorage.getItem(codeKey(material.slug)) || ""; } catch {}
-    if (!saved) { setChecking(false); return; }
-    unlockMaterial(saved, material.slug)
-      .then(setUnlocked)
-      .catch(() => { try { localStorage.removeItem(codeKey(material.slug)); } catch {} })
-      .finally(() => setChecking(false));
-  }, [material.slug]);
+    try { saved = localStorage.getItem(codeKey(slug)) || ""; } catch {}
+    const toCodeScreen = () => router.replace(`/materiais?material=${encodeURIComponent(slug)}`);
+    if (!saved) { toCodeScreen(); return; }
+    unlockMaterial(saved, slug)
+      .then(setMaterial)
+      .catch(() => {
+        try { localStorage.removeItem(codeKey(slug)); } catch {}
+        toCodeScreen();
+      });
+  }, [slug, router]);
+
+  if (!material) return <div className={styles.loading} aria-busy="true">Abrindo o material…</div>;
+  return (
+    <>
+      <MaterialHead material={material} />
+      <MaterialContent material={material} html={material.body ?? ""} />
+    </>
+  );
+}
+
+// Tela de código (/materiais): o código sozinho já leva ao material dono dele.
+export function CodeScreen({ settings, wanted }: { settings: MaterialSettings; wanted?: string }) {
+  const router = useRouter();
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -43,61 +61,39 @@ export function MaterialGate({ material }: { material: PublicMaterial }) {
     setBusy(true);
     setError("");
     try {
-      const m = await unlockMaterial(code, material.slug);
-      try { localStorage.setItem(codeKey(material.slug), code.trim()); } catch {}
-      setUnlocked(m);
+      const m = await unlockMaterial(code);
+      try { localStorage.setItem(codeKey(m.slug), code.trim()); } catch {}
+      router.push(`/materiais/${encodeURIComponent(m.slug)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
-    } finally {
       setBusy(false);
     }
   }
 
-  if (unlocked) return <MaterialContent material={unlocked} html={unlocked.body ?? ""} />;
-  if (checking) return <div className={styles.gate} aria-busy="true"><p className={styles.gateText}>Carregando…</p></div>;
-
   return (
-    <CodeForm
-      title={material.gateTitle || DEFAULT_GATE_TITLE}
-      text={material.gateText || DEFAULT_GATE_TEXT}
-      button={material.buttonLabel || DEFAULT_BUTTON}
-      code={code}
-      setCode={setCode}
-      error={error}
-      busy={busy}
-      onSubmit={submit}
-    />
-  );
-}
-
-export function CodeForm(props: {
-  title: string; text: string; button: string; code: string; setCode: (v: string) => void;
-  error: string; busy: boolean; onSubmit: (e: React.FormEvent) => void;
-}) {
-  return (
-    <form className={styles.gate} onSubmit={props.onSubmit}>
-      <h2 className={styles.gateTitle}>{props.title}</h2>
-      <p className={styles.gateText}>{props.text}</p>
-      <div className={styles.gateRow}>
-        <label className={styles.srOnly} htmlFor="material-code">Código</label>
-        <input
-          id="material-code"
-          className={styles.gateInput}
-          value={props.code}
-          onChange={(e) => props.setCode(e.target.value)}
-          placeholder="Seu código"
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          maxLength={60}
-          aria-invalid={props.error ? true : undefined}
-          aria-describedby={props.error ? "material-code-error" : undefined}
-        />
-        <button className={styles.gateButton} type="submit" disabled={props.busy || !props.code.trim()}>
-          {props.busy ? "Conferindo…" : props.button}
-        </button>
-      </div>
-      {props.error && <p id="material-code-error" className={styles.gateError} role="alert">{props.error}</p>}
+    <form className={styles.codeCard} onSubmit={submit}>
+      <p className={styles.codeEyebrow}>{wanted ? "Material com código" : "Materiais Kalidash"}</p>
+      <h1 className={styles.codeTitle}>{settings.gateTitle}</h1>
+      <p className={styles.codeText}>{settings.gateText}</p>
+      <label className={styles.srOnly} htmlFor="material-code">Código</label>
+      <input
+        id="material-code"
+        className={styles.codeInput}
+        value={code}
+        onChange={(e) => setCode(e.target.value)}
+        placeholder="Seu código"
+        autoComplete="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        autoFocus
+        maxLength={60}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? "material-code-error" : undefined}
+      />
+      <button className={styles.codeButton} type="submit" disabled={busy || !code.trim()}>
+        {busy ? "Conferindo…" : settings.buttonLabel}
+      </button>
+      {error && <p id="material-code-error" className={styles.codeError} role="alert">{error}</p>}
     </form>
   );
 }
