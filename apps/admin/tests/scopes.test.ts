@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildSnippet, readSnippetKey } from '../src/lib/snippet.ts';
-import { activeTokensOf, ago, effective, expiryFor, groupScopes, joinPt, overridesFor, summarize, type Catalog } from '../src/lib/scopes.ts';
+import { buildSnippet, readSnippetKey } from '../src/features/projects/lib/snippet.ts';
+import { activeTokensOf, ago, effective, expiryFor, groupScopes, joinPt, overridesFor, summarize, type Catalog } from '../src/features/access/lib/scopes.ts';
 
 const catalog: Catalog = {
   groups: ['CRM', 'Conteúdo', 'Administração'],

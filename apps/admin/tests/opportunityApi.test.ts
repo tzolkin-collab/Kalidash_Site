@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { asCreatedOpportunity } from '../src/lib/opportunityApi.ts';
+import { asCreatedOpportunity } from '../src/features/crm/lib/opportunityApi.ts';
 
 test('aceita uma oportunidade com id e título', () => {
   const o = { id: '1', title: 'Nova', value: 10, stage: 'INBOUND', priority: 'MEDIUM', tags: [] };
@@ -13,8 +13,8 @@ test('recusa corpo de erro, nulo, lista e texto', () => {
   }
 });
 
-import { changeNote, mergeSaved, updateBody } from '../src/lib/opportunityApi.ts';
-import type { Opportunity } from '../src/types.ts';
+import { changeNote, mergeSaved, updateBody } from '../src/features/crm/lib/opportunityApi.ts';
+import type { Opportunity } from '../src/shared/types.ts';
 
 const base: Opportunity = { id: 'o1', title: 'Acme', value: 100, stage: 'q4:novos', priority: 'MEDIUM', tags: ['a'], contactId: 'p1', contactName: 'Ana', ownerMemberId: 'tm1', ownerName: 'Carol' };
 

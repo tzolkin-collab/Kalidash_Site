@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { funnelRows, pickFunnelPipeline } from '../src/lib/funnelData.ts';
+import { funnelRows, pickFunnelPipeline } from '../src/features/dashboard/lib/funnelData.ts';
 
 const stages = (p: string) => [
   { id: `${p}:novos`, name: 'Novos', kind: 'LEAD', color: '#1' },

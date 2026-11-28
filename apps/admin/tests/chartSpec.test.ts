@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CATEGORIES, MEASURES, VISUALS, chartTitle, compatibleMeasures, measureSupports, normalizeChart, withVisual } from '../src/lib/chartSpec.ts';
-import type { ChartConfig } from '../src/lib/chartSpec.ts';
+import { CATEGORIES, MEASURES, VISUALS, chartTitle, compatibleMeasures, measureSupports, normalizeChart, withVisual } from '../src/features/dashboard/lib/chartSpec.ts';
+import type { ChartConfig } from '../src/features/dashboard/lib/chartSpec.ts';
 
 test('todo visual tem categoria existente, id único e ao menos uma medida compatível', () => {
   assert.equal(new Set(VISUALS.map((v) => v.id)).size, VISUALS.length);

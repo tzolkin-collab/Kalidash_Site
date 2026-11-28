@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { capabilities, hasScope } from '../src/lib/roles.ts';
+import { capabilities, hasScope } from '../src/features/access/lib/roles.ts';
 
 test('Admin pode tudo', () => {
   assert.deepEqual(capabilities('ADMIN'), { revealCpf: true, editOrigin: true, managePipelines: true, manageBlog: true, manageTeam: true });

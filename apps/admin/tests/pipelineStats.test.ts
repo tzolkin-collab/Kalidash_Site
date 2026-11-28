@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pipelineStats } from '../src/lib/pipelineStats.ts';
+import { pipelineStats } from '../src/features/dashboard/lib/pipelineStats.ts';
 
 const base = {
   counts: { a: 2, b: 1 },

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveAssetUrl, SITE_URL } from '../src/lib/site.ts';
+import { resolveAssetUrl, SITE_URL } from '../src/shared/lib/site.ts';
 
 test('resolveAssetUrl converte caminhos relativos em absolutos com SITE_URL', () => {
   assert.equal(resolveAssetUrl('/kalidash-hero-sculpture.png'), `${SITE_URL}/kalidash-hero-sculpture.png`);

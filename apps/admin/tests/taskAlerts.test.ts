@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_INDIVIDUAL_OVERDUE, createdAlert, emitsCreated, eventContextFor, isOverdue, notifyOnCreate, overdueAlerts } from '../src/lib/taskAlerts.ts';
+import { MAX_INDIVIDUAL_OVERDUE, createdAlert, emitsCreated, eventContextFor, isOverdue, notifyOnCreate, overdueAlerts } from '../src/features/workflow/lib/taskAlerts.ts';
 
 const NOW = Date.parse('2026-10-05T12:00:00Z');
 const DAY = 86_400_000;
