@@ -1,15 +1,13 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"kalidash-logs/internal/platform/storage"
 	"log"
 	"mime"
 	"net/http"
@@ -18,9 +16,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
 // Materiais Kalidash (nível 1): páginas de entrega de materiais (guias, planilhas, templates) no site, em
@@ -664,7 +659,7 @@ func handleMaterialUpload(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w)
 		return
 	}
-	if s3Client == nil {
+	if uploader == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Upload não configurado no servidor (faltam as variáveis do R2)."})
 		return
 	}
@@ -704,19 +699,13 @@ func handleMaterialUpload(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "O conteúdo do arquivo parece uma página HTML. Envie o arquivo original."})
 		return
 	}
-	rnd := make([]byte, 8)
-	_, _ = rand.Read(rnd)
 	name := fileNameSafe(hdr.Filename) + "." + ext
-	key := fmt.Sprintf("materiais/%d-%s/%s", time.Now().Unix(), hex.EncodeToString(rnd), name)
+	key := fmt.Sprintf("materiais/%d-%s/%s", time.Now().Unix(), storage.RandomToken(8), name)
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	_, err = s3Client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket:             aws.String(r2Bucket),
-		Key:                aws.String(key),
-		Body:               bytes.NewReader(data),
-		ContentType:        aws.String(ctype),
-		ContentDisposition: aws.String(mime.FormatMediaType("attachment", map[string]string{"filename": name})),
-		CacheControl:       aws.String("public, max-age=31536000, immutable"),
+	url, err := uploader.Put(ctx, storage.Object{
+		Key: key, Body: data, ContentType: ctype,
+		ContentDisposition: mime.FormatMediaType("attachment", map[string]string{"filename": name}),
 	})
 	if err != nil {
 		log.Println("Erro ao subir arquivo de material pro R2:", err)
@@ -724,5 +713,5 @@ func handleMaterialUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	display := strings.TrimSuffix(filepath.Base(hdr.Filename), filepath.Ext(hdr.Filename))
-	writeJSON(w, http.StatusOK, MaterialFile{Name: truncRunes(display, 160), URL: r2PublicURL + "/" + key, Size: int64(len(data)), Type: ext})
+	writeJSON(w, http.StatusOK, MaterialFile{Name: truncRunes(display, 160), URL: url, Size: int64(len(data)), Type: ext})
 }

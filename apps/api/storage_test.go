@@ -215,7 +215,7 @@ func uploadReq(t *testing.T, ip, field, name string, data []byte, partType strin
 
 func TestHandlerDeUpload(t *testing.T) {
 	fake, srv := newFakeS3(t)
-	t.Cleanup(func() { s3Client = nil })
+	t.Cleanup(func() { uploader = nil })
 	do := func(r *http.Request) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		handleBlogUpload(rec, r)
@@ -223,14 +223,14 @@ func TestHandlerDeUpload(t *testing.T) {
 	}
 
 	// desligado: sem as variáveis do R2
-	s3Client = nil
+	uploader = nil
 	if c := do(uploadReq(t, "7.0.0.1", "file", "a.jpg", jpegBytes(10, 10), "image/jpeg")).Code; c != 503 {
 		t.Errorf("sem R2: %d", c)
 	}
 	if !configureStorage(storageConfig{Endpoint: srv.URL, AccessKey: "AKTESTE", SecretKey: "segredo", Bucket: "kalidash-blog", PublicURL: "https://cdn.exemplo.com/"}) {
 		t.Fatal("configureStorage deveria aceitar o endpoint de teste")
 	}
-	if configureStorage(storageConfig{AccessKey: "a", SecretKey: "b", Bucket: "c", PublicURL: "d"}) || s3Client != nil {
+	if configureStorage(storageConfig{AccessKey: "a", SecretKey: "b", Bucket: "c", PublicURL: "d"}) || uploader != nil {
 		t.Error("sem conta nem endpoint deve ficar desligado")
 	}
 	configureStorage(storageConfig{Endpoint: srv.URL, AccessKey: "AKTESTE", SecretKey: "segredo", Bucket: "kalidash-blog", PublicURL: "https://cdn.exemplo.com/"})

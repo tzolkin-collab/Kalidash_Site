@@ -141,7 +141,7 @@ func TestIntegrationEmailAutomations(t *testing.T) {
 	// Falha temporária volta para a fila com espera; falha definitiva fica FAILED e o reenvio manual devolve à fila.
 	call(handleEmailAutomationByID, "PUT", "/api/email/automations/lead-follow-up", "lead-follow-up", map[string]any{"active": false, "templateId": tpl.ID})
 	resendSendJob = func(to, subject, html, key string) (string, error) {
-		return "", &sendError{msg: "o Resend recusou (503)", retryable: true}
+		return "", &sendError{Msg: "o Resend recusou (503)", Retryable: true}
 	}
 	lead3, _ := (sqlConnectStore{}).IngestLead(inboundLead{Project: Project{PipelineID: "q4", StageID: "q4:novos", SourceName: "Site"}, Name: "Caio", Email: "caio@example.com"})
 	t0 := time.Now()
@@ -153,7 +153,7 @@ func TestIntegrationEmailAutomations(t *testing.T) {
 		t.Errorf("nova tentativa antes da espera")
 	}
 	resendSendJob = func(to, subject, html, key string) (string, error) {
-		return "", &sendError{msg: "o Resend recusou (422): domínio não verificado", retryable: false}
+		return "", &sendError{Msg: "o Resend recusou (422): domínio não verificado", Retryable: false}
 	}
 	runEmailWorkerOnce(t0.Add(2 * time.Minute))
 	st, _, why := jobStatus(t, "lead-boas-vindas", lead3.ID)

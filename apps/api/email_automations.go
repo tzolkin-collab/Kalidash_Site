@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
-	"io"
+	"kalidash-logs/internal/platform/mail"
+	"kalidash-logs/internal/platform/mail/resend"
+	"kalidash-logs/internal/platform/outbox"
 	"log"
 	"net/http"
 	"os"
@@ -273,67 +276,17 @@ func truncRunes(s string, max int) string {
 
 // ---- worker ----
 
-const emailMaxAttempts = 5
+// Tentativas e intervalos são os do outbox (internal/platform/outbox).
+const emailMaxAttempts = outbox.MaxAttempts
 
-// retryDelay: 1 min, 5 min, 30 min, 2 h. Depois da 5ª tentativa o job fica FAILED (dá para reenviar pela tela).
-func retryDelay(attempt int) time.Duration {
-	switch attempt {
-	case 1:
-		return time.Minute
-	case 2:
-		return 5 * time.Minute
-	case 3:
-		return 30 * time.Minute
-	default:
-		return 2 * time.Hour
-	}
-}
+var retryDelay = outbox.RetryDelay
 
 // sendError diz se vale tentar de novo (rede, 429, 5xx) ou não (4xx: endereço inválido, domínio não verificado).
-type sendError struct {
-	msg       string
-	retryable bool
-}
-
-func (e *sendError) Error() string { return e.msg }
+type sendError = mail.SendError // internal/platform/mail
 
 // resendSendJob é trocável nos testes: nenhum teste fala com o Resend de verdade.
 var resendSendJob = func(to, subject, htmlBody, idemKey string) (string, error) {
-	key := os.Getenv("RESEND_API_KEY")
-	if key == "" {
-		return "", &sendError{msg: "RESEND_API_KEY não configurada", retryable: true}
-	}
-	from := os.Getenv("RESEND_FROM_EMAIL")
-	if from == "" {
-		return "", &sendError{msg: "RESEND_FROM_EMAIL não configurado (remetente de um domínio verificado)", retryable: true}
-	}
-	body := map[string]any{"from": from, "to": []string{to}, "subject": subject, "html": htmlBody}
-	if rt := strings.TrimSpace(os.Getenv("EMAIL_REPLY_TO")); rt != "" {
-		body["reply_to"] = rt
-	}
-	raw, _ := json.Marshal(body)
-	req, _ := http.NewRequest(http.MethodPost, resendAPI+"/emails", strings.NewReader(string(raw)))
-	req.Header.Set("Authorization", "Bearer "+key)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Idempotency-Key", truncRunes(idemKey, 256))
-	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
-	if err != nil {
-		return "", &sendError{msg: "sem conexão com o Resend", retryable: true}
-	}
-	defer resp.Body.Close()
-	var out struct {
-		ID      string `json:"id"`
-		Message string `json:"message"`
-	}
-	_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out)
-	if resp.StatusCode >= 300 {
-		msg := fmt.Sprintf("o Resend recusou (%d)", resp.StatusCode)
-		if out.Message != "" {
-			msg += ": " + truncRunes(out.Message, 300)
-		}
-		return "", &sendError{msg: msg, retryable: resp.StatusCode == 429 || resp.StatusCode >= 500}
-	}
-	return out.ID, nil
+	return resend.FromEnv().Send(context.Background(), mail.Message{To: []string{to}, Subject: subject, HTML: htmlBody, IdempotencyKey: idemKey})
 }
 
 type dueJob struct {
@@ -345,32 +298,12 @@ type dueJob struct {
 // claimDueJobs pega até `limit` jobs vencidos. O UPDATE condicional garante que duas instâncias da API não
 // peguem o mesmo job. Jobs presos em SENDING há mais de 10 min (API caiu no meio) voltam para a fila.
 func claimDueJobs(now time.Time, limit int) ([]dueJob, error) {
-	if _, err := db.Exec(`UPDATE EmailJob SET status = 'QUEUED', lockedAt = NULL WHERE status = 'SENDING' AND lockedAt < ?`, now.Add(-10*time.Minute)); err != nil {
-		return nil, err
-	}
-	rows, err := db.Query(`SELECT id FROM EmailJob WHERE status = 'QUEUED' AND runAt <= ? ORDER BY runAt LIMIT ?`, now, limit)
+	ids, err := outbox.Queue{DB: db, Table: "EmailJob", OrderBy: "runAt"}.Claim(now, limit)
 	if err != nil {
 		return nil, err
 	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	rows.Close()
 	var out []dueJob
 	for _, id := range ids {
-		res, err := db.Exec(`UPDATE EmailJob SET status = 'SENDING', lockedAt = ?, attempts = attempts + 1 WHERE id = ? AND status = 'QUEUED'`, now, id)
-		if err != nil {
-			return out, err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			continue // outra instância pegou
-		}
 		var j dueJob
 		var vars sql.NullString
 		if err := db.QueryRow(`SELECT id, automationId, entityKind, entityId, toEmail, idempotencyKey, vars, attempts FROM EmailJob WHERE id = ?`, id).
@@ -465,13 +398,8 @@ func processJob(j dueJob, now time.Time) {
 				finish("SENT", label, statusID, "", nil)
 				return
 			}
-			var se *sendError
-			if (!errors.As(err, &se) || se.retryable) && j.Attempts < emailMaxAttempts {
-				retry := now.Add(retryDelay(j.Attempts))
-				finish("QUEUED", label, "", err.Error(), &retry)
-				return
-			}
-			finish("FAILED", label, "", err.Error(), nil)
+			st, at := outbox.AfterFailure(err, j.Attempts, now)
+			finish(st, label, "", err.Error(), at)
 			return
 		}
 	}
@@ -493,14 +421,8 @@ func processJob(j dueJob, now time.Time) {
 		finish("SENT", subject, id, "", nil)
 		return
 	}
-	var se *sendError
-	retryable := !errors.As(err, &se) || se.retryable
-	if retryable && j.Attempts < emailMaxAttempts {
-		retry := now.Add(retryDelay(j.Attempts))
-		finish("QUEUED", subject, "", err.Error(), &retry)
-		return
-	}
-	finish("FAILED", subject, "", err.Error(), nil)
+	st, at := outbox.AfterFailure(err, j.Attempts, now)
+	finish(st, subject, "", err.Error(), at)
 }
 
 // runEmailWorkerOnce processa o que estiver vencido. Exposto para os testes e para o worker.
@@ -517,15 +439,7 @@ func runEmailWorkerOnce(now time.Time) int {
 
 func startEmailWorker() {
 	every := time.Duration(envInt("EMAIL_WORKER_SECONDS", 20)) * time.Second
-	go func() {
-		t := time.NewTicker(every)
-		defer t.Stop()
-		for {
-			runEmailWorkerOnce(time.Now())
-			<-t.C
-		}
-	}()
-	log.Printf("✅ Worker da fila de e-mail ligado (a cada %s)", every)
+	outbox.Every("Worker da fila de e-mail", every, runEmailWorkerOnce)
 }
 
 // ---- rotas: /api/email/* ----
@@ -790,7 +704,7 @@ func handleEmailAutomations(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"flows":      list,
-		"configured": strings.TrimSpace(os.Getenv("RESEND_API_KEY")) != "" && strings.TrimSpace(os.Getenv("RESEND_FROM_EMAIL")) != "",
+		"configured": resend.FromEnv().CanSend(),
 		"from":       os.Getenv("RESEND_FROM_EMAIL"),
 		"variables":  []string{"nome", "primeiro_nome", "email", "oportunidade"},
 	})

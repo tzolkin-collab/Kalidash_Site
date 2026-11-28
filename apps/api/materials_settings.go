@@ -1,9 +1,8 @@
 package main
 
 import (
-	"database/sql"
 	"encoding/json"
-	"errors"
+	"kalidash-logs/internal/platform/settings"
 	"log"
 	"net/http"
 	"strings"
@@ -38,10 +37,13 @@ func ensureMaterialSettingsSchema() {
 }
 
 // loadMaterialSettings devolve os textos salvos, com o padrão no lugar do que estiver em branco.
+func materialSettingsStore() settings.Singleton {
+	return settings.Singleton{DB: db, Table: "MaterialSettings", Columns: []string{"gateTitle", "gateText", "buttonLabel"}}
+}
+
 func loadMaterialSettings() (MaterialSettings, error) {
 	var s MaterialSettings
-	err := db.QueryRow(`SELECT gateTitle, gateText, buttonLabel FROM MaterialSettings WHERE id = 'global'`).Scan(&s.GateTitle, &s.GateText, &s.ButtonLabel)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if _, err := materialSettingsStore().Load(&s.GateTitle, &s.GateText, &s.ButtonLabel); err != nil {
 		return s, err
 	}
 	return withMaterialDefaults(s), nil
@@ -88,9 +90,7 @@ func handleMaterialSettings(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": msg})
 			return
 		}
-		if _, err := db.Exec(`INSERT INTO MaterialSettings (id, gateTitle, gateText, buttonLabel) VALUES ('global', ?, ?, ?)
-			ON DUPLICATE KEY UPDATE gateTitle = VALUES(gateTitle), gateText = VALUES(gateText), buttonLabel = VALUES(buttonLabel)`,
-			s.GateTitle, s.GateText, s.ButtonLabel); err != nil {
+		if err := materialSettingsStore().Save(s.GateTitle, s.GateText, s.ButtonLabel); err != nil {
 			writeErr(w, err)
 			return
 		}

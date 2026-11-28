@@ -1,12 +1,12 @@
 package main
 
 import (
-	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"kalidash-logs/internal/platform/mail/resend"
 	"log"
 	"net/http"
 	"os"
@@ -152,7 +152,7 @@ func handleNewsletterOverview(w http.ResponseWriter, r *http.Request) {
 		eds = append(eds, e)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"configured": os.Getenv("RESEND_API_KEY") != "" && os.Getenv("RESEND_FROM_EMAIL") != "",
+		"configured": resend.FromEnv().CanSend(),
 		"from":       os.Getenv("RESEND_FROM_EMAIL"),
 		"audiences":  auds,
 		"editions":   eds,
@@ -413,31 +413,7 @@ func handleNewsletterEditionTest(w http.ResponseWriter, r *http.Request) {
 
 // resendJSON é trocável nos testes: chama a API do Resend e decodifica a resposta.
 var resendJSON = func(method, path string, body, out any) (int, string, error) {
-	var rd io.Reader
-	if body != nil {
-		raw, _ := json.Marshal(body)
-		rd = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequest(method, resendAPI+path, rd)
-	if err != nil {
-		return 0, "", err
-	}
-	req.Header.Set("Authorization", "Bearer "+os.Getenv("RESEND_API_KEY"))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
-	if err != nil {
-		return 0, "", errors.New("sem conexão com o Resend")
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
-	var msg struct {
-		Message string `json:"message"`
-	}
-	_ = json.Unmarshal(raw, &msg)
-	if out != nil && resp.StatusCode < 300 {
-		_ = json.Unmarshal(raw, out)
-	}
-	return resp.StatusCode, msg.Message, nil
+	return resend.FromEnv().Do(context.Background(), method, path, body, out)
 }
 
 func resendFail(step string, status int, msg string) error {
@@ -450,11 +426,11 @@ func resendFail(step string, status int, msg string) error {
 
 // sendBroadcast cria o broadcast no segmento e manda (scheduledAt vazio = agora). Devolve o id do broadcast.
 func sendBroadcast(segment, name, subject, preview, htmlBody string, scheduledAt *time.Time) (string, error) {
-	from := os.Getenv("RESEND_FROM_EMAIL")
-	if os.Getenv("RESEND_API_KEY") == "" || from == "" {
+	rc := resend.FromEnv()
+	if !rc.CanSend() {
 		return "", errors.New("falta RESEND_API_KEY ou RESEND_FROM_EMAIL na API")
 	}
-	body := map[string]any{"segment_id": segment, "from": from, "subject": subject, "html": htmlBody, "name": name}
+	body := map[string]any{"segment_id": segment, "from": rc.From, "subject": subject, "html": htmlBody, "name": name}
 	if preview != "" {
 		body["preview_text"] = preview
 	}
@@ -628,7 +604,7 @@ func handleNewsletterSync(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "a newsletter agora é enviada pelo HubSpot"})
 		return
 	}
-	if strings.TrimSpace(os.Getenv("RESEND_API_KEY")) == "" || strings.TrimSpace(os.Getenv("RESEND_NEWSLETTER_SEGMENT_ID")) == "" {
+	if !resend.FromEnv().Configured() || strings.TrimSpace(os.Getenv("RESEND_NEWSLETTER_SEGMENT_ID")) == "" {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "falta RESEND_API_KEY ou RESEND_NEWSLETTER_SEGMENT_ID na API"})
 		return
 	}

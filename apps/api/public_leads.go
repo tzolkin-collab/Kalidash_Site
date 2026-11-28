@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"kalidash-logs/internal/platform/httpx"
 	"log"
 	"net"
 	"net/http"
@@ -195,11 +196,8 @@ func configuredOrigins() []string {
 	return out
 }
 
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(body)
-}
+// writeJSON: atalho para httpx.JSON enquanto os módulos não saem do pacote main.
+func writeJSON(w http.ResponseWriter, status int, body any) { httpx.JSON(w, status, body) }
 
 func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 	origins := configuredOrigins()

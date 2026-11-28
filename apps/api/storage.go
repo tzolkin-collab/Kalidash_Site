@@ -3,23 +3,17 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"image"
 	_ "image/gif"
 	"image/jpeg"
 	"image/png"
 	"io"
+	"kalidash-logs/internal/platform/storage"
 	"log"
 	"net/http"
-	"os"
-	"strings"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/disintegration/imaging"
 	_ "golang.org/x/image/webp"
 )
@@ -34,43 +28,21 @@ const maxImageWidth = 2000     // px — nenhuma imagem de blog precisa ser mais
 const maxImagePixels = 40_000_000
 const uploadsPerMinute = 30
 
-var s3Client *s3.Client
-var r2Bucket string
-var r2PublicURL string
+// uploader é nil quando o R2 não está configurado (upload desligado). internal/platform/storage.
+var uploader storage.Uploader
 
-type storageConfig struct {
-	AccountID, AccessKey, SecretKey, Bucket, PublicURL string
-	// Endpoint troca o endereço do R2 (MinIO, S3 ou um servidor de teste). Vazio = R2 da conta.
-	Endpoint string
-}
+type storageConfig = storage.Config
 
-func storageConfigFromEnv() storageConfig {
-	return storageConfig{
-		AccountID: os.Getenv("R2_ACCOUNT_ID"), AccessKey: os.Getenv("R2_ACCESS_KEY_ID"), SecretKey: os.Getenv("R2_SECRET_ACCESS_KEY"),
-		Bucket: os.Getenv("R2_BUCKET"), PublicURL: os.Getenv("R2_PUBLIC_URL"), Endpoint: os.Getenv("R2_ENDPOINT"),
-	}
-}
+var storageConfigFromEnv = storage.ConfigFromEnv
 
 // configureStorage devolve false (e deixa o upload desligado) se faltar algo.
 func configureStorage(c storageConfig) bool {
-	s3Client = nil
-	r2Bucket = c.Bucket
-	r2PublicURL = strings.TrimSuffix(c.PublicURL, "/")
-	// Com Endpoint próprio a conta do R2 não é necessária.
-	if (c.Endpoint == "" && c.AccountID == "") || c.AccessKey == "" || c.SecretKey == "" || c.Bucket == "" || c.PublicURL == "" {
+	r2, ok := storage.New(c)
+	if !ok {
+		uploader = nil // nunca guardar um *R2 nil na interface (ela deixaria de ser nil)
 		return false
 	}
-	opts := s3.Options{
-		Region:      "auto",
-		Credentials: credentials.NewStaticCredentialsProvider(c.AccessKey, c.SecretKey, ""),
-	}
-	if c.Endpoint != "" {
-		opts.BaseEndpoint = aws.String(c.Endpoint)
-		opts.UsePathStyle = true
-	} else {
-		opts.BaseEndpoint = aws.String(fmt.Sprintf("https://%s.r2.cloudflarestorage.com", c.AccountID))
-	}
-	s3Client = s3.New(opts)
+	uploader = r2
 	return true
 }
 
@@ -156,18 +128,14 @@ func checkDimensions(data []byte) error {
 	return nil
 }
 
-func uploadKey(ext string) string {
-	r := make([]byte, 4)
-	_, _ = rand.Read(r)
-	return fmt.Sprintf("blog/%d-%s.%s", time.Now().UnixNano(), hex.EncodeToString(r), ext)
-}
+func uploadKey(ext string) string { return storage.UniqueKey("blog", ext) }
 
 func handleBlogUpload(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Método não permitido", http.StatusMethodNotAllowed)
 		return
 	}
-	if s3Client == nil {
+	if uploader == nil {
 		http.Error(w, "Upload de imagem não configurado no servidor (faltam as variáveis do R2).", http.StatusServiceUnavailable)
 		return
 	}
@@ -213,13 +181,7 @@ func handleBlogUpload(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	_, err = s3Client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket:       aws.String(r2Bucket),
-		Key:          aws.String(key),
-		Body:         bytes.NewReader(out.Data),
-		ContentType:  aws.String(out.ContentType),
-		CacheControl: aws.String("public, max-age=31536000, immutable"), // o nome nunca se repete
-	})
+	url, err := uploader.Put(ctx, storage.Object{Key: key, Body: out.Data, ContentType: out.ContentType})
 	if err != nil {
 		log.Println("Erro ao subir pro R2:", err)
 		http.Error(w, "Não foi possível subir a imagem pro storage.", http.StatusBadGateway)
@@ -227,5 +189,5 @@ func handleBlogUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	fmt.Fprintf(w, `{"url":%q}`, fmt.Sprintf("%s/%s", r2PublicURL, key))
+	fmt.Fprintf(w, `{"url":%q}`, url)
 }

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"kalidash-logs/internal/platform/httpx"
 	"log"
 	"net/http"
 	"net/url"
@@ -31,19 +32,19 @@ func isLeadField(f string) bool {
 }
 
 type Project struct {
-	ID               string    `json:"id"`
-	Name             string    `json:"name"`
-	URL              string    `json:"url"`
-	Origins          []string  `json:"origins"` // origens extras aceitas (além da do URL), ex.: https://www.exemplo.com.br
-	Stack            string    `json:"stack,omitempty"`
-	Description      string    `json:"description,omitempty"`
+	ID               string     `json:"id"`
+	Name             string     `json:"name"`
+	URL              string     `json:"url"`
+	Origins          []string   `json:"origins"` // origens extras aceitas (além da do URL), ex.: https://www.exemplo.com.br
+	Stack            string     `json:"stack,omitempty"`
+	Description      string     `json:"description,omitempty"`
 	PipelineID       nullableID `json:"pipelineId"` // null = projeto sem funil (fonte desconectada, D40)
 	StageID          nullableID `json:"stageId"`
-	SourceName       string    `json:"sourceName"` // fonte do lead (inbound)
-	Submissions      int       `json:"submissions"`
-	LastSubmissionAt *FlexTime `json:"lastSubmissionAt,omitempty"`
-	ArchivedAt       *FlexTime `json:"archivedAt,omitempty"`
-	CreatedAt        *FlexTime `json:"createdAt,omitempty"`
+	SourceName       string     `json:"sourceName"` // fonte do lead (inbound)
+	Submissions      int        `json:"submissions"`
+	LastSubmissionAt *FlexTime  `json:"lastSubmissionAt,omitempty"`
+	ArchivedAt       *FlexTime  `json:"archivedAt,omitempty"`
+	CreatedAt        *FlexTime  `json:"createdAt,omitempty"`
 }
 
 // nullableID vira null no JSON quando vazio (projeto sem funil) e lê null como vazio.
@@ -519,9 +520,9 @@ func registerConnectRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/projects/{id}", enableCORS(handleProjectByID))
 	mux.HandleFunc("/api/projects/{id}/forms", enableCORS(handleProjectForms))
 	mux.HandleFunc("/api/projects/{id}/forms/{formId}", enableCORS(handleProjectFormByID))
-	mux.HandleFunc("/api/connect/leads", handleConnectLead)     // CORS e token próprios (connect_ingest.go)
-	mux.HandleFunc("/api/connect/config", handleConnectConfig)  // idem
-	mux.HandleFunc("/connect.js", handleConnectScript)          // o snippet
+	mux.HandleFunc("/api/connect/leads", handleConnectLead)    // CORS e token próprios (connect_ingest.go)
+	mux.HandleFunc("/api/connect/config", handleConnectConfig) // idem
+	mux.HandleFunc("/connect.js", handleConnectScript)         // o snippet
 }
 
 func projectView(p Project) (ProjectView, error) {
@@ -529,9 +530,7 @@ func projectView(p Project) (ProjectView, error) {
 	return ProjectView{Project: p, Forms: forms}, err
 }
 
-func methodNotAllowed(w http.ResponseWriter) {
-	writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "método não permitido"})
-}
+func methodNotAllowed(w http.ResponseWriter) { httpx.MethodNotAllowed(w) }
 
 func actorName(r *http.Request) string {
 	if m, ok := principalOf(r); ok {

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"kalidash-logs/internal/platform/httpx"
+	"kalidash-logs/internal/platform/settings"
 	"log"
 	"net/http"
 	"net/url"
@@ -22,11 +24,11 @@ import (
 // só "published" (rascunho/publicado). "categories" é JSON solto (como Opportunity.tags já faz),
 // sem tabela própria — nada demais, como pedido.
 type Article struct {
-	ID             string     `json:"id"`
-	Title          string     `json:"title"`
-	Slug           string     `json:"slug"`
-	Excerpt        string     `json:"excerpt"`
-	Body           string     `json:"body"` // HTML gerado pelo BlockNote (blocksToHTMLLossy), é o que o site renderiza
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Slug    string `json:"slug"`
+	Excerpt string `json:"excerpt"`
+	Body    string `json:"body"` // HTML gerado pelo BlockNote (blocksToHTMLLossy), é o que o site renderiza
 	// BodyJSON: o documento nativo do BlockNote (editor.document), fonte de verdade pra reedição.
 	// O editor nunca reimporta o `body` (HTML) de volta pra blocos — evita degradação de ida-e-volta
 	// do export "lossy". Nulo pros 4 artigos migrados do mock antigo (nunca passaram pelo BlockNote);
@@ -231,10 +233,7 @@ func slugify(s string) string {
 
 // isDuplicateKey: erro 1062 do MySQL/MariaDB (o texto varia: "Duplicate entry" no real,
 // "duplicate unique key given" no go-mysql-server dos testes).
-func isDuplicateKey(err error) bool {
-	m := err.Error()
-	return strings.Contains(m, "Error 1062") || strings.Contains(m, "Duplicate entry")
-}
+func isDuplicateKey(err error) bool { return httpx.IsDuplicateKey(err) }
 
 func scanArticle(rows *sql.Rows) (Article, error) {
 	var a Article
@@ -707,14 +706,16 @@ func handleBlogSlugAvailable(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]any{"available": true, "slug": clean})
 }
 
+// Textos do topo de /blog: linha única em BlogSettings (internal/platform/settings).
+func blogSettingsStore() settings.Singleton {
+	return settings.Singleton{DB: db, Table: "BlogSettings", Columns: []string{"preTitle", "titlePrefix", "titleSpan", "description"}}
+}
+
 func handleBlogSettings(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		var s BlogSettings
-		err := db.QueryRow(`SELECT preTitle, titlePrefix, titleSpan, description FROM BlogSettings WHERE id = 'global'`).Scan(
-			&s.PreTitle, &s.TitlePrefix, &s.TitleSpan, &s.Description,
-		)
-		if err != nil {
+		if _, err := blogSettingsStore().Load(&s.PreTitle, &s.TitlePrefix, &s.TitleSpan, &s.Description); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -728,11 +729,7 @@ func handleBlogSettings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		_, err := db.Exec(
-			`UPDATE BlogSettings SET preTitle = ?, titlePrefix = ?, titleSpan = ?, description = ? WHERE id = 'global'`,
-			s.PreTitle, s.TitlePrefix, s.TitleSpan, s.Description,
-		)
-		if err != nil {
+		if err := blogSettingsStore().Save(s.PreTitle, s.TitlePrefix, s.TitleSpan, s.Description); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -874,8 +871,8 @@ func handleBlogCategories(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 64<<10) // 64 KB
 		var payload struct {
 			BlogCategory
-			Order []string `json:"order,omitempty"`
-			RenameArticles *bool `json:"renameArticles,omitempty"`
+			Order          []string `json:"order,omitempty"`
+			RenameArticles *bool    `json:"renameArticles,omitempty"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -1021,7 +1018,6 @@ func renameCategoryInArticles(oldName, newName string) {
 		_, _ = db.Exec(`UPDATE Article SET categories = ? WHERE id = ?`, b, p.id)
 	}
 }
-
 
 // publishedArticleBy devolve o artigo publicado que casa com a condição (sql.ErrNoRows se nenhum).
 func publishedArticleBy(cond string, arg any) (Article, error) {

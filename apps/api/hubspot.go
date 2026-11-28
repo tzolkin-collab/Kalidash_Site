@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"kalidash-logs/internal/platform/outbox"
 	"log"
 	"net/http"
 	"os"
@@ -153,15 +154,15 @@ func hubspotErr(step string, status int, raw []byte) *sendError {
 		if e.Message != "" {
 			msg += ". Resposta do HubSpot: " + truncRunes(e.Message, 200)
 		}
-		return &sendError{msg: msg}
+		return &sendError{Msg: msg}
 	case status == http.StatusForbidden || e.Category == "MISSING_SCOPES":
-		return &sendError{msg: fmt.Sprintf("%s: o app privado do HubSpot não tem o escopo necessário (%d). %s", step, status, truncRunes(e.Message, 200))}
+		return &sendError{Msg: fmt.Sprintf("%s: o app privado do HubSpot não tem o escopo necessário (%d). %s", step, status, truncRunes(e.Message, 200))}
 	}
 	msg := fmt.Sprintf("%s: o HubSpot respondeu %d", step, status)
 	if e.Message != "" {
 		msg += ": " + truncRunes(e.Message, 300)
 	}
-	return &sendError{msg: msg, retryable: status == http.StatusTooManyRequests || status >= 500}
+	return &sendError{Msg: msg, Retryable: status == http.StatusTooManyRequests || status >= 500}
 }
 
 var hubspotPropsOnce struct {
@@ -349,32 +350,12 @@ type hubspotJob struct {
 }
 
 func claimHubspotJobs(now time.Time, limit int) ([]hubspotJob, error) {
-	if _, err := db.Exec(`UPDATE HubspotJob SET status = 'QUEUED', lockedAt = NULL WHERE status = 'SENDING' AND lockedAt < ?`, now.Add(-10*time.Minute)); err != nil {
-		return nil, err
-	}
-	rows, err := db.Query(`SELECT id FROM HubspotJob WHERE status = 'QUEUED' AND runAt <= ? ORDER BY createdAt LIMIT ?`, now, limit)
+	ids, err := outbox.Queue{DB: db, Table: "HubspotJob", OrderBy: "createdAt"}.Claim(now, limit)
 	if err != nil {
 		return nil, err
 	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	rows.Close()
 	var out []hubspotJob
 	for _, id := range ids {
-		res, err := db.Exec(`UPDATE HubspotJob SET status = 'SENDING', lockedAt = ?, attempts = attempts + 1 WHERE id = ? AND status = 'QUEUED'`, now, id)
-		if err != nil {
-			return out, err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			continue
-		}
 		var j hubspotJob
 		var props []byte
 		if err := db.QueryRow(`SELECT id, event, email, props, subscribe, attempts FROM HubspotJob WHERE id = ?`, id).
@@ -399,7 +380,7 @@ func upsertHubspotContact(email string, props map[string]string) (string, error)
 	}
 	status, raw, err := hubspotDo(http.MethodPost, "/crm/v3/objects/contacts/batch/upsert", body(props))
 	if err != nil {
-		return "", &sendError{msg: err.Error(), retryable: true}
+		return "", &sendError{Msg: err.Error(), Retryable: true}
 	}
 	if status >= 300 && props["lifecyclestage"] != "" && strings.Contains(strings.ToLower(string(raw)), "lifecyclestage") {
 		rest := map[string]string{}
@@ -410,7 +391,7 @@ func upsertHubspotContact(email string, props map[string]string) (string, error)
 		}
 		status, raw, err = hubspotDo(http.MethodPost, "/crm/v3/objects/contacts/batch/upsert", body(rest))
 		if err != nil {
-			return "", &sendError{msg: err.Error(), retryable: true}
+			return "", &sendError{Msg: err.Error(), Retryable: true}
 		}
 	}
 	if status >= 300 {
@@ -440,7 +421,7 @@ func subscribeHubspotNewsletter(email string) error {
 		"legalBasisExplanation": "Inscrição pelo formulário de newsletter do site (Kalidash).",
 	})
 	if err != nil {
-		return &sendError{msg: err.Error(), retryable: true}
+		return &sendError{Msg: err.Error(), Retryable: true}
 	}
 	if status >= 300 && !strings.Contains(strings.ToLower(string(raw)), "already subscribed") {
 		return hubspotErr("inscrever na newsletter", status, raw)
@@ -467,14 +448,8 @@ func processHubspotJob(j hubspotJob, now time.Time) {
 		}
 	}
 	fail := func(err error) {
-		var se *sendError
-		retryable := !errors.As(err, &se) || se.retryable
-		if retryable && j.Attempts < emailMaxAttempts {
-			retry := now.Add(retryDelay(j.Attempts))
-			finish("QUEUED", "", err.Error(), &retry)
-			return
-		}
-		finish("FAILED", "", err.Error(), nil)
+		st, at := outbox.AfterFailure(err, j.Attempts, now)
+		finish(st, "", err.Error(), at)
 	}
 	if err := ensureHubspotProperties(); err != nil {
 		fail(err)
@@ -507,15 +482,7 @@ func runHubspotWorkerOnce(now time.Time) int {
 
 func startHubspotWorker() {
 	every := time.Duration(envInt("HUBSPOT_WORKER_SECONDS", 15)) * time.Second
-	go func() {
-		t := time.NewTicker(every)
-		defer t.Stop()
-		for {
-			runHubspotWorkerOnce(time.Now())
-			<-t.C
-		}
-	}()
-	log.Printf("✅ Worker do HubSpot ligado (a cada %s)", every)
+	outbox.Every("Worker do HubSpot", every, runHubspotWorkerOnce)
 }
 
 // ---- rotas: /api/hubspot/* ----

@@ -1,17 +1,14 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
-	"errors"
+	"context"
 	"fmt"
-	"io"
+	"kalidash-logs/internal/platform/mail/resend"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
-	"time"
 )
 
 // Newsletter do blog no Resend. A inscrição continua virando lead no CRM (public_leads.go); depois de gravar, a
@@ -27,8 +24,6 @@ import (
 // O envio ao Resend roda depois da resposta ao site e nunca derruba a inscrição: se falhar, fica no log e o lead
 // segue no CRM (a página Newsletter do admin exporta a lista para reimportar).
 
-const resendAPI = "https://api.resend.com"
-
 type newsletterContact struct {
 	Email    string
 	First    string
@@ -39,7 +34,7 @@ type newsletterContact struct {
 // newsletterContactFor monta o contato a partir da inscrição; ok=false quando o Resend não está configurado.
 func newsletterContactFor(in leadInput) (newsletterContact, bool) {
 	seg := strings.TrimSpace(os.Getenv("RESEND_NEWSLETTER_SEGMENT_ID"))
-	if strings.TrimSpace(os.Getenv("RESEND_API_KEY")) == "" || seg == "" {
+	if !resend.FromEnv().Configured() || seg == "" {
 		return newsletterContact{}, false
 	}
 	c := newsletterContact{Email: in.Email, Segments: []string{seg}}
@@ -54,24 +49,8 @@ func newsletterContactFor(in leadInput) (newsletterContact, bool) {
 
 // resendDo é trocável nos testes: nenhum teste fala com o Resend de verdade.
 var resendDo = func(method, path string, body any) (int, error) {
-	var rd io.Reader
-	if body != nil {
-		raw, _ := json.Marshal(body)
-		rd = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequest(method, resendAPI+path, rd)
-	if err != nil {
-		return 0, err
-	}
-	req.Header.Set("Authorization", "Bearer "+os.Getenv("RESEND_API_KEY"))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
-	if err != nil {
-		return 0, errors.New("sem conexão com o Resend")
-	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-	return resp.StatusCode, nil
+	status, _, err := resend.FromEnv().Do(context.Background(), method, path, body, nil)
+	return status, err
 }
 
 // syncNewsletterContact cria o contato já nos segmentos. Se o e-mail já existe no Resend (409/422), só o coloca nos

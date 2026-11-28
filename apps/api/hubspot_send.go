@@ -39,7 +39,7 @@ func hubspotEmailRef(templateID string) (string, bool) {
 // hubspotSendJob é trocável nos testes: nenhum teste fala com o HubSpot de verdade. Devolve o statusId do envio.
 var hubspotSendJob = func(emailID, to string, vars map[string]string) (string, error) {
 	if !hubspotEnabled() {
-		return "", &sendError{msg: "HUBSPOT_TOKEN não configurado", retryable: true}
+		return "", &sendError{Msg: "HUBSPOT_TOKEN não configurado", Retryable: true}
 	}
 	id, _ := strconv.ParseInt(emailID, 10, 64)
 	custom := map[string]string{}
@@ -61,12 +61,12 @@ var hubspotSendJob = func(emailID, to string, vars map[string]string) (string, e
 	}
 	status, raw, err := hubspotDo(http.MethodPost, "/marketing/v3/transactional/single-email/send", body)
 	if err != nil {
-		return "", &sendError{msg: err.Error(), retryable: true}
+		return "", &sendError{Msg: err.Error(), Retryable: true}
 	}
 	if status >= 300 {
 		e := hubspotErr("enviar o e-mail pelo HubSpot", status, raw)
 		if status == http.StatusForbidden {
-			e.msg += " O envio pelo Kalidash precisa do complemento de e-mail transacional do HubSpot e do escopo transactional-email."
+			e.Msg += " O envio pelo Kalidash precisa do complemento de e-mail transacional do HubSpot e do escopo transactional-email."
 		}
 		return "", e
 	}
@@ -106,9 +106,9 @@ func handleHubspotEmails(w http.ResponseWriter, r *http.Request) {
 	if status >= 300 {
 		e := hubspotErr("listar os e-mails do HubSpot", status, raw)
 		if status == http.StatusForbidden {
-			e.msg += " Para listar os e-mails, o app privado precisa do escopo content. Você ainda pode digitar o id do e-mail."
+			e.Msg += " Para listar os e-mails, o app privado precisa do escopo content. Você ainda pode digitar o id do e-mail."
 		}
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": e.msg})
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": e.Msg})
 		return
 	}
 	var list struct {

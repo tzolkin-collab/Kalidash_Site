@@ -1,11 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"kalidash-logs/internal/platform/mail/resend"
 	"log"
 	"net/http"
 	"os"
@@ -20,34 +20,34 @@ var db *sql.DB
 
 // Opportunity representa o card principal no Kanban e Tabela
 type Opportunity struct {
-	ID            string    `json:"id"`
-	Title         string    `json:"title"`
-	Value         *float64  `json:"value"`
-	Stage         string    `json:"stage"` // correspondia ao column_id
-	Priority      string    `json:"priority"`
-	Tags          []string  `json:"tags"`
-	
+	ID       string   `json:"id"`
+	Title    string   `json:"title"`
+	Value    *float64 `json:"value"`
+	Stage    string   `json:"stage"` // correspondia ao column_id
+	Priority string   `json:"priority"`
+	Tags     []string `json:"tags"`
+
 	// Dados Relacionais
-	CompanyID     *string   `json:"companyId,omitempty"`
-	CompanyName   *string   `json:"companyName,omitempty"`
-	CompanyLogo   *string   `json:"companyLogo,omitempty"`
-	
-	ContactID     *string   `json:"contactId,omitempty"`
-	ContactName   *string   `json:"contactName,omitempty"`
-	ContactAvatar *string   `json:"contactAvatar,omitempty"`
-	
-	OwnerID       *string   `json:"ownerId,omitempty"`
-	OwnerName     *string   `json:"ownerName,omitempty"`
-	OwnerAvatar   *string   `json:"ownerAvatar,omitempty"`
+	CompanyID   *string `json:"companyId,omitempty"`
+	CompanyName *string `json:"companyName,omitempty"`
+	CompanyLogo *string `json:"companyLogo,omitempty"`
+
+	ContactID     *string `json:"contactId,omitempty"`
+	ContactName   *string `json:"contactName,omitempty"`
+	ContactAvatar *string `json:"contactAvatar,omitempty"`
+
+	OwnerID     *string `json:"ownerId,omitempty"`
+	OwnerName   *string `json:"ownerName,omitempty"`
+	OwnerAvatar *string `json:"ownerAvatar,omitempty"`
 	// Responsável na equipe (TeamMember), só com CRM_API=1; ownerId é o vínculo antigo com User.
-	OwnerMemberID *string   `json:"ownerMemberId,omitempty"`
+	OwnerMemberID *string `json:"ownerMemberId,omitempty"`
 
 	// Motivo de perda (WP4-2, D28): preenchido só enquanto a oportunidade está numa etapa Perdida.
 	LostReason     *string `json:"lostReason,omitempty"`
 	LostReasonNote *string `json:"lostReasonNote,omitempty"`
-	
-	WonAt         *time.Time `json:"wonAt"`
-	CreatedAt     time.Time `json:"created_at"`
+
+	WonAt     *time.Time `json:"wonAt"`
+	CreatedAt time.Time  `json:"created_at"`
 }
 
 type Note struct {
@@ -368,8 +368,7 @@ func handleSendEmail(w http.ResponseWriter, r *http.Request) {
 	if !canTouchOpportunity(w, r, req.OpportunityID, true) { // opportunities:own (WP3b, D4)
 		return
 	}
-	resendKey := os.Getenv("RESEND_API_KEY")
-	if resendKey == "" {
+	if !resend.FromEnv().Configured() {
 		http.Error(w, "API Key do Resend não configurada na VPS", http.StatusInternalServerError)
 		return
 	}
@@ -396,33 +395,8 @@ func handleSendEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Enviar via Resend
-	fromEmail := os.Getenv("RESEND_FROM_EMAIL")
-	if fromEmail == "" {
-		fromEmail = "Kalidash CRM <onboarding@resend.dev>"
-	}
-	resendPayload := map[string]interface{}{
-		"from":    fromEmail,
-		"to":      []string{toEmail.String},
-		"subject": req.Subject,
-		"html":    req.Body,
-	}
-	
-	payloadBytes, _ := json.Marshal(resendPayload)
-	httpReq, _ := http.NewRequest("POST", "https://api.resend.com/emails", bytes.NewBuffer(payloadBytes))
-	httpReq.Header.Set("Authorization", "Bearer "+resendKey)
-	httpReq.Header.Set("Content-Type", "application/json")
-
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(httpReq)
-	if err != nil {
-		http.Error(w, "Erro ao conectar com Resend: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode >= 400 {
-		http.Error(w, "Erro na API do Resend", resp.StatusCode)
+	if err := resendSend(toEmail.String, req.Subject, req.Body); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 
@@ -431,7 +405,7 @@ func handleSendEmail(w http.ResponseWriter, r *http.Request) {
 	content := fmt.Sprintf("Assunto: %s\n\n%s", req.Subject, req.Body)
 	insertQuery := `INSERT INTO Note (id, content, type, opportunityId, createdAt) VALUES (?, ?, ?, ?, ?)`
 	_, err = db.Exec(insertQuery, noteID, content, "EMAIL", req.OpportunityID, time.Now())
-	
+
 	w.WriteHeader(http.StatusOK)
 	fmt.Fprintf(w, `{"status":"success", "message": "Email enviado e logado com sucesso!"}`)
 }
@@ -451,8 +425,8 @@ func main() {
 	mux.HandleFunc("/api/blog/upload", enableCORS(handleBlogUpload))
 	mux.HandleFunc("/api/blog/settings", enableCORS(handleBlogSettings))
 	mux.HandleFunc("/api/blog/categories", enableCORS(handleBlogCategories))
-	registerMaterialRoutes(mux) // Materiais: páginas de entrega no site (materials.go)
-	mux.HandleFunc("/api/public/leads", handlePublicLead) // pública: CORS e limites próprios (public_leads.go)
+	registerMaterialRoutes(mux)                                        // Materiais: páginas de entrega no site (materials.go)
+	mux.HandleFunc("/api/public/leads", handlePublicLead)              // pública: CORS e limites próprios (public_leads.go)
 	mux.HandleFunc("/api/site-metrics", enableCORS(handleSiteMetrics)) // relatórios do GA4 na Dashboard (site_metrics.go)
 
 	if workflowEnabled() {
@@ -493,7 +467,7 @@ func main() {
 		port = port[1:]
 	}
 	fmt.Printf("🚀 API do Kalidash (Go + MySQL) rodando em http://localhost:%s\n", port)
-	
+
 	if err := http.ListenAndServe(":"+port, handler); err != nil {
 		log.Fatalf("Erro ao iniciar API: %v", err)
 	}

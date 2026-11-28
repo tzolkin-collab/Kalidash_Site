@@ -119,16 +119,16 @@ func TestUpsertHubspotContactSemCicloDeVida(t *testing.T) {
 }
 
 func TestHubspotErr(t *testing.T) {
-	if e := hubspotErr("x", 401, nil); e.retryable || !strings.Contains(e.msg, "pat-") {
+	if e := hubspotErr("x", 401, nil); e.Retryable || !strings.Contains(e.Msg, "pat-") {
 		t.Errorf("401: %+v", e)
 	}
-	if e := hubspotErr("x", 403, []byte(`{"category":"MISSING_SCOPES","message":"needs crm.schemas.contacts.write"}`)); e.retryable || !strings.Contains(e.msg, "escopo") {
+	if e := hubspotErr("x", 403, []byte(`{"category":"MISSING_SCOPES","message":"needs crm.schemas.contacts.write"}`)); e.Retryable || !strings.Contains(e.Msg, "escopo") {
 		t.Errorf("403: %+v", e)
 	}
-	if e := hubspotErr("x", 429, nil); !e.retryable {
+	if e := hubspotErr("x", 429, nil); !e.Retryable {
 		t.Error("429 deve tentar de novo")
 	}
-	if e := hubspotErr("x", 400, []byte(`{"message":"Invalid email"}`)); e.retryable || !strings.Contains(e.msg, "Invalid email") {
+	if e := hubspotErr("x", 400, []byte(`{"message":"Invalid email"}`)); e.Retryable || !strings.Contains(e.Msg, "Invalid email") {
 		t.Errorf("400: %+v", e)
 	}
 }
@@ -191,7 +191,7 @@ func TestHubspotSendJobSemComplemento(t *testing.T) {
 	})
 	_, err := hubspotSendJob("777", "ana@ex.com", nil)
 	se, ok := err.(*sendError)
-	if !ok || se.retryable || !strings.Contains(se.msg, "transacional") {
+	if !ok || se.Retryable || !strings.Contains(se.Msg, "transacional") {
 		t.Fatalf("%v", err)
 	}
 }
