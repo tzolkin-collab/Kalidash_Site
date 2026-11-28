@@ -10,14 +10,11 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"regexp"
 	"strings"
-	"time"
 )
 
 // Utilidades do CRM (pessoas, empresas e leads): datas flexíveis, documentos (CPF/CNPJ) com
@@ -25,40 +22,16 @@ import (
 
 // ---- datas ----
 
-// FlexTime lê RFC3339 ou só a data (2026-10-05) e escreve sempre RFC3339 em UTC.
-type FlexTime struct{ time.Time }
+type FlexTime = dbx.FlexTime
 
-func (t *FlexTime) UnmarshalJSON(b []byte) error {
-	s := strings.Trim(string(b), `"`)
-	if s == "" || s == "null" {
-		t.Time = time.Time{}
-		return nil
-	}
-	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05", "2006-01-02"} {
-		if v, err := time.Parse(layout, s); err == nil {
-			t.Time = v
-			return nil
-		}
-	}
-	return fmt.Errorf("data inválida: %q", s)
-}
-
-func (t FlexTime) MarshalJSON() ([]byte, error) { return json.Marshal(t.UTC().Format(time.RFC3339)) }
-
-// ptrTime devolve nil para a data zero (vira NULL no banco e some do JSON).
-func ptrTime(t *FlexTime) any {
-	if t == nil || t.IsZero() {
-		return nil
-	}
-	return t.Time
-}
+func ptrTime(t *FlexTime) any { return dbx.PtrTime(t) }
 
 func flexFrom(s string) *FlexTime {
 	if s == "" {
 		return nil
 	}
 	if t := parseDT(s); !t.IsZero() {
-		return &FlexTime{t}
+		return &FlexTime{Time: t}
 	}
 	return nil
 }

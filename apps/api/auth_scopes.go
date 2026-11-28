@@ -1,6 +1,7 @@
 package main
 
 import (
+	"kalidash-logs/internal/platform/identity"
 	"net/http"
 	"sort"
 	"strings"
@@ -160,14 +161,7 @@ func computeScopes(m *Member) {
 	m.Scopes = effectiveScopes(m.Role, m.Extra, m.Denied, m.Root)
 }
 
-func hasScope(have []string, want string) bool {
-	for _, s := range have {
-		if s == want {
-			return true
-		}
-	}
-	return false
-}
+func hasScope(have []string, want string) bool { return identity.HasScope(have, want) }
 
 // ---- escopo exigido por rota ----
 

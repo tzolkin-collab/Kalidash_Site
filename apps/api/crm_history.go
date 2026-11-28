@@ -69,7 +69,7 @@ func validateChange(c *ChangeDTO, now time.Time) error {
 		c.ID = wfID("h")
 	}
 	if c.At == nil || c.At.IsZero() || c.At.Before(now.Add(-7*24*time.Hour)) || c.At.After(now.Add(time.Minute)) {
-		c.At = &FlexTime{now}
+		c.At = &FlexTime{Time: now}
 	}
 	return nil
 }

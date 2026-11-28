@@ -451,7 +451,7 @@ func TestTokenInvalidoRevogadoExpirado(t *testing.T) {
 	store.mu.Lock()
 	for i := range store.list {
 		if store.list[i].ID == tk2.Meta.ID {
-			store.list[i].ExpiresAt = &FlexTime{time.Now().Add(-time.Minute)}
+			store.list[i].ExpiresAt = &FlexTime{Time: time.Now().Add(-time.Minute)}
 		}
 	}
 	store.mu.Unlock()
@@ -477,7 +477,7 @@ func TestTokenSemExpiracaoPorPadraoEUltimoUso(t *testing.T) {
 	}
 	store := tokenDB.(*memTokens)
 	store.mu.Lock()
-	store.list[0].CreatedAt = FlexTime{time.Now().AddDate(-10, 0, 0)}
+	store.list[0].CreatedAt = FlexTime{Time: time.Now().AddDate(-10, 0, 0)}
 	store.mu.Unlock()
 	if rec := e.bearer(tk.Token, "GET", "/api/leads"); rec.Code != 200 {
 		t.Errorf("token de 10 anos sem validade: %d", rec.Code)
