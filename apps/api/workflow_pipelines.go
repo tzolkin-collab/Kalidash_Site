@@ -517,6 +517,9 @@ func writePipeline(p *PipelineDTO, replace bool, expected *time.Time) error {
 	return tx.Commit()
 }
 
+// isDuplicateKey: erro 1062 do MySQL/MariaDB.
+func isDuplicateKey(err error) bool { return httpx.IsDuplicateKey(err) }
+
 var (
 	errNotFound = httpx.ErrNotFound
 	errConflict = httpx.ErrConflict

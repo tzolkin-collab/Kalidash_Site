@@ -101,7 +101,7 @@ func initDB() {
 	if connectEnabled() {
 		ensureConnectSchema()
 	}
-	ensureBlogSchema()
+	blogModule().EnsureSchema()      // Blog (internal/blog)
 	materialsModule().EnsureSchema() // Materiais (internal/materials)
 	ensureTrackingSchema()           // tabela nova TrackingEvent (idempotência da captura de lead); não altera nada existente
 	alignCollations()                // tabelas da API na mesma collation das do Prisma (collation.go)
@@ -418,13 +418,8 @@ func main() {
 	mux.HandleFunc("/api/leads/move", enableCORS(handleMoveOpportunity))
 	mux.HandleFunc("/api/leads/notes", enableCORS(handleNotes))
 	mux.HandleFunc("/api/emails/send", enableCORS(handleSendEmail))
-	mux.HandleFunc("/api/emails/test", enableCORS(handleTestEmail)) // só para o e-mail de quem está logado (emails.go)
-	mux.HandleFunc("/api/blog/articles", enableCORS(handleBlogArticles))
-	mux.HandleFunc("/api/blog/article", enableCORS(handleBlogArticleBySlug))
-	mux.HandleFunc("/api/blog/slug-available", enableCORS(handleBlogSlugAvailable))
-	mux.HandleFunc("/api/blog/upload", enableCORS(handleBlogUpload))
-	mux.HandleFunc("/api/blog/settings", enableCORS(handleBlogSettings))
-	mux.HandleFunc("/api/blog/categories", enableCORS(handleBlogCategories))
+	mux.HandleFunc("/api/emails/test", enableCORS(handleTestEmail))    // só para o e-mail de quem está logado (emails.go)
+	blogModule().Register(mux)                                         // Blog: artigos, categorias, textos do topo e upload (internal/blog)
 	materialsModule().Register(mux)                                    // Materiais: páginas de entrega no site (internal/materials)
 	mux.HandleFunc("/api/public/leads", handlePublicLead)              // pública: CORS e limites próprios (public_leads.go)
 	mux.HandleFunc("/api/site-metrics", enableCORS(handleSiteMetrics)) // relatórios do GA4 na Dashboard (site_metrics.go)

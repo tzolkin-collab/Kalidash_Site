@@ -1,16 +1,17 @@
 package main
 
 import (
-	"kalidash-logs/internal/platform/text"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
+	"kalidash-logs/internal/platform/dbx"
 	"kalidash-logs/internal/platform/mail"
 	"kalidash-logs/internal/platform/mail/resend"
 	"kalidash-logs/internal/platform/outbox"
+	"kalidash-logs/internal/platform/text"
 	"log"
 	"net/http"
 	"os"
@@ -139,10 +140,7 @@ type emailEvent struct {
 	Vars       map[string]string
 }
 
-type execer interface {
-	Exec(query string, args ...any) (sql.Result, error)
-	Query(query string, args ...any) (*sql.Rows, error)
-}
+type execer = dbx.Execer
 
 // enqueueEmailEvent grava na fila um job por fluxo ATIVO ligado ao evento. Com tx, entra na mesma transação da
 // mudança (outbox: ou os dois, ou nenhum). Devolve quantos jobs novos entraram (repetidos são ignorados).

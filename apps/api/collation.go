@@ -26,7 +26,7 @@ var apiTables = []string{
 	"CompanyStakeholder", "Lead", "ChangeLog", // crm_schema.go
 	"TeamMember", "AuthSession", "ApiToken", // auth_store.go
 	"ConnectedProject", "TrackedForm", // connect_projects.go
-	"Article", "BlogSettings", "BlogCategory", "ArticleSlugHistory", // blog.go
+	"Article", "BlogSettings", "BlogCategory", "ArticleSlugHistory", // internal/blog
 	"TrackingEvent",                                                     // tracking.go
 	"EmailTemplate", "EmailAutomation", "EmailJob", "NewsletterEdition", // email_automations.go, newsletter_editions.go
 	"McpOAuthClient", "McpOAuthCode", "McpOAuthGrant", // mcp_oauth.go

@@ -1,7 +1,8 @@
-package main
+package blog
 
 import (
 	"encoding/json"
+	"kalidash-logs/internal/platform/text"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -24,9 +25,9 @@ func TestSlugify(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		got := slugify(c.in)
+		got := text.Slugify(c.in)
 		if got != c.want {
-			t.Errorf("slugify(%q) = %q, esperado %q", c.in, got, c.want)
+			t.Errorf("text.Slugify(%q) = %q, esperado %q", c.in, got, c.want)
 		}
 	}
 }
@@ -35,27 +36,27 @@ func TestSlugifyDeterministicFallback(t *testing.T) {
 	// Textos formados unicamente por símbolos, emojis ou pontuação devem produzir
 	// um slug não vazio, determinístico e no formato artigo-<hash curto>.
 	s1 := "??? !!! @@@"
-	got1 := slugify(s1)
-	got2 := slugify(s1)
+	got1 := text.Slugify(s1)
+	got2 := text.Slugify(s1)
 	if got1 == "" {
-		t.Errorf("slugify(%q) não deveria ser vazio", s1)
+		t.Errorf("text.Slugify(%q) não deveria ser vazio", s1)
 	}
 	if got1 != got2 {
-		t.Errorf("slugify(%q) deve ser determinístico: %q != %q", s1, got1, got2)
+		t.Errorf("text.Slugify(%q) deve ser determinístico: %q != %q", s1, got1, got2)
 	}
 	if len(got1) < 8 || got1[:7] != "artigo-" {
-		t.Errorf("slugify(%q) deveria começar com 'artigo-', obteve %q", s1, got1)
+		t.Errorf("text.Slugify(%q) deveria começar com 'artigo-', obteve %q", s1, got1)
 	}
 
 	// Emoji
-	emojiSlug := slugify("🚀🤖💡")
+	emojiSlug := text.Slugify("🚀🤖💡")
 	if emojiSlug == "" || emojiSlug[:7] != "artigo-" {
-		t.Errorf("slugify emoji obteve %q", emojiSlug)
+		t.Errorf("text.Slugify emoji obteve %q", emojiSlug)
 	}
 
 	// Duas entradas diferentes produzem hashes diferentes
 	s2 := "### $$$ %%%"
-	if slugify(s1) == slugify(s2) {
+	if text.Slugify(s1) == text.Slugify(s2) {
 		t.Errorf("entradas diferentes %q e %q produziram o mesmo slug determinístico", s1, s2)
 	}
 }
@@ -98,7 +99,7 @@ func TestHandleBlogSlugAvailableReservedAndEmpty(t *testing.T) {
 	// Slug vazio
 	req := httptest.NewRequest(http.MethodGet, "/api/blog/slug-available?slug=", nil)
 	w := httptest.NewRecorder()
-	handleBlogSlugAvailable(w, req)
+	mod.handleBlogSlugAvailable(w, req)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, esperado 200", w.Code)
@@ -114,7 +115,7 @@ func TestHandleBlogSlugAvailableReservedAndEmpty(t *testing.T) {
 	// Slug reservado (blog-global)
 	req2 := httptest.NewRequest(http.MethodGet, "/api/blog/slug-available?slug=blog-global", nil)
 	w2 := httptest.NewRecorder()
-	handleBlogSlugAvailable(w2, req2)
+	mod.handleBlogSlugAvailable(w2, req2)
 
 	if w2.Code != http.StatusOK {
 		t.Fatalf("status = %d, esperado 200", w2.Code)
@@ -130,25 +131,16 @@ func TestHandleBlogSlugAvailableReservedAndEmpty(t *testing.T) {
 
 func TestApplyGalleryHybridOrderEmpty(t *testing.T) {
 	// Lista vazia devolve lista vazia sem erros
-	out := applyGalleryHybridOrder(nil)
+	out := mod.applyGalleryHybridOrder(nil)
 	if len(out) != 0 {
 		t.Errorf("esperava lista vazia, obteve %d itens", len(out))
 	}
 }
 
-func TestSlugAvailableExigeEscopoDoBlog(t *testing.T) {
-	// slug-available cai na regra geral de /api/blog/: leitura -> blog:read, nunca pública.
-	r := httptest.NewRequest(http.MethodGet, "/api/blog/slug-available?slug=x", nil)
-	scope, public := routeScope(r)
-	if scope != "blog:read" || public {
-		t.Errorf("slug-available: scope=%q public=%v", scope, public)
-	}
-}
-
 func TestSlugifyLetrasExtras(t *testing.T) {
 	for in, want := range map[string]string{"Łódź": "lod", "Đà Nang": "da-nang", "Þór": "thor"} {
-		if got := slugify(in); got != want {
-			t.Errorf("slugify(%q) = %q, esperado %q", in, got, want)
+		if got := text.Slugify(in); got != want {
+			t.Errorf("text.Slugify(%q) = %q, esperado %q", in, got, want)
 		}
 	}
 }

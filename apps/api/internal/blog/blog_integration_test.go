@@ -1,8 +1,9 @@
-package main
+package blog
 
 import (
 	"database/sql"
 	"encoding/json"
+	_ "github.com/go-sql-driver/mysql"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,28 +14,40 @@ import (
 
 // Integração do blog contra MySQL de verdade (só com TEST_DSN, só localhost; recria a tabela Article).
 
+// mod é o módulo usado pelos testes deste pacote; blogDB troca por um ligado ao banco de teste.
+var mod = New(nil, Deps{})
+
 func blogDB(t *testing.T) {
 	t.Helper()
-	integrationDB(t)
-	// A API de produção abre o banco com parseTime=true; os testes do blog leem datas assim.
 	dsn := os.Getenv("TEST_DSN")
+	if dsn == "" {
+		t.Skip("TEST_DSN não definido: teste de integração ignorado")
+	}
+	if !strings.Contains(dsn, "@tcp(127.0.0.1:") && !strings.Contains(dsn, "@tcp(localhost:") {
+		t.Fatal("TEST_DSN precisa apontar para localhost (proteção contra rodar no banco real)")
+	}
+	// A API de produção abre o banco com parseTime=true; os testes do blog leem datas assim.
 	if !strings.Contains(dsn, "parseTime") {
 		sep := "?"
 		if strings.Contains(dsn, "?") {
 			sep = "&"
 		}
-		d2, err := sql.Open("mysql", dsn+sep+"parseTime=true")
-		if err != nil {
-			t.Fatal(err)
-		}
-		db.Close()
-		db = d2
-		t.Cleanup(func() { d2.Close() })
+		dsn += sep + "parseTime=true"
 	}
-	db.Exec("DROP TABLE IF EXISTS Article")
-	db.Exec("DROP TABLE IF EXISTS BlogSettings")
-	db.Exec("DROP TABLE IF EXISTS ArticleSlugHistory")
-	ensureBlogSchema()
+	d, err := sql.Open("mysql", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Ping(); err != nil {
+		t.Fatal(err)
+	}
+	prev := mod
+	mod = New(d, Deps{})
+	t.Cleanup(func() { d.Close(); mod = prev })
+	mod.db.Exec("DROP TABLE IF EXISTS Article")
+	mod.db.Exec("DROP TABLE IF EXISTS BlogSettings")
+	mod.db.Exec("DROP TABLE IF EXISTS ArticleSlugHistory")
+	mod.ensureBlogSchema()
 }
 
 func blogCall(h http.HandlerFunc, method, path string, body any) (int, []byte) {
@@ -52,7 +65,7 @@ func blogCall(h http.HandlerFunc, method, path string, body any) (int, []byte) {
 
 func blogCreate(t *testing.T, in map[string]any) Article {
 	t.Helper()
-	code, body := blogCall(handleBlogArticles, "POST", "/api/blog/articles", in)
+	code, body := blogCall(mod.handleBlogArticles, "POST", "/api/blog/articles", in)
 	if code != http.StatusCreated {
 		t.Fatalf("POST %v: %d %s", in["title"], code, body)
 	}
@@ -75,7 +88,7 @@ func TestIntegrationBlogSlugs(t *testing.T) {
 	}
 
 	// POST com slug repetido -> 409 claro.
-	code, body := blogCall(handleBlogArticles, "POST", "/api/blog/articles", map[string]any{"title": "Outro", "slug": "Exito na Operacao"})
+	code, body := blogCall(mod.handleBlogArticles, "POST", "/api/blog/articles", map[string]any{"title": "Outro", "slug": "Exito na Operacao"})
 	if code != http.StatusConflict || !strings.Contains(string(body), "Já existe") {
 		t.Errorf("POST duplicado: %d %s", code, body)
 	}
@@ -86,50 +99,50 @@ func TestIntegrationBlogSlugs(t *testing.T) {
 		{"title": "Blog Global"},
 		{"title": "x", "slug": " NOVO "},
 	} {
-		if code, body := blogCall(handleBlogArticles, "POST", "/api/blog/articles", in); code != http.StatusConflict || !strings.Contains(string(body), "reservado") {
+		if code, body := blogCall(mod.handleBlogArticles, "POST", "/api/blog/articles", in); code != http.StatusConflict || !strings.Contains(string(body), "reservado") {
 			t.Errorf("POST reservado %v: %d %s", in, code, body)
 		}
 	}
-	code, body = blogCall(handleBlogArticles, "PUT", "/api/blog/articles", map[string]any{"id": a.ID, "title": a.Title, "slug": "blog-global"})
+	code, body = blogCall(mod.handleBlogArticles, "PUT", "/api/blog/articles", map[string]any{"id": a.ID, "title": a.Title, "slug": "blog-global"})
 	if code != http.StatusConflict {
 		t.Errorf("PUT reservado: %d %s", code, body)
 	}
 	t.Setenv("BLOG_RESERVED_SLUGS", "contato, Sobre")
-	if code, _ := blogCall(handleBlogArticles, "POST", "/api/blog/articles", map[string]any{"title": "Sobre"}); code != http.StatusConflict {
+	if code, _ := blogCall(mod.handleBlogArticles, "POST", "/api/blog/articles", map[string]any{"title": "Sobre"}); code != http.StatusConflict {
 		t.Errorf("reservado configurável não valeu: %d", code)
 	}
 
 	// PUT sem slug gera do título novo e nunca grava vazio.
-	code, body = blogCall(handleBlogArticles, "PUT", "/api/blog/articles", map[string]any{"id": a.ID, "title": "Öffnung do Mercado", "slug": "  "})
+	code, body = blogCall(mod.handleBlogArticles, "PUT", "/api/blog/articles", map[string]any{"id": a.ID, "title": "Öffnung do Mercado", "slug": "  "})
 	var up Article
 	json.Unmarshal(body, &up)
 	if code != 200 || up.Slug != "offnung-do-mercado" {
 		t.Errorf("PUT sem slug: %d %s", code, body)
 	}
 	// PUT sem slug e sem título preserva o slug que já existia.
-	code, body = blogCall(handleBlogArticles, "PUT", "/api/blog/articles", map[string]any{"id": a.ID})
+	code, body = blogCall(mod.handleBlogArticles, "PUT", "/api/blog/articles", map[string]any{"id": a.ID})
 	json.Unmarshal(body, &up)
 	if code != 200 || up.Slug != "offnung-do-mercado" {
 		t.Errorf("PUT sem slug e sem título: %d %s", code, body)
 	}
 	// PUT de outro artigo para um slug em uso -> 409; id inexistente -> 404.
-	code, body = blogCall(handleBlogArticles, "PUT", "/api/blog/articles", map[string]any{"id": sym.ID, "title": "x", "slug": "offnung-do-mercado"})
+	code, body = blogCall(mod.handleBlogArticles, "PUT", "/api/blog/articles", map[string]any{"id": sym.ID, "title": "x", "slug": "offnung-do-mercado"})
 	if code != http.StatusConflict || !strings.Contains(string(body), "Já existe") {
 		t.Errorf("PUT conflito: %d %s", code, body)
 	}
-	if code, _ := blogCall(handleBlogArticles, "PUT", "/api/blog/articles", map[string]any{"id": "nao-existe", "title": "x"}); code != http.StatusNotFound {
+	if code, _ := blogCall(mod.handleBlogArticles, "PUT", "/api/blog/articles", map[string]any{"id": "nao-existe", "title": "x"}); code != http.StatusNotFound {
 		t.Errorf("PUT inexistente: %d", code)
 	}
 
 	// A Galeria (já existente com slug blog-global) continua salvável.
-	db.Exec(`INSERT INTO Article (id,title,slug,excerpt,body,published,authorName,createdAt,updatedAt) VALUES ('g1','Galeria','blog-global','','',1,'',NOW(),NOW())`)
-	if code, body := blogCall(handleBlogArticles, "PUT", "/api/blog/articles", map[string]any{"id": "g1", "title": "Galeria", "slug": "blog-global", "published": true}); code != 200 {
+	mod.db.Exec(`INSERT INTO Article (id,title,slug,excerpt,body,published,authorName,createdAt,updatedAt) VALUES ('g1','Galeria','blog-global','','',1,'',NOW(),NOW())`)
+	if code, body := blogCall(mod.handleBlogArticles, "PUT", "/api/blog/articles", map[string]any{"id": "g1", "title": "Galeria", "slug": "blog-global", "published": true}); code != 200 {
 		t.Errorf("PUT da Galeria: %d %s", code, body)
 	}
 
 	// slug-available: livre, em uso, em uso por ele mesmo (exceptId), reservado, vazio, normalizado.
 	avail := func(q string) map[string]any {
-		code, body := blogCall(handleBlogSlugAvailable, "GET", "/api/blog/slug-available?"+q, nil)
+		code, body := blogCall(mod.handleBlogSlugAvailable, "GET", "/api/blog/slug-available?"+q, nil)
 		if code != 200 {
 			t.Fatalf("slug-available %s: %d %s", q, code, body)
 		}
@@ -155,7 +168,7 @@ func TestIntegrationBlogSlugs(t *testing.T) {
 	if m := avail("slug=Éxito%20Novo"); m["slug"] != "exito-novo" || m["available"] != true {
 		t.Errorf("normalizado: %v", m)
 	}
-	if code, _ := blogCall(handleBlogSlugAvailable, "POST", "/api/blog/slug-available?slug=x", nil); code != http.StatusMethodNotAllowed {
+	if code, _ := blogCall(mod.handleBlogSlugAvailable, "POST", "/api/blog/slug-available?slug=x", nil); code != http.StatusMethodNotAllowed {
 		t.Errorf("método: %d", code)
 	}
 }
@@ -165,7 +178,7 @@ func TestIntegrationBlogGaleriaNaoDescartaArtigoNovo(t *testing.T) {
 	old := time.Now().Add(-72 * time.Hour)
 	mid := time.Now().Add(-48 * time.Hour)
 	ins := func(id, slug string, published int, at time.Time, featured int) {
-		if _, err := db.Exec(`INSERT INTO Article (id,title,slug,excerpt,body,published,featured,authorName,createdAt,updatedAt,publishedAt) VALUES (?,?,?,'','',?,?,'',?,?,?)`,
+		if _, err := mod.db.Exec(`INSERT INTO Article (id,title,slug,excerpt,body,published,featured,authorName,createdAt,updatedAt,publishedAt) VALUES (?,?,?,'','',?,?,'',?,?,?)`,
 			id, slug, slug, published, featured, at, at, at); err != nil {
 			t.Fatal(err)
 		}
@@ -176,7 +189,7 @@ func TestIntegrationBlogGaleriaNaoDescartaArtigoNovo(t *testing.T) {
 	ins("rasc", "rascunho", 0, mid, 0)
 
 	list := func() []string {
-		code, body := blogCall(handleBlogArticles, "GET", "/api/blog/articles?published=true", nil)
+		code, body := blogCall(mod.handleBlogArticles, "GET", "/api/blog/articles?published=true", nil)
 		if code != 200 {
 			t.Fatalf("GET: %d %s", code, body)
 		}
@@ -207,7 +220,7 @@ func TestIntegrationBlogGaleriaNaoDescartaArtigoNovo(t *testing.T) {
 		{"type": "articleCard", "props": map[string]any{"articleId": "rasc"}},        // rascunho: fora
 		{"type": "articleCard", "props": map[string]any{"articleId": "apagado-xyz"}}, // inexistente
 	})
-	db.Exec(`INSERT INTO Article (id,title,slug,excerpt,body,bodyJson,published,authorName,createdAt,updatedAt,publishedAt) VALUES ('g','Galeria','blog-global','','',?,1,'',?,?,?)`, string(cards), old, old, old)
+	mod.db.Exec(`INSERT INTO Article (id,title,slug,excerpt,body,bodyJson,published,authorName,createdAt,updatedAt,publishedAt) VALUES ('g','Galeria','blog-global','','',?,1,'',?,?,?)`, string(cards), old, old, old)
 	want(list(), "a1,a3,a2,g")
 
 	// Artigo novo publicado agora entra logo depois dos curados, antes dos mais antigos.
@@ -215,7 +228,7 @@ func TestIntegrationBlogGaleriaNaoDescartaArtigoNovo(t *testing.T) {
 	want(list(), "a1,a3,a4,a2,g")
 
 	// Lista do admin (sem published=true) não é reordenada: continua trazendo rascunhos.
-	code, body := blogCall(handleBlogArticles, "GET", "/api/blog/articles", nil)
+	code, body := blogCall(mod.handleBlogArticles, "GET", "/api/blog/articles", nil)
 	var all []Article
 	json.Unmarshal(body, &all)
 	if code != 200 || len(all) != 6 {
@@ -249,7 +262,7 @@ func TestIntegrationBlogSlugAntigoSEOEAtualizadoEm(t *testing.T) {
 		t.Errorf("SEO no POST: %+v", a)
 	}
 	bySlug := func(slug string) (int, Article) {
-		code, body := blogCall(handleBlogArticleBySlug, "GET", "/api/blog/article?slug="+slug, nil)
+		code, body := blogCall(mod.handleBlogArticleBySlug, "GET", "/api/blog/article?slug="+slug, nil)
 		var got Article
 		json.Unmarshal(body, &got)
 		return code, got
@@ -258,7 +271,7 @@ func TestIntegrationBlogSlugAntigoSEOEAtualizadoEm(t *testing.T) {
 	// Troca o slug: o antigo responde com o artigo de slug novo (o site faz o 301).
 	put := func(in map[string]any) Article {
 		in["id"] = a.ID
-		code, body := blogCall(handleBlogArticles, "PUT", "/api/blog/articles", in)
+		code, body := blogCall(mod.handleBlogArticles, "PUT", "/api/blog/articles", in)
 		if code != 200 {
 			t.Fatalf("PUT: %d %s", code, body)
 		}
@@ -298,7 +311,7 @@ func TestIntegrationBlogSlugAntigoSEOEAtualizadoEm(t *testing.T) {
 		t.Errorf("despublicado pelo slug antigo: %d", code)
 	}
 	// Canônica relativa é recusada.
-	if code, _ := blogCall(handleBlogArticles, "PUT", "/api/blog/articles", map[string]any{"id": a.ID, "title": "x", "canonicalUrl": "/blog/x"}); code != 400 {
+	if code, _ := blogCall(mod.handleBlogArticles, "PUT", "/api/blog/articles", map[string]any{"id": a.ID, "title": "x", "canonicalUrl": "/blog/x"}); code != 400 {
 		t.Errorf("canônica relativa: %d", code)
 	}
 }

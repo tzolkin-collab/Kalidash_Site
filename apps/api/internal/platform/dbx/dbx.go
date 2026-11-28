@@ -2,6 +2,7 @@
 package dbx
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"sync/atomic"
@@ -42,4 +43,10 @@ func NullStr(s string) any {
 		return nil
 	}
 	return s
+}
+
+// Execer é o que *sql.DB e *sql.Tx têm em comum: quem recebe um Execer funciona dentro ou fora de transação.
+type Execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	Query(query string, args ...any) (*sql.Rows, error)
 }

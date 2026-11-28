@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"time"
 
+	"kalidash-logs/internal/blog"
 	"kalidash-logs/internal/materials"
 	"kalidash-logs/internal/platform/storage"
 )
@@ -21,4 +22,9 @@ func appDeps() (wrap func(http.HandlerFunc) http.HandlerFunc, allow func(string,
 func materialsModule() *materials.Module {
 	wrap, allow, up := appDeps()
 	return materials.New(db, materials.Deps{Wrap: wrap, Actor: actorName, NotifySite: notifySite, Allow: allow, Uploader: up})
+}
+
+func blogModule() *blog.Module {
+	wrap, allow, up := appDeps()
+	return blog.New(db, blog.Deps{Wrap: wrap, Actor: actorOf, NotifySite: notifySite, Allow: allow, Uploader: up})
 }

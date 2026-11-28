@@ -1,14 +1,15 @@
-package main
+package blog
 
 import (
-	"kalidash-logs/internal/platform/text"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"kalidash-logs/internal/platform/dbx"
 	"kalidash-logs/internal/platform/httpx"
 	"kalidash-logs/internal/platform/settings"
+	"kalidash-logs/internal/platform/text"
 	"log"
 	"net/http"
 	"os"
@@ -76,8 +77,8 @@ type BlogCategory struct {
 	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
-func ensureBlogSchema() {
-	_, err := db.Exec(`
+func (mod *Module) ensureBlogSchema() {
+	_, err := mod.db.Exec(`
 		CREATE TABLE IF NOT EXISTS Article (
 			id VARCHAR(64) PRIMARY KEY,
 			title VARCHAR(255) NOT NULL,
@@ -104,7 +105,7 @@ func ensureBlogSchema() {
 	// bodyJson: documento nativo do BlockNote (fonte de verdade do editor). Tabela já existia
 	// antes do BlockNote (Sanity/TipTap-era), então entra por ALTER — "Duplicate column" é o
 	// caminho normal em toda subida depois da primeira.
-	_, err = db.Exec(`ALTER TABLE Article ADD COLUMN bodyJson LONGTEXT NULL AFTER body`)
+	_, err = mod.db.Exec(`ALTER TABLE Article ADD COLUMN bodyJson LONGTEXT NULL AFTER body`)
 	if err != nil && !strings.Contains(err.Error(), "Duplicate column") {
 		log.Fatal("❌ Erro ao adicionar coluna bodyJson:", err)
 	}
@@ -117,13 +118,13 @@ func ensureBlogSchema() {
 		`updatedBy VARCHAR(160) NULL`,
 		`contentUpdatedAt DATETIME NULL`,
 	} {
-		if _, err := db.Exec(`ALTER TABLE Article ADD COLUMN ` + col); err != nil && !strings.Contains(err.Error(), "Duplicate column") {
+		if _, err := mod.db.Exec(`ALTER TABLE Article ADD COLUMN ` + col); err != nil && !strings.Contains(err.Error(), "Duplicate column") {
 			log.Fatal("❌ Erro ao adicionar coluna de SEO no Article:", err)
 		}
 	}
 
 	// Slugs antigos: trocar o slug de um artigo guarda o anterior aqui, e /blog/<antigo> responde 301 para o atual.
-	_, err = db.Exec(`
+	_, err = mod.db.Exec(`
 		CREATE TABLE IF NOT EXISTS ArticleSlugHistory (
 			oldSlug VARCHAR(255) PRIMARY KEY,
 			articleId VARCHAR(64) NOT NULL,
@@ -135,7 +136,7 @@ func ensureBlogSchema() {
 		log.Fatal("❌ Erro ao criar tabela ArticleSlugHistory:", err)
 	}
 
-	_, err = db.Exec(`
+	_, err = mod.db.Exec(`
 		CREATE TABLE IF NOT EXISTS BlogSettings (
 			id VARCHAR(10) PRIMARY KEY,
 			preTitle VARCHAR(255),
@@ -149,9 +150,9 @@ func ensureBlogSchema() {
 	}
 
 	// Insert default settings if empty
-	db.Exec(`INSERT IGNORE INTO BlogSettings (id, preTitle, titlePrefix, titleSpan, description) VALUES ('global', '[ inteligência aplicada ao trabalho ]', 'Ideias para a próxima', 'operação.', 'Conteúdo sobre cultura, processos, tecnologia e organizações que trabalham com agentes.')`)
+	mod.db.Exec(`INSERT IGNORE INTO BlogSettings (id, preTitle, titlePrefix, titleSpan, description) VALUES ('global', '[ inteligência aplicada ao trabalho ]', 'Ideias para a próxima', 'operação.', 'Conteúdo sobre cultura, processos, tecnologia e organizações que trabalham com agentes.')`)
 
-	_, err = db.Exec(`
+	_, err = mod.db.Exec(`
 		CREATE TABLE IF NOT EXISTS BlogCategory (
 			id VARCHAR(64) PRIMARY KEY,
 			name VARCHAR(120) NOT NULL,
@@ -169,9 +170,8 @@ func ensureBlogSchema() {
 		log.Fatal("❌ Erro ao criar tabela BlogCategory:", err)
 	}
 
-	seedDefaultBlogCategories()
+	mod.seedDefaultBlogCategories()
 }
-
 
 // defaultReservedSlugs: slugs protegidos que não podem ser usados por artigos normais
 var defaultReservedSlugs = map[string]bool{
@@ -200,16 +200,6 @@ func isReservedSlug(slug string) bool {
 	}
 	return false
 }
-
-// slugify: sem dependência externa. Converte minúsculas primeiro para capturar maiúsculas acentuadas
-// (ex.: "Éxito na Operação" -> "exito-na-operacao", "Öffnung" -> "offnung"), troca vogais e consoantes
-// acentuadas e substitui caracteres não-alfanuméricos por hífen. Se o título contiver apenas símbolos
-// ou alfabetos sem mapeamento direto, gera deterministricamente "artigo-<hash-curto>".
-func slugify(s string) string { return text.Slugify(s) }
-
-// isDuplicateKey: erro 1062 do MySQL/MariaDB (o texto varia: "Duplicate entry" no real,
-// "duplicate unique key given" no go-mysql-server dos testes).
-func isDuplicateKey(err error) bool { return httpx.IsDuplicateKey(err) }
 
 func scanArticle(rows *sql.Rows) (Article, error) {
 	var a Article
@@ -322,14 +312,14 @@ func galleryCuratedIDs(bodyJSON string) []string {
 	return ids
 }
 
-// applyGalleryHybridOrder: lista pública (?published=true). Sem cartões salvos na Galeria
+// mod.applyGalleryHybridOrder: lista pública (?published=true). Sem cartões salvos na Galeria
 // (nunca curada) mantém a ordem da consulta (destaque, depois data), como sempre foi.
-func applyGalleryHybridOrder(published []Article) []Article {
+func (mod *Module) applyGalleryHybridOrder(published []Article) []Article {
 	if len(published) == 0 {
 		return published
 	}
 	var bodyJSON sql.NullString
-	if err := db.QueryRow(`SELECT bodyJson FROM Article WHERE slug = 'blog-global' LIMIT 1`).Scan(&bodyJSON); err != nil || !bodyJSON.Valid {
+	if err := mod.db.QueryRow(`SELECT bodyJson FROM Article WHERE slug = 'blog-global' LIMIT 1`).Scan(&bodyJSON); err != nil || !bodyJSON.Valid {
 		return published
 	}
 	curated := galleryCuratedIDs(bodyJSON.String)
@@ -341,9 +331,9 @@ func applyGalleryHybridOrder(published []Article) []Article {
 
 const articleColumns = `id, title, slug, excerpt, body, bodyJson, coverImageUrl, coverImagePos, featured, published, authorName, categories, seoTitle, seoDescription, createdAt, updatedAt, publishedAt, ogImageUrl, canonicalUrl, noindex, updatedBy, contentUpdatedAt`
 
-// handleBlogArticles: GET lista (?published=true filtra pro que o site pode mostrar e aplica ordem hibrida Q14),
+// mod.handleBlogArticles: GET lista (?published=true filtra pro que o site pode mostrar e aplica ordem hibrida Q14),
 // POST cria, PUT atualiza (id no corpo), DELETE remove (?id=).
-func handleBlogArticles(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		query := `SELECT ` + articleColumns + ` FROM Article`
@@ -354,7 +344,7 @@ func handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 		}
 		query += ` ORDER BY featured DESC, COALESCE(publishedAt, createdAt) DESC`
 
-		rows, err := db.Query(query, args...)
+		rows, err := mod.db.Query(query, args...)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -372,7 +362,7 @@ func handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if isPublishedOnly {
-			articles = applyGalleryHybridOrder(articles)
+			articles = mod.applyGalleryHybridOrder(articles)
 		}
 
 		w.Header().Set("Content-Type", "application/json")
@@ -394,11 +384,11 @@ func handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.ID = fmt.Sprintf("%d", time.Now().UnixNano())
-		a.UpdatedBy = actorOf(r)
+		a.UpdatedBy = mod.deps.Actor(r)
 		if strings.TrimSpace(a.Slug) == "" {
-			a.Slug = slugify(a.Title)
+			a.Slug = text.Slugify(a.Title)
 		} else {
-			a.Slug = slugify(a.Slug)
+			a.Slug = text.Slugify(a.Slug)
 		}
 		if isReservedSlug(a.Slug) {
 			http.Error(w, "Este endereço (slug) é reservado pelo sistema.", http.StatusConflict)
@@ -419,14 +409,14 @@ func handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 		}
 		categoriesJSON, _ := json.Marshal(a.Categories)
 
-		_, err := db.Exec(
+		_, err := mod.db.Exec(
 			`INSERT INTO Article (`+articleColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
 			a.ID, a.Title, a.Slug, a.Excerpt, a.Body, a.BodyJSON, a.CoverImageURL, a.CoverImagePos,
 			a.Featured, a.Published, a.AuthorName, categoriesJSON, a.SeoTitle, a.SeoDescription,
 			a.CreatedAt, a.UpdatedAt, a.PublishedAt, a.OgImageURL, a.CanonicalURL, a.Noindex, a.UpdatedBy,
 		)
 		if err != nil {
-			if isDuplicateKey(err) {
+			if httpx.IsDuplicateKey(err) {
 				http.Error(w, "Já existe um artigo com este endereço (slug).", http.StatusConflict)
 				return
 			}
@@ -434,8 +424,8 @@ func handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// Um slug novo que era o antigo de outro artigo passa a ser deste: o redirecionamento antigo sai.
-		_, _ = db.Exec(`DELETE FROM ArticleSlugHistory WHERE oldSlug = ?`, a.Slug)
-		notifySite(articlePaths(a.Slug))
+		_, _ = mod.db.Exec(`DELETE FROM ArticleSlugHistory WHERE oldSlug = ?`, a.Slug)
+		mod.deps.NotifySite(articlePaths(a.Slug))
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		json.NewEncoder(w).Encode(a)
@@ -470,7 +460,7 @@ func handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 		var prevExcerpt, prevBody sql.NullString
 		var prevPublished, prevNoindex bool
 		var prevOg, prevCanonical *string
-		err = db.QueryRow(`SELECT publishedAt, slug, title, excerpt, body, published, contentUpdatedAt, noindex, ogImageUrl, canonicalUrl FROM Article WHERE id = ?`, a.ID).
+		err = mod.db.QueryRow(`SELECT publishedAt, slug, title, excerpt, body, published, contentUpdatedAt, noindex, ogImageUrl, canonicalUrl FROM Article WHERE id = ?`, a.ID).
 			Scan(&alreadyPublishedAt, &previousSlug, &prevTitle, &prevExcerpt, &prevBody, &prevPublished, &prevContentUpdatedAt, &prevNoindex, &prevOg, &prevCanonical)
 		if err != nil {
 			if err == sql.ErrNoRows {
@@ -485,12 +475,12 @@ func handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 		// Se nem título nem slug vierem, preserva o slug existente.
 		if strings.TrimSpace(a.Slug) == "" {
 			if strings.TrimSpace(a.Title) != "" {
-				a.Slug = slugify(a.Title)
+				a.Slug = text.Slugify(a.Title)
 			} else {
 				a.Slug = previousSlug
 			}
 		} else {
-			a.Slug = slugify(a.Slug)
+			a.Slug = text.Slugify(a.Slug)
 		}
 
 		// Valida slugs reservados (exceto se for a própria Galeria Principal "blog-global" sendo salva)
@@ -509,7 +499,7 @@ func handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 			a.CanonicalURL = prevCanonical
 		}
 		a.UpdatedAt = time.Now()
-		a.UpdatedBy = actorOf(r)
+		a.UpdatedBy = mod.deps.Actor(r)
 		if prevContentUpdatedAt.Valid {
 			a.ContentUpdatedAt = &prevContentUpdatedAt.Time
 		}
@@ -529,7 +519,7 @@ func handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 			a.PublishedAt = &alreadyPublishedAt.Time
 		}
 
-		tx, err := db.Begin()
+		tx, err := mod.db.Begin()
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -542,7 +532,7 @@ func handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 			a.OgImageURL, a.CanonicalURL, a.Noindex, a.UpdatedBy, a.ContentUpdatedAt, a.ID,
 		)
 		if err != nil {
-			if isDuplicateKey(err) {
+			if httpx.IsDuplicateKey(err) {
 				http.Error(w, "Já existe um artigo com este endereço (slug).", http.StatusConflict)
 				return
 			}
@@ -564,7 +554,7 @@ func handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 		}
 		// Reconsulta em vez de devolver `a` direto: o corpo do PUT não manda createdAt, então
 		// devolver `a` sem mais nada voltava com data de criação zerada (0001-01-01).
-		rows, err := db.Query(`SELECT `+articleColumns+` FROM Article WHERE id = ?`, a.ID)
+		rows, err := mod.db.Query(`SELECT `+articleColumns+` FROM Article WHERE id = ?`, a.ID)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -579,7 +569,7 @@ func handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		notifySite(articlePaths(previousSlug, updated.Slug))
+		mod.deps.NotifySite(articlePaths(previousSlug, updated.Slug))
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(updated)
 
@@ -590,8 +580,8 @@ func handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var deletedSlug string
-		db.QueryRow(`SELECT slug FROM Article WHERE id = ?`, id).Scan(&deletedSlug)
-		res, err := db.Exec(`DELETE FROM Article WHERE id = ?`, id)
+		mod.db.QueryRow(`SELECT slug FROM Article WHERE id = ?`, id).Scan(&deletedSlug)
+		res, err := mod.db.Exec(`DELETE FROM Article WHERE id = ?`, id)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -601,8 +591,8 @@ func handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Artigo não encontrado", http.StatusNotFound)
 			return
 		}
-		_, _ = db.Exec(`DELETE FROM ArticleSlugHistory WHERE articleId = ?`, id)
-		notifySite(articlePaths(deletedSlug))
+		_, _ = mod.db.Exec(`DELETE FROM ArticleSlugHistory WHERE articleId = ?`, id)
+		mod.deps.NotifySite(articlePaths(deletedSlug))
 		w.WriteHeader(http.StatusOK)
 		fmt.Fprint(w, `{"status":"success"}`)
 
@@ -611,9 +601,9 @@ func handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleBlogArticleBySlug: GET público por slug (?slug=), só devolve se estiver publicado —
+// mod.handleBlogArticleBySlug: GET público por slug (?slug=), só devolve se estiver publicado —
 // é o que alimenta /blog/[slug] no site. Rascunho por slug direto continua invisível de fora.
-func handleBlogArticleBySlug(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handleBlogArticleBySlug(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Método não permitido", http.StatusMethodNotAllowed)
 		return
@@ -625,9 +615,9 @@ func handleBlogArticleBySlug(w http.ResponseWriter, r *http.Request) {
 	}
 	// Pelo slug atual; se não houver, pelo histórico de slugs (o artigo volta com o slug novo e o site responde
 	// 301 de /blog/<antigo> para /blog/<atual>).
-	a, err := publishedArticleBy(`a.slug = ?`, slug)
+	a, err := mod.publishedArticleBy(`a.slug = ?`, slug)
 	if errors.Is(err, sql.ErrNoRows) {
-		a, err = publishedArticleBy(`a.id = (SELECT articleId FROM ArticleSlugHistory WHERE oldSlug = ?)`, slug)
+		a, err = mod.publishedArticleBy(`a.id = (SELECT articleId FROM ArticleSlugHistory WHERE oldSlug = ?)`, slug)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "Artigo não encontrado", http.StatusNotFound)
@@ -641,15 +631,15 @@ func handleBlogArticleBySlug(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(a)
 }
 
-// handleBlogSlugAvailable: GET /api/blog/slug-available?slug=&exceptId=
+// mod.handleBlogSlugAvailable: GET /api/blog/slug-available?slug=&exceptId=
 // Verifica se um slug é válido, não reservado e não colide com outros artigos.
-func handleBlogSlugAvailable(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handleBlogSlugAvailable(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Método não permitido", http.StatusMethodNotAllowed)
 		return
 	}
 	rawSlug := r.URL.Query().Get("slug")
-	clean := slugify(rawSlug)
+	clean := text.Slugify(rawSlug)
 	w.Header().Set("Content-Type", "application/json")
 
 	if strings.TrimSpace(rawSlug) == "" || clean == "" {
@@ -670,7 +660,7 @@ func handleBlogSlugAvailable(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var count int
-	if err := db.QueryRow(query, args...).Scan(&count); err != nil {
+	if err := mod.db.QueryRow(query, args...).Scan(&count); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -683,15 +673,15 @@ func handleBlogSlugAvailable(w http.ResponseWriter, r *http.Request) {
 }
 
 // Textos do topo de /blog: linha única em BlogSettings (internal/platform/settings).
-func blogSettingsStore() settings.Singleton {
-	return settings.Singleton{DB: db, Table: "BlogSettings", Columns: []string{"preTitle", "titlePrefix", "titleSpan", "description"}}
+func (mod *Module) blogSettingsStore() settings.Singleton {
+	return settings.Singleton{DB: mod.db, Table: "BlogSettings", Columns: []string{"preTitle", "titlePrefix", "titleSpan", "description"}}
 }
 
-func handleBlogSettings(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handleBlogSettings(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		var s BlogSettings
-		if _, err := blogSettingsStore().Load(&s.PreTitle, &s.TitlePrefix, &s.TitleSpan, &s.Description); err != nil {
+		if _, err := mod.blogSettingsStore().Load(&s.PreTitle, &s.TitlePrefix, &s.TitleSpan, &s.Description); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -705,7 +695,7 @@ func handleBlogSettings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if err := blogSettingsStore().Save(s.PreTitle, s.TitlePrefix, s.TitleSpan, s.Description); err != nil {
+		if err := mod.blogSettingsStore().Save(s.PreTitle, s.TitlePrefix, s.TitleSpan, s.Description); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -719,9 +709,9 @@ func handleBlogSettings(w http.ResponseWriter, r *http.Request) {
 
 const categoryColumns = `id, name, slug, description, sortOrder, hidden, seoTitle, seoDescription, createdAt, updatedAt`
 
-func seedDefaultBlogCategories() {
+func (mod *Module) seedDefaultBlogCategories() {
 	var count int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM BlogCategory`).Scan(&count); err != nil || count > 0 {
+	if err := mod.db.QueryRow(`SELECT COUNT(*) FROM BlogCategory`).Scan(&count); err != nil || count > 0 {
 		return
 	}
 	now := time.Now()
@@ -733,7 +723,7 @@ func seedDefaultBlogCategories() {
 		{"cat-posts", "Posts", "posts", "Artigos, análises práticas e guias sobre cultura, governança e execução com agentes de IA.", 1},
 	}
 	for _, d := range defaults {
-		_, _ = db.Exec(
+		_, _ = mod.db.Exec(
 			`INSERT IGNORE INTO BlogCategory (id, name, slug, description, sortOrder, hidden, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
 			d.id, d.name, d.slug, d.desc, d.order, now, now,
 		)
@@ -767,9 +757,9 @@ func categoryPaths(slugs ...string) []string {
 	return paths
 }
 
-// handleBlogCategories: GET lista ordenada por sortOrder ASC, name ASC (?visible=true oculta hidden=1),
+// mod.handleBlogCategories: GET lista ordenada por sortOrder ASC, name ASC (?visible=true oculta hidden=1),
 // POST cria, PUT atualiza (ou reordena em lote quando recebe {"order":["id1","id2"]}), DELETE remove (?id=).
-func handleBlogCategories(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handleBlogCategories(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		query := `SELECT ` + categoryColumns + ` FROM BlogCategory`
@@ -777,7 +767,7 @@ func handleBlogCategories(w http.ResponseWriter, r *http.Request) {
 			query += ` WHERE hidden = 0`
 		}
 		query += ` ORDER BY sortOrder ASC, name ASC`
-		rows, err := db.Query(query)
+		rows, err := mod.db.Query(query)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -809,9 +799,9 @@ func handleBlogCategories(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if strings.TrimSpace(c.Slug) == "" {
-			c.Slug = slugify(c.Name)
+			c.Slug = text.Slugify(c.Name)
 		} else {
-			c.Slug = slugify(c.Slug)
+			c.Slug = text.Slugify(c.Slug)
 		}
 		c.ID = fmt.Sprintf("cat-%d", time.Now().UnixNano())
 		now := time.Now()
@@ -820,25 +810,25 @@ func handleBlogCategories(w http.ResponseWriter, r *http.Request) {
 
 		if c.SortOrder == 0 {
 			var maxOrder sql.NullInt64
-			_ = db.QueryRow(`SELECT MAX(sortOrder) FROM BlogCategory`).Scan(&maxOrder)
+			_ = mod.db.QueryRow(`SELECT MAX(sortOrder) FROM BlogCategory`).Scan(&maxOrder)
 			if maxOrder.Valid {
 				c.SortOrder = int(maxOrder.Int64) + 1
 			}
 		}
 
-		_, err := db.Exec(
+		_, err := mod.db.Exec(
 			`INSERT INTO BlogCategory (`+categoryColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			c.ID, c.Name, c.Slug, c.Description, c.SortOrder, c.Hidden, c.SeoTitle, c.SeoDescription, c.CreatedAt, c.UpdatedAt,
 		)
 		if err != nil {
-			if isDuplicateKey(err) {
+			if httpx.IsDuplicateKey(err) {
 				http.Error(w, "Já existe uma categoria com este endereço (slug).", http.StatusConflict)
 				return
 			}
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		notifySite(categoryPaths(c.Slug))
+		mod.deps.NotifySite(categoryPaths(c.Slug))
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		json.NewEncoder(w).Encode(c)
@@ -858,9 +848,9 @@ func handleBlogCategories(w http.ResponseWriter, r *http.Request) {
 		if len(payload.Order) > 0 && payload.ID == "" {
 			now := time.Now()
 			for idx, id := range payload.Order {
-				_, _ = db.Exec(`UPDATE BlogCategory SET sortOrder = ?, updatedAt = ? WHERE id = ?`, idx, now, id)
+				_, _ = mod.db.Exec(`UPDATE BlogCategory SET sortOrder = ?, updatedAt = ? WHERE id = ?`, idx, now, id)
 			}
-			notifySite([]string{"/blog"})
+			mod.deps.NotifySite([]string{"/blog"})
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprint(w, `{"status":"success"}`)
 			return
@@ -872,7 +862,7 @@ func handleBlogCategories(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var prevName, prevSlug string
-		err := db.QueryRow(`SELECT name, slug FROM BlogCategory WHERE id = ?`, c.ID).Scan(&prevName, &prevSlug)
+		err := mod.db.QueryRow(`SELECT name, slug FROM BlogCategory WHERE id = ?`, c.ID).Scan(&prevName, &prevSlug)
 		if err != nil {
 			if err == sql.ErrNoRows {
 				http.Error(w, "Categoria não encontrada", http.StatusNotFound)
@@ -887,18 +877,18 @@ func handleBlogCategories(w http.ResponseWriter, r *http.Request) {
 			c.Name = prevName
 		}
 		if strings.TrimSpace(c.Slug) == "" {
-			c.Slug = slugify(c.Name)
+			c.Slug = text.Slugify(c.Name)
 		} else {
-			c.Slug = slugify(c.Slug)
+			c.Slug = text.Slugify(c.Slug)
 		}
 		c.UpdatedAt = time.Now()
 
-		_, err = db.Exec(
+		_, err = mod.db.Exec(
 			`UPDATE BlogCategory SET name=?, slug=?, description=?, sortOrder=?, hidden=?, seoTitle=?, seoDescription=?, updatedAt=? WHERE id=?`,
 			c.Name, c.Slug, c.Description, c.SortOrder, c.Hidden, c.SeoTitle, c.SeoDescription, c.UpdatedAt, c.ID,
 		)
 		if err != nil {
-			if isDuplicateKey(err) {
+			if httpx.IsDuplicateKey(err) {
 				http.Error(w, "Já existe uma categoria com este endereço (slug).", http.StatusConflict)
 				return
 			}
@@ -908,10 +898,10 @@ func handleBlogCategories(w http.ResponseWriter, r *http.Request) {
 
 		// Se renomeou a categoria, atualiza os artigos que usavam o nome antigo para manter consistência.
 		if prevName != c.Name && (payload.RenameArticles == nil || *payload.RenameArticles) {
-			renameCategoryInArticles(prevName, c.Name)
+			mod.renameCategoryInArticles(prevName, c.Name)
 		}
 
-		rows, err := db.Query(`SELECT `+categoryColumns+` FROM BlogCategory WHERE id = ?`, c.ID)
+		rows, err := mod.db.Query(`SELECT `+categoryColumns+` FROM BlogCategory WHERE id = ?`, c.ID)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -926,7 +916,7 @@ func handleBlogCategories(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		notifySite(categoryPaths(prevSlug, updated.Slug))
+		mod.deps.NotifySite(categoryPaths(prevSlug, updated.Slug))
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(updated)
 
@@ -937,8 +927,8 @@ func handleBlogCategories(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var deletedSlug string
-		_ = db.QueryRow(`SELECT slug FROM BlogCategory WHERE id = ?`, id).Scan(&deletedSlug)
-		res, err := db.Exec(`DELETE FROM BlogCategory WHERE id = ?`, id)
+		_ = mod.db.QueryRow(`SELECT slug FROM BlogCategory WHERE id = ?`, id).Scan(&deletedSlug)
+		res, err := mod.db.Exec(`DELETE FROM BlogCategory WHERE id = ?`, id)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -948,7 +938,7 @@ func handleBlogCategories(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Categoria não encontrada", http.StatusNotFound)
 			return
 		}
-		notifySite(categoryPaths(deletedSlug))
+		mod.deps.NotifySite(categoryPaths(deletedSlug))
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{"status":"success"}`)
 
@@ -957,8 +947,8 @@ func handleBlogCategories(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func renameCategoryInArticles(oldName, newName string) {
-	rows, err := db.Query(`SELECT id, categories FROM Article WHERE categories IS NOT NULL`)
+func (mod *Module) renameCategoryInArticles(oldName, newName string) {
+	rows, err := mod.db.Query(`SELECT id, categories FROM Article WHERE categories IS NOT NULL`)
 	if err != nil {
 		return
 	}
@@ -991,13 +981,13 @@ func renameCategoryInArticles(oldName, newName string) {
 	rows.Close()
 	for _, p := range patches {
 		b, _ := json.Marshal(p.cats)
-		_, _ = db.Exec(`UPDATE Article SET categories = ? WHERE id = ?`, b, p.id)
+		_, _ = mod.db.Exec(`UPDATE Article SET categories = ? WHERE id = ?`, b, p.id)
 	}
 }
 
-// publishedArticleBy devolve o artigo publicado que casa com a condição (sql.ErrNoRows se nenhum).
-func publishedArticleBy(cond string, arg any) (Article, error) {
-	rows, err := db.Query(`SELECT `+articleColumnsAs("a")+` FROM Article a WHERE `+cond+` AND a.published = 1 LIMIT 1`, arg)
+// mod.publishedArticleBy devolve o artigo publicado que casa com a condição (sql.ErrNoRows se nenhum).
+func (mod *Module) publishedArticleBy(cond string, arg any) (Article, error) {
+	rows, err := mod.db.Query(`SELECT `+articleColumnsAs("a")+` FROM Article a WHERE `+cond+` AND a.published = 1 LIMIT 1`, arg)
 	if err != nil {
 		return Article{}, err
 	}
@@ -1022,7 +1012,7 @@ func articleColumnsAs(alias string) string {
 
 // recordSlugChange guarda o slug anterior quando o slug muda, para o 301. Se o artigo volta a um slug que já foi
 // dele, esse redirecionamento some (o slug está vivo de novo).
-func recordSlugChange(x execer, articleID, oldSlug, newSlug string, now time.Time) error {
+func recordSlugChange(x dbx.Execer, articleID, oldSlug, newSlug string, now time.Time) error {
 	if _, err := x.Exec(`DELETE FROM ArticleSlugHistory WHERE oldSlug = ?`, newSlug); err != nil {
 		return err
 	}
@@ -1066,13 +1056,11 @@ func normalizeArticleSEO(a *Article) error {
 	clean(&a.SeoDescription, 500)
 	clean(&a.OgImageURL, 500)
 	clean(&a.CanonicalURL, 500)
-	if a.CanonicalURL != nil && !isHTTPURL(*a.CanonicalURL) {
+	if a.CanonicalURL != nil && !text.IsHTTPURL(*a.CanonicalURL) {
 		return errors.New("o endereço canônico precisa ser um link completo (https://...)")
 	}
-	if a.OgImageURL != nil && !isHTTPURL(*a.OgImageURL) && !(strings.HasPrefix(*a.OgImageURL, "/") && !strings.HasPrefix(*a.OgImageURL, "//")) {
+	if a.OgImageURL != nil && !text.IsHTTPURL(*a.OgImageURL) && !(strings.HasPrefix(*a.OgImageURL, "/") && !strings.HasPrefix(*a.OgImageURL, "//")) {
 		return errors.New("a imagem de compartilhamento precisa ser um link (https://...) ou um caminho do site (/...)")
 	}
 	return nil
 }
-
-func isHTTPURL(s string) bool { return text.IsHTTPURL(s) }
