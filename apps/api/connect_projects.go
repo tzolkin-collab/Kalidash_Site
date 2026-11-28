@@ -488,6 +488,14 @@ func (sqlConnectStore) IngestLead(in inboundLead) (LeadDTO, error) {
 			Vars: map[string]string{"nome": in.Name}}, now); err != nil {
 			return LeadDTO{}, err
 		}
+		// HubSpot (outbox): o contato é criado/atualizado lá, e os fluxos de e-mail do HubSpot disparam (hubspot.go).
+		if hubspotEnabled() {
+			funnel, stage := funnelAndStage(tx, string(in.Project.StageID))
+			ev := firstNonEmpty(in.EmailEvent, "lead.criado")
+			if err := enqueueHubspot(tx, ev, in.Email, leadHubspotProps(in, id, funnel, stage, now), ev == "newsletter.inscrito", now); err != nil {
+				return LeadDTO{}, err
+			}
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return LeadDTO{}, err

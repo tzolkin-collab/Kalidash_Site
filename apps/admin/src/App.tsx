@@ -40,6 +40,8 @@ const Emails = lazy(() => import('./Emails'));
 const TaskWorkflow = lazy(() => import('./pages/TaskWorkflow'));
 // O editor de texto do Blog (TipTap) também.
 const Blog = lazy(() => import('./pages/Blog'));
+// Materiais usam o mesmo editor do blog.
+const Materials = lazy(() => import('./pages/Materials'));
 function NotFound({ path }: { path: string }) {
   return (
     <Page>
@@ -156,6 +158,9 @@ export default function App() {
     case 'blog':
       page = can.manageBlog ? <Blog postId={second} /> : <NotFound path={`${path} (sem permissão)`} />;
       break;
+    case 'materiais':
+      page = can.manageBlog ? <Materials materialId={second} /> : <NotFound path={`${path} (sem permissão)`} />;
+      break;
     case 'newsletter':
       page = <Newsletter />;
       break;
@@ -201,7 +206,7 @@ export default function App() {
               {NAV_GROUPS.map((group, i) => (
                 <div key={group.title ?? i}>
                   {group.title && <div className="nav-group-title">{group.title}</div>}
-                  {group.items.filter((it) => it.path !== '/blog' || can.manageBlog).map(({ path: to, label, Icon }) => {
+                  {group.items.filter((it) => (it.path !== '/blog' && it.path !== '/materiais') || can.manageBlog).map(({ path: to, label, Icon }) => {
                     const active = isActive(path === '/' ? '/dashboard' : path, to);
                     return (
                       <a key={to} href={`#${to}`} className={`nav-link ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined} onClick={() => setIsMobileMenuOpen(false)}>

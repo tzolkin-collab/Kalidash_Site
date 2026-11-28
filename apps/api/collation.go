@@ -27,9 +27,11 @@ var apiTables = []string{
 	"TeamMember", "AuthSession", "ApiToken", // auth_store.go
 	"ConnectedProject", "TrackedForm", // connect_projects.go
 	"Article", "BlogSettings", "BlogCategory", "ArticleSlugHistory", // blog.go
-	"TrackingEvent", // tracking.go
+	"TrackingEvent",                                                     // tracking.go
 	"EmailTemplate", "EmailAutomation", "EmailJob", "NewsletterEdition", // email_automations.go, newsletter_editions.go
 	"McpOAuthClient", "McpOAuthCode", "McpOAuthGrant", // mcp_oauth.go
+	"HubspotJob", // hubspot.go
+	"Material",   // materials.go
 }
 
 var collationName = regexp.MustCompile(`^[a-z0-9_]+$`)

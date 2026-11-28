@@ -1,0 +1,95 @@
+/* Materiais Kalidash (/materiais e /materiais/[slug]). Usa as variáveis de .page do article.module.css. */
+
+.crumbs { margin-bottom: 18px; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; }
+.crumbs a { color: var(--gold-light, #c4a673); text-decoration: none; }
+.crumbs a:hover { text-decoration: underline; }
+
+.entry { padding-top: clamp(32px, 4vw, 56px); }
+
+/* Tela de código */
+.gate {
+  max-width: 640px;
+  margin: clamp(32px, 4vw, 56px) 0;
+  padding: clamp(24px, 3vw, 36px) 0;
+  border-top: 2px solid var(--gold, #a88a58);
+  border-bottom: 1px solid var(--rule, #dcdcdc);
+}
+.entry .gate { margin-top: 0; }
+.gateTitle {
+  margin: 0 0 10px;
+  font-family: var(--font-title);
+  font-weight: 400;
+  font-size: clamp(24px, 2.4vw, 32px);
+  line-height: 1.15;
+  color: var(--ink);
+}
+.gateText { margin: 0 0 22px; font-size: 17px; line-height: 1.6; color: var(--text-secondary); max-width: 52ch; }
+.gateRow { display: flex; gap: 12px; flex-wrap: wrap; }
+.gateInput {
+  flex: 1 1 240px;
+  min-height: 52px;
+  padding: 0 16px;
+  font: inherit;
+  font-size: 18px;
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid var(--rule, #dcdcdc);
+  border-bottom: 2px solid var(--gold, #a88a58);
+  border-radius: 4px;
+}
+.gateInput:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.gateInput[aria-invalid="true"] { border-bottom-color: var(--brand-text, #a4533c); }
+.gateButton {
+  min-height: 52px;
+  padding: 0 24px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--imperial, #28183b);
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background-color 160ms ease, transform 120ms ease;
+}
+.gateButton:hover:not(:disabled) { background: var(--gold, #a88a58); }
+.gateButton:active:not(:disabled) { transform: scale(0.98); }
+.gateButton:disabled { opacity: 0.55; cursor: default; }
+.gateError { margin: 12px 0 0; font-size: 15px; color: var(--brand-text, #a4533c); }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Arquivos e links */
+.downloads {
+  max-width: 860px;
+  margin: clamp(32px, 4vw, 56px) 0;
+  border-top: 2px solid var(--gold, #a88a58);
+}
+.download {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto auto;
+  gap: 16px;
+  align-items: center;
+  padding: 18px 4px;
+  border-bottom: 1px solid var(--rule, #dcdcdc);
+  color: var(--ink);
+  text-decoration: none;
+  transition: background-color 160ms ease;
+}
+.download:hover { background: rgba(168, 138, 88, 0.08); }
+.fileType { font-size: 12px; font-weight: 600; letter-spacing: 0.1em; color: var(--gold-text, #8a6f45); }
+.fileName { font-family: var(--font-title); font-size: 20px; line-height: 1.3; overflow-wrap: anywhere; }
+.fileMeta { font-size: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.fileAction { font-size: 15px; font-weight: 600; color: var(--brand-text, #a4533c); white-space: nowrap; }
+
+@media (max-width: 640px) {
+  .download { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
+  .fileType { grid-column: 1 / -1; }
+  .fileMeta { grid-column: 1; grid-row: 3; }
+  .fileAction { grid-column: 2; grid-row: 2 / 4; }
+}
+
+/* Mesmo recuo do título e do texto do artigo no desktop (article.module.css, min-width 1024px). */
+@media (min-width: 1024px) {
+  .crumbs, .entry, .downloads, .gate { margin-left: min(16.66%, 213px); }
+  .entry .gate { margin-left: 0; }
+}

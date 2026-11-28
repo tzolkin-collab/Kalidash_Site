@@ -201,6 +201,11 @@ func routeScope(r *http.Request) (scope string, public bool) {
 	case read && (p == "/api/blog/article" || p == "/api/blog/settings" || p == "/api/blog/categories"):
 		// O site (Next) lê o artigo publicado por slug, as categorias e os textos da galeria sem login.
 		return "", true
+	case strings.HasPrefix(p, "/api/public/materials/"):
+		// Materiais publicados (o site lê sem login) e a conferência do código, com limite por IP (materials.go).
+		return "", true
+	case strings.HasPrefix(p, "/api/materials"):
+		return pick("blog:read", "blog:write"), false // Materiais: mesmos escopos do blog (conteúdo do site)
 	case read && p == "/api/blog/articles" && r.URL.Query().Get("published") == "true":
 		// Lista do site: só publicados. Sem ?published=true entram rascunhos e exige login.
 		return "", true
@@ -236,6 +241,9 @@ func routeScope(r *http.Request) (scope string, public bool) {
 		return pick("leads:read", "leads:write"), false
 	case p == "/api/emails/send":
 		return "emails:send", false
+	case strings.HasPrefix(p, "/api/hubspot/"):
+		// Integração com o HubSpot (hubspot.go): ver o status como quem vê as automações; sincronizar: Admin/Gerente.
+		return pick("emails:send", "automations:manage"), false
 	case strings.HasPrefix(p, "/api/email/"):
 		// Modelos, fluxos prontos e fila de e-mail (email_automations.go). Ler: quem envia e-mails; ligar fluxo,
 		// editar modelo e reenviar: Admin/Gerente (D35).

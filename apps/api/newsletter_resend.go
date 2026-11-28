@@ -113,6 +113,9 @@ func syncNewsletterContact(c newsletterContact) error {
 
 // dispatchNewsletter roda depois da resposta ao site (trocável nos testes). O log não leva o e-mail.
 var dispatchNewsletter = func(in leadInput) {
+	if hubspotEnabled() { // a newsletter mora no HubSpot: o contato vai pela fila do HubSpot (hubspot.go)
+		return
+	}
 	c, ok := newsletterContactFor(in)
 	if !ok {
 		return

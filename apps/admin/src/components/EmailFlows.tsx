@@ -3,12 +3,15 @@ import { ArrowRight, RotateCcw } from 'lucide-react';
 import { useCan } from '../lib/permissions';
 import { JOB_STATUS, delayText, refreshJobs, retryJob, saveFlow, useEmailBoot } from '../lib/emailApi';
 import type { EmailFlow, EmailJob } from '../lib/emailApi';
+import { HUBSPOT_PREFIX, loadHubspotEmails, useHubspotEmails, useHubspotOn } from '../lib/hubspotApi';
 import { Badge, CustomSelect, EmptyState, SampleBanner, Switch } from './ui';
 
 // Fluxos de e-mail que rodam NO SERVIDOR (apps/api/email_automations.go): um por linha, liga e desliga, com o
 // modelo e o atraso. Diferente das automações de exemplo da página, estes disparam mesmo com o admin fechado.
 
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
+
+const MANUAL_HS = '__hubspot_manual__';
 
 const DELAYS = [0, 30, 60, 3 * 60, 24 * 60, 2 * 24 * 60, 3 * 24 * 60, 7 * 24 * 60];
 
@@ -18,6 +21,8 @@ export function EmailFlowsTab({ onEditTemplates }: { onEditTemplates?: () => voi
   const manage = can.has('automations:manage');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const hubspotOn = useHubspotOn();
+  const hs = useHubspotEmails(hubspotOn);
 
   if (email.mode === 'loading') return <EmptyState title="Carregando os e-mails automáticos…" />;
   if (email.mode === 'off') {
@@ -42,13 +47,21 @@ export function EmailFlowsTab({ onEditTemplates }: { onEditTemplates?: () => voi
 
   return (
     <>
+      {hubspotOn && (
+        <div className="sample-banner" role="note">
+          <span>
+            <strong>Modelos do HubSpot.</strong> Em cada fluxo dá para escolher um e-mail criado no HubSpot: o Kalidash decide quando enviar e o HubSpot entrega. No editor do HubSpot, use {'{{ custom.primeiro_nome }}'}, {'{{ custom.nome }}'} e {'{{ custom.oportunidade }}'}.
+            {hs.status === 'error' && <> <br /><strong>Não consegui listar os e-mails do HubSpot:</strong> {hs.error} <button type="button" className="btn btn-sm" onClick={() => void loadHubspotEmails()}>Tentar de novo</button></>}
+          </span>
+        </div>
+      )}
       {!email.configured && (
         <div className="sample-banner" role="note">
-          <span><strong>Envio não configurado.</strong> Falta RESEND_API_KEY ou RESEND_FROM_EMAIL na API: os e-mails ficam na fila e saem quando a conta de envio for ligada.</span>
+          <span><strong>Envio não configurado.</strong> Falta RESEND_API_KEY ou RESEND_FROM_EMAIL na API: {hubspotOn ? 'fluxos com modelo do Kalidash ficam na fila até a conta de envio ser ligada; os com e-mail do HubSpot saem normalmente.' : 'os e-mails ficam na fila e saem quando a conta de envio for ligada.'}</span>
         </div>
       )}
       {email.configured && <p className="text-sm text-muted">Remetente: <strong>{email.from}</strong>. Cada pessoa recebe no máximo um e-mail de cada fluxo.</p>}
-      {email.templates.length === 0 && (
+      {email.templates.length === 0 && !hubspotOn && (
         <div className="sample-banner" role="note">
           <span><strong>Nenhum modelo salvo ainda.</strong> Crie o modelo em E-mails → Modelos visuais antes de ligar um fluxo.{onEditTemplates && <> <button type="button" className="btn btn-sm" onClick={onEditTemplates}>Abrir modelos</button></>}</span>
         </div>
@@ -72,9 +85,20 @@ export function EmailFlowsTab({ onEditTemplates }: { onEditTemplates?: () => voi
                     <div className="flow-line"><span>{f.eventLabel}</span><ArrowRight size={13} className="text-muted" /><span>{f.recipient}</span></div>
                   </td>
                   <td data-label="Modelo">
-                    <CustomSelect className="select select-sm" value={f.templateId} disabled={!manage || busy === f.id} onChange={(e) => void change(f, { templateId: e.target.value, active: e.target.value ? f.active : false })} aria-label={`Modelo do fluxo ${f.name}`}>
+                    <CustomSelect className="select select-sm" value={f.templateId} disabled={!manage || busy === f.id} onChange={(e) => {
+                      let v = e.target.value;
+                      if (v === MANUAL_HS) {
+                        const id = window.prompt('Id do e-mail no HubSpot (o número que aparece no endereço do e-mail no editor):')?.trim();
+                        if (!id || !/^\d+$/.test(id)) return;
+                        v = HUBSPOT_PREFIX + id;
+                      }
+                      void change(f, { templateId: v, active: v ? f.active : false });
+                    }} aria-label={`Modelo do fluxo ${f.name}`}>
                       <option value="">Escolha um modelo…</option>
-                      {email.templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                      {email.templates.map((t) => <option key={t.id} value={t.id}>{hubspotOn ? `Kalidash · ${t.name}` : t.name}</option>)}
+                      {hubspotOn && hs.emails.map((e) => <option key={e.id} value={HUBSPOT_PREFIX + e.id}>{`HubSpot · ${e.name}${e.published ? '' : ' (rascunho)'}`}</option>)}
+                      {f.templateId.startsWith(HUBSPOT_PREFIX) && !hs.emails.some((e) => HUBSPOT_PREFIX + e.id === f.templateId) && <option value={f.templateId}>{`HubSpot · e-mail ${f.templateId.slice(HUBSPOT_PREFIX.length)}`}</option>}
+                      {hubspotOn && <option value={MANUAL_HS}>HubSpot · digitar o id do e-mail…</option>}
                     </CustomSelect>
                   </td>
                   <td data-label="Envio">

@@ -9,6 +9,8 @@ import { useShell } from '../lib/shell';
 import { leadsStore } from '../mocks/leads';
 import LeadSheet from '../components/LeadSheet';
 import { NewsletterEditions } from '../components/NewsletterEditions';
+import { HubspotNewsletter } from '../components/HubspotPanel';
+import { useHubspotOn } from '../lib/hubspotApi';
 import PartySheets from '../components/PartySheets';
 import type { PartyRef } from '../components/PartySheets';
 import { Badge, CustomSelect, InfoPop, EmptyState, Page, PageHeader, Pagination, SampleBanner, SearchBox, StatCard, Tabs } from '../components/ui';
@@ -105,6 +107,7 @@ export default function Newsletter() {
   const { navigate } = useShell();
   const [leads] = useStore(leadsStore);
   const [aba, setAba] = useState<Aba>('edicoes');
+  const hubspotOn = useHubspotOn();
   const [busca, setBusca] = useState('');
   const [lugar, setLugar] = useState<'' | Lugar>('');
   const [openLead, setOpenLead] = useState<string | null>(null);
@@ -174,7 +177,7 @@ export default function Newsletter() {
     <Page>
       <PageHeader
         title="Newsletter"
-        subtitle="Quem se inscreveu pelo blog para receber os conteúdos por e-mail. Cada inscrição é um lead (tag Newsletter) e um contato no Resend; aqui a mesma pessoa aparece uma vez só, com todos os lugares onde se inscreveu."
+        subtitle={`Quem se inscreveu pelo blog para receber os conteúdos por e-mail. Cada inscrição é um lead (tag Newsletter) e um contato no ${hubspotOn ? 'HubSpot' : 'Resend'}; aqui a mesma pessoa aparece uma vez só, com todos os lugares onde se inscreveu.`}
         actions={
           <button type="button" className="btn btn-solid" onClick={exportar} disabled={!filtrados.length}>
             <Download size={14} /> Exportar CSV
@@ -196,7 +199,7 @@ export default function Newsletter() {
         <StatCard label="Pediram material" value={stats.material} hint="A equipe envia o material por e-mail" tone={stats.material ? 'warning' : undefined} />
       </div>
 
-      <div className="info-row">
+      {!hubspotOn && <div className="info-row">
         <InfoPop icon={Send} label="Enviar edições" title="Edições pelo admin">
           Na aba Edições: escolha um modelo de E-mails (ou crie um a partir de um artigo), mande um teste para você e envie ou agende. Sai pelo Resend Broadcasts, no segmento "Newsletter do blog".
         </InfoPop>
@@ -210,7 +213,7 @@ export default function Newsletter() {
           Ficam em{' '}
           <a href="#/emails" onClick={(e) => { e.preventDefault(); navigate('/emails'); }}>E-mails</a>.
         </InfoPop>
-      </div>
+      </div>}
 
       <Tabs
         tabs={[
@@ -222,7 +225,7 @@ export default function Newsletter() {
         onChange={(id) => { setAba(id); paged.setPage(1); }}
       />
 
-      {aba === 'edicoes' ? <NewsletterEditions onOpenTemplates={() => navigate('/emails')} /> : <>
+      {aba === 'edicoes' ? (hubspotOn ? <HubspotNewsletter /> : <NewsletterEditions onOpenTemplates={() => navigate('/emails')} />) : <>
       <div className="toolbar">
         <SearchBox value={busca} onChange={setBusca} placeholder="Buscar por nome, e-mail, material ou página…" />
         <CustomSelect className="select select-sm" value={lugar} onChange={(e) => setLugar(e.target.value as '' | Lugar)} aria-label="Filtrar por onde se inscreveu">

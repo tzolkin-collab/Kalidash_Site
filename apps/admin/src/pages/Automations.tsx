@@ -11,6 +11,8 @@ import { templatesStore } from '../mocks/templates';
 import StepsEditor from '../components/StepsEditor';
 import { EmailFlowsTab } from '../components/EmailFlows';
 import { useEmail } from '../lib/emailApi';
+import { HubspotPanel } from '../components/HubspotPanel';
+import { useHubspotOn } from '../lib/hubspotApi';
 import { Badge, EmptyState, Field, Page, PageHeader, PopupDialog, SampleBanner, SearchBox, SidePanel, Switch, Tabs } from '../components/ui';
 import { CustomSelect } from '../components/ui';
 
@@ -46,6 +48,7 @@ export default function Automations() {
   const [runs] = useStore(runsStore);
   const [tab, setTab] = useState<Tab>('emails');
   const email = useEmail();
+  const hubspotOn = useHubspotOn();
   const [category, setCategory] = useState<'' | AutomationCategory>('');
   const [origin, setOrigin] = useState<'' | 'MANUAL' | 'MANAGED'>('');
   const [funnel, setFunnel] = useState('');
@@ -85,7 +88,7 @@ export default function Automations() {
     <Page>
       <PageHeader
         title="Automações"
-        subtitle="Os e-mails automáticos rodam no servidor, mesmo com o admin fechado. Os passos de ciclo de vida de cada funil e as automações avulsas ainda rodam só neste navegador, com o admin aberto."
+        subtitle={hubspotOn ? "Os e-mails automáticos saem pelo HubSpot de dois jeitos: fluxos montados no HubSpot, que reagem aos contatos que o Kalidash mantém em dia, e fluxos daqui, em que o Kalidash decide quando enviar um e-mail criado no HubSpot. Tudo roda no servidor, mesmo com o admin fechado. Os passos de ciclo de vida de cada funil e as automações avulsas ainda rodam só neste navegador, com o admin aberto." : "Os e-mails automáticos rodam no servidor, mesmo com o admin fechado. Os passos de ciclo de vida de cada funil e as automações avulsas ainda rodam só neste navegador, com o admin aberto."}
         actions={tab === 'emails' ? undefined : <button type="button" className="btn btn-solid" onClick={() => setEditing('new')}><Plus size={14} /> Nova automação</button>}
       />
       {tab !== 'emails' && <SampleBanner>Nenhuma automação roda no servidor: elas só executam neste navegador, enquanto o admin está aberto, e o que chega por formulário no site não dispara nenhuma. As automações de exemplo somem ao recarregar e não há histórico de execuções do servidor.</SampleBanner>}
@@ -96,7 +99,7 @@ export default function Automations() {
         onChange={setTab}
       />
 
-      {tab === 'emails' && <EmailFlowsTab onEditTemplates={() => navigate('/emails')} />}
+      {tab === 'emails' && <><HubspotPanel /><h2 className="section-title">Fluxos disparados pelo Kalidash</h2><EmailFlowsTab onEditTemplates={() => navigate('/emails')} /></>}
 
       {tab === 'automations' && (
         <>

@@ -490,6 +490,10 @@ func handleNewsletterEditionSend(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w)
 		return
 	}
+	if hubspotEnabled() {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "a newsletter agora é enviada pelo HubSpot"})
+		return
+	}
 	var in struct {
 		ScheduledAt string `json:"scheduledAt"`
 	}
@@ -618,6 +622,10 @@ func newsletterSubscribers() ([]leadInput, error) {
 func handleNewsletterSync(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w)
+		return
+	}
+	if hubspotEnabled() {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "a newsletter agora é enviada pelo HubSpot"})
 		return
 	}
 	if strings.TrimSpace(os.Getenv("RESEND_API_KEY")) == "" || strings.TrimSpace(os.Getenv("RESEND_NEWSLETTER_SEGMENT_ID")) == "" {

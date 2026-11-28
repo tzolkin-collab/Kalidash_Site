@@ -17,7 +17,8 @@ import (
 // Automações de e-mail no servidor (D27, D38, D39). Fluxos PRONTOS que se ligam e desligam: cada um tem um
 // evento de origem, um modelo de e-mail (EmailTemplate) e um atraso. Quando o evento acontece, o servidor grava um
 // EmailJob (a fila, no MySQL); um worker em goroutine envia pelo Resend, com nova tentativa progressiva. Nada
-// depende de navegador aberto.
+// depende de navegador aberto. Com o HubSpot conectado, o modelo pode ser um e-mail de lá ("hs:<id>"): o worker pede
+// ao HubSpot que entregue (hubspot_send.go).
 //
 // Desligado por padrão: com EMAIL_AUTOMATIONS=1 a API cria EmailTemplate, EmailAutomation e EmailJob na subida
 // (CREATE TABLE IF NOT EXISTS, nada é alterado nem apagado), registra /api/email/* e liga o worker.
@@ -454,6 +455,26 @@ func processJob(j dueJob, now time.Time) {
 		finish("CANCELED", "", "", reason, nil)
 		return
 	}
+	var tplID sql.NullString
+	if err := db.QueryRow(`SELECT templateId FROM EmailAutomation WHERE id = ?`, j.AutomationID).Scan(&tplID); err == nil {
+		if hsID, ok := hubspotEmailRef(tplID.String); ok {
+			// Modelo do HubSpot: o e-mail é montado e entregue por lá (hubspot_send.go).
+			label := "HubSpot · e-mail " + hsID
+			statusID, err := hubspotSendJob(hsID, j.To, j.Vars)
+			if err == nil {
+				finish("SENT", label, statusID, "", nil)
+				return
+			}
+			var se *sendError
+			if (!errors.As(err, &se) || se.retryable) && j.Attempts < emailMaxAttempts {
+				retry := now.Add(retryDelay(j.Attempts))
+				finish("QUEUED", label, "", err.Error(), &retry)
+				return
+			}
+			finish("FAILED", label, "", err.Error(), nil)
+			return
+		}
+	}
 	var subject, body string
 	err = db.QueryRow(`SELECT t.subject, t.html FROM EmailAutomation a JOIN EmailTemplate t ON t.id = a.templateId WHERE a.id = ?`, j.AutomationID).Scan(&subject, &body)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -806,7 +827,15 @@ func handleEmailAutomationByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.TemplateID = strings.TrimSpace(in.TemplateID)
-	if in.TemplateID != "" {
+	if _, isHS := hubspotEmailRef(in.TemplateID); strings.HasPrefix(in.TemplateID, hubspotEmailPrefix) && !isHS {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "id de e-mail do HubSpot inválido (só números)"})
+		return
+	} else if isHS && !hubspotEnabled() {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "conecte o HubSpot (HUBSPOT_TOKEN) antes de usar um e-mail de lá"})
+		return
+	} else if isHS {
+		// e-mail do HubSpot: não há EmailTemplate a conferir
+	} else if in.TemplateID != "" {
 		var one int
 		if err := db.QueryRow(`SELECT 1 FROM EmailTemplate WHERE id = ?`, in.TemplateID).Scan(&one); errors.Is(err, sql.ErrNoRows) {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "modelo de e-mail não encontrado"})

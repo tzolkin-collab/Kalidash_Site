@@ -95,10 +95,14 @@ func initDB() {
 	if emailAutomationsEnabled() {
 		ensureEmailSchema()
 	}
+	if hubspotEnabled() {
+		ensureHubspotSchema()
+	}
 	if connectEnabled() {
 		ensureConnectSchema()
 	}
 	ensureBlogSchema()
+	ensureMaterialSchema() // Materiais (materials.go)
 	ensureTrackingSchema() // tabela nova TrackingEvent (idempotência da captura de lead); não altera nada existente
 	alignCollations()      // tabelas da API na mesma collation das do Prisma (collation.go)
 	initStorage()
@@ -236,9 +240,11 @@ func handleMoveOpportunity(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if movedToWon(payload.Stage, won) {
+	wonNow := movedToWon(payload.Stage, won)
+	if wonNow {
 		emitOpportunityWon(payload.ID) // e-mail automático "Boas-vindas ao cliente", se ligado (um por oportunidade)
 	}
+	emitHubspotOpportunityStage(payload.ID, wonNow) // etapa (e "cliente desde") no contato do HubSpot (hubspot.go)
 
 	// 0 linhas afetadas também é "nada mudou" (mover para a etapa em que já está: o MySQL sem clientFoundRows
 	// não conta linha igual). Só é 404 se a oportunidade de fato não existe.
@@ -445,6 +451,7 @@ func main() {
 	mux.HandleFunc("/api/blog/upload", enableCORS(handleBlogUpload))
 	mux.HandleFunc("/api/blog/settings", enableCORS(handleBlogSettings))
 	mux.HandleFunc("/api/blog/categories", enableCORS(handleBlogCategories))
+	registerMaterialRoutes(mux) // Materiais: páginas de entrega no site (materials.go)
 	mux.HandleFunc("/api/public/leads", handlePublicLead) // pública: CORS e limites próprios (public_leads.go)
 	mux.HandleFunc("/api/site-metrics", enableCORS(handleSiteMetrics)) // relatórios do GA4 na Dashboard (site_metrics.go)
 
@@ -466,6 +473,12 @@ func main() {
 	if emailAutomationsEnabled() {
 		registerEmailRoutes(mux) // modelos, fluxos prontos e fila de e-mail (email_automations.go)
 		startEmailWorker()
+	}
+	if hubspotEnabled() {
+		registerHubspotRoutes(mux) // contatos e eventos no HubSpot, que dispara os e-mails (hubspot.go)
+		startHubspotWorker()
+	} else {
+		mux.HandleFunc("/api/hubspot/status", enableCORS(handleHubspotStatus)) // responde {configured:false}
 	}
 	var handler http.Handler = mux
 	if authEnabled() {

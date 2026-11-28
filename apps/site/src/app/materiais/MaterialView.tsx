@@ -1,0 +1,59 @@
+import Link from "next/link";
+import articleStyles from "../blog/[slug]/article.module.css";
+import styles from "./materiais.module.css";
+import { fileSize, type PublicMaterial } from "@/lib/materials";
+
+// Corpo liberado do material: texto do editor (HTML já sanitizado por quem chama), arquivos para baixar e links.
+export function MaterialContent({ material, html }: { material: PublicMaterial; html: string }) {
+  return (
+    <>
+      {(material.files.length > 0 || material.links.length > 0) && (
+        <section className={styles.downloads} aria-label="Arquivos e links do material">
+          {material.files.map((f) => (
+            <a key={f.url} className={styles.download} href={f.url} download target="_blank" rel="noopener">
+              <span className={styles.fileType}>{(f.type || "arquivo").toUpperCase()}</span>
+              <span className={styles.fileName}>{f.name}</span>
+              <span className={styles.fileMeta}>{fileSize(f.size)}</span>
+              <span className={styles.fileAction} aria-hidden>Baixar ↓</span>
+            </a>
+          ))}
+          {material.links.map((l) => (
+            <a key={l.url} className={styles.download} href={l.url} target="_blank" rel="noopener noreferrer">
+              <span className={styles.fileType}>LINK</span>
+              <span className={styles.fileName}>{l.label || l.url}</span>
+              <span className={styles.fileMeta} />
+              <span className={styles.fileAction} aria-hidden>Abrir ↗</span>
+            </a>
+          ))}
+        </section>
+      )}
+      {html && <div className={articleStyles.body} dangerouslySetInnerHTML={{ __html: html }} />}
+    </>
+  );
+}
+
+// Cabeçalho escuro e capa, no mesmo desenho do artigo do blog.
+export function MaterialHead({ material }: { material: PublicMaterial }) {
+  return (
+    <>
+      <header className={articleStyles.articleHead} data-tone="dark">
+        <nav className={styles.crumbs} aria-label="Navegação">
+          <Link href="/materiais">Materiais</Link>
+        </nav>
+        <h1 className={articleStyles.title}>{material.title}</h1>
+        {material.excerpt && <div className={articleStyles.excerpt}>{material.excerpt}</div>}
+      </header>
+      {material.coverImageUrl && (
+        <div className={articleStyles.coverContainer}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            className={articleStyles.cover}
+            src={material.coverImageUrl}
+            alt=""
+            style={{ objectPosition: `50% ${material.coverImagePos ?? 50}%` }}
+          />
+        </div>
+      )}
+    </>
+  );
+}

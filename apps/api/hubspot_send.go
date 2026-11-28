@@ -1,0 +1,139 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Envio de e-mail pelo HubSpot a mando do Kalidash. Os fluxos prontos de Automações (email_automations.go)
+// escolhem como modelo um e-mail criado no HubSpot, gravado como "hs:<id>" no templateId. Na hora do envio, o
+// worker da fila pede ao HubSpot que entregue esse e-mail ao destinatário (API de e-mail transacional), passando as
+// variáveis do Kalidash como propriedades personalizadas: no editor do HubSpot elas aparecem como
+// {{ custom.nome }}, {{ custom.primeiro_nome }}, {{ custom.oportunidade }}.
+//
+// Isso convive com os fluxos montados no próprio HubSpot (hubspot.go): lá o HubSpot decide quando enviar a partir
+// das propriedades do contato; aqui quem decide é o Kalidash.
+//
+// O HubSpot exige o complemento de e-mail transacional e o escopo transactional-email no app privado. Listar os
+// e-mails para escolher usa o escopo content.
+
+const hubspotEmailPrefix = "hs:"
+
+// hubspotEmailRef devolve o id do e-mail do HubSpot quando o templateId é "hs:<números>".
+func hubspotEmailRef(templateID string) (string, bool) {
+	if !strings.HasPrefix(templateID, hubspotEmailPrefix) {
+		return "", false
+	}
+	id := strings.TrimPrefix(templateID, hubspotEmailPrefix)
+	if _, err := strconv.ParseInt(id, 10, 64); err != nil || id == "" {
+		return "", false
+	}
+	return id, true
+}
+
+// hubspotSendJob é trocável nos testes: nenhum teste fala com o HubSpot de verdade. Devolve o statusId do envio.
+var hubspotSendJob = func(emailID, to string, vars map[string]string) (string, error) {
+	if !hubspotEnabled() {
+		return "", &sendError{msg: "HUBSPOT_TOKEN não configurado", retryable: true}
+	}
+	id, _ := strconv.ParseInt(emailID, 10, 64)
+	custom := map[string]string{}
+	for k, v := range vars {
+		if k != "email" && v != "" {
+			custom[k] = v
+		}
+	}
+	contact := map[string]string{}
+	if first, last := splitName(vars["nome"]); first != "" {
+		contact["firstname"] = first
+		if last != "" {
+			contact["lastname"] = last
+		}
+	}
+	body := map[string]any{"emailId": id, "message": map[string]any{"to": to}, "customProperties": custom}
+	if len(contact) > 0 {
+		body["contactProperties"] = contact
+	}
+	status, raw, err := hubspotDo(http.MethodPost, "/marketing/v3/transactional/single-email/send", body)
+	if err != nil {
+		return "", &sendError{msg: err.Error(), retryable: true}
+	}
+	if status >= 300 {
+		e := hubspotErr("enviar o e-mail pelo HubSpot", status, raw)
+		if status == http.StatusForbidden {
+			e.msg += " O envio pelo Kalidash precisa do complemento de e-mail transacional do HubSpot e do escopo transactional-email."
+		}
+		return "", e
+	}
+	var out struct {
+		StatusID string `json:"statusId"`
+	}
+	_ = json.Unmarshal(raw, &out)
+	return out.StatusID, nil
+}
+
+// ---- GET /api/hubspot/emails: e-mails do HubSpot para escolher no fluxo ----
+
+type hubspotEmailDTO struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Subject   string `json:"subject"`
+	State     string `json:"state"`
+	Type      string `json:"type"`
+	Published bool   `json:"published"`
+}
+
+func handleHubspotEmails(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "método não suportado", http.StatusMethodNotAllowed)
+		return
+	}
+	if !hubspotEnabled() {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "HubSpot não conectado (falta HUBSPOT_TOKEN)."})
+		return
+	}
+	q := url.Values{"limit": {"100"}, "sort": {"-updatedAt"}, "archived": {"false"}}
+	status, raw, err := hubspotDo(http.MethodGet, "/marketing/v3/emails?"+q.Encode(), nil)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	if status >= 300 {
+		e := hubspotErr("listar os e-mails do HubSpot", status, raw)
+		if status == http.StatusForbidden {
+			e.msg += " Para listar os e-mails, o app privado precisa do escopo content. Você ainda pode digitar o id do e-mail."
+		}
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": e.msg})
+		return
+	}
+	var list struct {
+		Results []struct {
+			ID          string    `json:"id"`
+			Name        string    `json:"name"`
+			Subject     string    `json:"subject"`
+			State       string    `json:"state"`
+			Type        string    `json:"type"`
+			Subcategory string    `json:"subcategory"`
+			IsPublished bool      `json:"isPublished"`
+			UpdatedAt   time.Time `json:"updatedAt"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(raw, &list); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("resposta inesperada do HubSpot: %v", err)})
+		return
+	}
+	out := make([]hubspotEmailDTO, 0, len(list.Results))
+	for _, e := range list.Results {
+		t := e.Subcategory
+		if t == "" {
+			t = e.Type
+		}
+		out = append(out, hubspotEmailDTO{ID: e.ID, Name: e.Name, Subject: e.Subject, State: e.State, Type: t, Published: e.IsPublished || e.State == "PUBLISHED"})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
