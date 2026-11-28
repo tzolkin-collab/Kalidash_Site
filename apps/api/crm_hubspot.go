@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"kalidash-logs/internal/platform/text"
 	"log"
 	"strings"
 	"time"
@@ -19,7 +20,7 @@ func leadHubspotProps(in inboundLead, leadID, funnel, stage string, now time.Tim
 	first, last := hubspot.SplitName(in.Name)
 	put := func(k, v string) {
 		if v = strings.TrimSpace(v); v != "" {
-			p[k] = truncRunes(v, 255)
+			p[k] = text.Trunc(v, 255)
 		}
 	}
 	put("firstname", first)

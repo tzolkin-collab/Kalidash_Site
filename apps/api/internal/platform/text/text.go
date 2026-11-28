@@ -91,3 +91,21 @@ func Render(text string, vars map[string]string, escape bool) string {
 	}
 	return b.String()
 }
+
+// Atoi lê um inteiro não negativo (só dígitos, até ~1 bilhão); qualquer outra coisa devolve def.
+func Atoi(s string, def int) int {
+	n := 0
+	if s == "" {
+		return def
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return def
+		}
+		n = n*10 + int(r-'0')
+		if n > 1<<30 {
+			return def
+		}
+	}
+	return n
+}

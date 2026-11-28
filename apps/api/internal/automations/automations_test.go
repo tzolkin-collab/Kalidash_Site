@@ -1,6 +1,7 @@
-package main
+package automations
 
 import (
+	"kalidash-logs/internal/platform/text"
 	"strings"
 	"testing"
 	"time"
@@ -8,15 +9,15 @@ import (
 
 func TestRenderTemplateEscapaHTMLESomeComChaveDesconhecida(t *testing.T) {
 	vars := map[string]string{"nome": "Ana <b>", "primeiro_nome": "Ana"}
-	got := renderTemplate("<p>Olá, {{ primeiro_nome }}! {{nome}} {{inexistente}}{{NOME}}</p>", vars, true)
+	got := text.Render("<p>Olá, {{ primeiro_nome }}! {{nome}} {{inexistente}}{{NOME}}</p>", vars, true)
 	want := "<p>Olá, Ana! Ana &lt;b&gt; Ana &lt;b&gt;</p>"
 	if got != want {
 		t.Errorf("html: %q, queria %q", got, want)
 	}
-	if got := renderTemplate("Oi {{nome}}", map[string]string{"nome": "A\r\nBcc: x"}, false); strings.ContainsAny(got, "\r\n") {
+	if got := text.Render("Oi {{nome}}", map[string]string{"nome": "A\r\nBcc: x"}, false); strings.ContainsAny(got, "\r\n") {
 		t.Errorf("assunto não pode ter quebra de linha: %q", got)
 	}
-	if got := renderTemplate("sem fim {{nome", vars, true); got != "sem fim {{nome" {
+	if got := text.Render("sem fim {{nome", vars, true); got != "sem fim {{nome" {
 		t.Errorf("chave sem fechamento fica como está: %q", got)
 	}
 }
@@ -38,7 +39,7 @@ func TestRetryDelayProgressivo(t *testing.T) {
 func TestCatalogoDeFluxos(t *testing.T) {
 	seen := map[string]bool{}
 	events := map[string]bool{"lead.criado": true, "newsletter.inscrito": true, "oportunidade.ganha": true}
-	for _, f := range emailFlows {
+	for _, f := range Flows {
 		if seen[f.ID] {
 			t.Errorf("fluxo repetido: %s", f.ID)
 		}
@@ -49,15 +50,6 @@ func TestCatalogoDeFluxos(t *testing.T) {
 		if f.DefaultDelay < 0 || f.DefaultDelay > emailMaxDelayMinutes {
 			t.Errorf("%s: atraso padrão fora do limite", f.ID)
 		}
-	}
-}
-
-func TestEventoDaCapturaPelaOrigem(t *testing.T) {
-	if got := emailEventForSource(newsletterSource); got != "newsletter.inscrito" {
-		t.Errorf("newsletter: %s", got)
-	}
-	if got := emailEventForSource("home-diagnostico"); got != "lead.criado" {
-		t.Errorf("formulário: %s", got)
 	}
 }
 
@@ -81,7 +73,7 @@ func TestValidaModelo(t *testing.T) {
 
 func TestSemFlagNadaEntraNaFila(t *testing.T) {
 	t.Setenv("EMAIL_AUTOMATIONS", "")
-	n, err := enqueueEmailEvent(nil, emailEvent{Event: "lead.criado", To: "a@b.com"}, time.Now())
+	n, err := Enqueue(nil, Event{Event: "lead.criado", To: "a@b.com"}, time.Now())
 	if n != 0 || err != nil {
 		t.Errorf("sem EMAIL_AUTOMATIONS nada deveria tocar o banco: %d %v", n, err)
 	}

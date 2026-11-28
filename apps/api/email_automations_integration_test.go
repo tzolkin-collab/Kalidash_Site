@@ -1,6 +1,9 @@
 package main
 
 import (
+	"kalidash-logs/internal/automations"
+	"kalidash-logs/internal/newsletter"
+	"kalidash-logs/internal/platform/mail"
 	"strings"
 	"testing"
 	"time"
@@ -16,8 +19,8 @@ func emailDB(t *testing.T) {
 	for _, tbl := range []string{"EmailJob", "EmailAutomation", "EmailTemplate"} {
 		db.Exec("DROP TABLE IF EXISTS " + tbl)
 	}
-	ensureEmailSchema()
-	ensureEmailSchema() // idempotente
+	automationsModule().EnsureSchema(newsletter.Schema)
+	automationsModule().EnsureSchema(newsletter.Schema) // idempotente
 }
 
 type queuedMail struct{ to, subject, html, key string }
@@ -52,25 +55,25 @@ func TestIntegrationEmailAutomations(t *testing.T) {
 	sent := fakeResend(t, nil)
 
 	// Modelo e fluxo: ligar sem modelo é recusado.
-	var tpl EmailTemplateDTO
-	res := call(handleEmailTemplates, "POST", "/api/email/templates", "", map[string]any{
+	var tpl automations.EmailTemplateDTO
+	res := call(automationsModule().HandleTemplates, "POST", "/api/email/templates", "", map[string]any{
 		"name": "Boas-vindas", "subject": "Oi, {{primeiro_nome}}", "html": "<p>Olá {{nome}}</p>", "design": map[string]any{"a": 1},
 	})
 	if res.code != 201 {
 		t.Fatalf("criar modelo: %d %s", res.code, res.body)
 	}
 	res.into(t, &tpl)
-	if res := call(handleEmailAutomationByID, "PUT", "/api/email/automations/lead-boas-vindas", "lead-boas-vindas", map[string]any{"active": true}); res.code != 422 {
+	if res := call(automationsModule().HandleAutomationByID, "PUT", "/api/email/automations/lead-boas-vindas", "lead-boas-vindas", map[string]any{"active": true}); res.code != 422 {
 		t.Errorf("ligar sem modelo: %d", res.code)
 	}
-	if res := call(handleEmailAutomationByID, "PUT", "/api/email/automations/nao-existe", "nao-existe", map[string]any{"active": false}); res.code != 404 {
+	if res := call(automationsModule().HandleAutomationByID, "PUT", "/api/email/automations/nao-existe", "nao-existe", map[string]any{"active": false}); res.code != 404 {
 		t.Errorf("fluxo inexistente: %d", res.code)
 	}
-	if res := call(handleEmailAutomationByID, "PUT", "/api/email/automations/lead-boas-vindas", "lead-boas-vindas", map[string]any{"active": true, "templateId": tpl.ID}); res.code != 200 {
+	if res := call(automationsModule().HandleAutomationByID, "PUT", "/api/email/automations/lead-boas-vindas", "lead-boas-vindas", map[string]any{"active": true, "templateId": tpl.ID}); res.code != 200 {
 		t.Fatalf("ligar fluxo: %d %s", res.code, res.body)
 	}
 	// Modelo em uso não é apagado.
-	if res := call(handleEmailTemplateByID, "DELETE", "/api/email/templates/x", tpl.ID, nil); res.code != 409 {
+	if res := call(automationsModule().HandleTemplateByID, "DELETE", "/api/email/templates/x", tpl.ID, nil); res.code != 409 {
 		t.Errorf("apagar modelo em uso: %d", res.code)
 	}
 
@@ -101,7 +104,7 @@ func TestIntegrationEmailAutomations(t *testing.T) {
 	}
 
 	now := time.Now()
-	if got := runEmailWorkerOnce(now); got != 1 {
+	if got := automationsModule().RunOnce(now); got != 1 {
 		t.Fatalf("worker processou %d", got)
 	}
 	if len(*sent) != 1 || (*sent)[0].subject != "Oi, Ana" || !strings.Contains((*sent)[0].html, "Ana &lt;Souza&gt;") || (*sent)[0].key != "lead-boas-vindas:lead:"+lead.ID {
@@ -110,19 +113,19 @@ func TestIntegrationEmailAutomations(t *testing.T) {
 	if st, _, _ := jobStatus(t, "lead-boas-vindas", lead.ID); st != "SENT" {
 		t.Errorf("depois do envio: %s", st)
 	}
-	if got := runEmailWorkerOnce(now.Add(time.Hour)); got != 0 {
+	if got := automationsModule().RunOnce(now.Add(time.Hour)); got != 0 {
 		t.Errorf("enviado não volta: %d", got)
 	}
 
 	// Follow-up com atraso: não sai antes da hora e desiste se o lead teve contato.
-	if res := call(handleEmailAutomationByID, "PUT", "/api/email/automations/lead-follow-up", "lead-follow-up", map[string]any{"active": true, "templateId": tpl.ID, "delayMinutes": 60}); res.code != 200 {
+	if res := call(automationsModule().HandleAutomationByID, "PUT", "/api/email/automations/lead-follow-up", "lead-follow-up", map[string]any{"active": true, "templateId": tpl.ID, "delayMinutes": 60}); res.code != 200 {
 		t.Fatalf("ligar follow-up: %d %s", res.code, res.body)
 	}
 	lead2, err := (sqlConnectStore{}).IngestLead(inboundLead{Project: Project{PipelineID: "q4", StageID: "q4:novos", SourceName: "Site"}, Name: "Bia", Email: "bia@example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	runEmailWorkerOnce(time.Now()) // sai só o de boas-vindas da Bia
+	automationsModule().RunOnce(time.Now()) // sai só o de boas-vindas da Bia
 	if st, _, _ := jobStatus(t, "lead-follow-up", lead2.ID); st != "QUEUED" {
 		t.Errorf("follow-up saiu antes da hora: %s", st)
 	}
@@ -130,7 +133,7 @@ func TestIntegrationEmailAutomations(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := len(*sent)
-	runEmailWorkerOnce(time.Now().Add(2 * time.Hour))
+	automationsModule().RunOnce(time.Now().Add(2 * time.Hour))
 	if st, _, why := jobStatus(t, "lead-follow-up", lead2.ID); st != "CANCELED" || !strings.Contains(why, "primeiro contato") {
 		t.Errorf("follow-up com contato: %s (%s)", st, why)
 	}
@@ -139,33 +142,33 @@ func TestIntegrationEmailAutomations(t *testing.T) {
 	}
 
 	// Falha temporária volta para a fila com espera; falha definitiva fica FAILED e o reenvio manual devolve à fila.
-	call(handleEmailAutomationByID, "PUT", "/api/email/automations/lead-follow-up", "lead-follow-up", map[string]any{"active": false, "templateId": tpl.ID})
+	call(automationsModule().HandleAutomationByID, "PUT", "/api/email/automations/lead-follow-up", "lead-follow-up", map[string]any{"active": false, "templateId": tpl.ID})
 	resendSendJob = func(to, subject, html, key string) (string, error) {
-		return "", &sendError{Msg: "o Resend recusou (503)", Retryable: true}
+		return "", &mail.SendError{Msg: "o Resend recusou (503)", Retryable: true}
 	}
 	lead3, _ := (sqlConnectStore{}).IngestLead(inboundLead{Project: Project{PipelineID: "q4", StageID: "q4:novos", SourceName: "Site"}, Name: "Caio", Email: "caio@example.com"})
 	t0 := time.Now()
-	runEmailWorkerOnce(t0)
+	automationsModule().RunOnce(t0)
 	if st, att, _ := jobStatus(t, "lead-boas-vindas", lead3.ID); st != "QUEUED" || att != 1 {
 		t.Errorf("falha temporária: %s %d", st, att)
 	}
-	if got := runEmailWorkerOnce(t0.Add(30 * time.Second)); got != 0 {
+	if got := automationsModule().RunOnce(t0.Add(30 * time.Second)); got != 0 {
 		t.Errorf("nova tentativa antes da espera")
 	}
 	resendSendJob = func(to, subject, html, key string) (string, error) {
-		return "", &sendError{Msg: "o Resend recusou (422): domínio não verificado", Retryable: false}
+		return "", &mail.SendError{Msg: "o Resend recusou (422): domínio não verificado", Retryable: false}
 	}
-	runEmailWorkerOnce(t0.Add(2 * time.Minute))
+	automationsModule().RunOnce(t0.Add(2 * time.Minute))
 	st, _, why := jobStatus(t, "lead-boas-vindas", lead3.ID)
 	if st != "FAILED" || !strings.Contains(why, "domínio") {
 		t.Errorf("falha definitiva: %s (%s)", st, why)
 	}
 	var jobID string
 	db.QueryRow(`SELECT id FROM EmailJob WHERE automationId = 'lead-boas-vindas' AND entityId = ?`, lead3.ID).Scan(&jobID)
-	if res := call(handleEmailJobRetry, "POST", "/api/email/jobs/x/retry", jobID, nil); res.code != 200 {
+	if res := call(automationsModule().HandleJobRetry, "POST", "/api/email/jobs/x/retry", jobID, nil); res.code != 200 {
 		t.Errorf("reenviar: %d %s", res.code, res.body)
 	}
-	if res := call(handleEmailJobRetry, "POST", "/api/email/jobs/x/retry", jobID, nil); res.code != 409 {
+	if res := call(automationsModule().HandleJobRetry, "POST", "/api/email/jobs/x/retry", jobID, nil); res.code != 409 {
 		t.Errorf("reenviar o que já está na fila: %d", res.code)
 	}
 
@@ -176,9 +179,9 @@ func TestIntegrationEmailAutomations(t *testing.T) {
 	if !movedToWon("q4:ganho", nil) || movedToWon("q4:neg", nil) {
 		t.Errorf("movedToWon pelo tipo da etapa")
 	}
-	cliente := EmailTemplateDTO{}
-	call(handleEmailTemplates, "POST", "/api/email/templates", "", map[string]any{"name": "Cliente", "subject": "Bem-vindo, {{primeiro_nome}}", "html": "<p>{{oportunidade}}</p>"}).into(t, &cliente)
-	call(handleEmailAutomationByID, "PUT", "/api/email/automations/cliente-boas-vindas", "cliente-boas-vindas", map[string]any{"active": true, "templateId": cliente.ID})
+	cliente := automations.EmailTemplateDTO{}
+	call(automationsModule().HandleTemplates, "POST", "/api/email/templates", "", map[string]any{"name": "Cliente", "subject": "Bem-vindo, {{primeiro_nome}}", "html": "<p>{{oportunidade}}</p>"}).into(t, &cliente)
+	call(automationsModule().HandleAutomationByID, "PUT", "/api/email/automations/cliente-boas-vindas", "cliente-boas-vindas", map[string]any{"active": true, "templateId": cliente.ID})
 	emitOpportunityWon("op-mail")
 	emitOpportunityWon("op-mail") // de novo: continua um só
 	db.QueryRow(`SELECT COUNT(*) FROM EmailJob WHERE automationId = 'cliente-boas-vindas' AND entityId = 'op-mail'`).Scan(&n)
@@ -186,7 +189,7 @@ func TestIntegrationEmailAutomations(t *testing.T) {
 		t.Errorf("ganho: %d jobs", n)
 	}
 	sent = fakeResend(t, nil)
-	runEmailWorkerOnce(time.Now().Add(3 * time.Hour))
+	automationsModule().RunOnce(time.Now().Add(3 * time.Hour))
 	found := false
 	for _, m := range *sent {
 		if m.to == "joao@acme.com" && m.subject == "Bem-vindo, João" && strings.Contains(m.html, "Projeto Acme") {
@@ -199,10 +202,10 @@ func TestIntegrationEmailAutomations(t *testing.T) {
 
 	// Listas da tela.
 	var listed struct {
-		Flows []EmailAutomationDTO `json:"flows"`
+		Flows []automations.EmailAutomationDTO `json:"flows"`
 	}
-	call(handleEmailAutomations, "GET", "/api/email/automations", "", nil).into(t, &listed)
-	if len(listed.Flows) != len(emailFlows) {
+	call(automationsModule().HandleAutomations, "GET", "/api/email/automations", "", nil).into(t, &listed)
+	if len(listed.Flows) != len(automations.Flows) {
 		t.Fatalf("fluxos: %d", len(listed.Flows))
 	}
 	for _, f := range listed.Flows {
@@ -210,8 +213,8 @@ func TestIntegrationEmailAutomations(t *testing.T) {
 			t.Errorf("contagem do fluxo: %+v", f)
 		}
 	}
-	var jobs []EmailJobDTO
-	call(handleEmailJobs, "GET", "/api/email/jobs", "", nil).into(t, &jobs)
+	var jobs []automations.EmailJobDTO
+	call(automationsModule().HandleJobs, "GET", "/api/email/jobs", "", nil).into(t, &jobs)
 	if len(jobs) < 5 || jobs[0].Automation == "" {
 		t.Errorf("histórico: %d", len(jobs))
 	}

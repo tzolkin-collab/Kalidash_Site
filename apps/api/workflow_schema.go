@@ -6,7 +6,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"strings"
 )
 
 // Funis, etapas, requisitos de etapa e tarefas (docs/plano-schema.md §2 e §6, recorte do que o
@@ -158,15 +157,7 @@ func backfillOpportunityPipelines() error {
 }
 
 // splitStatements separa o script em instruções (cada CREATE termina em ";" no fim da linha).
-func splitStatements(sqlText string) []string {
-	var out []string
-	for _, s := range strings.Split(sqlText, ";\n") {
-		if s = strings.TrimSpace(s); s != "" {
-			out = append(out, s)
-		}
-	}
-	return out
-}
+func splitStatements(sqlText string) []string { return dbx.SplitStatements(sqlText) }
 
 func wfID(prefix string) string { return dbx.NewID(prefix) }
 

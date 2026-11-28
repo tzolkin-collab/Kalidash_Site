@@ -1,6 +1,7 @@
 package main
 
 import (
+	"kalidash-logs/internal/newsletter"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -94,7 +95,7 @@ func initDB() {
 		ensureAuthSchema()
 	}
 	if emailAutomationsEnabled() {
-		ensureEmailSchema()
+		automationsModule().EnsureSchema(newsletter.Schema)
 	}
 	if hubspotEnabled() {
 		hubspotModule().EnsureSchema()
@@ -441,8 +442,9 @@ func main() {
 		registerConnectRoutes(mux)
 	}
 	if emailAutomationsEnabled() {
-		registerEmailRoutes(mux) // modelos, fluxos prontos e fila de e-mail (email_automations.go)
-		startEmailWorker()
+		automationsModule().Register(mux) // modelos, fluxos prontos e fila de e-mail (internal/automations)
+		newsletterModule().Register(mux)    // internal/newsletter
+		automationsModule().StartWorker()
 	}
 	if hubspotEnabled() {
 		hubspotModule().Register(mux) // contatos e eventos no HubSpot, que dispara os e-mails (internal/hubspot)

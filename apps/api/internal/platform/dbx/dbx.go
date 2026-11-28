@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -49,4 +50,15 @@ func NullStr(s string) any {
 type Execer interface {
 	Exec(query string, args ...any) (sql.Result, error)
 	Query(query string, args ...any) (*sql.Rows, error)
+}
+
+// SplitStatements quebra um script SQL em comandos (separados por ";" no fim da linha).
+func SplitStatements(sqlText string) []string {
+	var out []string
+	for _, s := range strings.Split(sqlText, ";\n") {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }

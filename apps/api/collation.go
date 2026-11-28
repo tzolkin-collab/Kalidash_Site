@@ -28,7 +28,7 @@ var apiTables = []string{
 	"ConnectedProject", "TrackedForm", // connect_projects.go
 	"Article", "BlogSettings", "BlogCategory", "ArticleSlugHistory", // internal/blog
 	"TrackingEvent",                                                     // tracking.go
-	"EmailTemplate", "EmailAutomation", "EmailJob", "NewsletterEdition", // email_automations.go, internal/newsletter
+	"EmailTemplate", "EmailAutomation", "EmailJob", "NewsletterEdition", // internal/automations, internal/newsletter
 	"McpOAuthClient", "McpOAuthCode", "McpOAuthGrant", // mcp_oauth.go
 	"HubspotJob",                   // hubspot.go
 	"Material", "MaterialSettings", // internal/materials

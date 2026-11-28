@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"kalidash-logs/internal/automations"
 	"kalidash-logs/internal/hubspot"
+	"kalidash-logs/internal/platform/dbx"
 	"net/http"
 	"time"
 
@@ -71,3 +73,22 @@ func hubspotEnabled() bool { return hubspot.Enabled() }
 func hubspotEmailRef(templateID string) (string, bool) { return hubspot.EmailRef(templateID) }
 
 const hubspotEmailPrefix = hubspot.EmailPrefix
+
+func automationsModule() *automations.Module {
+	wrap, _, _ := appDeps()
+	return automations.New(db, automations.Deps{
+		Wrap: wrap, Actor: actorName, Mailer: resendJobMailer{}, HubSpotOn: hubspotEnabled,
+		HubSpotSend: hubspot.SendJob, LeadStopReason: leadStopReason,
+	})
+}
+
+// Atalhos usados pelo CRM (internal/automations).
+func emailAutomationsEnabled() bool { return automations.Enabled() }
+
+type emailEvent = automations.Event
+
+func enqueueEmailEvent(x execer, ev emailEvent, now time.Time) (int, error) {
+	return automations.Enqueue(x, ev, now)
+}
+
+type execer = dbx.Execer
