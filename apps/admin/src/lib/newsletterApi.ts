@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import type { Article } from '../domain';
-import { API_URL } from './api';
+import { apiFetch, request, type ApiInit } from '../shared/api/http';
 import { resolveAssetUrl, SITE_URL } from './site';
 import { createStore, useStore } from './store';
 
@@ -56,24 +56,12 @@ export function useNewsletterBoot() {
   return s;
 }
 
-async function errorOf(res: Response): Promise<string> {
-  try {
-    const body = await res.json();
-    if (body && typeof body.error === 'string') return body.error;
-  } catch { /* corpo sem JSON */ }
-  if (res.status === 403) return 'Só Admin e Gerente enviam a newsletter.';
-  return `A API respondeu ${res.status}.`;
-}
-
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) } });
-  if (!res.ok) throw new Error(await errorOf(res));
-  return (res.status === 204 ? undefined : await res.json()) as T;
-}
+const failure = (res: Response) => (res.status === 403 ? 'Só Admin e Gerente enviam a newsletter.' : `A API respondeu ${res.status}.`);
+const call = <T>(path: string, init?: ApiInit) => request<T>(path, init, failure);
 
 export async function loadNewsletter(): Promise<void> {
   try {
-    const res = await fetch(`${API_URL}/api/email/newsletter`);
+    const res = await apiFetch(`/api/email/newsletter`);
     if (!res.ok) {
       newsletterStore.set((s) => ({ ...s, mode: 'off', error: res.status === 404 ? undefined : `A API respondeu ${res.status}.` }));
       return;
@@ -90,8 +78,8 @@ const upsert = (e: NewsletterEdition) =>
 
 export async function saveEdition(input: EditionInput, id?: string): Promise<NewsletterEdition> {
   const e = id
-    ? await call<NewsletterEdition>(`/api/email/newsletter/editions/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(input) })
-    : await call<NewsletterEdition>('/api/email/newsletter/editions', { method: 'POST', body: JSON.stringify(input) });
+    ? await call<NewsletterEdition>(`/api/email/newsletter/editions/${encodeURIComponent(id)}`, { method: 'PUT', json: input })
+    : await call<NewsletterEdition>('/api/email/newsletter/editions', { method: 'POST', json: input });
   upsert(e);
   return e;
 }
@@ -109,10 +97,10 @@ export async function testEdition(id: string): Promise<string> {
 
 /** Envia agora (sem data) ou agenda. Em falha a edição volta com o erro e fica como FAILED. */
 export async function sendEdition(id: string, scheduledAt?: string): Promise<NewsletterEdition> {
-  const res = await fetch(`${API_URL}/api/email/newsletter/editions/${encodeURIComponent(id)}/send`, {
+  const res = await apiFetch(`/api/email/newsletter/editions/${encodeURIComponent(id)}/send`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(scheduledAt ? { scheduledAt } : {}),
+    json: scheduledAt ? { scheduledAt } : {},
   });
   if (!res.ok) {
     let msg = `A API respondeu ${res.status}.`;

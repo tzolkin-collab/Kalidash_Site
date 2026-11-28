@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Check, Search } from 'lucide-react';
-import { API_URL } from '../lib/api';
+import { apiFetch } from '../shared/api/http';
 import { useCrmMode } from '../lib/crmMode';
 import { editRecord } from '../lib/edit';
 import { logChange, show } from '../lib/history';
@@ -76,7 +76,7 @@ export default function TagsAdmin() {
           const o = opportunities.find((x) => x.id === c.id);
           if (!o) throw new Error('não encontrada');
           const body = updateBody(o, { tags: c.tags, ...(c.patch.priority ? { priority: c.patch.priority } : {}) });
-          const res = await fetch(`${API_URL}/api/leads`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+          const res = await apiFetch(`/api/leads`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
           if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `erro ${res.status}`);
           logChange({ entity: 'opportunity', entityId: c.id, entityName: c.name, kind: 'edit', field: 'Tags', from: show(c.before), to: show(c.tags), note: 'Migração de tags para campos' });
           if (c.patch.priority) logChange({ entity: 'opportunity', entityId: c.id, entityName: c.name, kind: 'edit', field: 'Prioridade', from: show(priorityName(o.priority)), to: priorityName(c.patch.priority), note: 'Veio da tag' });

@@ -1,14 +1,14 @@
 import type { Article, BlogCategory } from '../domain';
-import { API_URL } from './api';
+import { apiFetch } from '../shared/api/http';
 import { pushErro } from './notify';
 import { checkUploadFile } from './uploadCheck';
 
 // Cliente do blog real (Go + MySQL) — substitui o mocks/posts.ts. Sem Sanity.
 
-const BASE = `${API_URL}/api/blog/articles`;
+const BASE = '/api/blog/articles';
 
 export async function listArticles(): Promise<Article[]> {
-  const res = await fetch(BASE, { credentials: 'include' });
+  const res = await apiFetch(BASE, { credentials: 'include' });
   if (!res.ok) throw new Error(`Não foi possível listar os artigos (${res.status}).`);
   return res.json();
 }
@@ -16,29 +16,27 @@ export async function listArticles(): Promise<Article[]> {
 export type ArticleInput = Omit<Article, 'id' | 'createdAt' | 'updatedAt' | 'publishedAt' | 'updatedBy' | 'contentUpdatedAt'> & { id?: string };
 
 export async function createArticle(input: ArticleInput): Promise<Article> {
-  const res = await fetch(BASE, {
+  const res = await apiFetch(BASE, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
+    json: input,
   });
   if (!res.ok) throw new Error(await res.text() || `Não foi possível criar o artigo (${res.status}).`);
   return res.json();
 }
 
 export async function updateArticle(id: string, input: ArticleInput): Promise<Article> {
-  const res = await fetch(BASE, {
+  const res = await apiFetch(BASE, {
     method: 'PUT',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...input, id }),
+    json: { ...input, id },
   });
   if (!res.ok) throw new Error(await res.text() || `Não foi possível salvar o artigo (${res.status}).`);
   return res.json();
 }
 
 export async function deleteArticle(id: string): Promise<void> {
-  const res = await fetch(`${BASE}?id=${encodeURIComponent(id)}`, {
+  const res = await apiFetch(`${BASE}?id=${encodeURIComponent(id)}`, {
     method: 'DELETE',
     credentials: 'include',
   });
@@ -56,7 +54,7 @@ export async function checkSlugAvailable(slug: string, exceptId?: string): Promi
   const params = new URLSearchParams();
   params.set('slug', slug);
   if (exceptId) params.set('exceptId', exceptId);
-  const res = await fetch(`${API_URL}/api/blog/slug-available?${params.toString()}`, {
+  const res = await apiFetch(`/api/blog/slug-available?${params.toString()}`, {
     credentials: 'include',
   });
   if (!res.ok) throw new Error(`Não foi possível verificar a disponibilidade do slug (${res.status}).`);
@@ -69,7 +67,7 @@ export async function uploadImage(file: File): Promise<string> {
   if (problem) throw new Error(problem);
   const form = new FormData();
   form.append('file', file);
-  const res = await fetch(`${API_URL}/api/blog/upload`, {
+  const res = await apiFetch(`/api/blog/upload`, {
     method: 'POST',
     credentials: 'include',
     body: form,
@@ -97,23 +95,22 @@ export type BlogSettings = {
 };
 
 export async function getBlogSettings(): Promise<BlogSettings> {
-  const res = await fetch(`${API_URL}/api/blog/settings`, { credentials: 'include' });
+  const res = await apiFetch(`/api/blog/settings`, { credentials: 'include' });
   if (!res.ok) throw new Error(`Não foi possível carregar as configurações do blog (${res.status}).`);
   return res.json();
 }
 
 export async function updateBlogSettings(settings: BlogSettings): Promise<BlogSettings> {
-  const res = await fetch(`${API_URL}/api/blog/settings`, {
+  const res = await apiFetch(`/api/blog/settings`, {
     method: 'PUT',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(settings),
+    json: settings,
   });
   if (!res.ok) throw new Error(await res.text() || `Não foi possível salvar as configurações do blog (${res.status}).`);
   return res.json();
 }
 
-const CATEGORIES_BASE = `${API_URL}/api/blog/categories`;
+const CATEGORIES_BASE = '/api/blog/categories';
 
 export type BlogCategoryInput = {
   id?: string;
@@ -127,45 +124,42 @@ export type BlogCategoryInput = {
 };
 
 export async function listBlogCategories(): Promise<BlogCategory[]> {
-  const res = await fetch(CATEGORIES_BASE, { credentials: 'include' });
+  const res = await apiFetch(CATEGORIES_BASE, { credentials: 'include' });
   if (!res.ok) throw new Error(`Não foi possível carregar as categorias (${res.status}).`);
   return res.json();
 }
 
 export async function createBlogCategory(input: BlogCategoryInput): Promise<BlogCategory> {
-  const res = await fetch(CATEGORIES_BASE, {
+  const res = await apiFetch(CATEGORIES_BASE, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
+    json: input,
   });
   if (!res.ok) throw new Error((await res.text()) || `Não foi possível criar a categoria (${res.status}).`);
   return res.json();
 }
 
 export async function updateBlogCategory(id: string, input: BlogCategoryInput): Promise<BlogCategory> {
-  const res = await fetch(CATEGORIES_BASE, {
+  const res = await apiFetch(CATEGORIES_BASE, {
     method: 'PUT',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...input, id }),
+    json: { ...input, id },
   });
   if (!res.ok) throw new Error((await res.text()) || `Não foi possível salvar a categoria (${res.status}).`);
   return res.json();
 }
 
 export async function reorderBlogCategories(order: string[]): Promise<void> {
-  const res = await fetch(CATEGORIES_BASE, {
+  const res = await apiFetch(CATEGORIES_BASE, {
     method: 'PUT',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ order }),
+    json: { order },
   });
   if (!res.ok) throw new Error((await res.text()) || `Não foi possível reordenar as categorias (${res.status}).`);
 }
 
 export async function deleteBlogCategory(id: string): Promise<void> {
-  const res = await fetch(`${CATEGORIES_BASE}?id=${encodeURIComponent(id)}`, {
+  const res = await apiFetch(`${CATEGORIES_BASE}?id=${encodeURIComponent(id)}`, {
     method: 'DELETE',
     credentials: 'include',
   });

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeftRight, ShieldCheck } from 'lucide-react';
-import { API_URL } from '../lib/api';
+import { apiFetch } from '../shared/api/http';
 import { ProviderLogo } from '../components/ProviderLogo';
 
 // Consentimento do OAuth do MCP (apps/api/mcp_oauth.go). O /oauth/authorize da API manda para cá com os parâmetros
@@ -35,7 +35,7 @@ export default function AuthorizeAgent() {
     }
     void (async () => {
       try {
-        const res = await fetch(`${API_URL}/api/oauth/consent?${new URLSearchParams(params).toString()}`);
+        const res = await apiFetch(`/api/oauth/consent?${new URLSearchParams(params).toString()}`);
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(typeof body.error === 'string' ? body.error : `A API respondeu ${res.status}.`);
         setInfo(body as ConsentInfo);
@@ -48,7 +48,7 @@ export default function AuthorizeAgent() {
   const decide = async (approve: boolean) => {
     setBusy(approve ? 'approve' : 'deny');
     try {
-      const res = await fetch(`${API_URL}/api/oauth/consent`, {
+      const res = await apiFetch(`/api/oauth/consent`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ params, approve }),

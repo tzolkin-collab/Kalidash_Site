@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { API_URL } from './api';
+import { apiFetch, request, type ApiInit } from '../shared/api/http';
 import { createStore, useStore } from './store';
 
 // Automações de e-mail no servidor (apps/api/email_automations.go): modelos, fluxos prontos que se ligam e
@@ -79,25 +79,13 @@ export function useEmailBoot() {
   return email;
 }
 
-async function errorOf(res: Response): Promise<string> {
-  try {
-    const body = await res.json();
-    if (body && typeof body.error === 'string') return body.error;
-  } catch { /* corpo sem JSON */ }
-  if (res.status === 403) return 'Você não tem permissão para isso (gerenciar automações).';
-  return `A API respondeu ${res.status}.`;
-}
-
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) } });
-  if (!res.ok) throw new Error(await errorOf(res));
-  return (res.status === 204 ? undefined : await res.json()) as T;
-}
+const failure = (res: Response) => (res.status === 403 ? 'Você não tem permissão para isso (gerenciar automações).' : `A API respondeu ${res.status}.`);
+const call = <T>(path: string, init?: ApiInit) => request<T>(path, init, failure);
 
 /** Carrega fluxos, modelos e o histórico. Sem a rota (404 ou API fora do ar) a tela fica em modo 'off'. */
 export async function loadEmail(): Promise<void> {
   try {
-    const res = await fetch(`${API_URL}/api/email/automations`);
+    const res = await apiFetch(`/api/email/automations`);
     if (!res.ok) {
       emailStore.set((s) => ({ ...s, mode: 'off', error: res.status === 404 ? undefined : authHint(res.status) }));
       return;
@@ -123,16 +111,16 @@ export async function refreshJobs(): Promise<void> {
 }
 
 export async function saveFlow(id: string, change: { active: boolean; templateId: string; delayMinutes: number }): Promise<EmailFlow> {
-  const flow = await call<EmailFlow>(`/api/email/automations/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(change) });
+  const flow = await call<EmailFlow>(`/api/email/automations/${encodeURIComponent(id)}`, { method: 'PUT', json: change });
   emailStore.set((s) => ({ ...s, flows: s.flows.map((f) => (f.id === id ? flow : f)) }));
   return flow;
 }
 
 export async function saveTemplate(t: Omit<EmailTemplate, 'id'> & { id?: string }): Promise<EmailTemplate> {
-  const body = JSON.stringify({ name: t.name, tag: t.tag, subject: t.subject, html: t.html, design: t.design ?? null });
+  const json = { name: t.name, tag: t.tag, subject: t.subject, html: t.html, design: t.design ?? null };
   const saved = t.id
-    ? await call<EmailTemplate>(`/api/email/templates/${encodeURIComponent(t.id)}`, { method: 'PUT', body })
-    : await call<EmailTemplate>('/api/email/templates', { method: 'POST', body });
+    ? await call<EmailTemplate>(`/api/email/templates/${encodeURIComponent(t.id)}`, { method: 'PUT', json })
+    : await call<EmailTemplate>('/api/email/templates', { method: 'POST', json });
   emailStore.set((s) => ({ ...s, templates: s.templates.some((x) => x.id === saved.id) ? s.templates.map((x) => (x.id === saved.id ? saved : x)) : [...s.templates, saved] }));
   return saved;
 }

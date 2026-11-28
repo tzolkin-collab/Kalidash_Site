@@ -1,6 +1,6 @@
 import type { Role, TeamMember } from '../domain';
 import { teamStore } from '../mocks/team';
-import { API_URL } from './api';
+import { apiFetch } from '../shared/api/http';
 
 // Equipe na API (/api/team), só quando o login está ligado. Sem ele a aba Equipe segue com o exemplo.
 // Ler a lista vale para qualquer pessoa logada (alimenta os seletores de responsável); convidar,
@@ -8,11 +8,9 @@ import { API_URL } from './api';
 
 type Wire = TeamMember & { active?: boolean };
 
-const json = { 'Content-Type': 'application/json' };
-
 export async function loadTeam(): Promise<void> {
   try {
-    const res = await fetch(`${API_URL}/api/team`);
+    const res = await apiFetch(`/api/team`);
     if (!res.ok) return;
     const list = (await res.json()) as Wire[];
     teamStore.set(list.map((m) => ({ id: m.id, name: m.name || m.email, email: m.email, avatarUrl: m.avatarUrl || undefined, role: m.role, status: m.status, lastAccess: m.lastAccess, root: m.root, scopes: m.scopes, scopesExtra: m.scopesExtra, scopesDenied: m.scopesDenied })));
@@ -23,7 +21,7 @@ export async function loadTeam(): Promise<void> {
 
 async function send(path: string, method: string, body?: unknown): Promise<string | null> {
   try {
-    const res = await fetch(`${API_URL}${path}`, { method, headers: json, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await apiFetch(`${path}`, { method, json: body });
     if (res.ok) {
       await loadTeam();
       return null;

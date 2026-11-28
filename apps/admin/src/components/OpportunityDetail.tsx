@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Activity, AppWindow, CheckSquare, Columns3, EyeOff, FileText, Mail, MessageSquare, PanelRight, Phone, Send, X } from 'lucide-react';
 import type { Note, Opportunity } from '../types';
-import { API_URL } from '../lib/api';
+import { apiFetch } from '../shared/api/http';
 import { formatCurrency, formatDate, moneyToInput, parseMoney } from '../lib/format';
 import type { ColumnDef } from '../lib/columns';
 import ColumnPicker from './ColumnPicker';
@@ -88,7 +88,7 @@ export default function OpportunityDetail({
   // O pai renderiza esta ficha com key={opp.id}, então o estado reinicia a cada oportunidade.
   useEffect(() => {
     let cancelled = false;
-    fetch(`${API_URL}/api/leads/notes?opportunityId=${encodeURIComponent(opp.id)}`)
+    apiFetch(`/api/leads/notes?opportunityId=${encodeURIComponent(opp.id)}`)
       .then((res) => res.json())
       .then((data) => { if (!cancelled) setNotes(data || []); })
       .catch(console.error);
@@ -109,7 +109,7 @@ export default function OpportunityDetail({
   };
 
   const addSystemNote = (content: string) => {
-    fetch(`${API_URL}/api/leads/notes`, {
+    apiFetch(`/api/leads/notes`, {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ content, type: 'NOTE', opportunityId: opp.id }),
@@ -122,7 +122,7 @@ export default function OpportunityDetail({
   /** Envia id, título e valor com SOMENTE o que mudou; a API devolve a oportunidade com os nomes dos vínculos. */
   const save = async (changes: OpportunityChanges, names: { contact?: string; company?: string; owner?: string } = {}) => {
     try {
-      const res = await fetch(`${API_URL}/api/leads`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(updateBody(opp, changes)) });
+      const res = await apiFetch(`/api/leads`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(updateBody(opp, changes)) });
       if (!res.ok) {
         const msg = res.status === 422 || res.status === 403 ? ((await res.json().catch(() => ({}))) as { error?: string }).error : undefined;
         throw new Error(msg ?? String(res.status));
@@ -163,7 +163,7 @@ export default function OpportunityDetail({
 
   const addNote = () => {
     if (!newNote.trim()) return;
-    fetch(`${API_URL}/api/leads/notes`, {
+    apiFetch(`/api/leads/notes`, {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ content: newNote, type: noteType, opportunityId: opp.id }),

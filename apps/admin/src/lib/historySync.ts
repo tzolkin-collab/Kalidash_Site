@@ -1,5 +1,5 @@
 import type { ChangeEntry, EntityKind } from '../domain';
-import { API_URL } from './api.ts';
+import { apiFetch } from '../shared/api/http.ts';
 import { crmModeStore } from './crmMode.ts';
 import { historyStore, setHistoryLoader } from './history.ts';
 import { chunk, mergeHistory, pendingEntries } from './historyDiff.ts';
@@ -21,7 +21,7 @@ let flushing: Promise<void> = Promise.resolve();
 let warned = false;
 let started = false;
 
-const get = (path: string) => fetch(`${API_URL}${path}`);
+const get = (path: string) => apiFetch(`${path}`);
 
 function adopt(entries: ChangeEntry[]) {
   entries.forEach((e) => known.add(e.id));
@@ -30,7 +30,7 @@ function adopt(entries: ChangeEntry[]) {
 
 async function flush() {
   for (const part of chunk(pendingEntries(historyStore.get(), known), BATCH)) {
-    const res = await fetch(`${API_URL}/api/crm/history`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(part) });
+    const res = await apiFetch(`/api/crm/history`, { method: 'POST', json: part });
     if (res.ok) {
       part.forEach((e) => known.add(e.id));
       warned = false;

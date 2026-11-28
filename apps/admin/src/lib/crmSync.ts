@@ -1,7 +1,7 @@
 import type { Company, Lead, Person } from '../domain';
 import { leadsStore } from '../mocks/leads.ts';
 import { companiesStore, peopleStore } from '../mocks/people.ts';
-import { API_URL } from './api.ts';
+import { apiFetch, errorOf } from '../shared/api/http.ts';
 import { crmModeStore } from './crmMode.ts';
 import { formatCnpj } from './documents.ts';
 import { startHistorySync } from './historySync.ts';
@@ -60,18 +60,13 @@ const leads: Spec<Lead> = {
 };
 const specs = [people, companies, leads] as unknown as Spec<{ id: string }>[];
 
-async function api(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(`${API_URL}${path}`, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) } });
-}
-const serverError = async (res: Response) => {
-  try { return ((await res.json()) as { error?: string }).error ?? `erro ${res.status}`; } catch { return `erro ${res.status}`; }
-};
+const serverError = (res: Response) => errorOf(res, `erro ${res.status}`);
 
 /** Baixa tudo (inclusive arquivados) em páginas de 500. */
 async function fetchAll<T>(path: string): Promise<T[] | null> {
   const out: T[] = [];
   for (let offset = 0; ; offset += 500) {
-    const res = await api(`${path}?archived=1&limit=500&offset=${offset}`);
+    const res = await apiFetch(`${path}?archived=1&limit=500&offset=${offset}`);
     if (!res.ok) return null;
     const page = (await res.json()) as T[];
     out.push(...page);
@@ -95,8 +90,8 @@ async function flushSpec(spec: Spec<{ id: string }>) {
   const jobs = [...create.map((x) => ({ x, post: true })), ...update.map((x) => ({ x, post: false }))];
   for (const { x, post } of jobs) {
     const res = post
-      ? await api(spec.path, { method: 'POST', body: JSON.stringify(x) })
-      : await api(`${spec.path}/${encodeURIComponent(x.id)}`, { method: 'PUT', body: JSON.stringify(x) });
+      ? await apiFetch(spec.path, { method: 'POST', json: x })
+      : await apiFetch(`${spec.path}/${encodeURIComponent(x.id)}`, { method: 'PUT', json: x });
     if (res.ok) {
       const saved = spec.fromServer((await res.json()) as { id: string });
       snap[spec.key].set(x.id, projection(x));
@@ -133,7 +128,7 @@ export const crmSyncState = () => ({ started, silent, pending: flushTimer !== un
 /** Revela o CPF completo de uma pessoa. A store passa a ter o completo (sem contar como edição). */
 export async function revealPersonDocument(id: string): Promise<string | null> {
   if (crmModeStore.get() !== 'api') return null;
-  const res = await api(`/api/crm/people/${encodeURIComponent(id)}/document`);
+  const res = await apiFetch(`/api/crm/people/${encodeURIComponent(id)}/document`);
   if (!res.ok) { pushErro('Não consegui revelar o CPF', await serverError(res)); return null; }
   const { document } = (await res.json()) as { document: string };
   withSilence(() => peopleStore.set((prev) => prev.map((p) => {
@@ -174,7 +169,7 @@ export async function qualifyLeadOnServer(lead: Lead, extra: { value?: number; o
   if (extra.ownerId !== undefined) body.ownerId = extra.ownerId;
   let res: Response;
   try {
-    res = await api(`${leads.path}/${encodeURIComponent(lead.id)}/qualify`, { method: 'POST', body: JSON.stringify(body) });
+    res = await apiFetch(`${leads.path}/${encodeURIComponent(lead.id)}/qualify`, { method: 'POST', json: body });
   } catch {
     return { ok: false, title: 'Sem conexão com a API', detail: 'O lead não foi qualificado. Tente de novo.' };
   }
@@ -201,12 +196,12 @@ async function seed(): Promise<{ failed: boolean; withoutKey: boolean }> {
   let withoutKey = false;
   for (const s of specs) {
     for (const x of s.store.get()) {
-      let res = await api(s.path, { method: 'POST', body: JSON.stringify(x) });
+      let res = await apiFetch(s.path, { method: 'POST', json: x });
       if (res.status === 422 && s.key === 'people') {
         const msg = await serverError(res);
         if (msg.includes('DATA_KEY')) {
           withoutKey = true;
-          res = await api(s.path, { method: 'POST', body: JSON.stringify({ ...x, document: undefined }) });
+          res = await apiFetch(s.path, { method: 'POST', json: { ...x, document: undefined } });
         } else {
           pushErro(`Exemplo recusado pelo servidor (${s.name(x)})`, msg);
           continue;
@@ -223,10 +218,10 @@ export async function initCrmSync(): Promise<void> {
   if (started) return;
   started = true;
   try {
-    const probe = await api('/api/crm/people?limit=1');
+    const probe = await apiFetch('/api/crm/people?limit=1');
     if (!probe.ok) { crmModeStore.set('local'); return; } // 404: CRM_API desligado
     // Servidor vazio (contando arquivados) nas três coleções: só semeia com VITE_SEED_DEMO=1 (D37); em produção fica vazio.
-    const counts = await Promise.all(specs.map((s) => api(`${s.path}?archived=1&limit=1`).then((r) => Number(r.headers.get('X-Total-Count') ?? '1'))));
+    const counts = await Promise.all(specs.map((s) => apiFetch(`${s.path}?archived=1&limit=1`).then((r) => Number(r.headers.get('X-Total-Count') ?? '1'))));
     if (shouldSeedCrm(counts, SEED_DEMO)) {
       const { failed, withoutKey } = await seed();
       if (!failed) pushNotificacao('Pessoas, empresas e leads de exemplo criados no servidor', 'A partir de agora são salvos na API.');

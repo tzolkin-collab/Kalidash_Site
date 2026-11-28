@@ -12,7 +12,7 @@ import {
   Save, Mail, Plus, ArrowLeft, Trash2
 } from 'lucide-react';
 import { startEditorDomTranslation } from './easy-email-dom-translate';
-import { API_URL } from './lib/api';
+import { apiFetch } from './shared/api/http';
 import { useAuth } from './lib/auth';
 import { emailLog } from './mocks/team';
 import { Badge, Page, PageHeader, PopupDialog, SampleBanner, Tabs } from './components/ui';
@@ -204,7 +204,7 @@ export default function Emails() {
                 });
                 const html = fill(compileHtml(currentValues), true);
 
-                const response = await fetch(`${API_URL}/api/emails/test`, {
+                const response = await apiFetch(`/api/emails/test`, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ subject: 'Teste: ' + fill(String(currentValues.subject ?? '').trim(), false), body: html }),

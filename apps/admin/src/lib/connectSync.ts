@@ -1,4 +1,4 @@
-import { API_URL } from './api';
+import { API_URL, apiFetch, errorOf } from '../shared/api/http';
 import { buildSnippet } from './snippet';
 import { createStore, useStore } from './store';
 
@@ -41,13 +41,6 @@ export type FormInput = Pick<TrackedForm, 'name' | 'selector' | 'fields' | 'cons
 
 type Load<T> = { status: 'idle' | 'loading' | 'ready' | 'error'; data?: T; error?: string };
 
-const json = { 'Content-Type': 'application/json' };
-
-async function errorOf(res: Response): Promise<string> {
-  const body = (await res.json().catch(() => ({}))) as { error?: string };
-  return body.error ?? `Erro ${res.status}`;
-}
-
 export const projectsApiStore = createStore<Load<ApiProject[]>>({ status: 'idle' });
 export const useApiProjects = () => useStore(projectsApiStore)[0];
 
@@ -55,7 +48,7 @@ export async function loadProjects(): Promise<void> {
   const cur = projectsApiStore.get();
   projectsApiStore.set({ status: 'loading', data: cur.data });
   try {
-    const res = await fetch(`${API_URL}/api/projects`);
+    const res = await apiFetch(`/api/projects`);
     if (!res.ok) throw new Error(res.status === 404 ? 'A conexão de projetos está desligada nesta API (precisa de CRM_API=1 e AUTH_API=1).' : await errorOf(res));
     projectsApiStore.set({ status: 'ready', data: (await res.json()) as ApiProject[] });
   } catch (e) {
@@ -65,7 +58,7 @@ export async function loadProjects(): Promise<void> {
 
 async function send<T>(path: string, method: string, body?: unknown): Promise<{ data: T } | { error: string }> {
   try {
-    const res = await fetch(`${API_URL}${path}`, { method, headers: json, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await apiFetch(`${path}`, { method, json: body });
     if (!res.ok) return { error: await errorOf(res) };
     const data = (await res.json()) as T;
     await loadProjects();

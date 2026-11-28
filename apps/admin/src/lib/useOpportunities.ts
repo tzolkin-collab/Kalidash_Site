@@ -1,7 +1,7 @@
 import { registerUsedTags } from './tagSync';
 import { useCallback, useEffect, useState } from 'react';
 import type { Opportunity } from '../types';
-import { API_URL } from './api';
+import { apiFetch } from '../shared/api/http';
 
 /** Carrega as oportunidades da API (a rota /api/leads ainda as serve). */
 export function useOpportunities() {
@@ -11,7 +11,7 @@ export function useOpportunities() {
 
   const fetchAll = useCallback(
     () =>
-      fetch(`${API_URL}/api/leads`)
+      apiFetch(`/api/leads`)
         .then((res) => {
           if (!res.ok) throw new Error(String(res.status));
           return res.json();

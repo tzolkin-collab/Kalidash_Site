@@ -1,7 +1,7 @@
 import type { Pipeline, TaskItem } from '../domain';
 import { pipelinesStore } from '../mocks/pipelines.ts';
 import { tasksStore } from '../mocks/tasks.ts';
-import { API_URL } from './api.ts';
+import { apiFetch, errorOf } from '../shared/api/http.ts';
 import { crmModeStore } from './crmMode.ts';
 import { markTasksSeen } from './taskNotify.ts';
 import { diffPipelines, diffTasks, isSyncableTask, normalizePipeline, pipelineProjection, planInitialPipelines, taskProjection, taskUpdateBody } from './workflowDiff.ts';
@@ -36,13 +36,7 @@ let silent = false; // mudanças que a própria sincronização faz nas stores n
 
 const withSilence = (fn: () => void) => { silent = true; try { fn(); } finally { silent = false; } };
 
-async function api(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(`${API_URL}${path}`, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) } });
-}
-
-const serverError = async (res: Response) => {
-  try { return ((await res.json()) as { error?: string }).error ?? `erro ${res.status}`; } catch { return `erro ${res.status}`; }
-};
+const serverError = (res: Response) => errorOf(res, `erro ${res.status}`);
 
 function adoptPipelines(raw: Pipeline[]) {
   // As fontes de formulário legadas do `config` saem: a verdade é o projeto conectado (sourceLink.ts, B-05).
@@ -53,7 +47,7 @@ function adoptPipelines(raw: Pipeline[]) {
 }
 
 export async function reloadPipelines(): Promise<boolean> {
-  const res = await api('/api/pipelines?archived=1');
+  const res = await apiFetch('/api/pipelines?archived=1');
   if (!res.ok) return false;
   const raw = (await res.json()) as Pipeline[];
   adoptPipelines(raw.map(normalizePipeline));
@@ -77,7 +71,7 @@ export function reloadTasks(): Promise<boolean> {
 async function applyServerTasks(): Promise<boolean> {
   const crm = crmModeStore.get() === 'api';
   const known = new Set(taskSnap.keys());
-  const res = await api(crm ? '/api/tasks' : '/api/tasks?entity=opportunity');
+  const res = await apiFetch(crm ? '/api/tasks' : '/api/tasks?entity=opportunity');
   if (!res.ok) return false;
   const server = (await res.json()) as TaskItem[];
   const serverIds = new Set(server.map((t) => t.id));
@@ -107,10 +101,10 @@ function mergeComputed(local: Pipeline, saved: Pipeline): Pipeline {
 async function flushPipelines() {
   for (const { kind, pipeline } of diffPipelines(pipeSnap, pipelinesStore.get())) {
     // A ordem da lista na tela é a ordem dos funis: vai junto como `position`.
-    const body = JSON.stringify({ ...pipeline, sources: writableSources(pipeline.sources), position: Math.max(0, pipelinesStore.get().findIndex((x) => x.id === pipeline.id)) });
+    const json = { ...pipeline, sources: writableSources(pipeline.sources), position: Math.max(0, pipelinesStore.get().findIndex((x) => x.id === pipeline.id)) };
     const res = kind === 'create'
-      ? await api('/api/pipelines', { method: 'POST', body })
-      : await api(`/api/pipelines/${encodeURIComponent(pipeline.id)}`, { method: 'PUT', body });
+      ? await apiFetch('/api/pipelines', { method: 'POST', json })
+      : await apiFetch(`/api/pipelines/${encodeURIComponent(pipeline.id)}`, { method: 'PUT', json });
     if (res.ok) {
       const saved = normalizePipeline((await res.json()) as Pipeline);
       pipeSnap.set(pipeline.id, pipelineProjection(pipeline)); // o que foi enviado, não o que voltou
@@ -130,7 +124,7 @@ async function flushPipelines() {
 async function flushTasks() {
   const { create, update, remove } = diffTasks(taskSnap, tasksStore.get(), crmModeStore.get() === 'api');
   for (const t of create) {
-    const res = await api('/api/tasks', { method: 'POST', body: JSON.stringify({ title: t.title, tag: t.tag, entity: t.entity, entityId: t.entityId, entityName: t.entityName, assignee: t.assignee, dueAt: t.dueAt, source: t.source, requirementId: t.requirementId }) });
+    const res = await apiFetch('/api/tasks', { method: 'POST', json: { title: t.title, tag: t.tag, entity: t.entity, entityId: t.entityId, entityName: t.entityName, assignee: t.assignee, dueAt: t.dueAt, source: t.source, requirementId: t.requirementId } });
     if (!res.ok) { pushErro('Não consegui salvar a tarefa', await serverError(res)); continue; }
     const saved = (await res.json()) as TaskItem;
     taskSnap.set(saved.id, taskProjection(t));
@@ -139,12 +133,12 @@ async function flushTasks() {
     if (t.done) update.push({ ...t, id: saved.id });
   }
   for (const t of update) {
-    const res = await api(`/api/tasks/${encodeURIComponent(t.id)}`, { method: 'PUT', body: JSON.stringify(taskUpdateBody(t)) });
+    const res = await apiFetch(`/api/tasks/${encodeURIComponent(t.id)}`, { method: 'PUT', json: taskUpdateBody(t) });
     if (res.ok) taskSnap.set(t.id, taskProjection(t));
     else pushErro('Não consegui atualizar a tarefa', await serverError(res));
   }
   for (const id of remove) {
-    const res = await api(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    const res = await apiFetch(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' });
     if (res.ok) taskSnap.delete(id);
     else { pushAviso('Esta tarefa não pode ser apagada', await serverError(res)); await applyServerTasks(); }
   }
@@ -165,7 +159,7 @@ export async function initWorkflowSync(): Promise<SyncMode> {
   if (started) return syncModeStore.get();
   started = true;
   try {
-    const res = await api('/api/pipelines?archived=1');
+    const res = await apiFetch('/api/pipelines?archived=1');
     if (!res.ok) { syncModeStore.set('local'); return 'local'; } // 404: WORKFLOW_API desligado
     const list = ((await res.json()) as Pipeline[]).map(normalizePipeline);
     syncModeStore.set('api');
@@ -174,7 +168,7 @@ export async function initWorkflowSync(): Promise<SyncMode> {
       // Só em desenvolvimento (VITE_SEED_DEMO=1): sobe os funis de exemplo que a tela já mostra, uma única vez.
       const seed = pipelinesStore.get();
       for (const [position, p] of seed.entries()) {
-        const r = await api('/api/pipelines', { method: 'POST', body: JSON.stringify({ ...p, position }) });
+        const r = await apiFetch('/api/pipelines', { method: 'POST', json: { ...p, position } });
         if (!r.ok) { pushErro('Não consegui criar os funis de exemplo', await serverError(r)); break; }
       }
       await reloadPipelines();

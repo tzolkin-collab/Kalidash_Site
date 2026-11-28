@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { API_URL } from './api';
+import { apiFetch } from '../shared/api/http';
 import { useCrmMode } from './crmMode';
 import { createStore, newId, useStore } from './store';
 import { peopleStore } from '../mocks/people';
@@ -23,7 +23,6 @@ export function registerUsedTags(tags: string[]): void {
   if (next.length !== cur.length || next.some((t, i) => t !== cur[i])) usedTagsStore.set(next);
 }
 
-const json = { 'Content-Type': 'application/json' };
 let loaded = false;
 
 type Wire = { id: string; name: string; category: string };
@@ -31,7 +30,7 @@ const fromWire = (w: Wire): CatalogTag => ({ id: w.id, name: w.name, category: a
 
 export async function loadTagCatalog(): Promise<void> {
   try {
-    const res = await fetch(`${API_URL}/api/tags`);
+    const res = await apiFetch(`/api/tags`);
     if (!res.ok) return;
     const list = (await res.json()) as Wire[] | null;
     tagCatalogStore.set((list ?? []).map(fromWire));
@@ -50,8 +49,8 @@ export async function saveTagCategory(name: string, category: TagCategory, api: 
   }
   try {
     const res = existing
-      ? await fetch(`${API_URL}/api/tags/${encodeURIComponent(existing.id)}`, { method: 'PUT', headers: json, body: JSON.stringify({ category }) })
-      : await fetch(`${API_URL}/api/tags`, { method: 'POST', headers: json, body: JSON.stringify({ name, category }) });
+      ? await apiFetch(`/api/tags/${encodeURIComponent(existing.id)}`, { method: 'PUT', json: { category } })
+      : await apiFetch(`/api/tags`, { method: 'POST', json: { name, category } });
     if (!res.ok) {
       const err = (await res.json().catch(() => ({}))) as { error?: string };
       return err.error ?? `Erro ${res.status}`;
@@ -67,7 +66,7 @@ export async function saveTagCategory(name: string, category: TagCategory, api: 
 export async function removeCatalogTag(id: string, api: boolean): Promise<string | null> {
   if (!api) { tagCatalogStore.set((prev) => prev.filter((c) => c.id !== id)); return null; }
   try {
-    const res = await fetch(`${API_URL}/api/tags/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    const res = await apiFetch(`/api/tags/${encodeURIComponent(id)}`, { method: 'DELETE' });
     if (!res.ok && res.status !== 404) return `Erro ${res.status}`;
     await loadTagCatalog();
     return null;

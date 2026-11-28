@@ -1,4 +1,4 @@
-import { API_URL } from './api';
+import { apiFetch } from '../shared/api/http';
 
 // Materiais Kalidash (apps/api/materials.go): páginas de entrega de materiais no site, em /materiais/<slug>.
 
@@ -39,7 +39,7 @@ export type MaterialInput = Omit<Material, 'id' | 'createdAt' | 'updatedAt' | 'p
   seoDescription: string;
 };
 
-const BASE = `${API_URL}/api/materials`;
+const BASE = '/api/materials';
 
 async function fail(res: Response, what: string): Promise<never> {
   const body = await res.json().catch(() => null);
@@ -49,30 +49,29 @@ async function fail(res: Response, what: string): Promise<never> {
 }
 
 export async function listMaterials(): Promise<Material[]> {
-  const res = await fetch(BASE, { credentials: 'include' });
+  const res = await apiFetch(BASE, { credentials: 'include' });
   if (!res.ok) return fail(res, 'listar os materiais');
   return res.json();
 }
 
 export async function getMaterial(id: string): Promise<Material> {
-  const res = await fetch(`${BASE}/${encodeURIComponent(id)}`, { credentials: 'include' });
+  const res = await apiFetch(`${BASE}/${encodeURIComponent(id)}`, { credentials: 'include' });
   if (!res.ok) return fail(res, 'abrir o material');
   return res.json();
 }
 
 export async function saveMaterial(id: string | null, input: MaterialInput): Promise<Material> {
-  const res = await fetch(id ? `${BASE}/${encodeURIComponent(id)}` : BASE, {
+  const res = await apiFetch(id ? `${BASE}/${encodeURIComponent(id)}` : BASE, {
     method: id ? 'PUT' : 'POST',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
+    json: input,
   });
   if (!res.ok) return fail(res, 'salvar o material');
   return res.json();
 }
 
 export async function deleteMaterial(id: string): Promise<void> {
-  const res = await fetch(`${BASE}/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' });
+  const res = await apiFetch(`${BASE}/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' });
   if (!res.ok) return fail(res, 'excluir o material');
 }
 
@@ -83,7 +82,7 @@ export async function uploadMaterialFile(file: File): Promise<MaterialFile> {
   if (file.size > MAX_MATERIAL_FILE_MB * 1024 * 1024) throw new Error(`${file.name}: maior que ${MAX_MATERIAL_FILE_MB} MB.`);
   const form = new FormData();
   form.append('file', file);
-  const res = await fetch(`${BASE}/upload`, { method: 'POST', credentials: 'include', body: form });
+  const res = await apiFetch(`${BASE}/upload`, { method: 'POST', credentials: 'include', body: form });
   if (!res.ok) return fail(res, `subir ${file.name}`);
   return res.json();
 }
@@ -113,14 +112,14 @@ export function generateCode(length = 6): string {
 export type MaterialSettings = { gateTitle: string; gateText: string; buttonLabel: string };
 
 export async function getMaterialSettings(): Promise<{ settings: MaterialSettings; defaults: MaterialSettings }> {
-  const res = await fetch(`${BASE}/settings`, { credentials: 'include' });
+  const res = await apiFetch(`${BASE}/settings`, { credentials: 'include' });
   if (!res.ok) return fail(res, 'abrir a tela de código');
   return res.json();
 }
 
 export async function saveMaterialSettings(s: MaterialSettings): Promise<{ settings: MaterialSettings; defaults: MaterialSettings }> {
-  const res = await fetch(`${BASE}/settings`, {
-    method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s),
+  const res = await apiFetch(`${BASE}/settings`, {
+    method: 'PUT', credentials: 'include', json: s,
   });
   if (!res.ok) return fail(res, 'salvar a tela de código');
   return res.json();

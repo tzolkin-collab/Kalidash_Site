@@ -5,7 +5,7 @@ import { useShell } from '../lib/shell';
 import { useStore } from '../lib/store';
 import { useAuth } from '../lib/auth';
 import { useCan } from '../lib/permissions';
-import { API_URL } from '../lib/api';
+import { apiFetch } from '../shared/api/http';
 import { pipelinesStore } from '../mocks/pipelines';
 import { leadsStore } from '../mocks/leads';
 import { tasksStore } from '../mocks/tasks';
@@ -76,7 +76,7 @@ export default function Dashboard() {
     setSite({ status: 'loading' });
     void (async () => {
       try {
-        const res = await fetch(`${API_URL}/api/site-metrics?period=${period}`);
+        const res = await apiFetch(`/api/site-metrics?period=${period}`);
         const body = await res.json().catch(() => ({}));
         if (!alive) return;
         if (res.status === 404) setSite({ status: 'unconfigured', error: 'Esta API ainda não tem a rota de métricas do site. Atualize a API.' });

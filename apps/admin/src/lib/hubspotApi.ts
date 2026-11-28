@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { API_URL } from './api';
+import { apiFetch, request } from '../shared/api/http';
 import { createStore, useStore } from './store';
 
 // HubSpot como motor das automações de e-mail e da newsletter (apps/api/hubspot.go). O Kalidash manda cada lead,
@@ -37,7 +37,7 @@ export const EVENT_PT: Record<string, string> = {
 
 export async function loadHubspot(): Promise<void> {
   try {
-    const res = await fetch(`${API_URL}/api/hubspot/status`);
+    const res = await apiFetch(`/api/hubspot/status`);
     if (!res.ok) {
       hubspotStore.set({ mode: 'off', error: res.status === 404 ? undefined : res.status === 403 ? 'Sem permissão para ver a integração.' : `A API respondeu ${res.status}.` });
       return;
@@ -63,12 +63,8 @@ export function useHubspotOn(): boolean {
   return s.mode === 'api' && s.status.configured;
 }
 
-async function post<T>(path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
-  const out = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(typeof out.error === 'string' ? out.error : res.status === 403 ? 'Você não tem permissão para isso (gerenciar automações).' : `A API respondeu ${res.status}.`);
-  return out as T;
-}
+const failure = (res: Response) => (res.status === 403 ? 'Você não tem permissão para isso (gerenciar automações).' : `A API respondeu ${res.status}.`);
+const post = <T>(path: string, body?: unknown) => request<T>(path, { method: 'POST', json: body || undefined }, failure);
 
 export async function syncHubspot(): Promise<number> {
   const out = await post<{ queued: number }>('/api/hubspot/sync');
@@ -105,7 +101,7 @@ export const hubspotEmailsStore = createStore<HubspotEmailsState>({ status: 'idl
 export async function loadHubspotEmails(): Promise<void> {
   hubspotEmailsStore.set((s) => ({ ...s, status: 'loading', error: undefined }));
   try {
-    const res = await fetch(`${API_URL}/api/hubspot/emails`);
+    const res = await apiFetch(`/api/hubspot/emails`);
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(typeof body.error === 'string' ? body.error : `A API respondeu ${res.status}.`);
     hubspotEmailsStore.set({ status: 'ok', emails: body as HubspotEmail[] });

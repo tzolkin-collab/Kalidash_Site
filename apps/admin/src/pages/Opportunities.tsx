@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import type { Lead } from '../domain';
 import type { Opportunity } from '../types';
-import { API_URL } from '../lib/api';
+import { apiFetch } from '../shared/api/http';
 import { formatCurrency } from '../lib/format';
 import { SYSTEM_COLUMNS, customColumnsFrom, resolveColumns } from '../lib/columns';
 import { useViewSettings } from '../lib/viewSettings';
@@ -111,7 +111,7 @@ export default function Opportunities() {
     };
     setOpportunities((prev) => prev.map((o) => (o.id === oppId ? apply(o) : o)));
     setSelectedOpp((prev) => (prev && prev.id === oppId ? apply(prev) : prev));
-    fetch(`${API_URL}/api/leads/move`, {
+    apiFetch(`/api/leads/move`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ lead_id: oppId, column_id: stageId, won, ...(lost ? { lostReason: lost.reason, lostReasonNote: lost.note } : {}) }),
@@ -153,7 +153,7 @@ export default function Opportunities() {
 
   const createOpportunity = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/leads`, {
+      const res = await apiFetch(`/api/leads`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

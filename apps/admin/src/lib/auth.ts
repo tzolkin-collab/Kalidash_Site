@@ -1,5 +1,5 @@
 import type { Role } from '../domain';
-import { API_URL } from './api';
+import { API_URL, apiFetch } from '../shared/api/http';
 import { clearUserCaches } from './cacheClean';
 import { ALLOW_NO_LOGIN, classifyMe, decideAuth, readConfigured, writeConfigured } from './authDecision';
 import { createStore, useStore } from './store';
@@ -59,7 +59,7 @@ function installSessionFetch() {
 export async function initAuth(): Promise<void> {
   let res: Response | null = null;
   try {
-    res = await fetch(`${API_URL}/auth/me`, { credentials: 'include' });
+    res = await apiFetch(`/auth/me`, { credentials: 'include' });
   } catch {
     /* rede fora do ar, CORS ou API desligada */
   }
@@ -90,7 +90,7 @@ export const startGoogleLogin = () => { window.location.href = `${API_URL}/auth/
 /** Entrada de desenvolvimento (a API só aceita do próprio computador, com AUTH_DEV_LOGIN=1). */
 export async function devLogin(email: string): Promise<string | null> {
   try {
-    const res = await fetch(`${API_URL}/auth/dev/login`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
+    const res = await apiFetch(`/auth/dev/login`, { method: 'POST', credentials: 'include', json: { email } });
     if (!res.ok) return res.status === 403 ? 'Este e-mail não está na equipe.' : 'Não foi possível entrar.';
     authStore.set({ status: 'in', user: (await res.json()) as SessionUser, google: false, dev: false });
     return null;
@@ -101,7 +101,7 @@ export async function devLogin(email: string): Promise<string | null> {
 
 export async function logout(): Promise<void> {
   try {
-    await fetch(`${API_URL}/auth/logout`, { method: 'POST', credentials: 'include' });
+    await apiFetch(`/auth/logout`, { method: 'POST', credentials: 'include' });
   } finally {
     await clearUserCaches();
     // recarrega para largar da memória tudo o que a pessoa carregou

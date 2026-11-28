@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Bot, Check, Copy, KeyRound, RotateCcw, Sparkles } from 'lucide-react';
-import { API_URL } from '../lib/api';
+import { API_URL, apiFetch } from '../shared/api/http';
 import { useAuth } from '../lib/auth';
 import { useCan } from '../lib/permissions';
 import { pushErro } from '../lib/notify';
@@ -72,7 +72,7 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
   const load = async () => {
     setError(undefined);
     try {
-      const [ri, rc] = await Promise.all([fetch(`${API_URL}/api/mcp/info`), fetch(`${API_URL}/api/mcp/connections`)]);
+      const [ri, rc] = await Promise.all([apiFetch(`/api/mcp/info`), apiFetch(`/api/mcp/connections`)]);
       if (ri.status === 404) throw new Error('Esta API ainda não tem o servidor MCP. Atualize a API para a versão com /api/mcp.');
       if (!ri.ok) throw new Error(`A API respondeu ${ri.status}.`);
       setInfo((await ri.json()) as McpInfo);
@@ -88,7 +88,7 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
     if (!revoking) return;
     const target = revoking;
     setRevoking(null);
-    const res = await fetch(`${API_URL}/api/mcp/connections/${encodeURIComponent(target.id)}`, { method: 'DELETE' });
+    const res = await apiFetch(`/api/mcp/connections/${encodeURIComponent(target.id)}`, { method: 'DELETE' });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       pushErro('Não foi possível revogar', typeof body.error === 'string' ? body.error : `A API respondeu ${res.status}.`);
