@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"kalidash-logs/internal/platform/mail/resend"
+	"kalidash-logs/internal/sitemetrics"
 	"log"
 	"net/http"
 	"os"
@@ -418,11 +419,11 @@ func main() {
 	mux.HandleFunc("/api/leads/move", enableCORS(handleMoveOpportunity))
 	mux.HandleFunc("/api/leads/notes", enableCORS(handleNotes))
 	mux.HandleFunc("/api/emails/send", enableCORS(handleSendEmail))
-	mux.HandleFunc("/api/emails/test", enableCORS(handleTestEmail))    // só para o e-mail de quem está logado (emails.go)
-	blogModule().Register(mux)                                         // Blog: artigos, categorias, textos do topo e upload (internal/blog)
-	materialsModule().Register(mux)                                    // Materiais: páginas de entrega no site (internal/materials)
-	mux.HandleFunc("/api/public/leads", handlePublicLead)              // pública: CORS e limites próprios (public_leads.go)
-	mux.HandleFunc("/api/site-metrics", enableCORS(handleSiteMetrics)) // relatórios do GA4 na Dashboard (site_metrics.go)
+	mux.HandleFunc("/api/emails/test", enableCORS(handleTestEmail)) // só para o e-mail de quem está logado (emails.go)
+	blogModule().Register(mux)                                      // Blog: artigos, categorias, textos do topo e upload (internal/blog)
+	materialsModule().Register(mux)                                 // Materiais: páginas de entrega no site (internal/materials)
+	mux.HandleFunc("/api/public/leads", handlePublicLead)           // pública: CORS e limites próprios (public_leads.go)
+	sitemetrics.Register(mux, enableCORS)                           // relatórios do GA4 na Dashboard (internal/sitemetrics)
 
 	if workflowEnabled() {
 		registerWorkflowRoutes(mux)

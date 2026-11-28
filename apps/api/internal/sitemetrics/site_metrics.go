@@ -1,4 +1,4 @@
-package main
+package sitemetrics
 
 import (
 	"bytes"
@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"kalidash-logs/internal/platform/httpx"
 	"log"
 	"net/http"
 	"net/url"
@@ -407,16 +408,16 @@ func validSitePeriod(p string) string {
 
 func handleSiteMetrics(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "use GET"})
+		httpx.JSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "use GET"})
 		return
 	}
 	property, acc, err := ga4Config()
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"configured": false, "error": err.Error()})
+		httpx.JSON(w, http.StatusOK, map[string]any{"configured": false, "error": err.Error()})
 		return
 	}
 	if acc == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"configured": false})
+		httpx.JSON(w, http.StatusOK, map[string]any{"configured": false})
 		return
 	}
 	period := validSitePeriod(r.URL.Query().Get("period"))
@@ -424,14 +425,14 @@ func handleSiteMetrics(w http.ResponseWriter, r *http.Request) {
 	siteCache.Lock()
 	if c, ok := siteCache.items[key]; ok && time.Since(c.FetchedAt) < siteMetricsTTL && r.URL.Query().Get("fresh") != "1" {
 		siteCache.Unlock()
-		writeJSON(w, http.StatusOK, c)
+		httpx.JSON(w, http.StatusOK, c)
 		return
 	}
 	siteCache.Unlock()
 	m, err := fetchSiteMetrics(property, acc, period)
 	if err != nil {
 		log.Printf("⚠️ métricas do site (GA4): %v", err)
-		writeJSON(w, http.StatusBadGateway, map[string]any{"configured": true, "error": err.Error()})
+		httpx.JSON(w, http.StatusBadGateway, map[string]any{"configured": true, "error": err.Error()})
 		return
 	}
 	siteCache.Lock()
@@ -440,5 +441,10 @@ func handleSiteMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	siteCache.items[key] = m
 	siteCache.Unlock()
-	writeJSON(w, http.StatusOK, m)
+	httpx.JSON(w, http.StatusOK, m)
+}
+
+// Register liga GET /api/site-metrics (relatórios do GA4 na Dashboard). wrap envolve a rota (CORS e login do main).
+func Register(mux *http.ServeMux, wrap func(http.HandlerFunc) http.HandlerFunc) {
+	mux.HandleFunc("/api/site-metrics", wrap(handleSiteMetrics))
 }
