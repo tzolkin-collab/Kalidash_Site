@@ -97,7 +97,7 @@ func initDB() {
 		ensureEmailSchema()
 	}
 	if hubspotEnabled() {
-		ensureHubspotSchema()
+		hubspotModule().EnsureSchema()
 	}
 	if connectEnabled() {
 		ensureConnectSchema()
@@ -245,7 +245,7 @@ func handleMoveOpportunity(w http.ResponseWriter, r *http.Request) {
 	if wonNow {
 		emitOpportunityWon(payload.ID) // e-mail automático "Boas-vindas ao cliente", se ligado (um por oportunidade)
 	}
-	emitHubspotOpportunityStage(payload.ID, wonNow) // etapa (e "cliente desde") no contato do HubSpot (hubspot.go)
+	emitHubspotOpportunityStage(payload.ID, wonNow) // etapa (e "cliente desde") no contato do HubSpot (crm_hubspot.go)
 
 	// 0 linhas afetadas também é "nada mudou" (mover para a etapa em que já está: o MySQL sem clientFoundRows
 	// não conta linha igual). Só é 404 se a oportunidade de fato não existe.
@@ -445,10 +445,10 @@ func main() {
 		startEmailWorker()
 	}
 	if hubspotEnabled() {
-		registerHubspotRoutes(mux) // contatos e eventos no HubSpot, que dispara os e-mails (hubspot.go)
-		startHubspotWorker()
+		hubspotModule().Register(mux) // contatos e eventos no HubSpot, que dispara os e-mails (internal/hubspot)
+		hubspotModule().StartWorker()
 	} else {
-		mux.HandleFunc("/api/hubspot/status", enableCORS(handleHubspotStatus)) // responde {configured:false}
+		hubspotModule().RegisterStatus(mux) // responde {configured:false}
 	}
 	var handler http.Handler = mux
 	if authEnabled() {

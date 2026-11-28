@@ -1,6 +1,7 @@
 package main
 
 import (
+	"kalidash-logs/internal/hubspot"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -493,7 +494,7 @@ func (sqlConnectStore) IngestLead(in inboundLead) (LeadDTO, error) {
 		if hubspotEnabled() {
 			funnel, stage := funnelAndStage(tx, string(in.Project.StageID))
 			ev := firstNonEmpty(in.EmailEvent, "lead.criado")
-			if err := enqueueHubspot(tx, ev, in.Email, leadHubspotProps(in, id, funnel, stage, now), ev == "newsletter.inscrito", now); err != nil {
+			if err := hubspot.Enqueue(tx, ev, in.Email, leadHubspotProps(in, id, funnel, stage, now), ev == "newsletter.inscrito", now); err != nil {
 				return LeadDTO{}, err
 			}
 		}

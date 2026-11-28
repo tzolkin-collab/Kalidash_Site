@@ -1,6 +1,7 @@
 package main
 
 import (
+	"kalidash-logs/internal/hubspot"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -361,7 +362,7 @@ func processJob(j dueJob, now time.Time) {
 		if hsID, ok := hubspotEmailRef(tplID.String); ok {
 			// Modelo do HubSpot: o e-mail é montado e entregue por lá (hubspot_send.go).
 			label := "HubSpot · e-mail " + hsID
-			statusID, err := hubspotSendJob(hsID, j.To, j.Vars)
+			statusID, err := hubspot.SendJob(hsID, j.To, j.Vars)
 			if err == nil {
 				finish("SENT", label, statusID, "", nil)
 				return

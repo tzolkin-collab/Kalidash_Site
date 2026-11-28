@@ -1,7 +1,8 @@
-package main
+package hubspot
 
 import (
 	"encoding/json"
+	"kalidash-logs/internal/platform/mail"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -32,37 +33,6 @@ func stubHubspot(t *testing.T, h func(method, path string, body map[string]any) 
 		hubspotPropsOnce.Unlock()
 	})
 	return &calls
-}
-
-func TestLeadHubspotProps(t *testing.T) {
-	now := time.Date(2026, 11, 28, 15, 4, 5, 0, time.UTC)
-	in := inboundLead{Name: "  Ana Maria Souza ", Phone: "11 99999-0000", Custom: map[string]any{
-		"formSource":  "blog-newsletter-material-guia-crm",
-		"attribution": map[string]any{"utm_source": "instagram", "utm_campaign": "black"},
-	}, EmailEvent: "newsletter.inscrito"}
-	p := leadHubspotProps(in, "l_1", "Vendas", "Novo", now)
-	want := map[string]string{
-		"firstname": "Ana", "lastname": "Maria Souza", "phone": "11 99999-0000", "kalidash_lead_id": "l_1",
-		"kalidash_funil": "Vendas", "kalidash_etapa": "Novo", "kalidash_origem": "blog-newsletter-material-guia-crm",
-		"kalidash_material": "guia-crm", "kalidash_utm_source": "instagram", "kalidash_utm_campaign": "black",
-		"kalidash_newsletter_em": "2026-11-28T15:04:05.000Z",
-	}
-	for k, v := range want {
-		if p[k] != v {
-			t.Errorf("%s = %q, quero %q", k, p[k], v)
-		}
-	}
-	if _, ok := p["kalidash_lead_em"]; ok {
-		t.Error("inscrição na newsletter não deve preencher kalidash_lead_em")
-	}
-	if _, ok := p["kalidash_utm_medium"]; ok {
-		t.Error("valor vazio não deve ir (apagaria o que está no HubSpot)")
-	}
-
-	lead := leadHubspotProps(inboundLead{Name: "Bruno", Project: Project{SourceName: "Site"}}, "l_2", "", "", now)
-	if lead["kalidash_lead_em"] == "" || lead["kalidash_origem"] != "Site" || lead["lastname"] != "" {
-		t.Errorf("lead do site: %v", lead)
-	}
 }
 
 func TestEnsureHubspotPropertiesCriaSoAsQueFaltam(t *testing.T) {
@@ -136,7 +106,7 @@ func TestHubspotErr(t *testing.T) {
 func TestHubspotStatusSemToken(t *testing.T) {
 	t.Setenv("HUBSPOT_TOKEN", "")
 	rec := httptest.NewRecorder()
-	handleHubspotStatus(rec, httptest.NewRequest(http.MethodGet, "/api/hubspot/status", nil))
+	mod.handleHubspotStatus(rec, httptest.NewRequest(http.MethodGet, "/api/hubspot/status", nil))
 	var out map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
 	if rec.Code != 200 || out["configured"] != false {
@@ -149,14 +119,14 @@ func TestHubspotStatusSemToken(t *testing.T) {
 
 func TestEnqueueHubspotSemTokenNaoGrava(t *testing.T) {
 	t.Setenv("HUBSPOT_TOKEN", "")
-	if err := enqueueHubspot(nil, "lead.criado", "a@b.com", nil, false, time.Now()); err != nil {
+	if err := Enqueue(nil, "lead.criado", "a@b.com", nil, false, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestHubspotEmailRef(t *testing.T) {
 	for in, want := range map[string]bool{"hs:12345": true, "hs:": false, "hs:abc": false, "tpl_1": false, "": false} {
-		if _, ok := hubspotEmailRef(in); ok != want {
+		if _, ok := EmailRef(in); ok != want {
 			t.Errorf("%q: %v", in, ok)
 		}
 	}
@@ -169,7 +139,7 @@ func TestHubspotSendJob(t *testing.T) {
 		path, got = p, body
 		return 200, `{"statusId":"st-1","status":"PENDING"}`
 	})
-	id, err := hubspotSendJob("777", "ana@ex.com", map[string]string{"email": "ana@ex.com", "nome": "Ana Souza", "primeiro_nome": "Ana", "oportunidade": ""})
+	id, err := SendJob("777", "ana@ex.com", map[string]string{"email": "ana@ex.com", "nome": "Ana Souza", "primeiro_nome": "Ana", "oportunidade": ""})
 	if err != nil || id != "st-1" {
 		t.Fatalf("id=%q err=%v", id, err)
 	}
@@ -189,8 +159,8 @@ func TestHubspotSendJobSemComplemento(t *testing.T) {
 	stubHubspot(t, func(string, string, map[string]any) (int, string) {
 		return 403, `{"category":"MISSING_SCOPES","message":"requires transactional-email"}`
 	})
-	_, err := hubspotSendJob("777", "ana@ex.com", nil)
-	se, ok := err.(*sendError)
+	_, err := SendJob("777", "ana@ex.com", nil)
+	se, ok := err.(*mail.SendError)
 	if !ok || se.Retryable || !strings.Contains(se.Msg, "transacional") {
 		t.Fatalf("%v", err)
 	}

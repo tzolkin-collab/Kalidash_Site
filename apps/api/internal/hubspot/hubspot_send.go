@@ -1,8 +1,10 @@
-package main
+package hubspot
 
 import (
 	"encoding/json"
 	"fmt"
+	"kalidash-logs/internal/platform/httpx"
+	"kalidash-logs/internal/platform/mail"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -22,24 +24,24 @@ import (
 // O HubSpot exige o complemento de e-mail transacional e o escopo transactional-email no app privado. Listar os
 // e-mails para escolher usa o escopo content.
 
-const hubspotEmailPrefix = "hs:"
+const EmailPrefix = "hs:"
 
-// hubspotEmailRef devolve o id do e-mail do HubSpot quando o templateId é "hs:<números>".
-func hubspotEmailRef(templateID string) (string, bool) {
-	if !strings.HasPrefix(templateID, hubspotEmailPrefix) {
+// EmailRef devolve o id do e-mail do HubSpot quando o templateId é "hs:<números>".
+func EmailRef(templateID string) (string, bool) {
+	if !strings.HasPrefix(templateID, EmailPrefix) {
 		return "", false
 	}
-	id := strings.TrimPrefix(templateID, hubspotEmailPrefix)
+	id := strings.TrimPrefix(templateID, EmailPrefix)
 	if _, err := strconv.ParseInt(id, 10, 64); err != nil || id == "" {
 		return "", false
 	}
 	return id, true
 }
 
-// hubspotSendJob é trocável nos testes: nenhum teste fala com o HubSpot de verdade. Devolve o statusId do envio.
-var hubspotSendJob = func(emailID, to string, vars map[string]string) (string, error) {
-	if !hubspotEnabled() {
-		return "", &sendError{Msg: "HUBSPOT_TOKEN não configurado", Retryable: true}
+// SendJob é trocável nos testes: nenhum teste fala com o HubSpot de verdade. Devolve o statusId do envio.
+var SendJob = func(emailID, to string, vars map[string]string) (string, error) {
+	if !Enabled() {
+		return "", &mail.SendError{Msg: "HUBSPOT_TOKEN não configurado", Retryable: true}
 	}
 	id, _ := strconv.ParseInt(emailID, 10, 64)
 	custom := map[string]string{}
@@ -49,7 +51,7 @@ var hubspotSendJob = func(emailID, to string, vars map[string]string) (string, e
 		}
 	}
 	contact := map[string]string{}
-	if first, last := splitName(vars["nome"]); first != "" {
+	if first, last := SplitName(vars["nome"]); first != "" {
 		contact["firstname"] = first
 		if last != "" {
 			contact["lastname"] = last
@@ -61,7 +63,7 @@ var hubspotSendJob = func(emailID, to string, vars map[string]string) (string, e
 	}
 	status, raw, err := hubspotDo(http.MethodPost, "/marketing/v3/transactional/single-email/send", body)
 	if err != nil {
-		return "", &sendError{Msg: err.Error(), Retryable: true}
+		return "", &mail.SendError{Msg: err.Error(), Retryable: true}
 	}
 	if status >= 300 {
 		e := hubspotErr("enviar o e-mail pelo HubSpot", status, raw)
@@ -93,14 +95,14 @@ func handleHubspotEmails(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "método não suportado", http.StatusMethodNotAllowed)
 		return
 	}
-	if !hubspotEnabled() {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "HubSpot não conectado (falta HUBSPOT_TOKEN)."})
+	if !Enabled() {
+		httpx.JSON(w, http.StatusConflict, map[string]string{"error": "HubSpot não conectado (falta HUBSPOT_TOKEN)."})
 		return
 	}
 	q := url.Values{"limit": {"100"}, "sort": {"-updatedAt"}, "archived": {"false"}}
 	status, raw, err := hubspotDo(http.MethodGet, "/marketing/v3/emails?"+q.Encode(), nil)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		httpx.JSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 	if status >= 300 {
@@ -108,7 +110,7 @@ func handleHubspotEmails(w http.ResponseWriter, r *http.Request) {
 		if status == http.StatusForbidden {
 			e.Msg += " Para listar os e-mails, o app privado precisa do escopo content. Você ainda pode digitar o id do e-mail."
 		}
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": e.Msg})
+		httpx.JSON(w, http.StatusBadGateway, map[string]string{"error": e.Msg})
 		return
 	}
 	var list struct {
@@ -124,7 +126,7 @@ func handleHubspotEmails(w http.ResponseWriter, r *http.Request) {
 		} `json:"results"`
 	}
 	if err := json.Unmarshal(raw, &list); err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("resposta inesperada do HubSpot: %v", err)})
+		httpx.JSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("resposta inesperada do HubSpot: %v", err)})
 		return
 	}
 	out := make([]hubspotEmailDTO, 0, len(list.Results))
@@ -135,5 +137,5 @@ func handleHubspotEmails(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, hubspotEmailDTO{ID: e.ID, Name: e.Name, Subject: e.Subject, State: e.State, Type: t, Published: e.IsPublished || e.State == "PUBLISHED"})
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpx.JSON(w, http.StatusOK, out)
 }

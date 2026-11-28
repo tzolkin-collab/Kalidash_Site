@@ -1,4 +1,4 @@
-package main
+package hubspot
 
 import (
 	"bytes"
@@ -7,7 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"kalidash-logs/internal/platform/dbx"
+	"kalidash-logs/internal/platform/env"
+	"kalidash-logs/internal/platform/httpx"
+	"kalidash-logs/internal/platform/mail"
 	"kalidash-logs/internal/platform/outbox"
+	"kalidash-logs/internal/platform/text"
 	"log"
 	"net/http"
 	"os"
@@ -35,7 +40,7 @@ import (
 // A fila é um outbox: o job do lead novo entra na mesma transação do lead. O worker faz upsert por e-mail, com
 // nova tentativa progressiva; falha não derruba nada no Kalidash.
 
-func hubspotEnabled() bool { return hubspotToken() != "" }
+func Enabled() bool { return hubspotToken() != "" }
 
 // hubspotToken: o token sem espaços nem aspas em volta (é comum colar "pat-..." com aspas no .env).
 func hubspotToken() string { return strings.Trim(strings.TrimSpace(os.Getenv("HUBSPOT_TOKEN")), `"' `) }
@@ -57,7 +62,7 @@ func hubspotTokenHint() string {
 
 const hubspotAPI = "https://api.hubapi.com"
 
-const hubspotSchema = `
+const Schema = `
 CREATE TABLE IF NOT EXISTS HubspotJob (
 	id VARCHAR(64) PRIMARY KEY,
 	event VARCHAR(40) NOT NULL,
@@ -77,8 +82,8 @@ CREATE TABLE IF NOT EXISTS HubspotJob (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 `
 
-func ensureHubspotSchema() {
-	if _, err := db.Exec(hubspotSchema); err != nil {
+func (mod *Module) ensureHubspotSchema() {
+	if _, err := mod.db.Exec(Schema); err != nil {
 		log.Fatalf("❌ HubSpot: não consegui criar HubspotJob: %v", err)
 	}
 	log.Println("✅ Fila do HubSpot pronta (HUBSPOT_TOKEN)")
@@ -142,7 +147,7 @@ var hubspotDo = func(method, path string, body any) (int, []byte, error) {
 }
 
 // hubspotErr traduz a resposta de erro do HubSpot. retryable: rede, 429 e 5xx.
-func hubspotErr(step string, status int, raw []byte) *sendError {
+func hubspotErr(step string, status int, raw []byte) *mail.SendError {
 	var e struct {
 		Message  string `json:"message"`
 		Category string `json:"category"`
@@ -152,17 +157,17 @@ func hubspotErr(step string, status int, raw []byte) *sendError {
 	case status == http.StatusUnauthorized:
 		msg := "o HubSpot recusou o token (401). " + hubspotTokenHint()
 		if e.Message != "" {
-			msg += ". Resposta do HubSpot: " + truncRunes(e.Message, 200)
+			msg += ". Resposta do HubSpot: " + text.Trunc(e.Message, 200)
 		}
-		return &sendError{Msg: msg}
+		return &mail.SendError{Msg: msg}
 	case status == http.StatusForbidden || e.Category == "MISSING_SCOPES":
-		return &sendError{Msg: fmt.Sprintf("%s: o app privado do HubSpot não tem o escopo necessário (%d). %s", step, status, truncRunes(e.Message, 200))}
+		return &mail.SendError{Msg: fmt.Sprintf("%s: o app privado do HubSpot não tem o escopo necessário (%d). %s", step, status, text.Trunc(e.Message, 200))}
 	}
 	msg := fmt.Sprintf("%s: o HubSpot respondeu %d", step, status)
 	if e.Message != "" {
-		msg += ": " + truncRunes(e.Message, 300)
+		msg += ": " + text.Trunc(e.Message, 300)
 	}
-	return &sendError{Msg: msg, Retryable: status == http.StatusTooManyRequests || status >= 500}
+	return &mail.SendError{Msg: msg, Retryable: status == http.StatusTooManyRequests || status >= 500}
 }
 
 var hubspotPropsOnce struct {
@@ -231,11 +236,11 @@ func ensureHubspotProperties() error {
 
 // ---- eventos → fila ----
 
-// hubspotTime: datetime do HubSpot aceita ISO 8601 em UTC.
-func hubspotTime(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
+// Time: datetime do HubSpot aceita ISO 8601 em UTC.
+func Time(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
 
-// splitName: primeiro nome e o resto.
-func splitName(name string) (string, string) {
+// SplitName: primeiro nome e o resto.
+func SplitName(name string) (string, string) {
 	parts := strings.Fields(name)
 	if len(parts) == 0 {
 		return "", ""
@@ -243,101 +248,16 @@ func splitName(name string) (string, string) {
 	return parts[0], strings.Join(parts[1:], " ")
 }
 
-// leadHubspotProps monta as propriedades de um lead que acabou de entrar. Valores vazios ficam de fora (não apagam
-// o que já está no HubSpot).
-func leadHubspotProps(in inboundLead, leadID, funnel, stage string, now time.Time) map[string]string {
-	p := map[string]string{"kalidash_lead_id": leadID}
-	first, last := splitName(in.Name)
-	put := func(k, v string) {
-		if v = strings.TrimSpace(v); v != "" {
-			p[k] = truncRunes(v, 255)
-		}
-	}
-	put("firstname", first)
-	put("lastname", last)
-	put("phone", in.Phone)
-	put("kalidash_funil", funnel)
-	put("kalidash_etapa", stage)
-	if form, _ := in.Custom["formSource"].(string); form != "" {
-		put("kalidash_origem", form)
-		if strings.HasPrefix(form, newsletterSource+"-material") {
-			put("kalidash_material", strings.TrimPrefix(strings.TrimPrefix(form, newsletterSource+"-material"), "-"))
-			if p["kalidash_material"] == "" {
-				p["kalidash_material"] = "sim"
-			}
-		}
-	} else {
-		put("kalidash_origem", firstNonEmpty(in.Project.SourceName, in.Project.Name))
-	}
-	if attr, ok := in.Custom["attribution"].(map[string]any); ok {
-		for _, k := range []string{"utm_source", "utm_medium", "utm_campaign"} {
-			if s, _ := attr[k].(string); s != "" {
-				put("kalidash_"+k, s)
-			}
-		}
-	}
-	if in.EmailEvent == "newsletter.inscrito" {
-		p["kalidash_newsletter_em"] = hubspotTime(now)
-	} else {
-		p["kalidash_lead_em"] = hubspotTime(now)
-	}
-	return p
-}
-
-// enqueueHubspot grava um job na fila. Com tx, entra na mesma transação da mudança (outbox).
-func enqueueHubspot(x execer, event, email string, props map[string]string, subscribe bool, now time.Time) error {
+// Enqueue grava um job na fila. Com tx, entra na mesma transação da mudança (outbox).
+func Enqueue(x dbx.Execer, event, email string, props map[string]string, subscribe bool, now time.Time) error {
 	email = strings.ToLower(strings.TrimSpace(email))
-	if !hubspotEnabled() || email == "" || !strings.Contains(email, "@") {
+	if !Enabled() || email == "" || !strings.Contains(email, "@") {
 		return nil
 	}
 	raw, _ := json.Marshal(props)
 	_, err := x.Exec(`INSERT INTO HubspotJob (id, event, email, props, subscribe, status, attempts, runAt, createdAt) VALUES (?, ?, ?, ?, ?, 'QUEUED', 0, ?, ?)`,
-		wfID("hs"), event, email, string(raw), subscribe, now, now)
+		dbx.NewID("hs"), event, email, string(raw), subscribe, now, now)
 	return err
-}
-
-// funnelAndStage devolve os nomes do funil e da etapa (vazios se as tabelas de funil não existirem).
-func funnelAndStage(q interface {
-	QueryRow(string, ...any) *sql.Row
-}, stageID string) (string, string) {
-	var funnel, stage sql.NullString
-	_ = q.QueryRow(`SELECT p.name, s.name FROM PipelineStage s LEFT JOIN Pipeline p ON p.id = s.pipelineId WHERE s.id = ?`, stageID).Scan(&funnel, &stage)
-	return funnel.String, stage.String
-}
-
-// emitHubspotOpportunityStage: depois de mover uma oportunidade. Melhor esforço (não derruba o movimento).
-func emitHubspotOpportunityStage(oppID string, won bool) {
-	if !hubspotEnabled() {
-		return
-	}
-	var stageID string
-	var email sql.NullString
-	err := db.QueryRow(`SELECT o.stage, c.email FROM Opportunity o LEFT JOIN Contact c ON c.id = o.contactId WHERE o.id = ?`, oppID).Scan(&stageID, &email)
-	if err != nil {
-		log.Printf("⚠️ HubSpot (oportunidade %s): %v", oppID, err)
-		return
-	}
-	if !email.Valid || strings.TrimSpace(email.String) == "" {
-		return
-	}
-	now := time.Now()
-	funnel, stage := funnelAndStage(db, stageID)
-	props := map[string]string{"kalidash_etapa_em": hubspotTime(now)}
-	if stage != "" {
-		props["kalidash_etapa"] = stage
-	}
-	if funnel != "" {
-		props["kalidash_funil"] = funnel
-	}
-	event := "etapa.mudou"
-	if won {
-		event = "oportunidade.ganha"
-		props["kalidash_cliente_em"] = hubspotTime(now)
-		props["lifecyclestage"] = "customer"
-	}
-	if err := enqueueHubspot(db, event, email.String, props, false, now); err != nil {
-		log.Printf("⚠️ HubSpot (oportunidade %s): %v", oppID, err)
-	}
 }
 
 // ---- worker ----
@@ -349,8 +269,8 @@ type hubspotJob struct {
 	Attempts         int
 }
 
-func claimHubspotJobs(now time.Time, limit int) ([]hubspotJob, error) {
-	ids, err := outbox.Queue{DB: db, Table: "HubspotJob", OrderBy: "createdAt"}.Claim(now, limit)
+func (mod *Module) claimHubspotJobs(now time.Time, limit int) ([]hubspotJob, error) {
+	ids, err := outbox.Queue{DB: mod.db, Table: "HubspotJob", OrderBy: "createdAt"}.Claim(now, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -358,11 +278,11 @@ func claimHubspotJobs(now time.Time, limit int) ([]hubspotJob, error) {
 	for _, id := range ids {
 		var j hubspotJob
 		var props []byte
-		if err := db.QueryRow(`SELECT id, event, email, props, subscribe, attempts FROM HubspotJob WHERE id = ?`, id).
+		if err := mod.db.QueryRow(`SELECT id, event, email, props, subscribe, attempts FROM HubspotJob WHERE id = ?`, id).
 			Scan(&j.ID, &j.Event, &j.Email, &props, &j.Subscribe, &j.Attempts); err != nil {
 			return out, err
 		}
-		j.Props = decodeJSON(props, map[string]string{})
+		j.Props = dbx.DecodeJSON(props, map[string]string{})
 		out = append(out, j)
 	}
 	return out, nil
@@ -380,7 +300,7 @@ func upsertHubspotContact(email string, props map[string]string) (string, error)
 	}
 	status, raw, err := hubspotDo(http.MethodPost, "/crm/v3/objects/contacts/batch/upsert", body(props))
 	if err != nil {
-		return "", &sendError{Msg: err.Error(), Retryable: true}
+		return "", &mail.SendError{Msg: err.Error(), Retryable: true}
 	}
 	if status >= 300 && props["lifecyclestage"] != "" && strings.Contains(strings.ToLower(string(raw)), "lifecyclestage") {
 		rest := map[string]string{}
@@ -391,7 +311,7 @@ func upsertHubspotContact(email string, props map[string]string) (string, error)
 		}
 		status, raw, err = hubspotDo(http.MethodPost, "/crm/v3/objects/contacts/batch/upsert", body(rest))
 		if err != nil {
-			return "", &sendError{Msg: err.Error(), Retryable: true}
+			return "", &mail.SendError{Msg: err.Error(), Retryable: true}
 		}
 	}
 	if status >= 300 {
@@ -421,7 +341,7 @@ func subscribeHubspotNewsletter(email string) error {
 		"legalBasisExplanation": "Inscrição pelo formulário de newsletter do site (Kalidash).",
 	})
 	if err != nil {
-		return &sendError{Msg: err.Error(), Retryable: true}
+		return &mail.SendError{Msg: err.Error(), Retryable: true}
 	}
 	if status >= 300 && !strings.Contains(strings.ToLower(string(raw)), "already subscribed") {
 		return hubspotErr("inscrever na newsletter", status, raw)
@@ -429,21 +349,21 @@ func subscribeHubspotNewsletter(email string) error {
 	return nil
 }
 
-func processHubspotJob(j hubspotJob, now time.Time) {
+func (mod *Module) processHubspotJob(j hubspotJob, now time.Time) {
 	finish := func(status, hsID, errMsg string, runAt *time.Time) {
 		var sentAt any
 		if status == "SENT" {
 			sentAt = now
 		}
 		q := `UPDATE HubspotJob SET status = ?, hubspotId = IF(? = '', hubspotId, ?), lastError = ?, lockedAt = NULL, sentAt = COALESCE(?, sentAt)`
-		args := []any{status, hsID, hsID, truncRunes(errMsg, 500), sentAt}
+		args := []any{status, hsID, hsID, text.Trunc(errMsg, 500), sentAt}
 		if runAt != nil {
 			q += `, runAt = ?`
 			args = append(args, *runAt)
 		}
 		q += ` WHERE id = ?`
 		args = append(args, j.ID)
-		if _, err := db.Exec(q, args...); err != nil {
+		if _, err := mod.db.Exec(q, args...); err != nil {
 			log.Printf("⚠️ fila do HubSpot: não gravei o resultado do job %s: %v", j.ID, err)
 		}
 	}
@@ -469,29 +389,29 @@ func processHubspotJob(j hubspotJob, now time.Time) {
 	finish("SENT", id, "", nil)
 }
 
-func runHubspotWorkerOnce(now time.Time) int {
-	jobs, err := claimHubspotJobs(now, 50)
+func (mod *Module) runHubspotWorkerOnce(now time.Time) int {
+	jobs, err := mod.claimHubspotJobs(now, 50)
 	if err != nil {
 		log.Printf("⚠️ fila do HubSpot: %v", err)
 	}
 	for _, j := range jobs {
-		processHubspotJob(j, now)
+		mod.processHubspotJob(j, now)
 	}
 	return len(jobs)
 }
 
-func startHubspotWorker() {
-	every := time.Duration(envInt("HUBSPOT_WORKER_SECONDS", 15)) * time.Second
-	outbox.Every("Worker do HubSpot", every, runHubspotWorkerOnce)
+func (mod *Module) startHubspotWorker() {
+	every := time.Duration(env.Int("HUBSPOT_WORKER_SECONDS", 15)) * time.Second
+	outbox.Every("Worker do HubSpot", every, mod.runHubspotWorkerOnce)
 }
 
 // ---- rotas: /api/hubspot/* ----
 
-func registerHubspotRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/hubspot/status", enableCORS(handleHubspotStatus))
-	mux.HandleFunc("/api/hubspot/sync", enableCORS(handleHubspotSync))
-	mux.HandleFunc("/api/hubspot/retry", enableCORS(handleHubspotRetry))
-	mux.HandleFunc("/api/hubspot/emails", enableCORS(handleHubspotEmails)) // e-mails para escolher no fluxo (hubspot_send.go)
+func (mod *Module) registerHubspotRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/hubspot/status", mod.deps.Wrap(mod.handleHubspotStatus))
+	mux.HandleFunc("/api/hubspot/sync", mod.deps.Wrap(mod.handleHubspotSync))
+	mux.HandleFunc("/api/hubspot/retry", mod.deps.Wrap(mod.handleHubspotRetry))
+	mux.HandleFunc("/api/hubspot/emails", mod.deps.Wrap(handleHubspotEmails)) // e-mails para escolher no fluxo (hubspot_send.go)
 }
 
 var hubspotAccount struct {
@@ -532,18 +452,18 @@ type hubspotJobDTO struct {
 	SentAt    *time.Time `json:"sentAt"`
 }
 
-func handleHubspotStatus(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handleHubspotStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "método não suportado", http.StatusMethodNotAllowed)
 		return
 	}
-	out := map[string]any{"configured": hubspotEnabled(), "properties": hubspotProps}
-	if !hubspotEnabled() {
-		writeJSON(w, http.StatusOK, out)
+	out := map[string]any{"configured": Enabled(), "properties": hubspotProps}
+	if !Enabled() {
+		httpx.JSON(w, http.StatusOK, out)
 		return
 	}
 	counts := map[string]int{"QUEUED": 0, "SENDING": 0, "SENT": 0, "FAILED": 0}
-	rows, err := db.Query(`SELECT status, COUNT(*) FROM HubspotJob GROUP BY status`)
+	rows, err := mod.db.Query(`SELECT status, COUNT(*) FROM HubspotJob GROUP BY status`)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -557,7 +477,7 @@ func handleHubspotStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	rows.Close()
 	recent := []hubspotJobDTO{}
-	rows, err = db.Query(`SELECT id, event, email, status, attempts, lastError, createdAt, sentAt FROM HubspotJob ORDER BY createdAt DESC LIMIT 30`)
+	rows, err = mod.db.Query(`SELECT id, event, email, status, attempts, lastError, createdAt, sentAt FROM HubspotJob ORDER BY createdAt DESC LIMIT 30`)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -587,7 +507,7 @@ func handleHubspotStatus(w http.ResponseWriter, r *http.Request) {
 	out["uiDomain"] = domain
 	out["newsletterSubscription"] = strings.TrimSpace(os.Getenv("HUBSPOT_NEWSLETTER_SUBSCRIPTION_ID")) != ""
 	out["sync"] = hubspotSyncState()
-	writeJSON(w, http.StatusOK, out)
+	httpx.JSON(w, http.StatusOK, out)
 }
 
 // ---- sincronização completa (backfill) ----
@@ -606,102 +526,24 @@ func hubspotSyncState() map[string]any {
 	return map[string]any{"running": hubspotSync.running, "queued": hubspotSync.queued, "finishedAt": hubspotSync.finished, "error": hubspotSync.err}
 }
 
-// backfillHubspot põe na fila um job por lead ativo (com e-mail) e por contato de oportunidade ganha. Devolve
-// quantos entraram. A fila faz upsert, então rodar de novo só atualiza.
-func backfillHubspot(now time.Time) (int, error) {
-	n := 0
-	rows, err := db.Query(`SELECT l.id, l.name, l.email, COALESCE(l.phone, ''), l.stageId, l.sourceName,
-		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(l.customData, '$.formSource')), ''), l.createdAt
-		FROM ` + leadTbl + ` l WHERE l.archivedAt IS NULL AND l.email <> '' ORDER BY l.createdAt`)
-	if err != nil {
-		return 0, err
-	}
-	type row struct {
-		id, name, email, phone, stage, source, form string
-		created                                     time.Time
-	}
-	var leads []row
-	for rows.Next() {
-		var x row
-		if err := rows.Scan(&x.id, &x.name, &x.email, &x.phone, &x.stage, &x.source, &x.form, &x.created); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		leads = append(leads, x)
-	}
-	rows.Close()
-	for _, x := range leads {
-		funnel, stage := funnelAndStage(db, x.stage)
-		in := inboundLead{Name: x.name, Phone: x.phone, Project: Project{SourceName: x.source}, Custom: map[string]any{}}
-		if x.form != "" {
-			in.Custom["formSource"] = x.form
-		}
-		news := isNewsletter(x.form)
-		if news {
-			in.EmailEvent = "newsletter.inscrito"
-		}
-		props := leadHubspotProps(in, x.id, funnel, stage, x.created)
-		event := "lead.criado"
-		if news {
-			event = "newsletter.inscrito"
-		}
-		if err := enqueueHubspot(db, event, x.email, props, news, now); err != nil {
-			return n, err
-		}
-		n++
-	}
-	rows, err = db.Query(`SELECT c.email, o.stage, o.wonAt FROM Opportunity o JOIN Contact c ON c.id = o.contactId
-		WHERE o.wonAt IS NOT NULL AND c.email IS NOT NULL AND c.email <> ''`)
-	if err != nil {
-		return n, nil // sem oportunidades (tabela do Prisma ausente): os leads já entraram
-	}
-	type won struct {
-		email, stage string
-		at           time.Time
-	}
-	var wins []won
-	for rows.Next() {
-		var x won
-		if rows.Scan(&x.email, &x.stage, &x.at) == nil {
-			wins = append(wins, x)
-		}
-	}
-	rows.Close()
-	for _, x := range wins {
-		funnel, stage := funnelAndStage(db, x.stage)
-		props := map[string]string{"kalidash_cliente_em": hubspotTime(x.at), "lifecyclestage": "customer"}
-		if stage != "" {
-			props["kalidash_etapa"] = stage
-		}
-		if funnel != "" {
-			props["kalidash_funil"] = funnel
-		}
-		if err := enqueueHubspot(db, "oportunidade.ganha", x.email, props, false, now); err != nil {
-			return n, err
-		}
-		n++
-	}
-	return n, nil
-}
-
-func handleHubspotSync(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handleHubspotSync(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "método não suportado", http.StatusMethodNotAllowed)
 		return
 	}
-	if !hubspotEnabled() {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "HubSpot não conectado (falta HUBSPOT_TOKEN)."})
+	if !Enabled() {
+		httpx.JSON(w, http.StatusConflict, map[string]string{"error": "HubSpot não conectado (falta HUBSPOT_TOKEN)."})
 		return
 	}
 	hubspotSync.Lock()
 	if hubspotSync.running {
 		hubspotSync.Unlock()
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "Já existe uma sincronização em andamento."})
+		httpx.JSON(w, http.StatusConflict, map[string]string{"error": "Já existe uma sincronização em andamento."})
 		return
 	}
 	hubspotSync.running, hubspotSync.err = true, ""
 	hubspotSync.Unlock()
-	n, err := backfillHubspot(time.Now())
+	n, err := mod.deps.Backfill(time.Now())
 	done := time.Now()
 	hubspotSync.Lock()
 	hubspotSync.running, hubspotSync.queued, hubspotSync.finished = false, n, &done
@@ -710,21 +552,21 @@ func handleHubspotSync(w http.ResponseWriter, r *http.Request) {
 	}
 	hubspotSync.Unlock()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error(), "queued": n})
+		httpx.JSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error(), "queued": n})
 		return
 	}
-	log.Printf("✅ HubSpot: %d contatos na fila de sincronização (por %s)", n, actorName(r))
-	writeJSON(w, http.StatusAccepted, map[string]any{"queued": n})
+	log.Printf("✅ HubSpot: %d contatos na fila de sincronização (por %s)", n, mod.deps.Actor(r))
+	httpx.JSON(w, http.StatusAccepted, map[string]any{"queued": n})
 }
 
-// handleHubspotRetry devolve à fila os jobs que falharam (todos, ou só o id pedido).
-func handleHubspotRetry(w http.ResponseWriter, r *http.Request) {
+// mod.handleHubspotRetry devolve à fila os jobs que falharam (todos, ou só o id pedido).
+func (mod *Module) handleHubspotRetry(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "método não suportado", http.StatusMethodNotAllowed)
 		return
 	}
-	if !hubspotEnabled() {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "HubSpot não conectado (falta HUBSPOT_TOKEN)."})
+	if !Enabled() {
+		httpx.JSON(w, http.StatusConflict, map[string]string{"error": "HubSpot não conectado (falta HUBSPOT_TOKEN)."})
 		return
 	}
 	var body struct {
@@ -741,11 +583,11 @@ func handleHubspotRetry(w http.ResponseWriter, r *http.Request) {
 		q += ` AND id = ?`
 		args = append(args, body.ID)
 	}
-	res, err := db.Exec(q, args...)
+	res, err := mod.db.Exec(q, args...)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	n, _ := res.RowsAffected()
-	writeJSON(w, http.StatusOK, map[string]any{"requeued": n})
+	httpx.JSON(w, http.StatusOK, map[string]any{"requeued": n})
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"kalidash-logs/internal/hubspot"
 	"net/http"
 	"time"
 
@@ -58,3 +59,15 @@ func newsletterModule() *newsletter.Module {
 func dispatchNewsletter(in leadInput) {
 	newsletterModule().Dispatch(newsletter.Subscriber{Name: in.Name, Email: in.Email, Source: in.Source})
 }
+
+func hubspotModule() *hubspot.Module {
+	wrap, _, _ := appDeps()
+	return hubspot.New(db, hubspot.Deps{Wrap: wrap, Actor: actorName, Backfill: backfillHubspot})
+}
+
+// Atalhos usados pelo CRM e pelas automações (internal/hubspot).
+func hubspotEnabled() bool { return hubspot.Enabled() }
+
+func hubspotEmailRef(templateID string) (string, bool) { return hubspot.EmailRef(templateID) }
+
+const hubspotEmailPrefix = hubspot.EmailPrefix
