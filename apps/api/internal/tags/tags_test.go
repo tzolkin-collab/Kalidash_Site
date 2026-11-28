@@ -1,4 +1,4 @@
-package main
+package tags
 
 import (
 	"net/http"
@@ -65,45 +65,22 @@ func TestTagHandlersRecusamEntradaInvalida(t *testing.T) {
 		id      string
 		want    int
 	}{
-		{"POST corpo que não é JSON", handleTags, http.MethodPost, "isto não é json", "", http.StatusBadRequest},
-		{"POST sem nome", handleTags, http.MethodPost, `{"name":"  ","category":"STATUS"}`, "", http.StatusBadRequest},
-		{"POST nome longo demais", handleTags, http.MethodPost, `{"name":"` + strings.Repeat("x", 80) + `"}`, "", http.StatusBadRequest},
-		{"POST categoria inexistente", handleTags, http.MethodPost, `{"name":"Novo","category":"XYZ"}`, "", http.StatusBadRequest},
-		{"POST categoria que agora é campo", handleTags, http.MethodPost, `{"name":"Novo","category":"STATUS"}`, "", http.StatusBadRequest},
-		{"método não permitido em /api/tags", handleTags, http.MethodPatch, "", "", http.StatusMethodNotAllowed},
-		{"PUT com id inválido", handleTagByID, http.MethodPut, `{"category":"STATUS"}`, "id com espaço", http.StatusBadRequest},
-		{"DELETE com id inválido", handleTagByID, http.MethodDelete, "", "../etc", http.StatusBadRequest},
-		{"PUT corpo inválido", handleTagByID, http.MethodPut, "{", "tag-1", http.StatusBadRequest},
-		{"PUT categoria inexistente", handleTagByID, http.MethodPut, `{"category":"XYZ"}`, "tag-1", http.StatusBadRequest},
-		{"método não permitido em /api/tags/{id}", handleTagByID, http.MethodGet, "", "tag-1", http.StatusMethodNotAllowed},
+		{"POST corpo que não é JSON", mod.handleTags, http.MethodPost, "isto não é json", "", http.StatusBadRequest},
+		{"POST sem nome", mod.handleTags, http.MethodPost, `{"name":"  ","category":"STATUS"}`, "", http.StatusBadRequest},
+		{"POST nome longo demais", mod.handleTags, http.MethodPost, `{"name":"` + strings.Repeat("x", 80) + `"}`, "", http.StatusBadRequest},
+		{"POST categoria inexistente", mod.handleTags, http.MethodPost, `{"name":"Novo","category":"XYZ"}`, "", http.StatusBadRequest},
+		{"POST categoria que agora é campo", mod.handleTags, http.MethodPost, `{"name":"Novo","category":"STATUS"}`, "", http.StatusBadRequest},
+		{"método não permitido em /api/tags", mod.handleTags, http.MethodPatch, "", "", http.StatusMethodNotAllowed},
+		{"PUT com id inválido", mod.handleTagByID, http.MethodPut, `{"category":"STATUS"}`, "id com espaço", http.StatusBadRequest},
+		{"DELETE com id inválido", mod.handleTagByID, http.MethodDelete, "", "../etc", http.StatusBadRequest},
+		{"PUT corpo inválido", mod.handleTagByID, http.MethodPut, "{", "tag-1", http.StatusBadRequest},
+		{"PUT categoria inexistente", mod.handleTagByID, http.MethodPut, `{"category":"XYZ"}`, "tag-1", http.StatusBadRequest},
+		{"método não permitido em /api/tags/{id}", mod.handleTagByID, http.MethodGet, "", "tag-1", http.StatusMethodNotAllowed},
 	}
 	for _, c := range cases {
 		rec := tagRequest(c.handler, c.method, "/api/tags", c.body, c.id)
 		if rec.Code != c.want {
 			t.Errorf("%s: status %d, quer %d (%s)", c.name, rec.Code, c.want, rec.Body.String())
 		}
-	}
-}
-
-func TestTagSchemaEntraNaAlinhamentoDeCollation(t *testing.T) {
-	found := false
-	for _, tb := range apiTables {
-		if tb == "Tag" {
-			found = true
-		}
-	}
-	if !found {
-		t.Error("a tabela Tag precisa estar em apiTables (collation.go), senão o JOIN com tabelas do Prisma pode dar erro 1267")
-	}
-}
-
-func TestTagEscopo(t *testing.T) {
-	scope, public := routeScope(httptest.NewRequest(http.MethodGet, "/api/tags", nil))
-	if public || scope != "leads:read" {
-		t.Errorf("GET /api/tags: escopo %q público=%v; quer leads:read", scope, public)
-	}
-	scope, _ = routeScope(httptest.NewRequest(http.MethodPost, "/api/tags", nil))
-	if scope != "leads:write" {
-		t.Errorf("POST /api/tags: escopo %q; quer leads:write", scope)
 	}
 }

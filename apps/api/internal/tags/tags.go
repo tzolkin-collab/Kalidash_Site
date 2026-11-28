@@ -1,4 +1,4 @@
-package main
+package tags
 
 import (
 	"database/sql"
@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"kalidash-logs/internal/platform/dbx"
+	"kalidash-logs/internal/platform/httpx"
 	"net/http"
 	"strings"
 	"time"
@@ -47,10 +49,10 @@ type TagDTO struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
-// ensureTagSchema cria a tabela (só CREATE IF NOT EXISTS: nada existente é alterado nem apagado).
-func ensureTagSchema() {
-	for _, stmt := range splitStatements(tagSchema) {
-		if _, err := db.Exec(stmt); err != nil {
+// mod.ensureTagSchema cria a tabela (só CREATE IF NOT EXISTS: nada existente é alterado nem apagado).
+func (mod *Module) ensureTagSchema() {
+	for _, stmt := range dbx.SplitStatements(tagSchema) {
+		if _, err := mod.db.Exec(stmt); err != nil {
 			// O catálogo é um extra: sem ele as tags seguem funcionando como texto. Não derruba a API.
 			fmt.Println("⚠️ Tags: não consegui criar a tabela Tag:", err)
 			return
@@ -90,17 +92,17 @@ func normalizeCategory(raw string) (string, error) {
 
 func newTagID() string { return fmt.Sprintf("tag-%d", time.Now().UnixNano()) }
 
-func registerTagRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/tags", enableCORS(handleTags))
-	mux.HandleFunc("/api/tags/{id}", enableCORS(handleTagByID))
+func (mod *Module) registerTagRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/tags", mod.deps.Wrap(mod.handleTags))
+	mux.HandleFunc("/api/tags/{id}", mod.deps.Wrap(mod.handleTagByID))
 }
 
-func handleTags(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handleTags(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		rows, err := db.Query(`SELECT id, name, category, createdAt FROM Tag ORDER BY category, name`)
+		rows, err := mod.db.Query(`SELECT id, name, category, createdAt FROM Tag ORDER BY category, name`)
 		if err != nil {
-			writeErr(w, err)
+			httpx.Err(w, err)
 			return
 		}
 		defer rows.Close()
@@ -108,16 +110,16 @@ func handleTags(w http.ResponseWriter, r *http.Request) {
 		for rows.Next() {
 			var t TagDTO
 			if err := rows.Scan(&t.ID, &t.Name, &t.Category, &t.CreatedAt); err != nil {
-				writeErr(w, err)
+				httpx.Err(w, err)
 				return
 			}
 			out = append(out, t)
 		}
 		if err := rows.Err(); err != nil {
-			writeErr(w, err)
+			httpx.Err(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, out)
+		httpx.JSON(w, http.StatusOK, out)
 	case http.MethodPost:
 		var in struct {
 			Name     string `json:"name"`
@@ -125,41 +127,41 @@ func handleTags(w http.ResponseWriter, r *http.Request) {
 		}
 		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<10))
 		if err != nil || json.Unmarshal(raw, &in) != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "corpo inválido"})
+			httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "corpo inválido"})
 			return
 		}
 		name, err := cleanTagName(in.Name)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 		cat, err := normalizeCategory(in.Category)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 		now := time.Now()
 		t := TagDTO{ID: newTagID(), Name: name, Category: cat, CreatedAt: now}
-		if _, err := db.Exec(`INSERT INTO Tag (id, name, category, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)`, t.ID, t.Name, t.Category, now, now); err != nil {
-			if isDuplicateKey(err) {
-				writeJSON(w, http.StatusConflict, map[string]string{"error": "já existe uma tag com esse nome"})
+		if _, err := mod.db.Exec(`INSERT INTO Tag (id, name, category, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)`, t.ID, t.Name, t.Category, now, now); err != nil {
+			if httpx.IsDuplicateKey(err) {
+				httpx.JSON(w, http.StatusConflict, map[string]string{"error": "já existe uma tag com esse nome"})
 				return
 			}
-			writeErr(w, err)
+			httpx.Err(w, err)
 			return
 		}
-		writeJSON(w, http.StatusCreated, t)
+		httpx.JSON(w, http.StatusCreated, t)
 	default:
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "método não permitido"})
+		httpx.JSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "método não permitido"})
 	}
 }
 
-// handleTagByID: PUT troca só a CATEGORIA (renomear descolaria o catálogo dos registros, que guardam o texto);
+// mod.handleTagByID: PUT troca só a CATEGORIA (renomear descolaria o catálogo dos registros, que guardam o texto);
 // DELETE tira a entrada do catálogo sem tocar nos registros.
-func handleTagByID(w http.ResponseWriter, r *http.Request) {
+func (mod *Module) handleTagByID(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if !idRe.MatchString(id) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id inválido"})
+	if !dbx.IDRe.MatchString(id) {
+		httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "id inválido"})
 		return
 	}
 	switch r.Method {
@@ -169,48 +171,48 @@ func handleTagByID(w http.ResponseWriter, r *http.Request) {
 		}
 		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<10))
 		if err != nil || json.Unmarshal(raw, &in) != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "corpo inválido"})
+			httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "corpo inválido"})
 			return
 		}
 		cat, err := normalizeCategory(in.Category)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		res, err := db.Exec(`UPDATE Tag SET category = ?, updatedAt = ? WHERE id = ?`, cat, time.Now(), id)
+		res, err := mod.db.Exec(`UPDATE Tag SET category = ?, updatedAt = ? WHERE id = ?`, cat, time.Now(), id)
 		if err != nil {
-			writeErr(w, err)
+			httpx.Err(w, err)
 			return
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
 			// MySQL devolve 0 também quando o valor não mudou: confirma se a tag existe.
 			var one int
-			if err := db.QueryRow(`SELECT 1 FROM Tag WHERE id = ?`, id).Scan(&one); errors.Is(err, sql.ErrNoRows) {
-				writeErr(w, errNotFound)
+			if err := mod.db.QueryRow(`SELECT 1 FROM Tag WHERE id = ?`, id).Scan(&one); errors.Is(err, sql.ErrNoRows) {
+				httpx.Err(w, httpx.ErrNotFound)
 				return
 			} else if err != nil {
-				writeErr(w, err)
+				httpx.Err(w, err)
 				return
 			}
 		}
 		var t TagDTO
-		if err := db.QueryRow(`SELECT id, name, category, createdAt FROM Tag WHERE id = ?`, id).Scan(&t.ID, &t.Name, &t.Category, &t.CreatedAt); err != nil {
-			writeErr(w, err)
+		if err := mod.db.QueryRow(`SELECT id, name, category, createdAt FROM Tag WHERE id = ?`, id).Scan(&t.ID, &t.Name, &t.Category, &t.CreatedAt); err != nil {
+			httpx.Err(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, t)
+		httpx.JSON(w, http.StatusOK, t)
 	case http.MethodDelete:
-		res, err := db.Exec(`DELETE FROM Tag WHERE id = ?`, id)
+		res, err := mod.db.Exec(`DELETE FROM Tag WHERE id = ?`, id)
 		if err != nil {
-			writeErr(w, err)
+			httpx.Err(w, err)
 			return
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
-			writeErr(w, errNotFound)
+			httpx.Err(w, httpx.ErrNotFound)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "método não permitido"})
+		httpx.JSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "método não permitido"})
 	}
 }

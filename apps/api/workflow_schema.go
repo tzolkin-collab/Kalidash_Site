@@ -91,7 +91,7 @@ func ensureWorkflowSchema() {
 		}
 	}
 	ensureWorkflowColumns()
-	ensureTagSchema()
+	tagsModule().EnsureSchema()
 	log.Println("✅ Tabelas de funil, requisitos e tarefas prontas (WORKFLOW_API=1)")
 }
 
@@ -168,5 +168,5 @@ func registerWorkflowRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/tasks", enableCORS(handleTasks))
 	mux.HandleFunc("/api/tasks/{id}", enableCORS(handleTaskByID))
 	mux.HandleFunc("/api/gate/check", enableCORS(handleGateCheck))
-	registerTagRoutes(mux)
+	tagsModule().Register(mux)
 }

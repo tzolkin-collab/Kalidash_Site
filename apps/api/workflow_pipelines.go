@@ -1,6 +1,7 @@
 package main
 
 import (
+	"kalidash-logs/internal/platform/dbx"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -79,7 +80,7 @@ type PipelineDTO struct {
 // ---- validação (pura, testável) ----
 
 var (
-	idRe       = regexp.MustCompile(`^[A-Za-z0-9:_.-]{1,128}$`)
+	idRe       = dbx.IDRe
 	stageKinds = map[string]bool{"LEAD": true, "OPEN": true, "WON": true, "LOST": true}
 	reqKinds   = map[string]bool{"FIELD": true, "ACTION": true}
 	gates      = map[string]bool{"NONE": true, "ENTER": true, "EXIT": true}

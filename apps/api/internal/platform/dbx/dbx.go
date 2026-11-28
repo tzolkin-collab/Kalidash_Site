@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -62,3 +63,6 @@ func SplitStatements(sqlText string) []string {
 	}
 	return out
 }
+
+// IDRe é o formato aceito para ids vindos de fora (rota ou corpo).
+var IDRe = regexp.MustCompile(`^[A-Za-z0-9:_.-]{1,128}$`)

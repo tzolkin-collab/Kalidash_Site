@@ -5,6 +5,7 @@ import (
 	"kalidash-logs/internal/automations"
 	"kalidash-logs/internal/hubspot"
 	"kalidash-logs/internal/platform/dbx"
+	"kalidash-logs/internal/tags"
 	"net/http"
 	"time"
 
@@ -92,3 +93,8 @@ func enqueueEmailEvent(x execer, ev emailEvent, now time.Time) (int, error) {
 }
 
 type execer = dbx.Execer
+
+func tagsModule() *tags.Module {
+	wrap, _, _ := appDeps()
+	return tags.New(db, tags.Deps{Wrap: wrap})
+}
