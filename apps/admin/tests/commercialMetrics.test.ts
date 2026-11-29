@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   activityByDay, activityByPerson, activityKinds, cpfReveals, discardReasons, firstContact, leadCampaigns, lostCents, lostReasons,
   deltaPct, leadsBetween, openByPipeline, openTasksByAssignee, periodWindows, salesCycle, topRows, weeklyTrend, winRate, wonBetween, wonByOwner,
-} from '../src/lib/commercialMetrics.ts';
+} from '../src/features/dashboard/lib/commercialMetrics.ts';
 
 const pipelines = [{
   id: 'p', name: 'Vendas', stages: [

@@ -92,7 +92,7 @@ func TestRotaExigeEscopo(t *testing.T) {
 		{"GET", "/api/tokens", "keys:manage"}, {"POST", "/api/tokens", "keys:manage"}, {"DELETE", "/api/tokens/x", "keys:manage"},
 		{"GET", "/api/projects", "keys:manage"}, {"POST", "/api/projects", "keys:manage"}, {"PUT", "/api/projects/p1", "keys:manage"},
 		{"POST", "/api/projects/p1/forms", "keys:manage"}, {"DELETE", "/api/projects/p1/forms/f1", "keys:manage"},
-		{"POST", "/api/mcp", "mcp:use"}, {"GET", "/api/mcp/info", "mcp:use"},
+		{"GET", "/api/site-metrics", "analytics:read"}, {"GET", "/api/hubspot/status", "emails:send"}, {"GET", "/api/materials", "blog:read"}, {"PUT", "/api/materials/m1", "blog:write"}, {"PUT", "/api/materials/settings", "blog:write"}, {"POST", "/api/hubspot/sync", "automations:manage"}, {"POST", "/api/mcp", "mcp:use"}, {"GET", "/api/mcp/info", "mcp:use"},
 	}
 	used := map[string]bool{}
 	for _, c := range cases {
@@ -107,7 +107,7 @@ func TestRotaExigeEscopo(t *testing.T) {
 			t.Errorf("o escopo %s não protege nenhuma rota (marque Reserved se for gancho)", s.ID)
 		}
 	}
-	for _, c := range [][2]string{{"POST", "/api/public/leads"}, {"POST", "/api/connect/leads"}, {"GET", "/api/connect/config"}, {"OPTIONS", "/api/connect/leads"}, {"GET", "/connect.js"}, {"GET", "/api/blog/article"}, {"GET", "/api/blog/settings"}, {"GET", "/api/blog/categories"}, {"GET", "/api/blog/articles?published=true"}, {"GET", "/auth/me"}} {
+	for _, c := range [][2]string{{"POST", "/api/public/leads"}, {"POST", "/api/connect/leads"}, {"GET", "/api/connect/config"}, {"OPTIONS", "/api/connect/leads"}, {"GET", "/connect.js"}, {"GET", "/api/blog/article"}, {"GET", "/api/blog/settings"}, {"GET", "/api/blog/categories"}, {"GET", "/api/blog/articles?published=true"}, {"GET", "/api/public/materials/guia"}, {"POST", "/api/public/materials/unlock"}, {"GET", "/api/public/materials/settings"}, {"GET", "/auth/me"}} {
 		if _, pub := routeScope(httptest.NewRequest(c[0], c[1], nil)); !pub {
 			t.Errorf("%s %s deveria seguir pública", c[0], c[1])
 		}
@@ -451,7 +451,7 @@ func TestTokenInvalidoRevogadoExpirado(t *testing.T) {
 	store.mu.Lock()
 	for i := range store.list {
 		if store.list[i].ID == tk2.Meta.ID {
-			store.list[i].ExpiresAt = &FlexTime{time.Now().Add(-time.Minute)}
+			store.list[i].ExpiresAt = &FlexTime{Time: time.Now().Add(-time.Minute)}
 		}
 	}
 	store.mu.Unlock()
@@ -477,7 +477,7 @@ func TestTokenSemExpiracaoPorPadraoEUltimoUso(t *testing.T) {
 	}
 	store := tokenDB.(*memTokens)
 	store.mu.Lock()
-	store.list[0].CreatedAt = FlexTime{time.Now().AddDate(-10, 0, 0)}
+	store.list[0].CreatedAt = FlexTime{Time: time.Now().AddDate(-10, 0, 0)}
 	store.mu.Unlock()
 	if rec := e.bearer(tk.Token, "GET", "/api/leads"); rec.Code != 200 {
 		t.Errorf("token de 10 anos sem validade: %d", rec.Code)

@@ -3,8 +3,9 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"kalidash-logs/internal/newsletter"
+	"kalidash-logs/internal/platform/httpx"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -78,7 +79,7 @@ func digits(s string) string {
 // nome e e-mail, então o WhatsApp é opcional; entra no CRM como lead, mas não dispara a conversão Lead da mídia
 // paga (Meta e GA4), que fica para quem pede diagnóstico ou contato. A inscrição tem conversão própria:
 // CompleteRegistration na Meta e sign_up no GA4 (buildSignupConversion em tracking.go).
-const newsletterSource = "blog-newsletter"
+const newsletterSource = newsletter.Source
 
 func isNewsletter(source string) bool { return strings.HasPrefix(source, newsletterSource) }
 
@@ -141,16 +142,7 @@ func allowRateLimit(ip string, limit int, now time.Time) bool {
 }
 
 // clientIP: atrás do proxy do EasyPanel/Traefik o IP real vem em X-Forwarded-For.
-func clientIP(r *http.Request) string {
-	if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
-		return strings.TrimSpace(strings.Split(xf, ",")[0])
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
+func clientIP(r *http.Request) string { return httpx.ClientIP(r) }
 
 // ---- origem permitida ----
 
@@ -199,11 +191,8 @@ func configuredOrigins() []string {
 	return out
 }
 
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(body)
-}
+// writeJSON: atalho para httpx.JSON enquanto os módulos não saem do pacote main.
+func writeJSON(w http.ResponseWriter, status int, body any) { httpx.JSON(w, status, body) }
 
 func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 	origins := configuredOrigins()

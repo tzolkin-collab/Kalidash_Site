@@ -144,7 +144,7 @@ func (s *memStore) TouchLogin(id, sub, name, avatar string) error {
 		m.Name = name
 	}
 	m.AvatarURL = avatar
-	t := FlexTime{time.Now()}
+	t := FlexTime{Time: time.Now()}
 	m.LastAccess = &t
 	derive(m)
 	return nil
@@ -246,7 +246,7 @@ func (s *memTokens) RevokeToken(id, by string, at time.Time) (APIToken, error) {
 	for i := range s.list {
 		if s.list[i].ID == id {
 			if s.list[i].RevokedAt == nil {
-				s.list[i].RevokedAt = &FlexTime{at}
+				s.list[i].RevokedAt = &FlexTime{Time: at}
 			}
 			s.list[i].derive(time.Now())
 			return s.list[i], nil
@@ -259,7 +259,7 @@ func (s *memTokens) TouchToken(id, ip string, now time.Time, gap time.Duration) 
 	defer s.mu.Unlock()
 	for i := range s.list {
 		if s.list[i].ID == id && (s.list[i].LastUsedAt == nil || s.list[i].LastUsedAt.Before(now.Add(-gap))) {
-			s.list[i].LastUsedAt, s.list[i].LastUsedIP = &FlexTime{now}, ip
+			s.list[i].LastUsedAt, s.list[i].LastUsedIP = &FlexTime{Time: now}, ip
 			s.touch[id]++
 		}
 	}

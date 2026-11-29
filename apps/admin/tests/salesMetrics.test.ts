@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { periodStart, salesMetrics, stageInfo, toCents } from '../src/lib/salesMetrics.ts';
+import { periodStart, salesMetrics, stageInfo, toCents } from '../src/features/dashboard/lib/salesMetrics.ts';
 
 // Pipeline mínima com as etapas do template padrão.
 const pipelines = [{

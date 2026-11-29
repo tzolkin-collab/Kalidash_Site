@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { channelOf } from '../src/lib/channels.ts';
+import { channelOf } from '../src/features/analytics/lib/channels.ts';
 
 const channel = (utm_source: string, utm_medium: string) =>
   channelOf({ origin: 'INBOUND', sourceName: 'Site', customData: { attribution: { utm_source, utm_medium } } }, 'last').key;

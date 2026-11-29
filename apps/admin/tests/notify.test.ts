@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_ITEMS, avisosStore, activeToastsStore, clearAll, markAllRead, markRead, pushAviso, pushErro, pushNotificacao, unreadCount } from '../src/lib/notify.ts';
+import { MAX_ITEMS, avisosStore, activeToastsStore, clearAll, markAllRead, markRead, pushAviso, pushErro, pushNotificacao, unreadCount } from '../src/shared/lib/notify.ts';
 
 test.beforeEach(() => { clearAll(); activeToastsStore.set([]); });
 

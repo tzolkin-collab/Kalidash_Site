@@ -22,15 +22,17 @@ const collationRef = "Opportunity"
 
 // apiTables: tabelas criadas pela própria API (CREATE TABLE IF NOT EXISTS nos ensure*Schema).
 var apiTables = []string{
-	"Pipeline", "PipelineStage", "StageRequirement", "Task", "Tag", // workflow_schema.go, tags.go
+	"Pipeline", "PipelineStage", "StageRequirement", "Task", "Tag", // workflow_schema.go, internal/tags
 	"CompanyStakeholder", "Lead", "ChangeLog", // crm_schema.go
 	"TeamMember", "AuthSession", "ApiToken", // auth_store.go
 	"ConnectedProject", "TrackedForm", // connect_projects.go
-	"Article", "BlogSettings", "BlogCategory", "ArticleSlugHistory", // blog.go
-	"TrackingEvent", // tracking.go
-	"EmailTemplate", "EmailAutomation", "EmailJob", "NewsletterEdition", // email_automations.go, newsletter_editions.go
+	"Article", "BlogSettings", "BlogCategory", "ArticleSlugHistory", // internal/blog
+	"TrackingEvent",                                                     // tracking.go
+	"EmailTemplate", "EmailAutomation", "EmailJob", "NewsletterEdition", // internal/automations, internal/newsletter
 	"McpOAuthClient", "McpOAuthCode", "McpOAuthGrant", // mcp_oauth.go
-	"Creative", // creatives.go
+	"Creative",                     // creatives.go
+	"HubspotJob",                   // hubspot.go
+	"Material", "MaterialSettings", // internal/materials
 }
 
 var collationName = regexp.MustCompile(`^[a-z0-9_]+$`)

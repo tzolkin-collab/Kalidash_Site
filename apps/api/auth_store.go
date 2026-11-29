@@ -1,6 +1,7 @@
 package main
 
 import (
+	"kalidash-logs/internal/platform/identity"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -86,23 +87,8 @@ CREATE TABLE IF NOT EXISTS ApiToken (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 `
 
-// Member é uma pessoa da equipe. Status é derivado: DISABLED (desativada), INVITED (nunca entrou) ou ACTIVE.
-type Member struct {
-	ID         string    `json:"id"`
-	Email      string    `json:"email"`
-	Name       string    `json:"name"`
-	AvatarURL  string    `json:"avatarUrl,omitempty"`
-	Role       string    `json:"role"`
-	Active     bool      `json:"active"`
-	Status     string    `json:"status"`
-	LastAccess *FlexTime `json:"lastAccess,omitempty"`
-	GoogleSub  string    `json:"-"`
-	Root       bool      `json:"root,omitempty"`
-	// Escopos (auth_scopes.go): extras somam ao preset do perfil, removidos tiram dele; Scopes são os efetivos.
-	Extra  []string `json:"scopesExtra"`
-	Denied []string `json:"scopesDenied"`
-	Scopes []string `json:"scopes"`
-}
+// Member: internal/platform/identity (contrato do login com os módulos).
+type Member = identity.Member
 
 var (
 	errMemberNotFound  = errors.New("pessoa da equipe não encontrada")

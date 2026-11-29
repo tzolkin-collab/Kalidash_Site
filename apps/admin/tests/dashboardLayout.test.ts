@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addCustom, addItem, defaultLayout, moveItem, normalizeLayout, removeItem, setSpan, updateCustom } from '../src/lib/dashboardLayout.ts';
-import { normalizeChart } from '../src/lib/chartSpec.ts';
-import type { WidgetSpec } from '../src/lib/dashboardLayout.ts';
+import { addCustom, addItem, defaultLayout, moveItem, normalizeLayout, removeItem, setSpan, updateCustom } from '../src/features/dashboard/lib/dashboardLayout.ts';
+import { normalizeChart } from '../src/features/dashboard/lib/chartSpec.ts';
+import type { WidgetSpec } from '../src/features/dashboard/lib/dashboardLayout.ts';
 
 const CATALOG: WidgetSpec[] = [
   { id: 'a', defaultSpan: 4, spans: [3, 4, 6], inDefault: true },

@@ -44,7 +44,7 @@ func (s *memLinks) ByFingerprint(fp string) (CampaignLink, error) {
 func (s *memLinks) Create(l *CampaignLink) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	l.ID, l.Code, l.CreatedAt = "lnk_"+newLinkCode(12), newLinkCode(6), &FlexTime{time.Now()}
+	l.ID, l.Code, l.CreatedAt = "lnk_"+newLinkCode(12), newLinkCode(6), &FlexTime{Time: time.Now()}
 	c := *l
 	s.links = append(s.links, &c)
 	return nil

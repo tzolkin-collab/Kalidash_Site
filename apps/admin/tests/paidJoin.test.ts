@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { joinCrm } from '../src/lib/paidJoin.ts';
-import type { MetaRow } from '../src/lib/paidJoin.ts';
-import type { Outcome } from '../src/lib/acquisitionMetrics.ts';
+import { joinCrm } from '../src/features/traffic/lib/paidJoin.ts';
+import type { MetaRow } from '../src/features/traffic/lib/paidJoin.ts';
+import type { Outcome } from '../src/features/analytics/lib/acquisitionMetrics.ts';
 
 const meta = (adId: string, date: string, spend: number, adName = 'Vídeo de abertura', campaignName = 'Curso IA'): MetaRow => ({
   date, adId, adName, campaignName, spend, impressions: 10, clicks: 1, pageViews: 1, views3s: 0,

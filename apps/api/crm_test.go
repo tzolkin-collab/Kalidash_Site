@@ -89,7 +89,7 @@ func TestFlexTime(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"D":"ontem"}`), &v); err == nil {
 		t.Error("data inválida deveria falhar")
 	}
-	out, _ := json.Marshal(FlexTime{parseDT("2026-10-05 14:30:00").UTC()})
+	out, _ := json.Marshal(FlexTime{Time: parseDT("2026-10-05 14:30:00").UTC()})
 	if !strings.HasSuffix(string(out), `Z"`) {
 		t.Errorf("saída deve ser RFC3339 UTC: %s", out)
 	}

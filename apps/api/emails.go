@@ -1,10 +1,10 @@
 package main
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
+	kmail "kalidash-logs/internal/platform/mail"
+	"kalidash-logs/internal/platform/mail/resend"
 	"net/http"
 	"net/mail"
 	"os"
@@ -24,29 +24,12 @@ const (
 
 // resendSend é trocável nos testes: nenhum teste chama o Resend de verdade.
 var resendSend = func(to, subject, html string) error {
-	key := os.Getenv("RESEND_API_KEY")
-	if key == "" {
-		return errors.New("RESEND_API_KEY não configurada")
+	msg := kmail.Message{To: []string{to}, Subject: subject, HTML: html}
+	if strings.TrimSpace(os.Getenv("RESEND_FROM_EMAIL")) == "" {
+		msg.From = "Kalidash CRM <onboarding@resend.dev>" // remetente de teste do Resend, só para envios avulsos
 	}
-	from := os.Getenv("RESEND_FROM_EMAIL")
-	if from == "" {
-		from = "Kalidash CRM <onboarding@resend.dev>"
-	}
-	payload, _ := json.Marshal(map[string]any{
-		"from": from, "to": []string{to}, "subject": subject, "html": html,
-	})
-	req, _ := http.NewRequest("POST", "https://api.resend.com/emails", bytes.NewReader(payload))
-	req.Header.Set("Authorization", "Bearer "+key)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
-	if err != nil {
-		return errors.New("não consegui falar com o Resend")
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("o Resend recusou o envio (%d)", resp.StatusCode)
-	}
-	return nil
+	_, err := resend.FromEnv().Send(context.Background(), msg)
+	return err
 }
 
 func handleTestEmail(w http.ResponseWriter, r *http.Request) {

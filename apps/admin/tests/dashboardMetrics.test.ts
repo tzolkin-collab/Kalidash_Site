@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Lead, TaskItem } from '../src/domain.ts';
-import { leadMetrics, leadOrigins, overdueTasks, taskMetrics } from '../src/lib/dashboardMetrics.ts';
+import type { Lead, TaskItem } from '../src/shared/domain.ts';
+import { leadMetrics, leadOrigins, overdueTasks, taskMetrics } from '../src/features/dashboard/lib/dashboardMetrics.ts';
 
 const NOW = new Date('2026-10-18T12:00:00Z');
 const day = (n: number) => new Date(NOW.getTime() + n * 86_400_000).toISOString();

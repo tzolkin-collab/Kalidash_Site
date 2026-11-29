@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accountDomain, providerOfChannel, providerOfSource } from '../src/lib/brandLogos.ts';
+import { accountDomain, providerOfChannel, providerOfSource } from '../src/features/analytics/lib/brandLogos.ts';
 
 test('cada canal com dono tem o provedor certo', () => {
   assert.equal(providerOfChannel('google_ads'), 'google_ads');

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deliveryLayers } from '../src/lib/trackingHealth.ts';
+import { deliveryLayers } from '../src/features/analytics/lib/trackingHealth.ts';
 
 const c = (name: string, layer: 'meta' | 'ga4', status: string, count: number) => ({ name, layer, status, count });
 

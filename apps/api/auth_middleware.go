@@ -1,6 +1,7 @@
 package main
 
 import (
+	"kalidash-logs/internal/platform/identity"
 	"context"
 	"errors"
 	"crypto/hmac"
@@ -26,17 +27,10 @@ const (
 	sessionTTL    = 7 * 24 * time.Hour
 )
 
-type ctxKey struct{}
+// principalOf devolve quem está logado nesta requisição (internal/platform/identity).
+func principalOf(r *http.Request) (Member, bool) { return identity.From(r) }
 
-// principalOf devolve quem está logado nesta requisição. Com AUTH_API desligado devolve (_, false).
-func principalOf(r *http.Request) (Member, bool) {
-	m, ok := r.Context().Value(ctxKey{}).(Member)
-	return m, ok
-}
-
-func withPrincipal(ctx context.Context, m Member) context.Context {
-	return context.WithValue(ctx, ctxKey{}, m)
-}
+func withPrincipal(ctx context.Context, m Member) context.Context { return identity.With(ctx, m) }
 
 func newToken() (string, error) {
 	b := make([]byte, 32)

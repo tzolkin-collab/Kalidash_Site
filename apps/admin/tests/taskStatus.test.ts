@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { TASK_STATUSES, TASK_STATUS_META, statusOf, withStatus } from '../src/lib/taskStatus.ts';
+import { TASK_STATUSES, TASK_STATUS_META, statusOf, withStatus } from '../src/features/workflow/lib/taskStatus.ts';
 
 test('statusOf: concluída é DONE; aberta mantém o status válido; sem status é A fazer', () => {
   assert.equal(statusOf({ done: true }), 'DONE');

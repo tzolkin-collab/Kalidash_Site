@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_UPLOAD_BYTES, checkUploadFile } from '../src/lib/uploadCheck.ts';
+import { MAX_UPLOAD_BYTES, checkUploadFile } from '../src/shared/lib/uploadCheck.ts';
 
 test('aceita JPEG, PNG, GIF e WebP até 8 MB', () => {
   for (const type of ['image/jpeg', 'image/png', 'image/gif', 'image/webp']) assert.equal(checkUploadFile({ type, size: 1000 }), null, type);

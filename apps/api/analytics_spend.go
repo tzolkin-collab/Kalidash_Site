@@ -52,20 +52,20 @@ type spendConfig struct {
 	GAdsLoginCustomer, GAdsVersion                                    string
 }
 
-func env(k string) string { return strings.TrimSpace(os.Getenv(k)) }
+func envStr(k string) string { return strings.TrimSpace(os.Getenv(k)) }
 
 func loadSpendConfig() spendConfig {
 	c := spendConfig{
-		MetaToken:         env("META_ADS_ACCESS_TOKEN"),
-		MetaAccount:       strings.TrimPrefix(env("META_AD_ACCOUNT_ID"), "act_"),
-		MetaVersion:       env("META_ADS_GRAPH_VERSION"),
-		GAdsDevToken:      env("GOOGLE_ADS_DEVELOPER_TOKEN"),
-		GAdsClientID:      env("GOOGLE_ADS_CLIENT_ID"),
-		GAdsSecret:        env("GOOGLE_ADS_CLIENT_SECRET"),
-		GAdsRefresh:       env("GOOGLE_ADS_REFRESH_TOKEN"),
-		GAdsCustomer:      digits(env("GOOGLE_ADS_CUSTOMER_ID")),
-		GAdsLoginCustomer: digits(env("GOOGLE_ADS_LOGIN_CUSTOMER_ID")),
-		GAdsVersion:       env("GOOGLE_ADS_API_VERSION"),
+		MetaToken:         envStr("META_ADS_ACCESS_TOKEN"),
+		MetaAccount:       strings.TrimPrefix(envStr("META_AD_ACCOUNT_ID"), "act_"),
+		MetaVersion:       envStr("META_ADS_GRAPH_VERSION"),
+		GAdsDevToken:      envStr("GOOGLE_ADS_DEVELOPER_TOKEN"),
+		GAdsClientID:      envStr("GOOGLE_ADS_CLIENT_ID"),
+		GAdsSecret:        envStr("GOOGLE_ADS_CLIENT_SECRET"),
+		GAdsRefresh:       envStr("GOOGLE_ADS_REFRESH_TOKEN"),
+		GAdsCustomer:      digits(envStr("GOOGLE_ADS_CUSTOMER_ID")),
+		GAdsLoginCustomer: digits(envStr("GOOGLE_ADS_LOGIN_CUSTOMER_ID")),
+		GAdsVersion:       envStr("GOOGLE_ADS_API_VERSION"),
 	}
 	if c.MetaVersion == "" {
 		c.MetaVersion = "v26.0"
@@ -159,7 +159,7 @@ func logSpendConfig() {
 	for _, g := range groups {
 		var missing []string
 		for _, k := range g.keys {
-			if env(k) == "" {
+			if envStr(k) == "" {
 				missing = append(missing, k)
 			}
 		}

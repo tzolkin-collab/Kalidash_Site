@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildChanges, fieldKindOf, finalAction, groupPlan, planMigration } from '../src/lib/tagMigration.ts';
-import type { Target } from '../src/lib/tagMigration.ts';
+import { buildChanges, fieldKindOf, finalAction, groupPlan, planMigration } from '../src/features/tags/lib/tagMigration.ts';
+import type { Target } from '../src/features/tags/lib/tagMigration.ts';
 
 const opp = (id: string, tags: string[], priority?: string): Target => ({ entity: 'opportunity', id, name: `Opp ${id}`, tags, priority });
 const lead = (id: string, tags: string[], origin: Target['origin'], sourceName = 'Site — diagnostico'): Target => ({ entity: 'lead', id, name: `Lead ${id}`, tags, origin, sourceName });

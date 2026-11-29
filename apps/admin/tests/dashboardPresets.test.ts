@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SPANS } from '../src/lib/dashboardLayout.ts';
-import { PRESETS } from '../src/lib/dashboardPresets.ts';
+import { SPANS } from '../src/features/dashboard/lib/dashboardLayout.ts';
+import { PRESETS } from '../src/features/dashboard/lib/dashboardPresets.ts';
 
 test('modelos prontos: ids únicos, sem widget repetido e só larguras válidas', () => {
   assert.equal(new Set(PRESETS.map((p) => p.id)).size, PRESETS.length);

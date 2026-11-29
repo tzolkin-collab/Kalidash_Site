@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { channelOf, campaignOf, landingOf } from '../src/lib/channels.ts';
-import { byCampaign, byChannel, byLanding, byOrganicPiece, cohort, outcomes, quality, rate, readout, signupsByPage, summary } from '../src/lib/acquisitionMetrics.ts';
+import { channelOf, campaignOf, landingOf } from '../src/features/analytics/lib/channels.ts';
+import { byCampaign, byChannel, byLanding, byOrganicPiece, cohort, outcomes, quality, rate, readout, signupsByPage, summary } from '../src/features/analytics/lib/acquisitionMetrics.ts';
 
 const pipelines = [{
   id: 'p', name: 'Vendas', stages: [

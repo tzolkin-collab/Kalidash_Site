@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { firstOpenStageId, kanbanStages, legacyStage, lostStageId, pipelineOf, resolveStage, stageLabel, wonStageId } from '../src/lib/stages.ts';
+import { firstOpenStageId, kanbanStages, legacyStage, lostStageId, pipelineOf, resolveStage, stageLabel, wonStageId } from '../src/features/workflow/lib/stages.ts';
 
 const stages = (p: string) => [
   { id: `${p}:novos`, name: 'Novos', kind: 'LEAD', color: '' },

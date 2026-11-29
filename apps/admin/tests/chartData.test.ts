@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BUCKETS, OTHERS, bucketStarts, isEmptyResult, quantile, runChart, topWithOthers } from '../src/lib/chartData.ts';
-import type { BoxResult, ChartCtx, GoalResult, MatrixResult, PointsResult, RowsResult, SeriesResult, StackedResult, StagesResult, TreeResult } from '../src/lib/chartData.ts';
-import { MEASURES, VISUALS, normalizeChart } from '../src/lib/chartSpec.ts';
+import { BUCKETS, OTHERS, bucketStarts, isEmptyResult, quantile, runChart, topWithOthers } from '../src/features/dashboard/lib/chartData.ts';
+import type { BoxResult, ChartCtx, GoalResult, MatrixResult, PointsResult, RowsResult, SeriesResult, StackedResult, StagesResult, TreeResult } from '../src/features/dashboard/lib/chartData.ts';
+import { MEASURES, VISUALS, normalizeChart } from '../src/features/dashboard/lib/chartSpec.ts';
 
 const pipelines = [{
   id: 'p', name: 'Vendas', stages: [

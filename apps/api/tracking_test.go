@@ -37,6 +37,9 @@ func (m *memTrackingStore) Claim(id, name, source string) (claimResult, error) {
 func (m *memTrackingStore) MarkLeadSaved(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.rows[id] == nil {
+		m.rows[id] = map[string]any{}
+	}
 	m.rows[id]["leadSaved"] = true
 	return nil
 }
@@ -44,6 +47,11 @@ func (m *memTrackingStore) MarkLeadSaved(id string) error {
 func (m *memTrackingStore) MarkDelivery(id, channel, status, msg string, attempts int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// A entrega roda em goroutine e pode terminar depois que o teste trocou de store: sem a linha, cria em vez de
+	// escrever num mapa nulo (era o pânico intermitente "assignment to entry in nil map").
+	if m.rows[id] == nil {
+		m.rows[id] = map[string]any{"leadSaved": false}
+	}
 	m.rows[id][channel] = status
 	return nil
 }
