@@ -10,6 +10,7 @@ import {
 import type { EditionInput, NewsletterEdition } from '../lib/newsletterApi';
 import { CustomSelect, EmptyState, Field, PopupDialog, SampleBanner } from '../../../shared/components/ui';
 import { StatusBadge } from '../../../shared/components/badges';
+import { MONTHLY_EDITION_HTML } from '../lib/monthlyEdition';
 
 // Aba "Edições" da página Newsletter: monta a edição com um modelo de E-mails, manda um teste para quem está
 // logado e envia (ou agenda) pelo Resend Broadcasts para o público escolhido.
@@ -88,6 +89,13 @@ export function NewsletterEditions({ onOpenTemplates }: { onOpenTemplates: () =>
     return { title: 'Sincronizando', description: 'Os inscritos que já estão no CRM estão indo para o segmento da newsletter no Resend. Quem cancelou a inscrição lá não volta a receber.', tone: 'success' };
   });
 
+  // Modelo da edição mensal (templates/edicao-mensal.html): guarda o HTML como está, sem layout do editor visual.
+  const createMonthly = () => run('monthly', async () => {
+    const name = 'Newsletter: edição mensal (modelo)';
+    await saveTemplate({ name, tag: 'Newsletter', subject: 'Kalidash · Nº [N] — [tema]', html: MONTHLY_EDITION_HTML, design: null });
+    return { title: 'Modelo criado', description: `"${name}" já está em E-mails → Modelos visuais. Troque o que está entre [COLCHETES] e escolha-o numa nova edição. O passo a passo está em docs/newsletter/README.md.`, tone: 'success' };
+  });
+
   return (
     <>
       {!nl.configured && (
@@ -112,6 +120,7 @@ export function NewsletterEditions({ onOpenTemplates }: { onOpenTemplates: () =>
               <RefreshCw size={14} /> Sincronizar inscritos
             </button>
             <button type="button" className="btn" disabled={email.mode !== 'api'} onClick={() => setFromArticle(true)}><FileText size={14} /> Modelo de um artigo</button>
+            <button type="button" className="btn" disabled={email.mode !== 'api' || busy === 'monthly'} onClick={() => void createMonthly()} title="Cria em E-mails o modelo da edição mensal (docs/newsletter/README.md)"><FileText size={14} /> Modelo da edição mensal</button>
             <button type="button" className="btn btn-solid" onClick={() => setEditing('new')}><Plus size={14} /> Nova edição</button>
           </div>
         )}

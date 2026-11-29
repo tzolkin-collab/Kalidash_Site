@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { ArrowRight, ExternalLink, RefreshCw, RotateCcw } from 'lucide-react';
+import { ArrowRight, Copy, ExternalLink, RefreshCw, RotateCcw } from 'lucide-react';
 import { useCan } from '../../access/lib/permissions';
 import { EVENT_PT, hubspotLinks, loadHubspot, retryHubspot, syncHubspot, useHubspot } from '../lib/hubspotApi';
 import type { HubspotJobStatus, HubspotStatus } from '../lib/hubspotApi';
 import { EmptyState, StatCard } from '../../../shared/components/ui';
 import { StatusBadge } from '../../../shared/components/badges';
+import { monthlyEditionForHubspot } from '../lib/monthlyEdition';
 
 // Painel da integração com o HubSpot (apps/api/hubspot.go): estado da conexão, o que o Kalidash manda para lá e
 // como montar os fluxos de e-mail no HubSpot a partir das propriedades "Kalidash · …".
@@ -174,7 +175,16 @@ export function HubspotPanel({ compact }: { compact?: boolean }) {
 /** Newsletter no HubSpot: onde fazer as edições e como os inscritos chegam lá. */
 export function HubspotNewsletter() {
   const hs = useHubspot();
+  const [copied, setCopied] = useState<'ok' | 'fail' | null>(null);
   if (hs.mode !== 'api') return null;
+  const copyMonthly = async () => {
+    try {
+      await navigator.clipboard.writeText(monthlyEditionForHubspot());
+      setCopied('ok');
+    } catch {
+      setCopied('fail');
+    }
+  };
   const s = hs.status;
   const links = hubspotLinks(s);
   return (
@@ -189,6 +199,11 @@ export function HubspotNewsletter() {
           <li>No HubSpot, crie uma lista ativa com o filtro <strong>"Kalidash · newsletter desde" é conhecido</strong>.</li>
           <li>Em Marketing → E-mail, crie a edição e envie para essa lista. O descadastro é o do HubSpot.</li>
         </ol>
+        <div className="hubspot-head">
+          <p className="text-sm text-muted">Modelo da edição mensal: o HTML já vem com o primeiro nome e o descadastro do HubSpot. Cole num modelo de e-mail em código e troque o que está entre [COLCHETES] (passo a passo em docs/newsletter/README.md).</p>
+          <button type="button" className="btn btn-sm" onClick={() => void copyMonthly()}><Copy size={12} /> {copied === 'ok' ? 'Copiado' : 'Copiar modelo da edição mensal'}</button>
+        </div>
+        {copied === 'fail' && <p className="text-sm" role="alert">Não deu para copiar. O arquivo está em apps/admin/src/features/email/templates/edicao-mensal.html.</p>}
         {s.newsletterSubscription ? (
           <p className="text-sm text-muted">Quem se inscreve também entra no tipo de assinatura da newsletter no HubSpot.</p>
         ) : (
