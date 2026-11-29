@@ -1524,3 +1524,20 @@
 @media (min-width: 1440px) {
   .page .body { font-size: 18.5px; }
 }
+
+/* ==========================================================================
+ * Corpo mais largo no desktop (29/11): de 1280px de tela para cima o texto vai a 1040px, quase até a borda direita
+ * da coluna (1328px do container menos o recuo do título), em vez de parar nos 860px com um vão à direita. A fonte
+ * sobe um pouco nas telas grandes para a linha não ficar comprida demais de ler.
+ * Entre 1280 e 1439px o corpo deixa 80px livres à direita: o índice lateral (toc.module.css .rail) fica a ~28px da
+ * borda da tela e o fim da linha encostava nos traços dele.
+ * ========================================================================== */
+@media (min-width: 1280px) {
+  .page .body { max-width: min(1040px, calc(100% - min(16.66%, 213px) - 80px)); }
+}
+@media (min-width: 1440px) {
+  .page .body { max-width: 1040px; }
+}
+@media (min-width: 1440px) {
+  .page .body { font-size: 19px; }
+}
