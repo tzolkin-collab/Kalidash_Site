@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { channelOf, campaignOf, landingOf } from '../src/features/analytics/lib/channels.ts';
+import { campaignLabelOf, channelOf, campaignOf, hasTracking, landingOf } from '../src/features/analytics/lib/channels.ts';
 import { byCampaign, byChannel, byLanding, byOrganicPiece, cohort, outcomes, quality, rate, readout, signupsByPage, summary } from '../src/features/analytics/lib/acquisitionMetrics.ts';
 
 const pipelines = [{
@@ -51,8 +51,8 @@ test('canal: primeiro toque x último toque', () => {
   assert.equal(ch(both, 'last'), 'Google Ads');
   assert.equal(campaignOf(lead(both), 'first'), 'guia_ia');
   assert.equal(campaignOf(lead(both), 'last'), 'marca');
-  // Descoberta sem campanha e campanha depois: direto no primeiro toque.
-  assert.equal(ch({ landing_page: '/', utm_source: 'meta', utm_medium: 'paid_social' }, 'first'), 'Direto / sem origem');
+  // Descoberta sem campanha e campanha depois: direto no primeiro toque, mas com chave própria (o lead tem origem).
+  assert.equal(ch({ landing_page: '/', utm_source: 'meta', utm_medium: 'paid_social' }, 'first'), 'Direto (descoberta)');
   // Nenhuma campanha: o primeiro toque usa as pistas do último (referrer).
   assert.equal(ch({ landing_page: '/', referrer: 'https://www.google.com/' }, 'first'), 'Busca orgânica');
   // Lead antigo, sem primeiro toque gravado: usa o último.
@@ -136,4 +136,33 @@ test('leitura do período: canal que mais gerou pipeline e aviso de origem perdi
   assert.equal(readout(summary(few), byChannel(few), quality(few), fmt),
     '2 leads e nenhuma oportunidade aberta ainda. Orgânico · Instagram é o canal rastreado que mais trouxe leads (2). Com menos de 5 leads, trate como sinal, não como conclusão.');
   assert.equal(readout(summary([]), [], quality([]), fmt), 'Nenhum lead criado neste período.');
+});
+
+test('qualidade: "sem origem" é o mesmo nos dois toques; descoberta direta com campanha depois não conta', () => {
+  const leads = [
+    lead({ landing_page: '/', first_seen_at: '2026-10-01', utm_source: 'meta', utm_medium: 'paid_social' }),
+    lead({ landing_page: '/' }), lead({ fbclid: 'x' }), lead({ referrer: 'https://kalidash.com.br/blog' }),
+  ];
+  assert.deepEqual(leads.map((l) => hasTracking(l)), [true, false, true, false]);
+  const first = quality(outcomes(leads, [], pipelines, 'first'));
+  const last = quality(outcomes(leads, [], pipelines, 'last'));
+  assert.equal(first.untracked, 2);
+  assert.equal(last.untracked, 2);
+});
+
+test('canal: comunidade ou grupo é mensagem, nunca Meta Ads nem indicação', () => {
+  assert.equal(channelOf(lead({ utm_source: 'telegram', utm_medium: 'community' }), 'last').key, 'comunidade_telegram');
+  assert.equal(ch({ utm_source: 'ig', utm_medium: 'community' }), 'Comunidade · Instagram');
+  assert.equal(channelOf(lead({ utm_source: 'whatsapp', utm_medium: 'community' }), 'last').group, 'mensagem');
+});
+
+test('campanha: grafias da mesma campanha viram uma linha, com a grafia mais usada', () => {
+  const leads = [
+    lead({ utm_campaign: 'black_friday' }), lead({ utm_campaign: 'black_friday' }), lead({ utm_campaign: 'Black-Friday' }),
+    lead({ utm_campaign: 'diagnóstico' }), lead({ utm_campaign: 'diagnostico' }), lead({ utm_source: 'google' }),
+  ];
+  const rows = byCampaign(outcomes(leads, [], pipelines, 'last'), 'last');
+  assert.deepEqual(rows.map((r) => [r.key, r.label, r.leads]), [['black_friday', 'black_friday', 3], ['diagnostico', 'diagnostico', 2]]);
+  assert.equal(campaignLabelOf(leads[5], 'last'), 'Fonte: google');
+  assert.equal(campaignLabelOf(lead({}), 'first'), 'Sem campanha');
 });

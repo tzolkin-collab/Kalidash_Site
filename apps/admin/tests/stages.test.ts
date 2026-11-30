@@ -26,6 +26,8 @@ test('valores antigos viram etapas do funil', () => {
   assert.equal(legacyStage(q4, 'LOST')?.id, 'q4:perdido');
   assert.equal(legacyStage(q4, 'QUALIFICATION')?.id, 'q4:qualificacao');
   assert.equal(legacyStage(q4, 'INBOUND')?.id, 'q4:qualificacao', 'entrada antiga cai na 1ª etapa aberta, não em lead');
+  assert.equal(legacyStage(q4, 'PROPOSAL')?.id, 'q4:proposta');
+  assert.equal(legacyStage(q4, 'NEGOTIATION')?.id, 'q4:proposta', 'sem etapa Negociação: a última aberta');
   assert.equal(legacyStage(q4, 'qualquer'), undefined);
   assert.equal(legacyStage(undefined, 'WON'), undefined);
 });

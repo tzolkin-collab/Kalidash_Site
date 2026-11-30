@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react';
 import type { ReactNode } from 'react';
-import { Activity, BarChart3, Clock, FileSearch, Megaphone, ShieldAlert, TrendingUp, UserRound, XCircle, CalendarDays, ClipboardList, Filter, GitBranch, LineChart as LineIcon, PieChart as PieIcon, Radar as RadarIcon, ScatterChart as ScatterIcon, Target, Trophy, Users } from 'lucide-react';
+import { Activity, BarChart3, Clock, FileSearch, Megaphone, ShieldAlert, TrendingUp, UserRound, XCircle, ClipboardList, Filter, GitBranch, LineChart as LineIcon, PieChart as PieIcon, Target, Trophy, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { changeRatio, formatCurrency } from '../../../shared/lib/format';
 import { Delta } from '../../../shared/components/Delta';
@@ -15,18 +15,15 @@ import type { Opportunity } from '../../../shared/types';
 import type { Span, WidgetSpec } from '../lib/dashboardLayout';
 import { CustomSelect, EmptyState, StatCard } from '../../../shared/components/ui';
 import { FunnelShape } from './FunnelShape';
-import { SampleBadge, StageBadge } from '../../../shared/components/badges';
+import { StageBadge } from '../../../shared/components/badges';
 import { LoadingState } from '../../../shared/components/LoadingState';
 
 // Catálogo de widgets da Dashboard. Cada widget sabe se desenhar a partir dos mesmos números de sempre
 // (DashData, calculado em pages/Dashboard.tsx); o layout (ordem, largura, quem aparece) é de cada pessoa
-// e mora em lib/dashboardLayout.ts. Os "Exemplos" usam os gráficos da galeria, com números inventados.
+// e mora em lib/dashboardLayout.ts. Só dado real: os antigos "Exemplos" (números inventados) saíram, e o gráfico
+// configurável (ChartBuilder) faz os mesmos visuais com os números do CRM.
 
 const Columns = lazy(() => import('./RealCharts'));
-const DemoSeries = lazy(() => import('./DemoWidgets').then((m) => ({ default: m.SeriesDemo })));
-const DemoOther = lazy(() => import('./DemoWidgets').then((m) => ({ default: m.OtherDemo })));
-type OtherId = Parameters<typeof import('./DemoWidgets').OtherDemo>[0]['id'];
-type SeriesMode = Parameters<typeof import('./DemoWidgets').SeriesDemo>[0]['mode'];
 
 export type StageRow = { id: string; label: string; color: string; count: number; value: number; isLead?: boolean };
 
@@ -43,7 +40,7 @@ export type DashData = {
   /** Histórico de mudanças carregado (só com o CRM na API). */
   realHistory: boolean;
   /** Números do "Hoje": o período escolhido e a variação contra o anterior (null = sem base). */
-  hero: { wonCents: number; wonCount: number; wonDelta: number | null; newLeads: number; leadsDelta: number | null; hasPrevious: boolean; /** Últimas 12 semanas, para o mini gráfico. */ wonSpark: number[]; leadsSpark: number[] };
+  hero: { wonCents: number; wonCount: number; wonDelta: number | null; newLeads: number; /** Leads novos que chegaram pelo site (sem outbound e projetos). */ siteLeads: number; leadsDelta: number | null; hasPrevious: boolean; /** Últimas 12 semanas, para o mini gráfico. */ wonSpark: number[]; leadsSpark: number[] };
   c: {
     owners: Row[]; lost: Row[]; lostCents: number; cycle: Cycle; winRate: WinRate; trend: WeekPoint[]; byPipeline: Row[];
     firstContact: FirstContact; discard: Row[]; campaigns: Row[];
@@ -66,16 +63,14 @@ export type SiteState =
   | { status: 'loading' } | { status: 'forbidden' } | { status: 'offline' }
   | { status: 'unconfigured'; error?: string } | { status: 'error'; error: string } | { status: 'ok'; data: SiteMetrics };
 
-export type WidgetGroup = 'Vendas' | 'Site' | 'Leads' | 'Tarefas' | 'Atividade' | 'Exemplos';
-export const GROUPS: WidgetGroup[] = ['Vendas', 'Site', 'Leads', 'Tarefas', 'Atividade', 'Exemplos'];
+export type WidgetGroup = 'Vendas' | 'Site' | 'Leads' | 'Tarefas' | 'Atividade';
+export const GROUPS: WidgetGroup[] = ['Vendas', 'Site', 'Leads', 'Tarefas', 'Atividade'];
 
 export type WidgetDef = WidgetSpec & {
   title: string;
   group: WidgetGroup;
   description: string;
   Icon: LucideIcon;
-  /** Números inventados da galeria, não do CRM. */
-  example?: boolean;
   render: (d: DashData) => ReactNode;
 };
 
@@ -147,41 +142,6 @@ function Panel({ title, children, badge }: { title: string; children: ReactNode;
     </section>
   );
 }
-
-const ExampleBadge = <span className="dash-example-tag"><SampleBadge /></span>;
-
-function example(id: string, title: string, Icon: LucideIcon, note: string, defaultSpan: Span, body: ReactNode): WidgetDef {
-  return {
-    id, title, group: 'Exemplos', Icon, description: `${note} Números de demonstração, não do CRM.`, example: true, defaultSpan, spans: [6, 8, 12],
-    render: () => (
-      <Panel title={title} badge={ExampleBadge}>
-        <p className="text-xs text-muted dash-note">{note}</p>
-        <Suspense fallback={<div className="page-loading" role="status">Carregando gráfico…</div>}>{body}</Suspense>
-      </Panel>
-    ),
-  };
-}
-
-const SERIES: { id: string; title: string; mode: SeriesMode; note: string }[] = [
-  { id: 'ex-line', title: 'Oportunidades criadas · linha', mode: 'line', note: 'Entradas diárias comparadas ao período anterior.' },
-  { id: 'ex-area', title: 'Oportunidades criadas · área', mode: 'area', note: 'Destaca a intensidade ao longo do tempo.' },
-  { id: 'ex-bars', title: 'Oportunidades criadas · colunas', mode: 'bars', note: 'Períodos lado a lado em blocos de cinco dias.' },
-];
-
-const OTHERS: { id: OtherId; title: string; note: string; Icon: LucideIcon; span: Span }[] = [
-  { id: 'donut', title: 'Rosca · origem', note: 'Participação de cada origem no total.', Icon: PieIcon, span: 6 },
-  { id: 'funnel', title: 'Funil · conversão', note: 'Volume que avança ou se perde por etapa.', Icon: Activity, span: 6 },
-  { id: 'radial', title: 'Radial · meta', note: 'Progresso em relação a uma meta.', Icon: Target, span: 6 },
-  { id: 'radar', title: 'Radar · perfil', note: 'Dimensões do processo comercial.', Icon: RadarIcon, span: 6 },
-  { id: 'correlation', title: 'Dispersão · valor × prazo', note: 'Valor da oportunidade × dias até fechar.', Icon: ScatterIcon, span: 6 },
-  { id: 'pareto', title: 'Pareto · concentração', note: 'Origens por volume e participação acumulada.', Icon: BarChart3, span: 12 },
-  { id: 'heatmap', title: 'Heatmap · atividade', note: 'Dias e horários com mais atividade.', Icon: CalendarDays, span: 12 },
-  { id: 'waterfall', title: 'Cascata · variação', note: 'Como entradas e perdas levam ao resultado.', Icon: BarChart3, span: 12 },
-  { id: 'sankey', title: 'Sankey · fluxo', note: 'Caminhos das origens até o resultado.', Icon: GitBranch, span: 12 },
-  { id: 'treemap', title: 'Treemap · pipeline', note: 'Origem → campanha, área proporcional ao pipeline.', Icon: BarChart3, span: 12 },
-  { id: 'boxplot', title: 'Box plot · tempo para fechar', note: 'Mediana, quartis e extremos por origem.', Icon: BarChart3, span: 12 },
-];
-
 
 /** Mini gráfico de linha (sem eixos) para o resumo: mostra o ritmo das últimas semanas. */
 export function Spark({ values, label }: { values: number[]; label: string }) {
@@ -285,14 +245,14 @@ function SiteSummary({ d }: { d: DashData }) {
         {(m) => {
           const p = m.previous ?? undefined;
           const has = m.previous !== null;
-          const leads = d.realLeads ? d.hero.newLeads : null;
+          const leads = d.realLeads ? d.hero.siteLeads : null;
           const conv = leads !== null && m.totals.sessions > 0 ? leads / m.totals.sessions : null;
           const perSession = m.totals.sessions ? (m.totals.views / m.totals.sessions).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) : '0';
           const items: { label: string; value: ReactNode; foot: ReactNode; spark?: ReactNode }[] = [
             { label: 'Visitantes', value: intPt(m.totals.users), foot: <Delta value={changeRatio(m.totals.users, p?.users)} hasPrevious={has} />, spark: <Spark values={m.daily.map((x) => x.users)} label="Visitantes por dia" /> },
             { label: 'Sessões', value: intPt(m.totals.sessions), foot: <Delta value={changeRatio(m.totals.sessions, p?.sessions)} hasPrevious={has} />, spark: <Spark values={m.daily.map((x) => x.sessions)} label="Sessões por dia" /> },
             { label: 'Páginas vistas', value: intPt(m.totals.views), foot: <span className="dash-foot">{perSession} por sessão · {duration(m.totals.avgSessionSeconds)} em média</span> },
-            { label: 'Visita → lead', value: conv === null ? '—' : `${(conv * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`, foot: <span className="dash-foot">{leads === null ? 'Aparece com o servidor conectado' : `${intPt(leads)} ${leads === 1 ? 'lead' : 'leads'} em ${intPt(m.totals.sessions)} sessões`}</span> },
+            { label: 'Visita → lead', value: conv === null ? '—' : `${(conv * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`, foot: <span className="dash-foot">{leads === null ? 'Aparece com o servidor conectado' : `${intPt(leads)} ${leads === 1 ? 'lead do site' : 'leads do site'} em ${intPt(m.totals.sessions)} sessões`}</span> },
           ];
           return (
             <div className="dash-hero dash-hero-flat">
@@ -451,7 +411,7 @@ export const WIDGETS: WidgetDef[] = [
   panel('discard-reasons', 'Motivos de descarte', 'Leads', XCircle, 'Por que os leads são descartados, em todo o histórico.', 6, (d) => (
     !d.realLeads ? noLeads : <RankBars color="var(--danger, #dc2626)" rows={countRows(d.c.discard)} empty={emptyRows('Nenhum descarte', 'Os motivos dos leads descartados aparecem aqui.')} />
   )),
-  panel('lead-campaigns', 'Leads por campanha', 'Leads', Megaphone, 'Campanha (UTM) de onde veio cada lead do período.', 6, (d) => (
+  panel('lead-campaigns', 'Leads por campanha', 'Leads', Megaphone, 'Campanha do primeiro toque (UTM) de cada lead do período, a mesma regra do Analytics.', 6, (d) => (
     !d.realLeads ? noLeads : <RankBars rows={countRows(d.c.campaigns)} empty={emptyRows('Nenhum lead no período', 'As campanhas dos leads aparecem aqui.')} />
   ), (d) => `Leads por campanha · ${periodLabel(d.period).toLowerCase()}`),
   // ---- Tarefas ----
@@ -521,9 +481,6 @@ export const WIDGETS: WidgetDef[] = [
     ),
   },
   ...SITE_WIDGETS,
-  // ---- Exemplos (galeria) ----
-  ...SERIES.map((s) => example(s.id, s.title, LineIcon, s.note, 12, <DemoSeries mode={s.mode} />)),
-  ...OTHERS.map((o) => example(`ex-${o.id}`, o.title, o.Icon, o.note, o.span, <DemoOther id={o.id} />)),
 ];
 
 export const WIDGET_BY_ID = new Map(WIDGETS.map((w) => [w.id, w]));

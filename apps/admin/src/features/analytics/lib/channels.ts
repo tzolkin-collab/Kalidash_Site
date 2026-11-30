@@ -20,6 +20,8 @@ export const GROUP_LABEL: Record<ChannelGroup, string> = {
 };
 
 export const UNTRACKED_KEY = 'direto';
+/** Primeiro toque sem campanha num lead que veio de campanha depois: a descoberta foi direta, mas o lead tem origem. */
+export const DISCOVERY_KEY = 'direto_descoberta';
 
 export type Attribution = Record<string, string>;
 
@@ -38,6 +40,7 @@ export function attributionOf(lead: Pick<Lead, 'customData'>): Attribution {
 const NETWORK: Record<string, string> = {
   instagram: 'Instagram', ig: 'Instagram', linkedin: 'LinkedIn', facebook: 'Facebook', fb: 'Facebook', meta: 'Meta',
   youtube: 'YouTube', tiktok: 'TikTok', twitter: 'X', x: 'X', threads: 'Threads', pinterest: 'Pinterest',
+  whatsapp: 'WhatsApp', telegram: 'Telegram', discord: 'Discord',
 };
 
 const titleCase = (s: string) => s.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -65,14 +68,28 @@ function hostOf(url: string | undefined): string {
   }
 }
 
+/**
+ * Meios (utm_medium) da convenção de docs/tracking.md, num lugar só: o cadastro de lugares do Tráfego oferece os que têm
+ * `place` (placeRules.PLACE_MEDIUMS) e a regra de canais reconhece todos. Antes eram duas listas, e "community" (grupo
+ * ou comunidade) existia no cadastro mas não aqui: o lead virava "Indicação" ou, com fonte fb/ig, Meta Ads.
+ */
+export const OWN_MEDIUMS = [
+  { id: 'social', label: 'Rede social', place: true },
+  { id: 'messaging', label: 'Mensagem (WhatsApp, Telegram…)', place: true },
+  { id: 'email', label: 'E-mail', place: true },
+  { id: 'community', label: 'Comunidade ou grupo', place: true },
+  { id: 'referral', label: 'Site ou parceiro', place: true },
+  { id: 'organic', label: 'Busca orgânica', place: false },
+] as const;
+const OWN_MEDIUM = new Set<string>(OWN_MEDIUMS.map((m) => m.id));
+
 // Anúncios antigos da conta usam utm_source={{site_source_name}} (fb, ig, an, msg: só a Meta preenche assim) e o nome
 // do conjunto em utm_medium. Sem um meio da nossa convenção, é anúncio da Meta; os orgânicos usam "instagram"/"social".
 const META_PLACEMENT = /^(fb|ig|an|msg)$/;
-const OWN_MEDIUM = /^(social|messaging|email|organic|referral)$/;
 
 function fromUtm(source: string, medium: string): Channel | null {
   if (!source && !medium) return null;
-  if (META_PLACEMENT.test(source) && medium && !OWN_MEDIUM.test(medium)) return { key: 'meta_ads', label: 'Meta Ads', group: 'pago' };
+  if (META_PLACEMENT.test(source) && medium && !OWN_MEDIUM.has(medium)) return { key: 'meta_ads', label: 'Meta Ads', group: 'pago' };
   if (PAID_MEDIUM.test(medium)) {
     if (source === 'google' || medium === 'cpc' && !source) return { key: 'google_ads', label: 'Google Ads', group: 'pago' };
     if (['meta', 'facebook', 'fb', 'instagram', 'ig'].includes(source)) return { key: 'meta_ads', label: 'Meta Ads', group: 'pago' };
@@ -80,6 +97,7 @@ function fromUtm(source: string, medium: string): Channel | null {
     return { key: `pago_${source || 'outro'}`, label: `Mídia paga · ${titleCase(source || 'outra')}`, group: 'pago' };
   }
   if (medium === 'social') return { key: `org_${NETWORK[source] ? NETWORK[source].toLowerCase() : source || 'outra'}`, label: `Orgânico · ${networkName(source)}`, group: 'organico' };
+  if (medium === 'community') return { key: `comunidade_${source || 'outra'}`, label: `Comunidade · ${networkName(source)}`, group: 'mensagem' };
   if (medium === 'messaging' || source === 'whatsapp') return { key: 'whatsapp', label: 'WhatsApp', group: 'mensagem' };
   if (medium === 'email' || source === 'newsletter') return { key: 'email', label: 'E-mail e newsletter', group: 'mensagem' };
   if (medium === 'organic' && source) return { key: 'busca', label: 'Busca orgânica', group: 'busca' };
@@ -122,9 +140,9 @@ export function channelOf(lead: Pick<Lead, 'origin' | 'customData' | 'sourceName
   if (touch === 'first' && hasFirstTouch(a)) {
     const first = fromUtm((a.first_utm_source ?? '').toLowerCase(), (a.first_utm_medium ?? '').toLowerCase());
     if (first) return first;
-    // Primeiro toque sem UTM e com UTM depois: a descoberta não foi por campanha (direto ou sem origem rastreável).
-    // Sem UTM em nenhum toque, a melhor pista do primeiro é a mesma do último (referrer, fbclid, gclid).
-    if (a.utm_source || a.utm_medium) return { key: UNTRACKED_KEY, label: GROUP_LABEL.direto, group: 'direto' };
+    // Primeiro toque sem UTM e com UTM depois: a descoberta não foi por campanha. Chave própria, para não contar como
+    // "sem origem" (o lead tem campanha). Sem UTM em nenhum toque, a melhor pista do primeiro é a do último.
+    if (a.utm_source || a.utm_medium) return { key: DISCOVERY_KEY, label: 'Direto (descoberta)', group: 'direto' };
   }
   const utm = fromUtm((a.utm_source ?? '').toLowerCase(), (a.utm_medium ?? '').toLowerCase());
   if (utm) return utm;
@@ -136,11 +154,44 @@ export function channelOf(lead: Pick<Lead, 'origin' | 'customData' | 'sourceName
   return fromReferrer(a.referrer) ?? { key: UNTRACKED_KEY, label: GROUP_LABEL.direto, group: 'direto' };
 }
 
+/** Lead que chegou pelo site (nem outbound, nem de projeto conectado): a base da qualidade do tracking e do "visita → lead". */
+export const isSiteLead = (lead: Pick<Lead, 'origin' | 'customData'>): boolean => lead.origin !== 'OUTBOUND' && !lead.customData?.projectId;
+
+/**
+ * Tem alguma pista de origem em algum toque: UTM (primeiro ou último), id de clique ou referrer de outro site. É o que
+ * a qualidade do tracking mede, sem depender do toque escolhido na tela.
+ */
+export function hasTracking(lead: Pick<Lead, 'customData'>): boolean {
+  const a = attributionOf(lead);
+  if (a.utm_source || a.utm_medium || a.first_utm_source || a.first_utm_medium) return true;
+  if (a.gclid || a.gbraid || a.wbraid || a.fbclid) return true;
+  return fromReferrer(a.referrer) !== null;
+}
+
+/** UTMs do toque escolhido (o primeiro, quando gravado; senão o último). */
+function touchOf(a: Attribution, touch: Touch): { campaign: string; source: string; content: string } {
+  if (touch === 'first' && hasFirstTouch(a)) return { campaign: a.first_utm_campaign ?? '', source: a.first_utm_source ?? '', content: a.first_utm_content ?? '' };
+  return { campaign: a.utm_campaign ?? '', source: a.utm_source ?? '', content: a.utm_content ?? '' };
+}
+
 /** Campanha (utm_campaign) do toque escolhido, ou "" sem campanha. */
 export function campaignOf(lead: Pick<Lead, 'customData'>, touch: Touch = 'first'): string {
-  const a = attributionOf(lead);
-  if (touch === 'first' && hasFirstTouch(a)) return a.first_utm_campaign ?? '';
-  return a.utm_campaign ?? '';
+  return touchOf(attributionOf(lead), touch).campaign;
+}
+
+/** utm_content do mesmo toque da campanha (lugar e peça do link orgânico), ou "". */
+export function contentOf(lead: Pick<Lead, 'customData'>, touch: Touch = 'first'): string {
+  return touchOf(attributionOf(lead), touch).content;
+}
+
+/**
+ * Rótulo da campanha para contagens (Dashboard e gráficos): a campanha do toque; sem ela, a fonte da UTM do mesmo
+ * toque ("Fonte: google"); sem nada, "Sem campanha". Antes o Dashboard lia a atribuição crua com outra regra
+ * (último toque, senão o primeiro) e não batia com o Analytics.
+ */
+export function campaignLabelOf(lead: Pick<Lead, 'customData'>, touch: Touch = 'first'): string {
+  const t = touchOf(attributionOf(lead), touch);
+  return t.campaign || (t.source ? `Fonte: ${t.source}` : 'Sem campanha');
 }
 
 /** Página de entrada (só o caminho): landing_page do primeiro toque, ou a página do formulário. */

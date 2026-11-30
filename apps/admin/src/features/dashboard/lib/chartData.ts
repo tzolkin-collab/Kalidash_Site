@@ -4,6 +4,8 @@ import { KIND_LABEL } from './commercialMetrics.ts';
 import { periodStart, stageInfo, toCents } from './salesMetrics.ts';
 import type { Period } from './salesMetrics.ts';
 import { shortSource } from '../../crm/lib/sourceName.ts';
+import { campaignLabelOf, campaignOf, channelOf } from '../../analytics/lib/channels.ts';
+import { campaignKey, campaignSpellings } from '../../../shared/lib/utm.ts';
 import { resolveStage } from '../../workflow/lib/stages.ts';
 import { funnelRows, pickFunnelPipeline } from './funnelData.ts';
 import { MEASURE_BY_ID, VISUAL_BY_ID } from './chartSpec.ts';
@@ -43,7 +45,6 @@ const ts = (iso: string | null | undefined) => {
   const at = iso ? Date.parse(iso) : NaN;
   return Number.isNaN(at) ? null : at;
 };
-const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
 function oppRecs(c: ChartCtx, keep: (kind: string | undefined) => boolean, date: (o: Opportunity) => number | null, money: boolean): Rec[] {
   const out: Rec[] = [];
@@ -77,21 +78,24 @@ function records(id: MeasureId, c: ChartCtx): Rec[] {
     case 'open-value': return oppRecs(c, (k) => k === 'OPEN', () => null, true);
     case 'lost-value': return oppRecs(c, (k) => k === 'LOST', () => null, true);
     case 'lost-count': return oppRecs(c, (k) => k === 'LOST', () => null, false);
-    case 'leads-created':
-      return c.leads.filter((l) => !l.archivedAt).map((l) => {
-        const a = (l.customData?.attribution ?? {}) as Record<string, unknown>;
-        const camp = text(a.utm_campaign) || text(a.first_utm_campaign);
-        const src = text(a.utm_source) || text(a.first_utm_source);
+    case 'leads-created': {
+      // Campanha e canal pela regra do Analytics (primeiro toque); grafias da mesma campanha viram um valor só.
+      const leads = c.leads.filter((l) => !l.archivedAt);
+      const spelled = campaignSpellings(leads.map((l) => campaignOf(l)));
+      return leads.map((l) => {
+        const c = campaignOf(l);
         return {
           at: ts(l.createdAt), v: 1,
           d: {
             source: l.sourceName ? shortSource(l.sourceName) : 'Sem fonte',
-            campaign: camp || (src ? `Fonte: ${src}` : 'Sem campanha'),
+            channel: channelOf(l).label,
+            campaign: c ? spelled.get(campaignKey(c)) ?? c : campaignLabelOf(l),
             status: STATUS_LABEL[l.status] ?? l.status,
             reason: l.status === 'DISCARDED' ? l.discardReason?.trim() || 'Sem motivo' : null,
           },
         };
       });
+    }
     case 'tasks-open':
     case 'tasks-done': {
       const done = id === 'tasks-done';

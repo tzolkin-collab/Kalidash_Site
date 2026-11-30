@@ -42,7 +42,7 @@ export const VISUALS: VisualDef[] = [
 
 export const VISUAL_BY_ID = new Map(VISUALS.map((v) => [v.id, v]));
 
-export type DimId = 'owner' | 'pipeline' | 'stage' | 'reason' | 'source' | 'campaign' | 'status' | 'assignee' | 'tag' | 'actor' | 'action';
+export type DimId = 'owner' | 'pipeline' | 'stage' | 'reason' | 'source' | 'channel' | 'campaign' | 'status' | 'assignee' | 'tag' | 'actor' | 'action';
 export type Dim = { id: DimId; label: string };
 
 export type MeasureId =
@@ -82,7 +82,7 @@ export const MEASURES: MeasureMeta[] = [
   { id: 'stage-value', label: 'Valor por etapa', group: 'Vendas', unit: 'money', hasDate: false, dims: [], stages: true },
   { id: 'deal-scatter', label: 'Valor × dias até fechar', group: 'Vendas', unit: 'money', hasDate: false, dims: [], points: true },
   { id: 'close-days', label: 'Dias para fechar', group: 'Vendas', unit: 'days', hasDate: false, dims: [{ id: 'owner', label: 'Responsável' }, { id: 'pipeline', label: 'Funil' }], distribution: true },
-  { id: 'leads-created', label: 'Leads novos', group: 'Leads', unit: 'count', hasDate: true, dims: [{ id: 'source', label: 'Origem' }, { id: 'campaign', label: 'Campanha' }, { id: 'status', label: 'Situação' }, { id: 'reason', label: 'Motivo do descarte' }] },
+  { id: 'leads-created', label: 'Leads novos', group: 'Leads', unit: 'count', hasDate: true, dims: [{ id: 'source', label: 'Formulário de entrada' }, { id: 'channel', label: 'Canal' }, { id: 'campaign', label: 'Campanha' }, { id: 'status', label: 'Situação' }, { id: 'reason', label: 'Motivo do descarte' }] },
   { id: 'tasks-open', label: 'Tarefas abertas', group: 'Tarefas', unit: 'count', hasDate: false, dims: [{ id: 'assignee', label: 'Responsável' }, { id: 'tag', label: 'Tag' }, { id: 'source', label: 'Origem da tarefa' }] },
   { id: 'tasks-done', label: 'Tarefas concluídas', group: 'Tarefas', unit: 'count', hasDate: true, dims: [{ id: 'assignee', label: 'Responsável' }, { id: 'tag', label: 'Tag' }, { id: 'source', label: 'Origem da tarefa' }] },
   { id: 'actions', label: 'Ações da equipe', group: 'Atividade', unit: 'count', hasDate: true, dims: [{ id: 'actor', label: 'Pessoa' }, { id: 'action', label: 'Tipo de ação' }] },

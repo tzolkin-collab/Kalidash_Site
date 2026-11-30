@@ -3,7 +3,6 @@ import type { ReactNode } from 'react';
 import { LogOut, Moon, Settings, Sun } from 'lucide-react';
 import PipelineBuilder from './features/workflow/PipelineBuilder';
 import Dashboard from './features/dashboard/pages/Dashboard';
-import DashboardDemo from './features/dashboard/pages/DashboardDemo';
 import Automations from './features/email/pages/Automations';
 import Clients from './features/crm/pages/Clients';
 import Leads from './features/crm/pages/Leads';
@@ -138,7 +137,7 @@ export default function App() {
   switch (root) {
     case undefined:
     case 'dashboard':
-      page = second === 'demonstracao' ? <DashboardDemo /> : <Dashboard />;
+      page = <Dashboard />;
       break;
     case 'analytics':
       page = <Analytics view={second} />;

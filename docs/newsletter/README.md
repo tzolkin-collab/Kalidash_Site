@@ -46,7 +46,7 @@ As boas-vindas de quem se inscreve já existem como a automação `newsletter-bo
 | Material | Opcional | Um material por edição |
 | CTA | 1 | Sempre "Agendar um diagnóstico". Nunca dois botões |
 
-**Links:** todo link para o site leva `utm_source=newsletter&utm_medium=email&utm_campaign=edicao-[N]`. O modelo já traz isso; troque só o `[N]`.
+**Links:** todo link para o site leva `utm_source=newsletter&utm_medium=email`, o **tema** em `utm_campaign` e a **edição** em `utm_content=edicao_[N]`. O tema é o slug do artigo com `_` no lugar de `-` (`agentes-de-ia` → `agentes_de_ia`), o mesmo do link orgânico do artigo: assim o artigo soma numa campanha só no Analytics, venha da newsletter ou do Instagram. No botão do diagnóstico o tema é `diagnostico`. O modelo já traz isso; troque o `[TEMA DO ARTIGO]` e o `[N]`.
 
 ### Antes de enviar
 

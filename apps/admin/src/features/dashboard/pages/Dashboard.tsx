@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BarChart3, Check, ChevronLeft, ChevronRight, FlaskConical, GripVertical, Pencil, Plus, RefreshCw, RotateCcw, Save, SlidersHorizontal, X } from 'lucide-react';
+import { BarChart3, Check, ChevronLeft, ChevronRight, GripVertical, Pencil, Plus, RefreshCw, RotateCcw, Save, SlidersHorizontal, X } from 'lucide-react';
 import { useOpportunities } from '../../crm/lib/useOpportunities';
 import { useShell } from '../../../shared/lib/shell';
 import { useStore } from '../../../shared/lib/store';
@@ -14,6 +14,7 @@ import { useSyncMode } from '../../workflow/lib/workflowSync';
 import { leadMetrics, leadOrigins, overdueTasks, taskMetrics } from '../lib/dashboardMetrics';
 import { activityByDay, activityByPerson, activityKinds, cpfReveals, discardReasons, firstContact, leadCampaigns, leadsBetween, lostCents, lostReasons, openByPipeline, openTasksByAssignee, periodWindows, salesCycle, weeklyTrend, winRate, wonBetween, wonByOwner } from '../lib/commercialMetrics';
 import { changeRatio } from '../../../shared/lib/format';
+import { isSiteLead } from '../../analytics/lib/channels';
 import { historyStore } from '../../crm/lib/history';
 import { loadRecentHistory } from '../../crm/lib/historySync';
 import { PERIODS, salesMetrics, stageInfo } from '../lib/salesMetrics';
@@ -32,7 +33,6 @@ import ChartBuilder from '../components/ChartBuilder';
 import ChartWidget from '../components/ChartWidget';
 import type { DashData, SiteMetrics, SiteState } from '../components/widgets';
 import { CustomSelect, EmptyState, ErrorBanner, Page, PageHeader, PopupDialog, SidePanel } from '../../../shared/components/ui';
-import { SampleBadge } from '../../../shared/components/badges';
 
 // A Dashboard é uma grade de widgets (components/dashboard/widgets.tsx). Cada pessoa escolhe o que ver, em que
 // ordem e com que largura (modo "Personalizar"); o layout fica no navegador (lib/dashboardLayout.ts).
@@ -168,12 +168,15 @@ export default function Dashboard() {
       };
       const sparks = { wonSpark: weekly('won-value'), leadsSpark: weekly('leads-created') };
       if (!w) {
-        return { wonCents: stats.wonCents, wonCount: stats.wonCount, wonDelta: null, newLeads: leads.filter((l) => !l.archivedAt).length, leadsDelta: null, hasPrevious: false, ...sparks };
+        const live = leads.filter((l) => !l.archivedAt);
+        return { wonCents: stats.wonCents, wonCount: stats.wonCount, wonDelta: null, newLeads: live.length, siteLeads: live.filter(isSiteLead).length, leadsDelta: null, hasPrevious: false, ...sparks };
       }
       const cur = wonBetween(opportunities, pipelines, w.from, w.to);
       const prev = wonBetween(opportunities, pipelines, w.prevFrom, w.prevTo);
       const nl = leadsBetween(leads, w.from, w.to);
-      return { wonCents: cur.cents, wonCount: cur.count, wonDelta: changeRatio(cur.cents, prev.cents), newLeads: nl, leadsDelta: changeRatio(nl, leadsBetween(leads, w.prevFrom, w.prevTo)), hasPrevious: true, ...sparks };
+      // "Visita → lead" divide só os leads do site pelas sessões: outbound e projetos conectados não passam pelo site.
+      const siteLeads = leadsBetween(leads.filter(isSiteLead), w.from, w.to);
+      return { wonCents: cur.cents, wonCount: cur.count, wonDelta: changeRatio(cur.cents, prev.cents), newLeads: nl, siteLeads, leadsDelta: changeRatio(nl, leadsBetween(leads, w.prevFrom, w.prevTo)), hasPrevious: true, ...sparks };
     }, [opportunities, pipelines, period, leads, tasks, history, stats.wonCents, stats.wonCount]),
     c: useMemo(() => ({
       owners: wonByOwner(opportunities, pipelines, period),
@@ -274,7 +277,7 @@ export default function Dashboard() {
           {layout.map((item, index) => {
             const base = WIDGET_BY_ID.get(item.id);
             const chart = isCustomId(item.id) ? item.config : undefined;
-            const def = base ?? (chart ? { title: chartTitle(chart), spans: CUSTOM_SPANS, example: false, render: () => <ChartWidget cfg={chart} ctx={chartCtx} /> } : null);
+            const def = base ?? (chart ? { title: chartTitle(chart), spans: CUSTOM_SPANS, render: () => <ChartWidget cfg={chart} ctx={chartCtx} /> } : null);
             if (!def) return null;
             return (
               <div
@@ -310,7 +313,7 @@ export default function Dashboard() {
                       onPointerUp={() => { if (dragId === item.id && overId) onDrop(overId); setDragId(null); setOverId(null); }}
                       onPointerCancel={() => { setDragId(null); setOverId(null); }}
                     ><GripVertical size={15} /></span>
-                    <span className="dash-edit-title" title={def.title}>{def.title}{def.example && <SampleBadge />}</span>
+                    <span className="dash-edit-title" title={def.title}>{def.title}</span>
                     <CustomSelect
                       className="select select-sm dash-width"
                       value={String(item.span)}
@@ -331,11 +334,6 @@ export default function Dashboard() {
           })}
         </div></div>
       )}
-
-      <p className="text-xs text-muted" style={{ marginTop: 24 }}>
-        <FlaskConical size={12} style={{ verticalAlign: '-2px' }} />{' '}
-        Os widgets marcados como Exemplo usam números inventados. Veja todos os modelos na <button type="button" className="link-btn" onClick={() => navigate('/dashboard/demonstracao')}>galeria de demonstração</button>.
-      </p>
 
       {builder && (
         <ChartBuilder
@@ -363,7 +361,7 @@ export default function Dashboard() {
                     <li key={w.id} className="row-item">
                       <w.Icon size={16} aria-hidden="true" style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
                       <div className="cell-stack">
-                        <span className="cell-primary">{w.title}{w.example && <> <SampleBadge /></>}</span>
+                        <span className="cell-primary">{w.title}</span>
                         <span className="text-xs text-muted">{w.description}</span>
                       </div>
                       {added

@@ -3,6 +3,7 @@ import type { Article } from '../../../shared/domain';
 import { apiFetch, request, type ApiInit } from '../../../shared/api/http';
 import { resolveAssetUrl, SITE_URL } from '../../../shared/lib/site';
 import { createStore, useStore } from '../../../shared/lib/store';
+import { campaignForSlug } from '../../../shared/lib/utm';
 
 // Edições da newsletter (apps/api/internal/newsletter): cada edição usa um modelo salvo em E-mails e sai pelo
 // Resend Broadcasts, para um segmento (público). 'off' quando a API não tem EMAIL_AUTOMATIONS=1 (rota 404).
@@ -169,7 +170,8 @@ function emailSafeBody(html: string): string {
 
 /** HTML do e-mail de uma edição feita a partir de um artigo: capa, título, resumo, o texto e o botão para o blog. */
 export function articleEmailHTML(a: Article, opts: { full: boolean }): string {
-  const url = `${SITE_URL}/blog/${encodeURIComponent(a.slug)}?utm_source=newsletter&utm_medium=email&utm_campaign=${encodeURIComponent(a.slug)}`;
+  // Tema = o do link orgânico do mesmo artigo (shared/lib/utm.ts), para os dois somarem numa campanha só.
+  const url = `${SITE_URL}/blog/${encodeURIComponent(a.slug)}?utm_source=newsletter&utm_medium=email&utm_campaign=${campaignForSlug(a.slug)}`;
   const cover = a.coverImageUrl ? `<img src="${esc(resolveAssetUrl(a.coverImageUrl))}" alt="" width="560" style="${INLINE.img}margin:0 0 20px;">` : '';
   const body = opts.full ? emailSafeBody(a.body) : '';
   const inner = [

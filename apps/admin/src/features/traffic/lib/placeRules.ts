@@ -2,6 +2,8 @@
 // sem o cliente HTTP (tests/placeRules.test.ts). A API conhece os fixos (presetPlaces) para não deixar cadastrá-los de
 // novo; tests/placeRules.test.ts confere que as duas listas são as mesmas.
 
+import { OWN_MEDIUMS } from '../../analytics/lib/channels.ts';
+
 /** Um lugar onde o link é colado. source/medium/content seguem a tabela de convenção de docs/tracking.md. */
 export type ChannelPreset = { id: string; network: string; place: string; source: string; medium: string; content: string; imageUrl?: string };
 
@@ -24,13 +26,8 @@ export const CHANNELS: ChannelPreset[] = [
 
 export type OrganicPlace = { id: string; network: string; place: string; source: string; medium: string; content: string; imageUrl: string };
 
-export const PLACE_MEDIUMS: { id: string; label: string }[] = [
-  { id: 'social', label: 'Rede social' },
-  { id: 'messaging', label: 'Mensagem (WhatsApp, Telegram…)' },
-  { id: 'email', label: 'E-mail' },
-  { id: 'community', label: 'Comunidade ou grupo' },
-  { id: 'referral', label: 'Site ou parceiro' },
-];
+/** Meios oferecidos no cadastro de lugar: os da convenção (analytics/lib/channels.ts), a mesma lista da regra de canais. */
+export const PLACE_MEDIUMS: { id: string; label: string }[] = OWN_MEDIUMS.filter((m) => m.place).map(({ id, label }) => ({ id, label }));
 
 /** Nome → pedaço de UTM: sem acento, minúsculas, números e hífen ("Grupo VIP" → "grupo-vip"). Sem "_", que no
  *  utm_content separa o lugar do ID da peça. */

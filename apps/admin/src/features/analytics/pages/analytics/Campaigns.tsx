@@ -2,18 +2,17 @@ import { Suspense, lazy, useMemo, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { METRICS, metricValue, series } from '../../lib/analyticsSeries';
 import type { MetricId } from '../../lib/analyticsSeries';
-import { MIN_BASE, byCampaign, byLanding, byOrganicPiece, rate, signupsByPage } from '../../lib/acquisitionMetrics';
+import { byCampaign, byLanding, byOrganicPiece, signupsByPage } from '../../lib/acquisitionMetrics';
 import type { GroupRow, Outcome } from '../../lib/acquisitionMetrics';
-import { attributionOf, campaignOf, landingOf } from '../../lib/channels';
-import { shortLabel } from '../../../traffic/lib/campaignLinks';
+import { campaignOf, landingOf } from '../../lib/channels';
+import { campaignKey } from '../../../../shared/lib/utm';
 import { currencyNote, mergeCampaigns } from '../../lib/spend';
 import type { CampaignRow } from '../../lib/spend';
 import { ErrorBanner } from '../../../../shared/components/ui';
 import GroupTable from '../../components/GroupTable';
-import { BrandLogo, ChannelLogo, SiteLogo } from '../../components/SourceLogo';
-import { providerOfSource } from '../../lib/brandLogos';
+import { ChannelLogo, SiteLogo } from '../../components/SourceLogo';
 import { BarList, Section, Segmented } from '../../components/parts';
-import { SMALL, money, pct } from '../../components/format';
+import { money, pct } from '../../components/format';
 import type { Acquisition } from './useAcquisition';
 
 const TrendChart = lazy(() => import('../../components/TrendChart'));
@@ -54,7 +53,7 @@ export default function Campaigns({ a, go }: { a: Acquisition; go: (path: string
       return kind === 'pago' && a.spendOn && !a.channel ? mergeCampaigns(only, a.spend, a.campaignsOther) : only;
     }
     if (dim === 'channel') return a.channelRows.filter((r) => isKind(r.group, kind));
-    if (dim === 'piece') return byOrganicPiece(base);
+    if (dim === 'piece') return byOrganicPiece(base, a.touch);
     return byLanding(base);
   }, [dim, kind, a.campaigns, a.channelRows, a.touch, a.spend, a.spendOn, a.channel, a.campaignsOther, base]);
 
@@ -64,9 +63,9 @@ export default function Campaigns({ a, go }: { a: Acquisition; go: (path: string
     if (!selected) return null;
     return (o: Outcome) => {
       if (dim === 'channel') return o.channel.key === selected.key;
-      if (dim === 'campaign') return campaignOf(o.lead, a.touch).toLowerCase() === selected.label.toLowerCase();
+      if (dim === 'campaign') return campaignKey(campaignOf(o.lead, a.touch)) === campaignKey(selected.label);
       if (dim === 'landing') return landingOf(o.lead) === selected.key;
-      return byOrganicPiece([o])[0]?.key === selected.key;
+      return byOrganicPiece([o], a.touch)[0]?.key === selected.key;
     };
   }, [selected, dim, a.touch]);
 
@@ -78,7 +77,7 @@ export default function Campaigns({ a, go }: { a: Acquisition; go: (path: string
   const logo = (r: GroupRow | CampaignRow) => {
     if (dim === 'landing') return <SiteLogo />;
     const platform = 'platform' in r && r.platform ? `${r.platform}_ads` : '';
-    const key = dim === 'channel' ? r.key : dim === 'piece' ? r.key.split('|')[0] : a.campaignChannel.get(r.label.toLowerCase()) ?? platform;
+    const key = dim === 'channel' ? r.key : dim === 'piece' ? r.key.split('|')[0] : a.campaignChannel.get(campaignKey(r.label)) ?? platform;
     return <ChannelLogo channel={key} name={r.label} domain={a.projectDomain.get(key)} />;
   };
 
@@ -89,13 +88,13 @@ export default function Campaigns({ a, go }: { a: Acquisition; go: (path: string
   const total = base.reduce((sum, o) => sum + metricValue(o, metric), 0);
 
   const signups = useMemo(() => signupsByPage(a.rows.map((o) => o.lead)).slice(0, 8), [a.rows]);
-  const topLinks = useMemo(() => [...a.links].sort((x, y) => y.clicks - x.clicks || (y.leads ?? 0) - (x.leads ?? 0)).slice(0, 10), [a.links]);
   const note = currencyNote(a.spend);
   const showSpend = a.spendOn && (dim === 'channel' || (dim === 'campaign' && (!a.channel || a.pickedPlatform)));
   const spendOf = !showSpend ? undefined
     : dim === 'channel' ? (r: GroupRow | CampaignRow) => a.spendOfChannel!(r.key)
     : (r: GroupRow | CampaignRow) => ('spendCents' in r ? r.spendCents : undefined);
-  const untagged = base.filter((o) => !attributionOf(o.lead).utm_campaign && !attributionOf(o.lead).first_utm_campaign).length;
+  // A mesma função do agrupamento: no primeiro toque, o lead cuja descoberta foi sem campanha também fica fora.
+  const untagged = base.filter((o) => !campaignOf(o.lead, a.touch)).length;
 
   return (
     <>
@@ -137,26 +136,10 @@ export default function Campaigns({ a, go }: { a: Acquisition; go: (path: string
         {rows.length ? <GroupTable rows={rows} first={info.first} picked={picked} onPick={(k) => setPicked((cur) => (cur === k ? '' : k))} spendOf={spendOf} icon={logo} /> : <p className="an-empty">{info.empty}</p>}
       </Section>
 
-      <Section title="Links orgânicos" note="Cliques no link curto e leads com as mesmas UTMs, desde a criação.">
-        {topLinks.length ? (
-          <div className="table-scroll">
-            <table className="data-table an-table">
-              <thead><tr><th>Link</th><th>Campanha</th><th className="an-num">Cliques</th><th className="an-num">Leads</th><th className="an-num">Clique → lead</th></tr></thead>
-              <tbody>{topLinks.map((l) => (
-                <tr key={l.id}>
-                  <td><div className="an-cell"><BrandLogo provider={providerOfSource(l.utm_source) ?? ''} name={l.utm_source} /><div><span className="cell-primary">{l.label}</span><code className="an-sub">{shortLabel(l.code)}</code></div></div></td>
-                  <td><code className="an-path">{l.utm_campaign}</code></td>
-                  <td className="an-num">{l.clicks}</td>
-                  <td className="an-num">{l.leads ?? '—'}</td>
-                  <td className="an-num" title={rate(l.leads ?? 0, l.clicks) === null ? SMALL : `Mínimo de ${MIN_BASE} cliques`}>{pct(rate(l.leads ?? 0, l.clicks))}</td>
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="an-empty">Nenhum link criado. Cada post ganha um link curto com as UTMs certas. <button type="button" className="an-link" onClick={() => go('/trafego')}>Criar criativo <ArrowRight size={14} /></button></p>
-        )}
-      </Section>
+      <p className="an-none an-section">
+        Cliques e leads por link de divulgação, com período, comparação, peças e lugares, ficam em{' '}
+        <button type="button" className="an-link" onClick={() => go('/trafego')}>Tráfego › Orgânico <ArrowRight size={14} /></button>
+      </p>
 
       {signups.length > 0 && (
         <Section title="Newsletter e material" note="Inscrições do blog por artigo.">

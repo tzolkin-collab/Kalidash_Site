@@ -19,7 +19,7 @@ Quando a API devolver totais por etapa e por período (fase 1 do plano), os núm
 - **Tarefas** (`WORKFLOW_API=1`): abertas, atrasadas, a vencer em 7 dias, concluídas no período, e a lista das cinco mais atrasadas.
 Contas em `lib/dashboardMetrics.ts` (puro, `tests/dashboardMetrics.test.ts`). O Vendedor vê as métricas de leads e oportunidades **só do que é dele** (o servidor já filtra); as tarefas ainda não são filtradas por responsável. Gráficos por período seguem sem existir.
 
-**Galeria de demonstração (18/10):** os 13+ modelos de gráfico (Recharts) com números inventados ficam em `#/dashboard/demonstracao` (`pages/DashboardDemo.tsx`), com aviso de exemplo e um link discreto no rodapé do Dashboard. Nunca aparecem junto das métricas reais.
+**Galeria de demonstração (removida em 30/11/2026):** os widgets "Exemplos" e a rota `#/dashboard/demonstracao` tinham números inventados e repetiam visuais que o gráfico configurável (ChartBuilder) já faz com dado do CRM. Saíram na auditoria de 30/11; layouts salvos com esses widgets passam a ignorá-los.
 
 ## 🧩 Requisitos
-- O Dashboard só mostra dado da API; o que for demonstração fica na rota própria acima.
+- O Dashboard só mostra dado da API.

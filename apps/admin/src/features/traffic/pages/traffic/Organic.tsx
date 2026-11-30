@@ -3,7 +3,7 @@ import { Archive, Check, Copy, ExternalLink, ImageUp, Plus } from 'lucide-react'
 import type { Article } from '../../../../shared/domain';
 import { listArticles, uploadImage } from '../../../blog/lib/blog';
 import { SITE_PAGES, archiveLink, createLink, fullUrl, linkInputFor, listLinks, shortLabel, shortUrl } from '../../lib/campaignLinks';
-import { normalizeUTM } from '../../../../shared/lib/utm';
+import { campaignForSlug, normalizeUTM } from '../../../../shared/lib/utm';
 import { createPlace, useChannels } from '../../lib/places';
 import { PLACE_MEDIUMS, networkImage, networksOf, placeInput, placeSlug, placeToChannel } from '../../lib/placeRules';
 import type { ChannelPreset, OrganicPlace } from '../../lib/placeRules';
@@ -171,7 +171,7 @@ function NewCreative({ channels: all, onPlace, onClose, onCreated }: { channels:
     if (touched) return;
     const page = SITE_PAGES.find((p) => p.path === value);
     const art = articles.find((a) => `/blog/${a.slug}` === value);
-    setCampaign(page ? page.campaign : art ? normalizeUTM(art.slug.replace(/-/g, '_')) : '');
+    setCampaign(page ? page.campaign : art ? campaignForSlug(art.slug) : '');
   };
 
   const upload = async (file: File | undefined) => {

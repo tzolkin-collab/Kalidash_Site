@@ -100,14 +100,18 @@ export function mergeCampaigns(rows: GroupRow[], r: SpendReport | null, other?: 
     const cur = spend.get(k);
     spend.set(k, { cents: (cur?.cents ?? 0) + c.spendCents, platform: cur?.platform ?? c.platform, name: cur?.name ?? c.name });
   }
+  // byCampaign já agrupa pela identidade, então cada campanha tem uma linha só. Antes o gasto era apagado do mapa na
+  // primeira linha e a segunda grafia da mesma campanha ficava sem gasto.
+  const matched = new Set<string>();
   const out: CampaignRow[] = rows.map((row) => {
-    const s = spend.get(campaignKey(row.label));
-    if (s) spend.delete(campaignKey(row.label));
-    const base: CampaignRow = { ...row, otherTouchLeads: elsewhere.get(campaignKey(row.label)) ?? 0 };
+    const k = campaignKey(row.label);
+    const s = spend.get(k);
+    if (s) matched.add(k);
+    const base: CampaignRow = { ...row, otherTouchLeads: elsewhere.get(k) ?? 0 };
     return s ? { ...base, spendCents: s.cents, platform: s.platform } : base;
   });
   for (const [k, s] of spend) {
-    if (s.cents <= 0) continue;
+    if (matched.has(k) || s.cents <= 0) continue;
     out.push({ key: `spend:${k}`, label: s.name, group: 'pago', leads: 0, qualified: 0, opps: 0, pipelineCents: 0, won: 0, wonCents: 0, lost: 0, spendCents: s.cents, platform: s.platform, otherTouchLeads: elsewhere.get(k) ?? 0 });
   }
   return out.sort((a, b) => b.pipelineCents - a.pipelineCents || (b.spendCents ?? 0) - (a.spendCents ?? 0) || b.leads - a.leads);

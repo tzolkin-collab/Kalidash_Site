@@ -30,9 +30,37 @@ export function normalizeUTM(v: string): string {
 }
 
 /**
+ * Tema (utm_campaign) de um conteúdo do site pelo slug: "agentes-de-ia" → "agentes_de_ia". É o mesmo tema para o
+ * link orgânico (Tráfego › Orgânico) e para a newsletter, para o artigo somar numa campanha só. Antes a newsletter
+ * gravava o slug com hífen e o orgânico com "_", e o mesmo artigo virava duas campanhas.
+ */
+export function campaignForSlug(slug: string): string {
+  return normalizeUTM(slug.replace(/-/g, '_'));
+}
+
+/**
  * Identidade de uma campanha para comparar nomes de lugares diferentes (a campanha na Meta ou no Google com o
  * utm_campaign dos leads): "Black-Friday", "black friday" e "black_friday" → "black_friday".
  */
 export function campaignKey(v: string): string {
   return normalizeUTM(v).replace(/[_-]+/g, '_').replace(/^_+|_+$/g, '');
+}
+
+/**
+ * Grafia de exibição de cada campanha: para cada identidade (campaignKey), a grafia mais frequente entre `names`
+ * ("Black-Friday" ×1 e "black_friday" ×3 → "black_friday"). Usada para agrupar sem perder o nome que a equipe deu.
+ */
+export function campaignSpellings(names: Iterable<string>): Map<string, string> {
+  const tally = new Map<string, Map<string, number>>();
+  for (const name of names) {
+    if (!name) continue;
+    const k = campaignKey(name);
+    if (!k) continue;
+    const m = tally.get(k) ?? new Map<string, number>();
+    m.set(name, (m.get(name) ?? 0) + 1);
+    tally.set(k, m);
+  }
+  const out = new Map<string, string>();
+  for (const [k, m] of tally) out.set(k, [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0]);
+  return out;
 }

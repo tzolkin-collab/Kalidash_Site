@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useOpportunities } from '../../../crm/lib/useOpportunities';
 import { useStore } from '../../../../shared/lib/store';
 import { dayBR } from '../../../../shared/lib/day';
+import { campaignKey } from '../../../../shared/lib/utm';
 import { leadsStore } from '../../../crm/mocks/leads';
 import { pipelinesStore } from '../../../workflow/mocks/pipelines';
 import type { Period } from '../../../dashboard/lib/salesMetrics';
@@ -11,8 +12,6 @@ import type { Touch } from '../../lib/channels';
 import { accountDomain } from '../../lib/brandLogos';
 import { byCampaign, byChannel, cohort, outcomes, quality, summary } from '../../lib/acquisitionMetrics';
 import type { Window } from '../../lib/acquisitionMetrics';
-import { listLinks } from '../../../traffic/lib/campaignLinks';
-import type { CampaignLink } from '../../../traffic/lib/campaignLinks';
 import { loadSpend, loadTrackingHealth } from '../../lib/analyticsApi';
 import type { TrackingHealth } from '../../lib/analyticsApi';
 import { anyConfigured, channelSpend, mergeCampaigns, paidTotals, platformOfChannel, totalSpend, withSpendChannels } from '../../lib/spend';
@@ -27,14 +26,12 @@ export function useAcquisition() {
   const [period, setPeriod] = useState<Period>('90d');
   const [touch, setTouch] = useState<Touch>('first');
   const [channel, setChannel] = useState('');
-  const [links, setLinks] = useState<CampaignLink[]>([]);
   const [health, setHealth] = useState<TrackingHealth | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [spend, setSpend] = useState<SpendReport | null>(null);
   const [spendError, setSpendError] = useState<string | null>(null);
 
   useEffect(() => {
-    listLinks().then(setLinks).catch(() => setLinks([]));
     loadTrackingHealth(30).then(setHealth).catch((e: unknown) => setHealthError(e instanceof Error ? e.message : 'erro'));
   }, []);
 
@@ -92,7 +89,7 @@ export function useAcquisition() {
   const campaignChannel = useMemo(() => {
     const tally = new Map<string, Map<string, number>>();
     for (const o of [...allOther, ...all]) {
-      const c = campaignOf(o.lead, touch).toLowerCase();
+      const c = campaignKey(campaignOf(o.lead, touch));
       if (!c) continue;
       const m = tally.get(c) ?? new Map<string, number>();
       m.set(o.channel.key, (m.get(o.channel.key) ?? 0) + 1);
@@ -118,7 +115,7 @@ export function useAcquisition() {
     opportunities, oppError, reload, pipelines, leads,
     period, setPeriod, touch, setTouch, channel, setChannel,
     pickedLabel: channelRows.find((c) => c.key === channel)?.label,
-    links, health, healthError,
+    health, healthError,
     spend, spendError, spendOn, spent: totalSpend(spend, channel), paid, pickedPlatform,
     spendOfChannel: spendOn ? (key: string) => channelSpend(spend, key) : undefined,
     win, prevWin, all, rows, prevRows, s, prev, q, channels, channelRows, campaigns, campaignsOther,

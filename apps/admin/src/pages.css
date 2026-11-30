@@ -1625,9 +1625,7 @@ textarea.inline-input { resize: vertical; }
 .dash-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .dash-body > .stat-card, .dash-body > .dash-panel { flex: 1; }
 .dash-panel .section-title { display: flex; align-items: center; gap: 8px; }
-.dash-example-tag { display: inline-flex; }
 .dash-note { margin: -4px 0 8px; }
-.dash-grid[data-editing="true"] .dash-example-tag { display: none; } /* a barra de edição já mostra o selo */
 .dash-catalog-group { margin-bottom: 20px; }
 .dash-grid[data-editing="true"] .dash-item { padding: 6px; border: 1px dashed var(--border-focus); background: var(--bg-surface-hover); }
 .dash-grid[data-editing="true"] .dash-body { pointer-events: none; opacity: 0.85; }

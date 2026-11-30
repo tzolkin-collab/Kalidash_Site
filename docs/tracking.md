@@ -36,7 +36,7 @@ criação do link, não só na gravação.
 | YouTube (descrição) | `youtube` | `social` | `<tema>` | `descricao` |
 | TikTok (bio) | `tiktok` | `social` | `<tema>` | `bio` |
 | Assinatura de e-mail | `email` | `email` | `<tema>` | `assinatura` |
-| Newsletter (edições do admin) | `newsletter` | `email` | `<slug do artigo>` | — |
+| Newsletter | `newsletter` | `email` | `<tema do artigo>` (slug com `_`, o mesmo do orgânico) | `edicao_<N>` na edição mensal; vazio na edição feita de um artigo |
 
 **Meta Ads: cole no anúncio** (Gerenciador de Anúncios > anúncio > Rastreamento > Parâmetros de URL):
 
@@ -163,7 +163,8 @@ visitas de `localhost` entram nos relatórios reais.
 ## 9. Analytics (admin, `/analytics`)
 
 Página só de leitura: nenhuma tabela nova e nenhum evento ou página vista gravado. Canais, campanhas e receita são
-calculados no admin a partir dos leads e oportunidades (`apps/admin/src/lib/channels.ts` e `acquisitionMetrics.ts`);
+calculados no admin a partir dos leads e oportunidades (`apps/admin/src/features/analytics/lib/channels.ts` e
+`acquisitionMetrics.ts`; o Dashboard, os gráficos configuráveis e o Tráfego usam as mesmas funções);
 a saúde das conversões vem de `GET /api/analytics/tracking-health` (SELECT agregado em `TrackingEvent`, escopo
 `leads:read`).
 
@@ -178,13 +179,20 @@ a saúde das conversões vem de `GET /api/analytics/tracking-health` (SELECT agr
 
 **Regra de canais** (primeira que bater): Outbound → Projeto conectado → Google Ads (`gclid`/`gbraid`/`wbraid` ou
 `cpc`) → Meta Ads (`paid_social`) → Orgânico · rede (`social`; `fbclid` sozinho também é orgânico, porque a Meta o
-põe em links de post) → WhatsApp (`messaging`) → E-mail e newsletter (`email`) → Busca orgânica (referrer de
-buscador) → Indicação (outro referrer) → Direto / sem origem.
+põe em links de post) → Comunidade · rede (`community`: grupo VIP, Telegram, Discord) → WhatsApp (`messaging`) →
+E-mail e newsletter (`email`) → Busca orgânica (referrer de buscador) → Indicação (outro referrer) → Direto / sem
+origem. Os meios da convenção ficam numa lista só (`OWN_MEDIUMS` em `channels.ts`), a mesma do cadastro de lugares.
 
 - **Primeiro toque** (padrão) usa `first_utm_*` e `landing_page`; se a descoberta foi sem campanha e a campanha veio
-  depois, o lead conta como Direto. Lead antigo sem primeiro toque gravado usa o último.
-- **Último toque** usa as UTMs do momento do formulário.
-- **Sem origem acima de 30%** dos leads do site liga o aviso: a leitura por canal deixa de ser confiável.
+  depois, o lead conta como **Direto (descoberta)**, que não é "sem origem". Lead antigo sem primeiro toque gravado
+  usa o último. É também a regra do Dashboard ("Leads por campanha" e gráficos por campanha ou canal).
+- **Último toque** usa as UTMs do momento do formulário. O Pago (Tráfego) liga lead a anúncio sempre pelo último
+  toque: o `utm_content` do último clique leva o ID do anúncio.
+- **Campanha**: grafias da mesma campanha somam numa linha só (`Black-Friday` = `black_friday`; regra em
+  `apps/admin/src/shared/lib/utm.ts`, a mesma da API), com a grafia mais usada como nome.
+- **Sem origem** = lead do site sem nenhuma pista em nenhum toque (UTM, id de clique ou referrer de outro site); o
+  número é o mesmo nos dois toques. Acima de 30% dos leads do site liga o aviso: a leitura por canal deixa de ser
+  confiável.
 
 **Investimento em mídia** (`GET /api/analytics/spend?from=AAAA-MM-DD&to=AAAA-MM-DD`, `apps/api/analytics_spend.go`):
 gasto por campanha lido na hora da Meta (Marketing API, insights por campanha) e do Google Ads (Google Ads API,

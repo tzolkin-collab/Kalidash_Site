@@ -9,7 +9,7 @@ import { BrandLogo } from '../../../analytics/components/SourceLogo';
 import { loadAds } from '../../../analytics/lib/analyticsApi';
 import type { AdsReport } from '../../../analytics/lib/analyticsApi';
 import { joinCrm } from '../../lib/paidJoin';
-import { outcomes } from '../../../analytics/lib/acquisitionMetrics';
+import { cohort, outcomes } from '../../../analytics/lib/acquisitionMetrics';
 import { useOpportunities } from '../../../crm/lib/useOpportunities';
 import { useStore } from '../../../../shared/lib/store';
 import { leadsStore } from '../../../crm/mocks/leads';
@@ -51,7 +51,8 @@ export default function Paid({ view }: { view?: string }) {
   const [leads] = useStore(leadsStore);
   const [pipelines] = useStore(pipelinesStore);
   const { opportunities } = useOpportunities();
-  const joined = useMemo(() => (real && report ? joinCrm(report.rows, outcomes(leads, opportunities, pipelines, 'last'), days) : null), [real, report, leads, opportunities, pipelines, days]);
+  // Último toque: o anúncio do último clique (o utm_content leva o ID). Arquivados ficam fora, como no Analytics.
+  const joined = useMemo(() => (real && report ? joinCrm(report.rows, outcomes(cohort(leads, null), opportunities, pipelines, 'last'), days) : null), [real, report, leads, opportunities, pipelines, days]);
   // Exemplo só quando a API diz que não há conta conectada: erro ou carregando nunca viram número inventado.
   const isSample = report?.configured === false;
   const data = useMemo(() => joined?.rows ?? (isSample ? sample : []), [joined, isSample, sample]);
