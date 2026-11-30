@@ -122,3 +122,16 @@ button.tr-item:focus-visible { outline: 2px solid var(--accent); outline-offset:
   .tr-filters { position: relative; }
   .tr-columns-menu { top: 100%; left: 0; right: auto; width: 100%; }
 }
+
+/* Instagram: perfil na barra, capa do post e comentários no painel */
+.tr-subbar > .ig-profile { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; width: auto; min-width: 0; }
+.ig-profile a { display: inline-flex; align-items: center; gap: 4px; color: var(--text-primary); text-decoration: none; }
+.ig-profile small { display: block; font-size: 12.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.ig-avatar { display: grid; place-items: center; flex: none; width: 40px; height: 40px; overflow: hidden; border-radius: 50%; border: 1px solid var(--border-subtle); background: var(--bg-surface-hover); }
+.ig-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.ig-cover { display: block; width: 100%; max-height: 360px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border-subtle); }
+.ig-comments { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.ig-comments li { padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle); font-size: 14px; }
+.ig-comments li:last-child { border-bottom: 0; }
+.ig-comments small { color: var(--text-muted); font-size: 12.5px; }
+.ig-comments p { margin: 4px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
