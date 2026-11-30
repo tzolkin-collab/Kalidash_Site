@@ -8,7 +8,7 @@ import type { CampaignLink, LinkStats } from '../../lib/campaignLinks';
 import { belongsTo, listCreatives } from '../../lib/creatives';
 import type { Creative } from '../../lib/creatives';
 import { ChannelCreatives } from './ChannelCreatives';
-import { byCreative, byNetwork, change, conversion, inPeriod, totals } from '../../lib/organicCompare';
+import { byCreative, byNetwork, conversion, inPeriod, totals } from '../../lib/organicCompare';
 import { FORMAT_LABEL, engagementRate, interactions } from '../../lib/instagram';
 import type { IgReport } from '../../lib/instagram';
 import { loadInstagram, savedIgAccount } from '../../lib/instagramApi';
@@ -17,9 +17,11 @@ import { providerOfSource } from '../../../analytics/lib/brandLogos';
 import { BrandLogo } from '../../../analytics/components/SourceLogo';
 import { Section } from '../../../analytics/components/parts';
 import { PeriodPicker } from './PeriodPicker';
-import { lastDays, spanDays, todayBR } from '../../lib/period';
+import { lastDays, spanDays } from '../../lib/period';
+import { addDays, todayBR } from '../../../../shared/lib/day';
 import type { Period } from '../../lib/period';
-import { Delta } from '../../../dashboard/components/widgets';
+import { Delta } from '../../../../shared/components/Delta';
+import { changeRatio as change, changeTone, formatChange as signed, formatNumber as int, formatPct as pct } from '../../../../shared/lib/format';
 import { EmptyState, ErrorBanner } from '../../../../shared/components/ui';
 import { useShell } from '../../../../shared/lib/shell';
 import { LoadingState } from '../../../../shared/components/LoadingState';
@@ -35,20 +37,9 @@ const TrendChart = lazy(() => import('../../../analytics/components/TrendChart')
 
 type Metric = 'reach' | 'profileViews' | 'clicks' | 'leads' | 'signups';
 
-const int = (v: number | null | undefined) => (typeof v === 'number' ? v.toLocaleString('pt-BR') : '—');
-const pct = (v: number | null) => (v === null ? '—' : `${(v * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
 const ratio = (a: number | undefined, b: number | undefined) => (a !== undefined && b ? a / b : null);
 const at = (iso: string) => new Date(`${iso}T12:00:00`).getTime();
 const short = (iso?: string) => (iso ? new Date(at(iso)).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '');
-const dayBefore = (iso: string) => new Date(at(iso) - 864e5).toISOString().slice(0, 10);
-
-/** Variação escrita para a tabela: "+12%", "−8%", "0%" ou "—" sem base. */
-function signed(c: number | null): string {
-  if (c === null) return '—';
-  const v = `${Math.round(Math.abs(c) * 100)}%`;
-  return c > 0 ? `+${v}` : c < 0 ? `−${v}` : v;
-}
-const toneOf = (c: number | null) => (c === null || c === 0 ? undefined : c > 0 ? 'up' : 'down');
 
 /** Série do gráfico: os dias do período, cada um com o dia correspondente do período anterior. */
 function points(cur: { day: string; value: number }[], prev: { day: string; value: number }[]): Point[] {
@@ -151,7 +142,7 @@ export default function OrganicOverview() {
         <span className="og-span">
           {statsError
             ? 'Sem contagem por período agora: cliques e leads desde a criação dos links.'
-            : stats ? `Comparado com ${short(stats.prevFrom)} a ${short(dayBefore(stats.from))}` : ''}
+            : stats ? `Comparado com ${short(stats.prevFrom)} a ${short(addDays(stats.from, -1))}` : ''}
         </span>
       </div>
 
@@ -163,7 +154,7 @@ export default function OrganicOverview() {
               <span className="an-metric-value">{m.instagram && !igReady ? '…' : int(m.value)}</span>
               {m.instagram && !igReady ? <span className="dash-delta" data-tone="flat">Lendo o Instagram</span>
                 : m.value === undefined ? <span className="dash-delta" data-tone="flat">{!m.instagram ? 'Sem dados' : !ig ? 'Sem conta do Instagram' : m.id === 'reach' && spanDays(period) > 30 ? 'A Meta dá até 30 dias' : 'Sem dados'}</span>
-                : <Delta value={m.prev === undefined ? null : change(m.value, m.prev)} hasPrevious />}
+                : <Delta value={change(m.value, m.prev)} hasPrevious />}
             </button>
           ))}
         </div>
@@ -223,7 +214,7 @@ export default function OrganicOverview() {
                         </td>
                         <td className="an-num">{int(r.links)}</td>
                         <td className="an-num">{int(r.clicks)}</td>
-                        <td className="an-num" data-tone={toneOf(c)}>{signed(c)}</td>
+                        <td className="an-num" data-tone={changeTone(c)}>{signed(c)}</td>
                         <td className="an-num">{int(r.leads)}</td>
                         <td className="an-num">{int(r.signups)}</td>
                         <td className="an-num">{pct(conversion(r))}</td>
@@ -244,7 +235,7 @@ export default function OrganicOverview() {
                   <td>Total</td>
                   <td className="an-num">{int(t.links)}</td>
                   <td className="an-num">{int(t.clicks)}</td>
-                  <td className="an-num">{signed(pt ? change(t.clicks, pt.clicks) : null)}</td>
+                  <td className="an-num" data-tone={changeTone(pt ? change(t.clicks, pt.clicks) : null)}>{signed(pt ? change(t.clicks, pt.clicks) : null)}</td>
                   <td className="an-num">{int(t.leads)}</td>
                   <td className="an-num">{int(t.signups)}</td>
                   <td className="an-num">{pct(conversion(t))}</td>

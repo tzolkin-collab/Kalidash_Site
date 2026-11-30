@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ago, recentBuckets } from '../../lib/analyticsSeries';
-import { API_URL } from '../../../../shared/api/http';
+import { fetchAllPages } from '../../../../shared/api/http';
 import type { Lead } from '../../../../shared/domain';
 import { attributionOf, channelOf } from '../../lib/channels';
 import { accountDomain, providerOfSource } from '../../lib/brandLogos';
@@ -20,17 +20,7 @@ import { LoadingState } from '../../../../shared/components/LoadingState';
 
 const EVERY = 15_000;
 
-async function fetchLeads(): Promise<Lead[]> {
-  const out: Lead[] = [];
-  for (let offset = 0; ; offset += 500) {
-    const res = await fetch(`${API_URL}/api/crm/leads?limit=500&offset=${offset}`, { credentials: 'include' });
-    if (!res.ok) throw new Error(`erro ${res.status}`);
-    const page = (await res.json()) as Lead[];
-    out.push(...page);
-    const total = Number(res.headers.get('X-Total-Count') ?? out.length);
-    if (!page.length || out.length >= total) return out;
-  }
-}
+const fetchLeads = () => fetchAllPages<Lead>('/api/crm/leads');
 
 function MinuteBars({ values, label, from }: { values: number[]; label: string; from: string }) {
   const max = Math.max(...values, 1);

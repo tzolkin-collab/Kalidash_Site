@@ -7,12 +7,11 @@ import { FORMAT_LABEL, averages, engagementRate, formatKey, interactions, sortMe
 import type { IgComment, IgFormat, IgMedia, IgReport, IgSortKey } from '../../lib/instagram';
 import { loadInstagram, loadInstagramComments, saveIgAccount, savedIgAccount } from '../../lib/instagramApi';
 import { LoadingState } from '../../../../shared/components/LoadingState';
+import { formatNumber as int, formatPct as pct } from '../../../../shared/lib/format';
 
 // Instagram orgânico: perfil, resumo dos últimos 28 dias e os posts recentes com alcance e engajamento, lidos da Meta
 // (nada é alterado lá). Sem conta conectada mostra como conectar; número que a Meta não entrega aparece como "—".
 
-const int = (v: number | null | undefined) => (typeof v === 'number' ? v.toLocaleString('pt-BR') : '—');
-const pct = (v: number | null) => (v === null ? '—' : `${(v * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
 const day = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
 const short = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
 

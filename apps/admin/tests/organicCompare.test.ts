@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { byCreative, byNetwork, change, conversion, inPeriod, placeOf, totals } from '../src/features/traffic/lib/organicCompare.ts';
+import { byCreative, byNetwork, conversion, inPeriod, placeOf, totals } from '../src/features/traffic/lib/organicCompare.ts';
+import { changeRatio as change } from '../src/shared/lib/format.ts';
 import type { CampaignLink } from '../src/features/traffic/lib/campaignLinks.ts';
 
 const link = (source: string, content: string, clicks: number, leads?: number, signups?: number): CampaignLink => ({

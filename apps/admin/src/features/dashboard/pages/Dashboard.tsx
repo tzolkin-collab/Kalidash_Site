@@ -12,7 +12,8 @@ import { tasksStore } from '../../workflow/mocks/tasks';
 import { useCrmMode } from '../../../shared/lib/crmMode';
 import { useSyncMode } from '../../workflow/lib/workflowSync';
 import { leadMetrics, leadOrigins, overdueTasks, taskMetrics } from '../lib/dashboardMetrics';
-import { activityByDay, activityByPerson, activityKinds, cpfReveals, discardReasons, firstContact, deltaPct, leadCampaigns, leadsBetween, lostCents, lostReasons, openByPipeline, openTasksByAssignee, periodWindows, salesCycle, weeklyTrend, winRate, wonBetween, wonByOwner } from '../lib/commercialMetrics';
+import { activityByDay, activityByPerson, activityKinds, cpfReveals, discardReasons, firstContact, leadCampaigns, leadsBetween, lostCents, lostReasons, openByPipeline, openTasksByAssignee, periodWindows, salesCycle, weeklyTrend, winRate, wonBetween, wonByOwner } from '../lib/commercialMetrics';
+import { changeRatio } from '../../../shared/lib/format';
 import { historyStore } from '../../crm/lib/history';
 import { loadRecentHistory } from '../../crm/lib/historySync';
 import { PERIODS, salesMetrics, stageInfo } from '../lib/salesMetrics';
@@ -172,7 +173,7 @@ export default function Dashboard() {
       const cur = wonBetween(opportunities, pipelines, w.from, w.to);
       const prev = wonBetween(opportunities, pipelines, w.prevFrom, w.prevTo);
       const nl = leadsBetween(leads, w.from, w.to);
-      return { wonCents: cur.cents, wonCount: cur.count, wonDelta: deltaPct(cur.cents, prev.cents), newLeads: nl, leadsDelta: deltaPct(nl, leadsBetween(leads, w.prevFrom, w.prevTo)), hasPrevious: true, ...sparks };
+      return { wonCents: cur.cents, wonCount: cur.count, wonDelta: changeRatio(cur.cents, prev.cents), newLeads: nl, leadsDelta: changeRatio(nl, leadsBetween(leads, w.prevFrom, w.prevTo)), hasPrevious: true, ...sparks };
     }, [opportunities, pipelines, period, leads, tasks, history, stats.wonCents, stats.wonCount]),
     c: useMemo(() => ({
       owners: wonByOwner(opportunities, pipelines, period),

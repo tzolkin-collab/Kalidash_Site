@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useOpportunities } from '../../../crm/lib/useOpportunities';
 import { useStore } from '../../../../shared/lib/store';
+import { dayBR } from '../../../../shared/lib/day';
 import { leadsStore } from '../../../crm/mocks/leads';
 import { pipelinesStore } from '../../../workflow/mocks/pipelines';
 import type { Period } from '../../../dashboard/lib/salesMetrics';
@@ -17,8 +18,6 @@ import type { TrackingHealth } from '../../lib/analyticsApi';
 import { anyConfigured, channelSpend, mergeCampaigns, paidTotals, platformOfChannel, totalSpend, withSpendChannels } from '../../lib/spend';
 import type { CampaignRow, SpendReport } from '../../lib/spend';
 
-/** Data local AAAA-MM-DD (a rota de investimento usa o dia da conta de anúncios, não UTC). */
-const ymd = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 /** Dados e filtros compartilhados pelas abas do Analytics (período, toque e canal escolhido). Só leitura. */
 export function useAcquisition() {
@@ -46,10 +45,10 @@ export function useAcquisition() {
   // Janela do investimento em dias locais; em "Tudo", desde o lead mais antigo (a API limita a 37 meses).
   const [today] = useState(() => Date.now());
   const spendFrom = useMemo(() => {
-    if (win) return ymd(win.from);
-    return ymd(leads.reduce((m, l) => Math.min(m, Date.parse(l.createdAt) || m), today));
+    if (win) return dayBR(win.from); // a rota de investimento recebe o dia do Brasil, o mesmo da conta de anúncios
+    return dayBR(leads.reduce((m, l) => Math.min(m, Date.parse(l.createdAt) || m), today));
   }, [win, leads, today]);
-  const spendTo = ymd(win ? Math.min(win.to, today) : today);
+  const spendTo = dayBR(win ? Math.min(win.to, today) : today);
   useEffect(() => {
     let live = true;
     loadSpend(spendFrom, spendTo)

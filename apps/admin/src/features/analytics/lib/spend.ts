@@ -1,3 +1,4 @@
+import { campaignKey } from '../../../shared/lib/utm.ts';
 import type { GroupRow } from './acquisitionMetrics.ts';
 
 // Investimento em mídia (GET /api/analytics/spend, apps/api/analytics_spend.go) cruzado com os leads do CRM.
@@ -19,9 +20,6 @@ export type SpendReport = {
 export const PLATFORM_CHANNEL: Record<SpendPlatform, string> = { meta: 'meta_ads', google: 'google_ads' };
 export const PLATFORM_LABEL: Record<SpendPlatform, string> = { meta: 'Meta Ads', google: 'Google Ads' };
 
-export function campaignKey(name: string): string {
-  return name.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase().replace(/[\s+]+/g, '_').replace(/[^a-z0-9_-]/g, '');
-}
 
 export const anyConfigured = (r: SpendReport | null) => !!r && (!!r.configured.meta || !!r.configured.google);
 

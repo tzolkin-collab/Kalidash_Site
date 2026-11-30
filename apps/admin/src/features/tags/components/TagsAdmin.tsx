@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, ChevronDown, Search, Tags } from 'lucide-react';
-import { API_URL } from '../../../shared/api/http';
+import { request } from '../../../shared/api/http';
 import { useCrmMode } from '../../../shared/lib/crmMode';
 import { editRecord } from '../../../shared/lib/edit';
 import { logChange, show } from '../../crm/lib/history';
@@ -110,8 +110,7 @@ function TagManagerPanel({ onClose }: { onClose: () => void }) {
           const o = opportunities.find((x) => x.id === c.id);
           if (!o) throw new Error('não encontrada');
           const body = updateBody(o, { tags: c.tags, ...(c.patch.priority ? { priority: c.patch.priority } : {}) });
-          const res = await fetch(`${API_URL}/api/leads`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-          if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `erro ${res.status}`);
+          await request('/api/leads', { method: 'PUT', json: body });
           logChange({ entity: 'opportunity', entityId: c.id, entityName: c.name, kind: 'edit', field: 'Tags', from: show(c.before), to: show(c.tags), note: 'Migração de tags para campos' });
           if (c.patch.priority) logChange({ entity: 'opportunity', entityId: c.id, entityName: c.name, kind: 'edit', field: 'Prioridade', from: show(priorityName(o.priority)), to: priorityName(c.patch.priority), note: 'Veio da tag' });
         } else if (c.entity === 'lead') {

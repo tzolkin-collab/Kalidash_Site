@@ -1,8 +1,9 @@
 import { lazy, Suspense } from 'react';
 import type { ReactNode } from 'react';
-import { Activity, ArrowDownRight, ArrowUpRight, BarChart3, Clock, FileSearch, Megaphone, ShieldAlert, TrendingUp, UserRound, XCircle, CalendarDays, ClipboardList, Filter, GitBranch, LineChart as LineIcon, PieChart as PieIcon, Radar as RadarIcon, ScatterChart as ScatterIcon, Target, Trophy, Users } from 'lucide-react';
+import { Activity, BarChart3, Clock, FileSearch, Megaphone, ShieldAlert, TrendingUp, UserRound, XCircle, CalendarDays, ClipboardList, Filter, GitBranch, LineChart as LineIcon, PieChart as PieIcon, Radar as RadarIcon, ScatterChart as ScatterIcon, Target, Trophy, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { formatCurrency } from '../../../shared/lib/format';
+import { changeRatio, formatCurrency } from '../../../shared/lib/format';
+import { Delta } from '../../../shared/components/Delta';
 import type { LeadMetrics, OriginRow, TaskMetrics } from '../lib/dashboardMetrics';
 import type { Period, SalesMetrics } from '../lib/salesMetrics';
 import { PERIODS } from '../lib/salesMetrics';
@@ -182,22 +183,6 @@ const OTHERS: { id: OtherId; title: string; note: string; Icon: LucideIcon; span
 ];
 
 
-const signedPct = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n * 100).toLocaleString('pt-BR', { maximumFractionDigits: 0 })}%`;
-
-/** Variação contra o período anterior: seta e % coloridos; sem base, a razão em texto neutro. */
-export function Delta({ value, hasPrevious }: { value: number | null; hasPrevious: boolean }) {
-  if (!hasPrevious) return <span className="dash-delta" data-tone="flat">Sem comparação em "Tudo"</span>;
-  if (value === null) return <span className="dash-delta" data-tone="flat">Sem base no período anterior</span>;
-  const tone = value > 0.0005 ? 'up' : value < -0.0005 ? 'down' : 'flat';
-  return (
-    <span className="dash-delta" data-tone={tone}>
-      {tone === 'up' && <ArrowUpRight size={14} aria-hidden="true" />}
-      {tone === 'down' && <ArrowDownRight size={14} aria-hidden="true" />}
-      <strong>{signedPct(value)}</strong> <span>vs. período anterior</span>
-    </span>
-  );
-}
-
 /** Mini gráfico de linha (sem eixos) para o resumo: mostra o ritmo das últimas semanas. */
 export function Spark({ values, label }: { values: number[]; label: string }) {
   if (values.length < 2 || values.every((v) => !v)) return <div className="dash-spark dash-spark-empty" aria-hidden="true" />;
@@ -273,7 +258,6 @@ const CHANNEL_PT: Record<string, string> = {
 const channelPt = (c: string) => CHANNEL_PT[c] ?? c;
 const sourcePt = (s: string) => s.replace('(direct) / (none)', 'Direto').replace('(not set)', 'não definido').replace(' / organic', ' · orgânico').replace(' / referral', ' · referência').replace(' / cpc', ' · pago');
 const intPt = (n: number) => n.toLocaleString('pt-BR');
-const ratio = (cur: number, prev: number | undefined) => (prev === undefined ? null : prev > 0 ? (cur - prev) / prev : null);
 const duration = (secs: number) => { const s = Math.round(secs); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}min ${String(s % 60).padStart(2, '0')}s`; };
 
 /** Estados em que não há números: sem permissão, sem servidor, GA4 não conectado, erro do Google, carregando. */
@@ -305,8 +289,8 @@ function SiteSummary({ d }: { d: DashData }) {
           const conv = leads !== null && m.totals.sessions > 0 ? leads / m.totals.sessions : null;
           const perSession = m.totals.sessions ? (m.totals.views / m.totals.sessions).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) : '0';
           const items: { label: string; value: ReactNode; foot: ReactNode; spark?: ReactNode }[] = [
-            { label: 'Visitantes', value: intPt(m.totals.users), foot: <Delta value={ratio(m.totals.users, p?.users)} hasPrevious={has} />, spark: <Spark values={m.daily.map((x) => x.users)} label="Visitantes por dia" /> },
-            { label: 'Sessões', value: intPt(m.totals.sessions), foot: <Delta value={ratio(m.totals.sessions, p?.sessions)} hasPrevious={has} />, spark: <Spark values={m.daily.map((x) => x.sessions)} label="Sessões por dia" /> },
+            { label: 'Visitantes', value: intPt(m.totals.users), foot: <Delta value={changeRatio(m.totals.users, p?.users)} hasPrevious={has} />, spark: <Spark values={m.daily.map((x) => x.users)} label="Visitantes por dia" /> },
+            { label: 'Sessões', value: intPt(m.totals.sessions), foot: <Delta value={changeRatio(m.totals.sessions, p?.sessions)} hasPrevious={has} />, spark: <Spark values={m.daily.map((x) => x.sessions)} label="Sessões por dia" /> },
             { label: 'Páginas vistas', value: intPt(m.totals.views), foot: <span className="dash-foot">{perSession} por sessão · {duration(m.totals.avgSessionSeconds)} em média</span> },
             { label: 'Visita → lead', value: conv === null ? '—' : `${(conv * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`, foot: <span className="dash-foot">{leads === null ? 'Aparece com o servidor conectado' : `${intPt(leads)} ${leads === 1 ? 'lead' : 'leads'} em ${intPt(m.totals.sessions)} sessões`}</span> },
           ];

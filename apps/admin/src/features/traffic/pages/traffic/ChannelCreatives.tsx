@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { conversion, change } from '../../lib/organicCompare';
+import { conversion } from '../../lib/organicCompare';
+import { changeRatio as change, changeTone, formatChange as signed, formatNumber as int, formatPct as pct } from '../../../../shared/lib/format';
 import type { CreativeRow } from '../../lib/organicCompare';
 import { formatLabel } from '../../lib/creatives';
 import type { Creative } from '../../lib/creatives';
@@ -7,14 +8,6 @@ import type { Creative } from '../../lib/creatives';
 // Dentro de um canal aberto na tabela do Geral: um card por peça (foto e título) com os links dela nesse canal; o card
 // aberto mostra cada lugar separado (bio, stories, DM…) com cliques, variação, leads e conversão.
 
-const int = (v: number) => v.toLocaleString('pt-BR');
-const pct = (v: number | null) => (v === null ? '—' : `${(v * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
-function signed(c: number | null): string {
-  if (c === null) return '—';
-  const v = `${Math.round(Math.abs(c) * 100)}%`;
-  return c > 0 ? `+${v}` : c < 0 ? `−${v}` : v;
-}
-const toneOf = (c: number | null) => (c === null || c === 0 ? undefined : c > 0 ? 'up' : 'down');
 
 function Thumb({ creative }: { creative: Creative | null }) {
   const [failed, setFailed] = useState(false);
@@ -67,7 +60,7 @@ export function ChannelCreatives({ network, rows }: { network: string; rows: Cre
                   <tr key={p.linkId}>
                     <td>{p.place}</td>
                     <td className="an-num">{int(p.clicks)}</td>
-                    <td className="an-num" data-tone={toneOf(c)}>{signed(c)}</td>
+                    <td className="an-num" data-tone={changeTone(c)}>{signed(c)}</td>
                     <td className="an-num">{int(p.leads)}</td>
                     <td className="an-num">{pct(conversion(p))}</td>
                   </tr>

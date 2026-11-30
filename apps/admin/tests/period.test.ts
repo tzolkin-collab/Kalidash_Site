@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_DAYS, addDays, lastDays, monthCells, periodLabel, presets, rangeOf, spanDays, todayBR } from '../src/features/traffic/lib/period.ts';
+import { MAX_DAYS, lastDays, monthCells, periodLabel, presets, rangeOf, spanDays } from '../src/features/traffic/lib/period.ts';
+import { addDays, dayBR, todayBR } from '../src/shared/lib/day.ts';
 
 test('hoje no Brasil vira o dia anterior até as 3h UTC', () => {
   assert.equal(todayBR(new Date('2026-12-01T02:30:00Z')), '2026-11-30');
@@ -39,4 +40,10 @@ test('rótulo do período', () => {
   assert.equal(periodLabel({ from: '2026-11-01', to: '2026-11-15' }), '1 – 15 de nov. de 2026');
   assert.equal(periodLabel({ from: '2026-10-28', to: '2026-11-03' }), '28 de out. – 3 de nov. de 2026');
   assert.equal(periodLabel({ from: '2025-12-20', to: '2026-01-05' }), '20 de dez. de 2025 – 5 de jan. de 2026');
+});
+
+test('dia do Brasil de um instante, qualquer que seja o fuso da máquina', () => {
+  assert.equal(dayBR('2026-11-30T02:59:00Z'), '2026-11-29');
+  assert.equal(dayBR('2026-11-30T03:00:00Z'), '2026-11-30');
+  assert.equal(dayBR(Date.UTC(2026, 0, 1, 1)), '2025-12-31');
 });

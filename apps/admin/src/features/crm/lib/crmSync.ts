@@ -1,7 +1,7 @@
 import type { Company, Lead, Person } from '../../../shared/domain';
 import { leadsStore } from '../mocks/leads.ts';
 import { companiesStore, peopleStore } from '../mocks/people.ts';
-import { apiFetch, errorOf } from '../../../shared/api/http.ts';
+import { apiFetch, errorOf, fetchAllPages } from '../../../shared/api/http.ts';
 import { crmModeStore } from '../../../shared/lib/crmMode.ts';
 import { formatCnpj } from './documents.ts';
 import { startHistorySync } from './historySync.ts';
@@ -62,18 +62,8 @@ const specs = [people, companies, leads] as unknown as Spec<{ id: string }>[];
 
 const serverError = (res: Response) => errorOf(res, `erro ${res.status}`);
 
-/** Baixa tudo (inclusive arquivados) em páginas de 500. */
-async function fetchAll<T>(path: string): Promise<T[] | null> {
-  const out: T[] = [];
-  for (let offset = 0; ; offset += 500) {
-    const res = await apiFetch(`${path}?archived=1&limit=500&offset=${offset}`);
-    if (!res.ok) return null;
-    const page = (await res.json()) as T[];
-    out.push(...page);
-    const total = Number(res.headers.get('X-Total-Count') ?? out.length);
-    if (page.length === 0 || out.length >= total) return out;
-  }
-}
+/** Baixa tudo (inclusive arquivados) em páginas de 500; null quando a API falha. */
+const fetchAll = <T,>(path: string): Promise<T[] | null> => fetchAllPages<T>(path, { query: 'archived=1' }).catch(() => null);
 
 async function hydrate(spec: Spec<{ id: string }>): Promise<boolean> {
   const list = await fetchAll<{ id: string }>(spec.path);

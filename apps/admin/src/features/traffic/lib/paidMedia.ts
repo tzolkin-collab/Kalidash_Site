@@ -1,6 +1,8 @@
 // Mídia paga: uma linha por anúncio (o formato que a Marketing API entrega), somada por conta, campanha, conjunto ou
 // anúncio, e os criativos reconhecidos entre contas. Dinheiro em centavos. Sem React (tests/paidMedia.test.ts).
 
+import { addDays, todayBR } from '../../../shared/lib/day.ts';
+
 export type Status = 'ACTIVE' | 'PAUSED';
 
 export type Counts = {
@@ -98,11 +100,10 @@ export const PAID_PERIODS: { id: Period; label: string }[] = [
   { id: 'today', label: 'Hoje' }, { id: 'yesterday', label: 'Ontem' }, { id: '7d', label: 'Últimos 7 dias' }, { id: '14d', label: 'Últimos 14 dias' }, { id: '30d', label: 'Últimos 30 dias' }, { id: '90d', label: 'Últimos 90 dias' },
 ];
 
-export const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-
-/** Primeiro e último dia (inclusive) do período; "últimos N dias" inclui hoje. */
+/** Primeiro e último dia (inclusive) do período, no dia do Brasil; "últimos N dias" inclui hoje. */
 export function periodDays(period: Period, now = new Date()): { from: string; to: string } {
-  const back = (n: number) => isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - n));
+  const today = todayBR(now);
+  const back = (n: number) => addDays(today, -n);
   if (period === 'today') return { from: back(0), to: back(0) };
   if (period === 'yesterday') return { from: back(1), to: back(1) };
   return { from: back(Number.parseInt(period, 10) - 1), to: back(0) };

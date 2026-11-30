@@ -1,19 +1,10 @@
-import { API_URL } from '../../../shared/api/http';
+import { request } from '../../../shared/api/http';
 import type { IgComment, IgReport } from './instagram';
 
-// Leitura do Instagram pela API (GET /api/analytics/instagram). Separado de instagram.ts para os testes em Node.
+// Leitura do Instagram pela API (GET /api/analytics/instagram), pelo cliente único (shared/api/http.ts). Separado de
+// instagram.ts para os testes em Node.
 
-async function getJSON<T>(path: string, timeoutMs: number): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, { credentials: 'include', signal: AbortSignal.timeout(timeoutMs) }).catch((e: unknown) => {
-    throw new Error(e instanceof DOMException && e.name === 'TimeoutError' ? 'A leitura demorou demais. Tente de novo.' : 'A API não respondeu.');
-  });
-  if (!res.ok) {
-    let msg = `erro ${res.status}`;
-    try { msg = (await res.json())?.error || msg; } catch { /* sem corpo */ }
-    throw new Error(msg);
-  }
-  return res.json();
-}
+const getJSON = <T,>(path: string, timeoutMs: number) => request<T>(path, { timeoutMs });
 
 const query = (params: Record<string, string | undefined>) => {
   const q = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1])).toString();

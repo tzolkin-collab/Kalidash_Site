@@ -1,20 +1,18 @@
 // Período escolhido no calendário do Orgânico > Geral. Datas AAAA-MM-DD no dia do Brasil; `to` entra no período.
-// Funções puras: a tela e os testes usam as mesmas regras.
+// Funções puras: a tela e os testes usam as mesmas regras. O dia do Brasil vem de shared/lib/day.ts.
+
+import { addDays, daysBetween } from '../../../shared/lib/day.ts';
 
 export type Period = { from: string; to: string };
 
 /** Maior período aceito (a API recusa acima disso). */
 export const MAX_DAYS = 92;
 
-const DAY = 864e5;
 const ms = (d: string) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
 const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
 
-/** Hoje no Brasil (UTC−3), qualquer que seja o fuso do navegador. */
-export const todayBR = (now: Date = new Date()) => iso(now.getTime() - 3 * 3600e3);
-export const addDays = (d: string, n: number) => iso(ms(d) + n * DAY);
 /** Dias do período, contando as duas pontas. */
-export const spanDays = (p: Period) => Math.round((ms(p.to) - ms(p.from)) / DAY) + 1;
+export const spanDays = (p: Period) => daysBetween(p.from, p.to) + 1;
 export const lastDays = (n: number, today: string): Period => ({ from: addDays(today, -(n - 1)), to: today });
 export const samePeriod = (a: Period, b: Period) => a.from === b.from && a.to === b.to;
 

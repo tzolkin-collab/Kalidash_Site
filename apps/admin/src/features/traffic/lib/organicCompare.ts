@@ -48,12 +48,6 @@ export function inPeriod(links: CampaignLink[], counts: Record<string, LinkCount
   return links.map((l) => ({ ...l, clicks: counts[l.id]?.clicks ?? 0, leads: counts[l.id]?.leads ?? 0, signups: counts[l.id]?.signups ?? 0 }));
 }
 
-/** Variação contra o período anterior (0,25 = +25%). Sem base no anterior não há variação. */
-export function change(current: number | undefined, previous: number | undefined): number | null {
-  if (current === undefined || previous === undefined || previous <= 0) return null;
-  return (current - previous) / previous;
-}
-
 /** Um link do criativo num canal: o lugar onde foi publicado e os números dele. */
 export type PartRow = { linkId: string; place: string; clicks: number; leads: number; prevClicks: number | null };
 /** Um criativo dentro de um canal, com a soma dos links e cada lugar separado. `creative` null = links sem peça. */

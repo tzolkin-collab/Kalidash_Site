@@ -1,5 +1,6 @@
 import { request } from '../../../shared/api/http';
 import { SITE_URL } from '../../../shared/lib/site';
+import { normalizeUTM } from '../../../shared/lib/utm.ts';
 import type { ChannelPreset } from './placeRules.ts';
 
 // Links de divulgação (tagueamento orgânico): os canais e a convenção de UTMs de docs/tracking.md, e o cliente de
@@ -38,10 +39,6 @@ export const SITE_PAGES: { path: string; label: string; campaign: string }[] = [
   { path: '/consultoria-governanca-ia', label: 'Consultoria de governança de IA', campaign: 'governanca_ia' },
 ];
 
-/** Mesma convenção da API (normalizeUTM) e sem acento: "Guia de IA" → "guia_de_ia". */
-export function normalizeUTM(v: string): string {
-  return v.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase().replace(/[\s+]+/g, '_').replace(/[^a-z0-9_-]/g, '');
-}
 
 export function linkInputFor(destination: string, campaign: string, ch: ChannelPreset, piece: string): LinkInput {
   const extra = normalizeUTM(piece);

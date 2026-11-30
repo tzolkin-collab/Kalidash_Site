@@ -10,16 +10,30 @@ export type ApiInit = Omit<RequestInit, 'body'> & {
   json?: unknown;
   /** Corpo cru (FormData, texto...). */
   body?: BodyInit | null;
+  /** Limite de espera (leituras de plataforma: Meta, GA4). Sem ele, uma conexão presa deixa a tela carregando para sempre. */
+  timeoutMs?: number;
+  /** Mensagem quando o limite de espera passa (padrão: "A leitura passou de N segundos. Tente de novo."). */
+  timeoutMessage?: string;
 };
 
 /** fetch na API: `path` começa com "/" (ex.: "/api/tags"). */
 export function apiFetch(path: string, init: ApiInit = {}): Promise<Response> {
-  const { json, headers, ...rest } = init;
-  if (json === undefined) return fetch(`${API_URL}${path}`, { ...rest, headers });
-  return fetch(`${API_URL}${path}`, {
-    ...rest,
-    headers: { 'Content-Type': 'application/json', ...(headers as Record<string, string> | undefined) },
-    body: JSON.stringify(json),
+  const { json, headers, timeoutMs, timeoutMessage, ...rest } = init;
+  const signal = timeoutMs ? AbortSignal.timeout(timeoutMs) : rest.signal;
+  const call = json === undefined
+    ? fetch(`${API_URL}${path}`, { ...rest, headers, signal })
+    : fetch(`${API_URL}${path}`, {
+      ...rest,
+      signal,
+      headers: { 'Content-Type': 'application/json', ...(headers as Record<string, string> | undefined) },
+      body: JSON.stringify(json),
+    });
+  if (!timeoutMs) return call;
+  return call.catch((e: unknown) => {
+    if (e instanceof DOMException && e.name === 'TimeoutError') {
+      throw new Error(timeoutMessage ?? `A leitura passou de ${Math.round(timeoutMs / 1000)} segundos. Tente de novo.`);
+    }
+    throw new Error('A API não respondeu.');
   });
 }
 
@@ -35,6 +49,23 @@ export async function request<T>(path: string, init: ApiInit = {}, fallback?: (r
   const res = await apiFetch(path, init);
   if (!res.ok) throw new Error(await errorOf(res, fallback?.(res)));
   return (res.status === 204 ? undefined : await res.json()) as T;
+}
+
+/**
+ * Lê uma lista paginada da API inteira (páginas de `pageSize`, total no cabeçalho X-Total-Count). `query` vai junto
+ * em toda página ("archived=1"). Antes cada tela (CRM, Tempo real) tinha o próprio laço.
+ */
+export async function fetchAllPages<T>(path: string, { query = '', pageSize = 500 }: { query?: string; pageSize?: number } = {}): Promise<T[]> {
+  const out: T[] = [];
+  const sep = path.includes('?') ? '&' : '?';
+  for (let offset = 0; ; offset += pageSize) {
+    const res = await apiFetch(`${path}${sep}${query ? `${query}&` : ''}limit=${pageSize}&offset=${offset}`);
+    if (!res.ok) throw new Error(await errorOf(res));
+    const page = (await res.json()) as T[];
+    out.push(...page);
+    const total = Number(res.headers.get('X-Total-Count') ?? out.length);
+    if (page.length === 0 || out.length >= total) return out;
+  }
 }
 
 /** Como request, mas devolve a mensagem de erro em vez de lançar (null = deu certo). Sem conexão: "A API não respondeu.". */

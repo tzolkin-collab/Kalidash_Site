@@ -273,6 +273,3 @@ export function wonBetween(opps: Opportunity[], pipelines: Pipeline[], from: num
 /** Leads (não arquivados) criados entre `from` e `to`. */
 export const leadsBetween = (leads: Lead[], from: number, to: number): number =>
   leads.filter((l) => !l.archivedAt && inWindow(l.createdAt, from, to)).length;
-
-/** Variação em relação ao anterior: 0,25 = +25%. `null` quando não há base (anterior zerado). */
-export const deltaPct = (cur: number, prev: number): number | null => (prev > 0 ? (cur - prev) / prev : null);

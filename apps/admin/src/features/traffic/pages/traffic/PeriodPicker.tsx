@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
-import { MAX_DAYS, monthCells, periodLabel, presets, rangeOf, samePeriod, spanDays, todayBR } from '../../lib/period';
+import { MAX_DAYS, monthCells, periodLabel, presets, rangeOf, samePeriod, spanDays } from '../../lib/period';
+import { todayBR } from '../../../../shared/lib/day';
 import type { Period } from '../../lib/period';
 
 const WEEKDAYS = ['SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB', 'DOM'];
