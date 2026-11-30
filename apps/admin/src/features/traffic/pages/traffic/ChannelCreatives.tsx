@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { conversion, change } from '../../lib/organicCompare';
 import type { CreativeRow } from '../../lib/organicCompare';
-import { FORMATS } from '../../lib/creatives';
+import { formatLabel } from '../../lib/creatives';
 import type { Creative } from '../../lib/creatives';
 
 // Dentro de um canal aberto na tabela do Geral: um card por peça (foto e título) com os links dela nesse canal; o card
@@ -9,7 +9,6 @@ import type { Creative } from '../../lib/creatives';
 
 const int = (v: number) => v.toLocaleString('pt-BR');
 const pct = (v: number | null) => (v === null ? '—' : `${(v * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
-const formatLabel = (f: string) => FORMATS.find((x) => x.id === f)?.label ?? f;
 function signed(c: number | null): string {
   if (c === null) return '—';
   const v = `${Math.round(Math.abs(c) * 100)}%`;
@@ -42,7 +41,7 @@ export function ChannelCreatives({ network, rows }: { network: string; rows: Cre
             <span className="og-card-body">
               <strong>{r.creative?.title ?? 'Sem peça'}</strong>
               <span className="og-card-meta">{r.creative ? formatLabel(r.creative.format) : 'Links avulsos'} · {r.links} {r.links === 1 ? 'link' : 'links'}</span>
-              <span className="og-card-nums"><b>{int(r.clicks)}</b> cliques <b>{int(r.leads)}</b> leads</span>
+              <span className="og-card-nums"><b>{int(r.clicks)}</b> cliques <b>{int(r.leads)}</b> leads{r.signups > 0 && <> <b>{int(r.signups)}</b> {r.signups === 1 ? 'inscrição' : 'inscrições'}</>}</span>
             </span>
           </button>
         ))}

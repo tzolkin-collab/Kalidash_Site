@@ -5,7 +5,6 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"strconv"
 	"time"
 )
 
@@ -13,11 +12,11 @@ import (
 //
 // A tabela CampaignLink só tem o total de cliques. Cada clique contado também soma em CampaignLinkClickDay (um registro
 // por link e dia, no horário de Brasília); os cliques de antes dessa tabela existir ficam só no total, e a resposta
-// diz desde quando há contagem por dia (clicksSince). Leads contam pela data de criação (dia no Brasil), com as UTMs
-// do último toque.
+// diz desde quando há contagem por dia (clicksSince). Leads e inscrições contam pela data de criação (dia no Brasil),
+// com a regra única de campaign_link_leads.go (a mesma da lista).
 //
-//   GET /api/blog/links/stats?from=AAAA-MM-DD&to=AAAA-MM-DD   (blog:read; to entra; sem datas: ?days=7|14|28)
-//   → { days, from, to, prevFrom, clicksSince, current: {linkId: {clicks, leads}}, previous: {...}, daily: [...] }
+//   GET /api/blog/links/stats?from=AAAA-MM-DD&to=AAAA-MM-DD   (blog:read; to entra; sem datas: os últimos 28 dias)
+//   → { days, from, to, prevFrom, clicksSince, current: {linkId: {clicks, leads, signups}}, previous: {...}, daily: [...] }
 //     from..to é o período (to incluído, até hoje); prevFrom..from é o anterior, do mesmo tamanho. daily traz um dia
 //     por posição, de prevFrom até to (2 × days), com os cliques e leads dos links ativos.
 
@@ -45,28 +44,23 @@ func brDay(t time.Time) time.Time {
 	return time.Date(y, m, d, 0, 0, 0, 0, brt)
 }
 
+// linkCount: Leads é diagnóstico e contato; Signups, inscrição na newsletter e pedido de material.
 type linkCount struct {
-	Clicks int `json:"clicks"`
-	Leads  int `json:"leads"`
+	Clicks  int `json:"clicks"`
+	Leads   int `json:"leads"`
+	Signups int `json:"signups"`
 }
 
 type dayCount struct {
-	Day    string `json:"day"`
-	Clicks int    `json:"clicks"`
-	Leads  int    `json:"leads"`
+	Day string `json:"day"`
+	linkCount
 }
 
-// clickDay e leadDay: linhas por dia que o banco devolve (dia = "2006-01-02", horário de Brasília).
+// clickDay: cliques de um link num dia que o banco devolve (dia = "2006-01-02", horário de Brasília).
 type clickDay struct {
 	LinkID string
 	Day    string
 	N      int
-}
-
-type leadDay struct {
-	Key utmKey
-	Day string
-	N   int
 }
 
 type linkStats struct {
@@ -80,23 +74,20 @@ type linkStats struct {
 	Daily       []dayCount           `json:"daily"`
 }
 
-var statDays = map[int]bool{7: true, 14: true, 28: true}
-
 // maxStatDays: maior período que o calendário aceita (o anterior tem o mesmo tamanho).
 const maxStatDays = 92
 
-// parseStatsPeriod lê o período do pedido: from e to (dias no Brasil, to entra) ou, sem eles, os últimos `days` dias
-// (7, 14 ou 28; outro valor vira 28). Devolve o início e o fim exclusivo, à meia-noite de Brasília. Um fim depois de
-// hoje vira hoje.
+// defaultStatDays: o período sem datas no pedido.
+const defaultStatDays = 28
+
+// parseStatsPeriod lê o período do pedido: from e to (dias no Brasil, to entra) ou, sem eles, os últimos 28 dias.
+// Devolve o início e o fim exclusivo, à meia-noite de Brasília. Um fim depois de hoje vira hoje. Também é a leitura
+// de período do Instagram (analytics_instagram.go).
 func parseStatsPeriod(q url.Values, now time.Time) (time.Time, time.Time, error) {
-	today := brDay(now).AddDate(0, 0, 1)
+	today := brDay(now).AddDate(0, 0, 1) // fim exclusivo: amanhã à meia-noite, hoje entra
 	f, t := q.Get("from"), q.Get("to")
 	if f == "" && t == "" {
-		days, _ := strconv.Atoi(q.Get("days"))
-		if !statDays[days] {
-			days = 28
-		}
-		return today.AddDate(0, 0, -days), today, nil
+		return today.AddDate(0, 0, -defaultStatDays), today, nil
 	}
 	from, err1 := time.ParseInLocation(dateLayout, f, brt)
 	to, err2 := time.ParseInLocation(dateLayout, t, brt)
@@ -116,12 +107,6 @@ func parseStatsPeriod(q url.Values, now time.Time) (time.Time, time.Time, error)
 	return from, to, nil
 }
 
-// buildLinkStats: os últimos `days` dias, hoje incluído.
-func buildLinkStats(days int, now time.Time) (linkStats, error) {
-	to := brDay(now).AddDate(0, 0, 1) // fim exclusivo: amanhã à meia-noite, hoje entra
-	return buildLinkStatsRange(to.AddDate(0, 0, -days), to)
-}
-
 // buildLinkStatsRange: o período [from, to) e o anterior, do mesmo tamanho.
 func buildLinkStatsRange(from, to time.Time) (linkStats, error) {
 	days := int(to.Sub(from).Hours()/24 + 0.5)
@@ -138,36 +123,30 @@ func buildLinkStatsRange(from, to time.Time) (linkStats, error) {
 	if err != nil {
 		return st, err
 	}
-	leads, err := campaignLinks.LeadDays(prev, to)
+	leads, err := campaignLinks.LeadRows(prev, to)
 	if err != nil {
 		leads = nil // sem a tabela Lead: só os cliques
 	}
 
-	byKey := map[utmKey][]string{} // UTMs → links ativos com elas (normalmente um)
+	owners := linkOwners(links) // UTMs → o link que leva os leads delas (atribuição exclusiva)
 	active := map[string]bool{}
 	for _, l := range links {
-		byKey[l.key()] = append(byKey[l.key()], l.ID)
 		active[l.ID] = true
 	}
-	daily := map[string]*dayCount{}
+	daily := make([]dayCount, 0, 2*days)
+	index := map[string]int{}
 	for d := prev; d.Before(to); d = d.AddDate(0, 0, 1) {
-		k := d.Format(dateLayout)
-		dc := &dayCount{Day: k}
-		daily[k] = dc
-		st.Daily = append(st.Daily, dayCount{}) // reservado; preenchido abaixo na ordem
+		index[d.Format(dateLayout)] = len(daily)
+		daily = append(daily, dayCount{Day: d.Format(dateLayout)})
 	}
 	add := func(id, day string, c linkCount) {
 		bucket := st.Previous
 		if day >= fromS {
 			bucket = st.Current
 		}
-		cur := bucket[id]
-		cur.Clicks += c.Clicks
-		cur.Leads += c.Leads
-		bucket[id] = cur
-		if dc := daily[day]; dc != nil {
-			dc.Clicks += c.Clicks
-			dc.Leads += c.Leads
+		bucket[id] = bucket[id].plus(c)
+		if i, ok := index[day]; ok {
+			daily[i].linkCount = daily[i].plus(c)
 		}
 	}
 	for _, c := range clicks {
@@ -175,16 +154,12 @@ func buildLinkStatsRange(from, to time.Time) (linkStats, error) {
 			add(c.LinkID, c.Day, linkCount{Clicks: c.N})
 		}
 	}
-	for _, l := range leads {
-		if ids := byKey[l.Key]; len(ids) > 0 {
-			add(ids[0], l.Day, linkCount{Leads: l.N}) // mesmas UTMs: o lead conta uma vez, no primeiro link
+	for _, r := range leads {
+		if id, ok := owners[r.Key]; ok {
+			add(id, r.Day, r.count())
 		}
 	}
-	i := 0
-	for d := prev; d.Before(to); d = d.AddDate(0, 0, 1) {
-		st.Daily[i] = *daily[d.Format(dateLayout)]
-		i++
-	}
+	st.Daily = daily
 	if since, ok, err := campaignLinks.FirstClickDay(); err == nil && ok {
 		st.ClicksSince = since.Format(dateLayout)
 	}
@@ -211,11 +186,6 @@ func handleCampaignLinkStats(w http.ResponseWriter, r *http.Request) {
 
 // ---- MySQL ----
 
-func (sqlLinkStore) CountClickDay(id string, at time.Time) error {
-	_, err := db.Exec(`INSERT INTO CampaignLinkClickDay (linkId, day, clicks) VALUES (?, ?, 1) ON DUPLICATE KEY UPDATE clicks = clicks + 1`, id, brDay(at).Format(dateLayout))
-	return err
-}
-
 func (sqlLinkStore) ClickDays(from, to time.Time) ([]clickDay, error) {
 	rows, err := db.Query(`SELECT linkId, DATE_FORMAT(day, '%Y-%m-%d'), clicks FROM CampaignLinkClickDay WHERE day >= ? AND day < ?`, from.Format(dateLayout), to.Format(dateLayout))
 	if err != nil {
@@ -240,31 +210,4 @@ func (sqlLinkStore) FirstClickDay() (time.Time, bool, error) {
 	}
 	t, err := time.ParseInLocation(dateLayout, *day, brt)
 	return t, err == nil, err
-}
-
-// LeadDays: leads criados em [from, to) com UTMs de campanha, por UTMs do último toque e dia no Brasil. createdAt é
-// gravado em UTC. Arquivados ficam fora.
-func (sqlLinkStore) LeadDays(from, to time.Time) ([]leadDay, error) {
-	rows, err := db.Query(`SELECT
-		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.attribution.utm_source')), ''),
-		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.attribution.utm_medium')), ''),
-		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.attribution.utm_campaign')), ''),
-		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.attribution.utm_content')), ''),
-		DATE_FORMAT(CONVERT_TZ(createdAt, '+00:00', '-03:00'), '%Y-%m-%d'),
-		COUNT(*)
-		FROM Lead WHERE archivedAt IS NULL AND JSON_EXTRACT(customData, '$.attribution.utm_campaign') IS NOT NULL AND createdAt >= ? AND createdAt < ?
-		GROUP BY 1, 2, 3, 4, 5`, from.UTC(), to.UTC())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []leadDay{}
-	for rows.Next() {
-		var l leadDay
-		if err := rows.Scan(&l.Key.source, &l.Key.medium, &l.Key.campaign, &l.Key.content, &l.Day, &l.N); err != nil {
-			return nil, err
-		}
-		out = append(out, l)
-	}
-	return out, rows.Err()
 }

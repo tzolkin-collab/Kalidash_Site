@@ -26,16 +26,17 @@ func TestLinkStatsPeriods(t *testing.T) {
 	_ = s.CountClickDay(a.ID, day(7)) // 7 dias atrás já é o período anterior
 	_ = s.CountClickDay(b.ID, day(13))
 	_ = s.CountClickDay(b.ID, day(14)) // fora dos dois
-	s.dated = []datedLead{{a.key(), day(1)}, {b.key(), day(10)}, {b.key(), day(30)}}
+	s.dated = []datedLead{{a.key(), day(1), "site"}, {a.key(), day(2), "blog-newsletter-topo"}, {b.key(), day(10), "site"}, {b.key(), day(30), "site"}}
 
-	st, err := buildLinkStats(7, now)
+	to := brDay(now).AddDate(0, 0, 1)
+	st, err := buildLinkStatsRange(to.AddDate(0, 0, -7), to)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if st.From != "2026-11-24" || st.To != "2026-11-30" || st.PrevFrom != "2026-11-17" {
 		t.Fatalf("datas: %+v", st)
 	}
-	if got := st.Current[a.ID]; got != (linkCount{Clicks: 2, Leads: 1}) {
+	if got := st.Current[a.ID]; got != (linkCount{Clicks: 2, Leads: 1, Signups: 1}) {
 		t.Fatalf("atual de a: %+v", got)
 	}
 	if _, ok := st.Current[b.ID]; ok {
@@ -47,7 +48,8 @@ func TestLinkStatsPeriods(t *testing.T) {
 	if got := st.Previous[b.ID]; got != (linkCount{Clicks: 1, Leads: 1}) {
 		t.Fatalf("anterior de b: %+v", got)
 	}
-	if len(st.Daily) != 14 || st.Daily[0].Day != "2026-11-17" || st.Daily[13] != (dayCount{Day: "2026-11-30", Clicks: 1}) || st.Daily[12] != (dayCount{Day: "2026-11-29", Leads: 1}) {
+	if len(st.Daily) != 14 || st.Daily[0].Day != "2026-11-17" || st.Daily[13] != (dayCount{"2026-11-30", linkCount{Clicks: 1}}) ||
+		st.Daily[12] != (dayCount{"2026-11-29", linkCount{Leads: 1}}) || st.Daily[11] != (dayCount{"2026-11-28", linkCount{Signups: 1}}) {
 		t.Fatalf("série diária: %+v", st.Daily)
 	}
 	if st.ClicksSince != "2026-11-16" {
@@ -60,7 +62,7 @@ func TestLinkStatsRoute(t *testing.T) {
 	mux := http.NewServeMux()
 	registerCampaignLinkRoutes(mux)
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/blog/links/stats?days=99", nil))
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/blog/links/stats", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
@@ -69,7 +71,7 @@ func TestLinkStatsRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	if st.Days != 28 || st.Current == nil || st.Previous == nil || st.ClicksSince != "" {
-		t.Fatalf("dias fora da lista caem em 28, sem cliques: %+v", st)
+		t.Fatalf("sem datas: os últimos 28 dias, sem cliques: %+v", st)
 	}
 }
 
@@ -88,7 +90,7 @@ func TestParseStatsPeriod(t *testing.T) {
 			t.Fatalf("%s devia falhar", bad)
 		}
 	}
-	if from, to, _ := parseStatsPeriod(q("days=7"), now); to.Sub(from) != 7*24*time.Hour {
-		t.Fatalf("days=7: %v %v", from, to)
+	if from, to, _ := parseStatsPeriod(q(""), now); to.Sub(from) != defaultStatDays*24*time.Hour {
+		t.Fatalf("sem datas: %v %v", from, to)
 	}
 }

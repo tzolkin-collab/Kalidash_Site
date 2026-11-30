@@ -30,7 +30,8 @@ var apiTables = []string{
 	"TrackingEvent",                                                     // tracking.go
 	"EmailTemplate", "EmailAutomation", "EmailJob", "NewsletterEdition", // internal/automations, internal/newsletter
 	"McpOAuthClient", "McpOAuthCode", "McpOAuthGrant", // mcp_oauth.go
-	"Creative",                     // creatives.go
+	"Creative", "OrganicPlace", // creatives.go, organic_places.go
+	"CampaignLink", "CampaignLinkClickDay", // campaign_links.go, campaign_link_stats.go
 	"HubspotJob",                   // hubspot.go
 	"Material", "MaterialSettings", // internal/materials
 }

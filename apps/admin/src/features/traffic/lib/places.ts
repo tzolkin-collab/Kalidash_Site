@@ -1,25 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { API_URL } from '../../../shared/api/http.ts';
-import { CHANNELS } from './campaignLinks.ts';
-import type { ChannelPreset } from './campaignLinks.ts';
-import { mergeChannels } from './placeRules.ts';
-import type { OrganicPlace } from './placeRules.ts';
+import { request } from '../../../shared/api/http.ts';
+import { CHANNELS, mergeChannels } from './placeRules.ts';
+import type { ChannelPreset, OrganicPlace } from './placeRules.ts';
 
 // Lugares cadastrados pela equipe (GET/POST /api/blog/places). Regras em placeRules.ts.
 
-async function request(path: string, init?: RequestInit): Promise<Response> {
-  const res = await fetch(`${API_URL}${path}`, { credentials: 'include', ...init, headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
-  if (!res.ok) {
-    let msg = `erro ${res.status}`;
-    try { msg = ((await res.json()) as { error?: string }).error ?? msg; } catch { /* sem corpo */ }
-    throw new Error(msg);
-  }
-  return res;
-}
-
-export const listPlaces = async (): Promise<OrganicPlace[]> => (await request('/api/blog/places')).json();
-export const createPlace = async (input: Omit<OrganicPlace, 'id'>): Promise<OrganicPlace> =>
-  (await request('/api/blog/places', { method: 'POST', body: JSON.stringify(input) })).json();
+export const listPlaces = (): Promise<OrganicPlace[]> => request<OrganicPlace[]>('/api/blog/places');
+export const createPlace = (input: Omit<OrganicPlace, 'id'>): Promise<OrganicPlace> => request<OrganicPlace>('/api/blog/places', { method: 'POST', json: input });
 
 /** Lugares fixos + os da equipe. Se a lista da API falhar, ficam só os fixos. `add` inclui um recém-cadastrado. */
 export function useChannels(): { channels: ChannelPreset[]; add: (p: OrganicPlace) => void } {

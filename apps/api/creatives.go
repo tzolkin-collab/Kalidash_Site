@@ -180,12 +180,15 @@ func handleCreatives(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
 			return
 		}
-		c.ID = newCreativeID()
 		c.CreatedBy = clean(actorName(r), 160)
 		now := time.Now().UTC()
 		posts, _ := json.Marshal(c.PostURLs)
-		if _, err := db.Exec(`INSERT INTO Creative (id, title, caption, format, campaign, destination, mediaUrl, postUrls, createdBy, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			c.ID, c.Title, c.Caption, c.Format, c.Campaign, c.Destination, c.MediaURL, string(posts), c.CreatedBy, now, now); err != nil {
+		c.ID, err = insertWithFreshID(newCreativeID, func(id string) error {
+			_, err := db.Exec(`INSERT INTO Creative (id, title, caption, format, campaign, destination, mediaUrl, postUrls, createdBy, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				id, c.Title, c.Caption, c.Format, c.Campaign, c.Destination, c.MediaURL, string(posts), c.CreatedBy, now, now)
+			return err
+		})
+		if err != nil {
 			writeErr(w, err)
 			return
 		}

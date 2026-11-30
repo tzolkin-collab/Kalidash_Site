@@ -165,9 +165,13 @@ func handleOrganicPlaces(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, err)
 			return
 		}
-		p.ID = "pl" + newLinkCode(6)
-		if _, err := db.Exec(`INSERT INTO OrganicPlace (id, network, place, source, medium, content, imageUrl, createdBy, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			p.ID, p.Network, p.Place, p.Source, p.Medium, p.Content, p.ImageURL, clean(actorName(r), 160), time.Now().UTC()); err != nil {
+		actor := clean(actorName(r), 160)
+		p.ID, err = insertWithFreshID(func() string { return "pl" + newLinkCode(6) }, func(id string) error {
+			_, err := db.Exec(`INSERT INTO OrganicPlace (id, network, place, source, medium, content, imageUrl, createdBy, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				id, p.Network, p.Place, p.Source, p.Medium, p.Content, p.ImageURL, actor, time.Now().UTC())
+			return err
+		})
+		if err != nil {
 			writeErr(w, err)
 			return
 		}

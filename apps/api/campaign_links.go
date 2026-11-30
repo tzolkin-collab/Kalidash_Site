@@ -25,7 +25,8 @@ import (
 // (302) para a página com as UTMs, onde o tracking do site guarda a atribuição como em qualquer link de campanha.
 //
 // Rotas:
-//   GET    /api/blog/links           lista com cliques e leads (blog:read)
+//   GET    /api/blog/links           lista com cliques, leads e inscrições (blog:read); ?counts=0 só os links
+//                                    (quem relê a lista em laço, como o Tempo real, não varre os leads)
 //   POST   /api/blog/links           cria; o mesmo destino com as mesmas UTMs devolve o link que já existe (blog:write)
 //   GET    /api/blog/links/stats     cliques e leads do período e do anterior (campaign_link_stats.go)
 //   DELETE /api/blog/links/{id}      arquiva: o link curto passa a levar para a home, sem UTMs (blog:write)
@@ -73,7 +74,10 @@ type CampaignLink struct {
 	UTMTerm     string    `json:"utm_term"`
 	Label       string    `json:"label"`
 	Clicks      int       `json:"clicks"`
-	Leads       *int      `json:"leads,omitempty"` // leads com estas UTMs (último toque); ausente sem a tabela Lead
+	// Leads (diagnóstico e contato) e Signups (newsletter e material) com estas UTMs no último toque, desde a
+	// criação, pela regra de campaign_link_leads.go. Ausentes sem a tabela Lead ou com ?counts=0.
+	Leads       *int      `json:"leads,omitempty"`
+	Signups     *int      `json:"signups,omitempty"`
 	LastClickAt *FlexTime `json:"lastClickAt,omitempty"`
 	CreatedBy   string    `json:"createdBy"`
 	CreatedAt   *FlexTime `json:"createdAt,omitempty"`
@@ -94,12 +98,11 @@ type linkStore interface {
 	Create(l *CampaignLink) error
 	Resolve(code string, count bool) (CampaignLink, error) // só ativos; count soma o clique
 	Archive(id string) error
-	LeadCounts() (map[utmKey]int, error)
+	// LeadRows: leads com UTMs de campanha criados em [from, to); datas zeradas = desde sempre (campaign_link_leads.go).
+	LeadRows(from, to time.Time) ([]leadRow, error)
 	// por período (campaign_link_stats.go)
-	CountClickDay(id string, at time.Time) error
 	ClickDays(from, to time.Time) ([]clickDay, error)
 	FirstClickDay() (time.Time, bool, error)
-	LeadDays(from, to time.Time) ([]leadDay, error)
 }
 
 var campaignLinks linkStore = sqlLinkStore{}
@@ -167,6 +170,19 @@ func linkFingerprint(l CampaignLink) string {
 
 const linkAlphabet = "abcdefghjkmnpqrstuvwxyz23456789" // sem 0/o, 1/l/i: o código é lido e digitado de stories
 
+// insertWithFreshID tenta gravar com um id novo de gen até 5 vezes: só uma colisão de chave única (id ou código já
+// usado) leva a outra tentativa. Usado por links, peças e lugares, que nascem com ids curtos gerados aqui.
+func insertWithFreshID(gen func() string, insert func(id string) error) (string, error) {
+	for attempt := 0; attempt < 5; attempt++ {
+		id := gen()
+		err := insert(id)
+		if err == nil || !isDuplicateKey(err) {
+			return id, err
+		}
+	}
+	return "", errors.New("não consegui gerar um id livre; tente de novo")
+}
+
 func newLinkCode(n int) string {
 	b := make([]byte, n)
 	max := big.NewInt(int64(len(linkAlphabet)))
@@ -228,10 +244,13 @@ func handleCampaignLinks(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, err)
 			return
 		}
-		if counts, err := campaignLinks.LeadCounts(); err == nil {
-			for i := range list {
-				n := counts[list[i].key()]
-				list[i].Leads = &n
+		if r.URL.Query().Get("counts") != "0" {
+			if rows, err := campaignLinks.LeadRows(time.Time{}, time.Time{}); err == nil {
+				totals := linkLeadTotals(list, rows)
+				for i := range list {
+					c := totals[list[i].ID]
+					list[i].Leads, list[i].Signups = &c.Leads, &c.Signups
+				}
 			}
 		}
 		writeJSON(w, http.StatusOK, list)
@@ -387,7 +406,7 @@ func scanLink(sc interface{ Scan(...any) error }) (CampaignLink, error) {
 }
 
 func (sqlLinkStore) List() ([]CampaignLink, error) {
-	rows, err := db.Query(`SELECT ` + linkCols + ` FROM CampaignLink WHERE archivedAt IS NULL ORDER BY createdAt DESC LIMIT 500`)
+	rows, err := db.Query(`SELECT ` + linkCols + ` FROM CampaignLink WHERE archivedAt IS NULL ORDER BY createdAt DESC LIMIT 5000`) // teto de segurança; antes 500 cortava links antigos da lista e das estatísticas em silêncio
 	if err != nil {
 		return nil, err
 	}
@@ -441,14 +460,29 @@ func (sqlLinkStore) Resolve(code string, count bool) (CampaignLink, error) {
 	if err != nil || !count {
 		return l, err
 	}
-	now := time.Now()
-	if _, err := db.Exec(`UPDATE CampaignLink SET clicks = clicks + 1, lastClickAt = ? WHERE id = ?`, now, l.ID); err != nil {
-		log.Println("⚠️ link curto (clique):", err)
-	}
-	if err := (sqlLinkStore{}).CountClickDay(l.ID, now); err != nil {
-		log.Println("⚠️ link curto (clique do dia):", err)
+	if err := countLinkClick(l.ID, time.Now()); err != nil {
+		log.Println("⚠️ link curto (clique):", err) // o redirecionamento segue; só o clique se perde
 	}
 	return l, nil
+}
+
+// countLinkClick soma o clique no total do link e no dia (CampaignLinkClickDay) na mesma transação: os dois
+// contadores não se desencontram quando uma das gravações falha. O total segue existindo porque guarda os cliques de
+// antes da tabela por dia (clicksSince, em campaign_link_stats.go).
+func countLinkClick(id string, at time.Time) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE CampaignLink SET clicks = clicks + 1, lastClickAt = ? WHERE id = ?`, at, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO CampaignLinkClickDay (linkId, day, clicks) VALUES (?, ?, 1) ON DUPLICATE KEY UPDATE clicks = clicks + 1`,
+		id, brDay(at).Format(dateLayout)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (sqlLinkStore) Archive(id string) error {
@@ -462,29 +496,39 @@ func (sqlLinkStore) Archive(id string) error {
 	return nil
 }
 
-// LeadCounts: leads por UTMs do último toque (Lead.customData.attribution), para a coluna "Leads" da lista.
-// Arquivados ficam fora, como na contagem por peça do admin (creativeLeads).
-func (sqlLinkStore) LeadCounts() (map[utmKey]int, error) {
-	rows, err := db.Query(`SELECT
+// LeadRows: leads não arquivados com UTMs de campanha no último toque (Lead.customData.attribution), por UTMs,
+// origem do formulário e dia no Brasil (createdAt é gravado em UTC). from/to zerados = sem limite.
+func (sqlLinkStore) LeadRows(from, to time.Time) ([]leadRow, error) {
+	q := `SELECT
 		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.attribution.utm_source')), ''),
 		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.attribution.utm_medium')), ''),
 		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.attribution.utm_campaign')), ''),
 		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.attribution.utm_content')), ''),
+		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.formSource')), ''),
+		DATE_FORMAT(CONVERT_TZ(createdAt, '+00:00', '-03:00'), '%Y-%m-%d'),
 		COUNT(*)
-		FROM Lead WHERE archivedAt IS NULL AND JSON_EXTRACT(customData, '$.attribution.utm_campaign') IS NOT NULL
-		GROUP BY 1, 2, 3, 4`)
+		FROM ` + leadTbl + ` WHERE archivedAt IS NULL AND JSON_EXTRACT(customData, '$.attribution.utm_campaign') IS NOT NULL`
+	var args []any
+	if !from.IsZero() {
+		q += ` AND createdAt >= ?`
+		args = append(args, from.UTC())
+	}
+	if !to.IsZero() {
+		q += ` AND createdAt < ?`
+		args = append(args, to.UTC())
+	}
+	rows, err := db.Query(q+` GROUP BY 1, 2, 3, 4, 5, 6`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[utmKey]int{}
+	out := []leadRow{}
 	for rows.Next() {
-		var k utmKey
-		var n int
-		if err := rows.Scan(&k.source, &k.medium, &k.campaign, &k.content, &n); err != nil {
+		var r leadRow
+		if err := rows.Scan(&r.Key.source, &r.Key.medium, &r.Key.campaign, &r.Key.content, &r.Form, &r.Day, &r.N); err != nil {
 			return nil, err
 		}
-		out[k] += n
+		out = append(out, r)
 	}
 	return out, rows.Err()
 }

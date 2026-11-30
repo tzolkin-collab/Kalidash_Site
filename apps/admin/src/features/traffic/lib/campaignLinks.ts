@@ -1,5 +1,6 @@
-import { API_URL } from '../../../shared/api/http';
+import { request } from '../../../shared/api/http';
 import { SITE_URL } from '../../../shared/lib/site';
+import type { ChannelPreset } from './placeRules.ts';
 
 // Links de divulgação (tagueamento orgânico): os canais e a convenção de UTMs de docs/tracking.md, e o cliente de
 // /api/blog/links (apps/api/campaign_links.go). O link curto é SITE_URL/l/<código>, resolvido pelo site.
@@ -15,33 +16,16 @@ export type CampaignLink = {
   utm_term: string;
   label: string;
   clicks: number;
+  /** Leads (diagnóstico e contato) e inscrições (newsletter e material) com as UTMs do link, desde a criação. Conta
+   *  da API (campaign_link_leads.go): um lead vale para um link só. Ausentes com listLinks({ counts: false }). */
   leads?: number;
+  signups?: number;
   lastClickAt?: string;
   createdBy: string;
   createdAt?: string;
 };
 
 export type LinkInput = Pick<CampaignLink, 'destination' | 'utm_source' | 'utm_medium' | 'utm_campaign' | 'utm_content' | 'label'>;
-
-/** Um lugar onde o link é colado. source/medium/content seguem a tabela de convenção de docs/tracking.md. */
-export type ChannelPreset = { id: string; network: string; place: string; source: string; medium: string; content: string; tip?: string; imageUrl?: string };
-
-export const CHANNELS: ChannelPreset[] = [
-  { id: 'ig-bio', network: 'Instagram', place: 'Link da bio', source: 'instagram', medium: 'social', content: 'bio' },
-  { id: 'ig-stories', network: 'Instagram', place: 'Stories (figurinha de link)', source: 'instagram', medium: 'social', content: 'stories' },
-  { id: 'ig-comentario', network: 'Instagram', place: '"Comente aqui" e resposta automática', source: 'instagram', medium: 'social', content: 'comentario' },
-  { id: 'ig-dm', network: 'Instagram', place: 'Direct (DM)', source: 'instagram', medium: 'social', content: 'dm' },
-  { id: 'li-post', network: 'LinkedIn', place: 'Post', source: 'linkedin', medium: 'social', content: 'post' },
-  { id: 'li-comentario', network: 'LinkedIn', place: 'Primeiro comentário', source: 'linkedin', medium: 'social', content: 'comentario' },
-  { id: 'li-perfil', network: 'LinkedIn', place: 'Perfil (Destaques / site)', source: 'linkedin', medium: 'social', content: 'perfil' },
-  { id: 'wa-lista', network: 'WhatsApp', place: 'Lista de transmissão', source: 'whatsapp', medium: 'messaging', content: 'lista' },
-  { id: 'wa-grupo', network: 'WhatsApp', place: 'Grupo', source: 'whatsapp', medium: 'messaging', content: 'grupo' },
-  { id: 'wa-direto', network: 'WhatsApp', place: 'Conversa 1:1', source: 'whatsapp', medium: 'messaging', content: 'direto' },
-  { id: 'wa-status', network: 'WhatsApp', place: 'Status', source: 'whatsapp', medium: 'messaging', content: 'status' },
-  { id: 'yt-descricao', network: 'YouTube', place: 'Descrição do vídeo', source: 'youtube', medium: 'social', content: 'descricao' },
-  { id: 'tt-bio', network: 'TikTok', place: 'Link da bio', source: 'tiktok', medium: 'social', content: 'bio' },
-  { id: 'email-assinatura', network: 'E-mail', place: 'Assinatura de e-mail', source: 'email', medium: 'email', content: 'assinatura' },
-];
 
 /** Páginas fixas do site que costumam ser divulgadas (além dos artigos publicados). */
 export const SITE_PAGES: { path: string; label: string; campaign: string }[] = [
@@ -71,7 +55,7 @@ export function linkInputFor(destination: string, campaign: string, ch: ChannelP
   };
 }
 
-/** Link completo com UTMs (para quem prefere colar o endereço longo). */
+/** Link completo com UTMs (botão, e-mail, newsletter: onde o link curto não cabe). */
 export function fullUrl(input: Pick<LinkInput, 'destination' | 'utm_source' | 'utm_medium' | 'utm_campaign' | 'utm_content'>): string {
   const url = new URL(input.destination || '/', SITE_URL);
   for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content'] as const) {
@@ -84,22 +68,12 @@ export const shortUrl = (code: string) => `${SITE_URL.replace(/\/+$/, '')}/l/${c
 /** Para mostrar e ditar: "kalidash.com.br/l/abc123". */
 export const shortLabel = (code: string) => shortUrl(code).replace(/^https?:\/\//, '');
 
-async function errorOf(res: Response): Promise<string> {
-  try {
-    const body = await res.json();
-    if (body?.error) return body.error;
-  } catch { /* sem corpo */ }
-  return `erro ${res.status}`;
-}
+/** Os links ativos. `counts: false` pula a contagem de leads (quem relê em laço, como o Tempo real). */
+export const listLinks = (opts: { counts?: boolean } = {}): Promise<CampaignLink[]> =>
+  request<CampaignLink[]>(`/api/blog/links${opts.counts === false ? '?counts=0' : ''}`);
 
-export async function listLinks(): Promise<CampaignLink[]> {
-  const res = await fetch(`${API_URL}/api/blog/links`, { credentials: 'include' });
-  if (!res.ok) throw new Error(await errorOf(res));
-  return res.json();
-}
-
-// Cliques e leads por período (GET /api/blog/links/stats): o período escolhido e o anterior, do mesmo tamanho.
-export type LinkCount = { clicks: number; leads: number };
+// Cliques, leads e inscrições por período (GET /api/blog/links/stats): o período escolhido e o anterior, do mesmo tamanho.
+export type LinkCount = { clicks: number; leads: number; signups?: number };
 export type LinkStats = {
   days: number;
   from: string;
@@ -108,28 +82,18 @@ export type LinkStats = {
   clicksSince?: string; // primeiro dia com clique contado por dia; antes disso só existe o total
   current: Record<string, LinkCount>;
   previous: Record<string, LinkCount>;
-  daily: { day: string; clicks: number; leads: number }[]; // de prevFrom até to: a 1ª metade é o período anterior
+  daily: { day: string; clicks: number; leads: number; signups?: number }[]; // de prevFrom até to: a 1ª metade é o período anterior
 };
 
 /** Cliques e leads no período (datas AAAA-MM-DD, `to` entra) e no anterior, do mesmo tamanho. */
-export async function loadLinkStats(period: { from: string; to: string }): Promise<LinkStats> {
-  const res = await fetch(`${API_URL}/api/blog/links/stats?from=${period.from}&to=${period.to}`, { credentials: 'include' });
-  if (!res.ok) throw new Error(await errorOf(res));
-  return res.json();
-}
+export const loadLinkStats = (period: { from: string; to: string }): Promise<LinkStats> =>
+  request<LinkStats>(`/api/blog/links/stats?from=${period.from}&to=${period.to}`);
 
-export async function createLink(input: LinkInput): Promise<CampaignLink> {
-  const res = await fetch(`${API_URL}/api/blog/links`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
-  });
-  if (!res.ok) throw new Error(await errorOf(res));
-  return res.json();
-}
+export const createLink = (input: LinkInput): Promise<CampaignLink> => request<CampaignLink>('/api/blog/links', { method: 'POST', json: input });
 
+/** Desativa o link: o link curto passa a levar para a home, sem UTMs. Já desativado (404) conta como feito. */
 export async function archiveLink(id: string): Promise<void> {
-  const res = await fetch(`${API_URL}/api/blog/links/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' });
-  if (!res.ok && res.status !== 404) throw new Error(await errorOf(res));
+  await request<void>(`/api/blog/links/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch((e: unknown) => {
+    if (!(e instanceof Error && /404|não encontrad/i.test(e.message))) throw e;
+  });
 }

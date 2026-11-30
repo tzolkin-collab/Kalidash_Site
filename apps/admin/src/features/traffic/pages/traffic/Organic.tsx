@@ -2,24 +2,23 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Check, Copy, ExternalLink, ImageUp, Plus } from 'lucide-react';
 import type { Article } from '../../../../shared/domain';
 import { listArticles, uploadImage } from '../../../blog/lib/blog';
-import { SITE_PAGES, createLink, linkInputFor, listLinks, normalizeUTM, shortLabel, shortUrl } from '../../lib/campaignLinks';
+import { SITE_PAGES, archiveLink, createLink, fullUrl, linkInputFor, listLinks, normalizeUTM, shortLabel, shortUrl } from '../../lib/campaignLinks';
 import { createPlace, useChannels } from '../../lib/places';
-import { PLACE_MEDIUMS, networkImage, networksOf, placeInput, placeSlug } from '../../lib/placeRules';
-import type { OrganicPlace } from '../../lib/placeRules';
+import { PLACE_MEDIUMS, networkImage, networksOf, placeInput, placeSlug, placeToChannel } from '../../lib/placeRules';
+import type { ChannelPreset, OrganicPlace } from '../../lib/placeRules';
 import { ProviderLogo } from '../../../access/components/ProviderLogo';
-import type { CampaignLink, ChannelPreset } from '../../lib/campaignLinks';
-import { FORMATS, archiveCreative, belongsTo, captionWithLink, createCreative, creativeLeads, listCreatives, placementTip, savePostUrls } from '../../lib/creatives';
+import type { CampaignLink } from '../../lib/campaignLinks';
+import { FORMATS, archiveCreative, belongsTo, captionWithLink, createCreative, formatLabel, listCreatives, placementTip, savePostUrls } from '../../lib/creatives';
 import type { Creative, CreativeFormat } from '../../lib/creatives';
 import { providerOfSource } from '../../../analytics/lib/brandLogos';
 import { formatDate } from '../../../../shared/lib/format';
-import { useStore } from '../../../../shared/lib/store';
-import { leadsStore } from '../../../crm/mocks/leads';
 import { CustomSelect, EmptyState, ErrorBanner, Field, SidePanel } from '../../../../shared/components/ui';
 import { LoadingState } from '../../../../shared/components/LoadingState';
 import { BrandLogo } from '../../../analytics/components/SourceLogo';
 
 // Criativos orgânicos: cadastra a peça, o sistema dá o ID e um link curto por lugar de publicação, e a equipe cola.
-// Cliques vêm do link curto; leads, do ID no fim do utm_content.
+// Cliques vêm do link curto; leads e inscrições, da API, que casa o lead com o link pelas UTMs (um lead conta num link só).
+// A peça soma os links dela (o ID no fim do utm_content diz de quem é o link).
 
 const DEFAULT_CHANNELS = ['ig-bio', 'ig-stories', 'li-post', 'wa-status'];
 /** Logo da rede: a marca quando é uma conhecida; senão a foto cadastrada com o lugar; senão as iniciais. */
@@ -28,7 +27,6 @@ function logoOf(channels: ChannelPreset[], source: string, name: string, size = 
   if (provider && !image) return <BrandLogo provider={provider} name={name} size={size} />;
   return <ProviderLogo name={name} logoUri={image ?? networkImage(channels, source)} size={size} />;
 }
-const formatLabel = (f: string) => FORMATS.find((x) => x.id === f)?.label ?? f;
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Erro desconhecido.');
 
 /** Canal (rede + lugar) de um link do criativo. */
@@ -53,7 +51,6 @@ export default function Organic() {
   const [creatives, setCreatives] = useState<Creative[] | null>(null);
   const [links, setLinks] = useState<CampaignLink[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [leads] = useStore(leadsStore);
   const [open, setOpen] = useState<'new' | string | null>(null);
   const { channels, add: addPlace } = useChannels();
 
@@ -74,8 +71,9 @@ export default function Organic() {
 
   const stats = useMemo(() => new Map((creatives ?? []).map((c) => {
     const mine = links.filter((l) => belongsTo(l.utm_content, c.id));
-    return [c.id, { links: mine, clicks: mine.reduce((n, l) => n + l.clicks, 0), leads: creativeLeads(leads, c.id).length }];
-  })), [creatives, links, leads]);
+    const sum = (k: 'clicks' | 'leads' | 'signups') => mine.reduce((n, l) => n + (l[k] ?? 0), 0);
+    return [c.id, { links: mine, clicks: sum('clicks'), leads: sum('leads'), signups: sum('signups') }];
+  })), [creatives, links]);
 
   const selected = creatives?.find((c) => c.id === open);
   const addLinks = (more: CampaignLink[]) => setLinks((cur) => [...more.filter((m) => !cur.some((x) => x.id === m.id)), ...cur]);
@@ -112,6 +110,7 @@ export default function Organic() {
                     <span className="tr-metrics">
                       <span><b>{s.clicks}</b> {s.clicks === 1 ? 'clique' : 'cliques'}</span>
                       <span><b>{s.leads}</b> {s.leads === 1 ? 'lead' : 'leads'}</span>
+                      {s.signups > 0 && <span><b>{s.signups}</b> {s.signups === 1 ? 'inscrição' : 'inscrições'}</span>}
                       <span>{c.postUrls.length ? 'publicado' : 'não publicado'}</span>
                     </span>
                   </span>
@@ -138,8 +137,10 @@ export default function Organic() {
           onPlace={addPlace}
           links={stats.get(selected.id)!.links}
           leads={stats.get(selected.id)!.leads}
+          signups={stats.get(selected.id)!.signups}
           onClose={() => setOpen(null)}
           onLink={(l) => addLinks([l])}
+          onUnlink={(id) => setLinks((cur) => cur.filter((x) => x.id !== id))}
           onPosts={(postUrls) => setCreatives((cur) => (cur ?? []).map((c) => (c.id === selected.id ? { ...c, postUrls } : c)))}
           onArchived={() => { setCreatives((cur) => (cur ?? []).filter((c) => c.id !== selected.id)); setOpen(null); }}
         />
@@ -254,9 +255,9 @@ function NewCreative({ channels: all, onPlace, onClose, onCreated }: { channels:
   );
 }
 
-function CreativePanel({ creative: c, channels, onPlace, links, leads, onClose, onLink, onPosts, onArchived }: {
-  creative: Creative; channels: ChannelPreset[]; onPlace: (p: OrganicPlace) => void; links: CampaignLink[]; leads: number; onClose: () => void;
-  onLink: (l: CampaignLink) => void; onPosts: (urls: string[]) => void; onArchived: () => void;
+function CreativePanel({ creative: c, channels, onPlace, links, leads, signups, onClose, onLink, onUnlink, onPosts, onArchived }: {
+  creative: Creative; channels: ChannelPreset[]; onPlace: (p: OrganicPlace) => void; links: CampaignLink[]; leads: number; signups: number; onClose: () => void;
+  onLink: (l: CampaignLink) => void; onUnlink: (id: string) => void; onPosts: (urls: string[]) => void; onArchived: () => void;
 }) {
   const [copied, setCopied] = useState('');
   const [post, setPost] = useState('');
@@ -288,6 +289,7 @@ function CreativePanel({ creative: c, channels, onPlace, links, leads, onClose, 
         <p className="tr-metrics tr-metrics-big">
           <span><b>{links.reduce((n, l) => n + l.clicks, 0)}</b> cliques</span>
           <span><b>{leads}</b> {leads === 1 ? 'lead' : 'leads'}</span>
+          {signups > 0 && <span><b>{signups}</b> {signups === 1 ? 'inscrição' : 'inscrições'}</span>}
         </p>
 
         <h3>Links para publicar</h3>
@@ -306,6 +308,10 @@ function CreativePanel({ creative: c, channels, onPlace, links, leads, onClose, 
                 <div className="tr-actions">
                   <button type="button" className="btn btn-sm" onClick={() => void copy(l.id, shortUrl(l.code))}>{copied === l.id ? <Check size={12} /> : <Copy size={12} />} {copied === l.id ? 'Copiado' : 'Copiar link'}</button>
                   {c.caption && <button type="button" className="btn btn-sm" onClick={() => void copy(`c${l.id}`, captionWithLink(c.caption, shortUrl(l.code)))}>{copied === `c${l.id}` ? <Check size={12} /> : <Copy size={12} />} {copied === `c${l.id}` ? 'Copiado' : 'Copiar legenda e link'}</button>}
+                  <button type="button" className="btn btn-sm" title="Endereço longo com as UTMs, para botão ou e-mail, onde o link curto não cabe" onClick={() => void copy(`f${l.id}`, fullUrl(l))}>{copied === `f${l.id}` ? <Check size={12} /> : <Copy size={12} />} {copied === `f${l.id}` ? 'Copiado' : 'Copiar link completo'}</button>
+                  <button type="button" className="link-btn" disabled={busy} title="O link curto passa a levar para a home, sem UTMs" onClick={() => {
+                    if (window.confirm(`Desativar ${shortLabel(l.code)}? Quem clicar vai para a home do site, sem contar para esta peça.`)) void run(async () => { await archiveLink(l.id); onUnlink(l.id); });
+                  }}>desativar</button>
                 </div>
               </li>
             );
@@ -318,7 +324,7 @@ function CreativePanel({ creative: c, channels, onPlace, links, leads, onClose, 
             onCreated={(p) => void run(async () => {
               onPlace(p);
               setAdding('');
-              onLink(await linkFor(c, { id: `pl-${p.id}`, network: p.network, place: p.place, source: p.source, medium: p.medium, content: p.content, imageUrl: p.imageUrl || undefined }));
+              onLink(await linkFor(c, placeToChannel(p)));
             })}
           />
         ) : (

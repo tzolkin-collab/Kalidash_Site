@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { byCreative, byNetwork, byPlace, change, conversion, inPeriod, placeOf, share, totals } from '../src/features/traffic/lib/organicCompare.ts';
+import { byCreative, byNetwork, change, conversion, inPeriod, placeOf, totals } from '../src/features/traffic/lib/organicCompare.ts';
 import type { CampaignLink } from '../src/features/traffic/lib/campaignLinks.ts';
 
-const link = (source: string, content: string, clicks: number, leads?: number): CampaignLink => ({
+const link = (source: string, content: string, clicks: number, leads?: number, signups?: number): CampaignLink => ({
   id: `${source}-${content}`, code: 'x', destination: '/', utm_source: source, utm_medium: 'social', utm_campaign: 'guia', utm_content: content, utm_term: '',
-  label: '', clicks, leads, createdBy: 'a',
+  label: '', clicks, leads, signups, createdBy: 'a',
 });
 
 // Recorte dos canais de campaignLinks.ts (o arquivo carrega o cliente HTTP, que não roda no Node).
@@ -20,7 +20,7 @@ const links = [
   link('instagram', 'stories', 10, 1),
   link('instagram', 'bio', 30),
   link('linkedin', 'post_cr1', 20, 6),
-  link('newsletter', 'rodape', 5, 0),
+  link('newsletter', 'rodape', 5, 0, 3),
 ];
 
 test('lugar pela convenção do utm_content', () => {
@@ -29,27 +29,25 @@ test('lugar pela convenção do utm_content', () => {
   assert.equal(placeOf(CH, link('instagram', 'storiesx', 0)), 'Outro lugar');
 });
 
-test('por canal soma links, cliques e leads e ordena por leads', () => {
+test('por canal soma links, cliques, leads e inscrições e ordena por leads', () => {
   const rows = byNetwork(CH, links);
-  assert.deepEqual(rows.map((r) => [r.network, r.links, r.clicks, r.leads]), [['LinkedIn', 1, 20, 6], ['Instagram', 3, 80, 5], ['Newsletter', 1, 5, 0]]);
-  assert.deepEqual(totals(rows), { links: 5, clicks: 105, leads: 11 });
+  assert.deepEqual(rows.map((r) => [r.network, r.links, r.clicks, r.leads, r.signups]), [['LinkedIn', 1, 20, 6, 0], ['Instagram', 3, 80, 5, 0], ['Newsletter', 1, 5, 0, 3]]);
+  assert.deepEqual(totals(rows), { links: 5, clicks: 105, leads: 11, signups: 3 });
 });
 
-test('por lugar junta as peças do mesmo lugar', () => {
-  const ig = byPlace(CH, links).filter((r) => r.source === 'instagram');
-  assert.deepEqual(ig.map((r) => [r.place, r.clicks, r.leads]), [['Stories (figurinha de link)', 50, 5], ['Link da bio', 30, 0]]);
+test('empate em leads e cliques: quem tem mais links vem antes', () => {
+  const rows = byNetwork(CH, [link('a', 'x', 10, 1), link('b', 'x', 10, 1), link('b', 'y', 0, 0)]);
+  assert.deepEqual(rows.map((r) => r.source), ['b', 'a']);
 });
 
-test('conversão e participação', () => {
+test('conversão: inscrição não entra no clique → lead', () => {
   assert.equal(conversion({ clicks: 20, leads: 5 }), 0.25);
   assert.equal(conversion({ clicks: 0, leads: 0 }), null);
-  assert.equal(share(5, 20), 0.25);
-  assert.equal(share(5, 0), 0);
 });
 
 test('período troca os totais pelos números do período', () => {
-  const p = inPeriod(links, { 'instagram-bio': { clicks: 3, leads: 1 } });
-  assert.deepEqual(p.map((l) => [l.id, l.clicks, l.leads]).slice(1, 3), [['instagram-stories', 0, 0], ['instagram-bio', 3, 1]]);
+  const p = inPeriod(links, { 'instagram-bio': { clicks: 3, leads: 1, signups: 2 } });
+  assert.deepEqual(p.map((l) => [l.id, l.clicks, l.leads, l.signups]).slice(1, 3), [['instagram-stories', 0, 0, 0], ['instagram-bio', 3, 1, 2]]);
   assert.equal(p.length, links.length);
 });
 

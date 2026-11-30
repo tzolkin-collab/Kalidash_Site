@@ -56,7 +56,7 @@ export default function Realtime({ touch, go }: { touch: Touch; go: (path: strin
 
   const load = useCallback(async () => {
     try {
-      const [l, read] = await Promise.all([fetchLeads(), listLinks().catch(() => null)]);
+      const [l, read] = await Promise.all([fetchLeads(), listLinks({ counts: false }).catch(() => null)]);
       setLinksFailed(read === null);
       const k = read ?? [];
       if (read && !base.current) base.current = new Map(k.map((x) => [x.id, x.clicks]));

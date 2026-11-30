@@ -1,7 +1,26 @@
-import type { ChannelPreset } from './campaignLinks.ts';
+// Lugares de divulgação: os fixos (CHANNELS) e os cadastrados pela equipe (apps/api/organic_places.go). Regras puras,
+// sem o cliente HTTP (tests/placeRules.test.ts). A API conhece os fixos (presetPlaces) para não deixar cadastrá-los de
+// novo; tests/placeRules.test.ts confere que as duas listas são as mesmas.
 
-// Lugares de divulgação cadastrados pela equipe (apps/api/organic_places.go), além dos fixos (CHANNELS). Regras puras,
-// sem o cliente HTTP (tests/placeRules.test.ts).
+/** Um lugar onde o link é colado. source/medium/content seguem a tabela de convenção de docs/tracking.md. */
+export type ChannelPreset = { id: string; network: string; place: string; source: string; medium: string; content: string; imageUrl?: string };
+
+export const CHANNELS: ChannelPreset[] = [
+  { id: 'ig-bio', network: 'Instagram', place: 'Link da bio', source: 'instagram', medium: 'social', content: 'bio' },
+  { id: 'ig-stories', network: 'Instagram', place: 'Stories (figurinha de link)', source: 'instagram', medium: 'social', content: 'stories' },
+  { id: 'ig-comentario', network: 'Instagram', place: '"Comente aqui" e resposta automática', source: 'instagram', medium: 'social', content: 'comentario' },
+  { id: 'ig-dm', network: 'Instagram', place: 'Direct (DM)', source: 'instagram', medium: 'social', content: 'dm' },
+  { id: 'li-post', network: 'LinkedIn', place: 'Post', source: 'linkedin', medium: 'social', content: 'post' },
+  { id: 'li-comentario', network: 'LinkedIn', place: 'Primeiro comentário', source: 'linkedin', medium: 'social', content: 'comentario' },
+  { id: 'li-perfil', network: 'LinkedIn', place: 'Perfil (Destaques / site)', source: 'linkedin', medium: 'social', content: 'perfil' },
+  { id: 'wa-lista', network: 'WhatsApp', place: 'Lista de transmissão', source: 'whatsapp', medium: 'messaging', content: 'lista' },
+  { id: 'wa-grupo', network: 'WhatsApp', place: 'Grupo', source: 'whatsapp', medium: 'messaging', content: 'grupo' },
+  { id: 'wa-direto', network: 'WhatsApp', place: 'Conversa 1:1', source: 'whatsapp', medium: 'messaging', content: 'direto' },
+  { id: 'wa-status', network: 'WhatsApp', place: 'Status', source: 'whatsapp', medium: 'messaging', content: 'status' },
+  { id: 'yt-descricao', network: 'YouTube', place: 'Descrição do vídeo', source: 'youtube', medium: 'social', content: 'descricao' },
+  { id: 'tt-bio', network: 'TikTok', place: 'Link da bio', source: 'tiktok', medium: 'social', content: 'bio' },
+  { id: 'email-assinatura', network: 'E-mail', place: 'Assinatura de e-mail', source: 'email', medium: 'email', content: 'assinatura' },
+];
 
 export type OrganicPlace = { id: string; network: string; place: string; source: string; medium: string; content: string; imageUrl: string };
 

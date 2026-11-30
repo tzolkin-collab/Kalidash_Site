@@ -5,7 +5,7 @@ import { useChannels } from '../../lib/places';
 import { networkImage } from '../../lib/placeRules';
 import { ProviderLogo } from '../../../access/components/ProviderLogo';
 import type { CampaignLink, LinkStats } from '../../lib/campaignLinks';
-import { listCreatives } from '../../lib/creatives';
+import { belongsTo, listCreatives } from '../../lib/creatives';
 import type { Creative } from '../../lib/creatives';
 import { ChannelCreatives } from './ChannelCreatives';
 import { byCreative, byNetwork, change, conversion, inPeriod, totals } from '../../lib/organicCompare';
@@ -33,7 +33,7 @@ const TrendChart = lazy(() => import('../../../analytics/components/TrendChart')
 //   3. Posts publicados no período, pelo alcance.
 
 
-type Metric = 'reach' | 'profileViews' | 'clicks' | 'leads';
+type Metric = 'reach' | 'profileViews' | 'clicks' | 'leads' | 'signups';
 
 const int = (v: number | null | undefined) => (typeof v === 'number' ? v.toLocaleString('pt-BR') : '—');
 const pct = (v: number | null) => (v === null ? '—' : `${(v * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
@@ -100,8 +100,9 @@ export default function OrganicOverview() {
 
   const current = useMemo(() => (data && stats ? inPeriod(data.links, stats.current) : data?.links ?? []), [data, stats]);
   const previous = useMemo(() => (data && stats ? inPeriod(data.links, stats.previous) : null), [data, stats]);
-  // Ordem da tabela: quem trouxe mais leads, depois cliques, depois quem tem mais links publicados.
-  const networks = useMemo(() => byNetwork(channels, current).sort((a, b) => b.leads - a.leads || b.clicks - a.clicks || b.links - a.links), [channels, current]);
+  const networks = useMemo(() => byNetwork(channels, current), [channels, current]); // já na ordem da tabela
+  // Peças com link (não todas as peças cadastradas): o "N links de M peças" do resumo.
+  const pieces = useMemo(() => (data ? data.creatives.filter((c) => data.links.some((l) => belongsTo(l.utm_content, c.id))).length : 0), [data]);
   const prevNetworks = useMemo(() => (previous ? byNetwork(channels, previous) : null), [channels, previous]);
   const t = totals(networks);
   const pt = prevNetworks ? totals(prevNetworks) : null;
@@ -116,11 +117,11 @@ export default function OrganicOverview() {
   const charts = useMemo((): Record<Metric, Point[] | null> => {
     const daily = stats?.daily ?? []; // API antiga não manda a série: fica sem gráfico, não quebra
     const half = daily.length / 2;
-    const link = (k: 'clicks' | 'leads') => (daily.length
-      ? points(daily.slice(half).map((d) => ({ day: d.day, value: d[k] })), daily.slice(0, half).map((d) => ({ day: d.day, value: d[k] })))
+    const link = (k: 'clicks' | 'leads' | 'signups') => (daily.length
+      ? points(daily.slice(half).map((d) => ({ day: d.day, value: d[k] ?? 0 })), daily.slice(0, half).map((d) => ({ day: d.day, value: d[k] ?? 0 })))
       : null);
     const reach = s?.daily?.length ? points(s.daily.map((d) => ({ day: d.day, value: d.reach })), (ps?.daily ?? []).map((d) => ({ day: d.day, value: d.reach }))) : null;
-    return { reach, profileViews: null, clicks: link('clicks'), leads: link('leads') };
+    return { reach, profileViews: null, clicks: link('clicks'), leads: link('leads'), signups: link('signups') };
   }, [stats, s, ps]);
 
   if (error) return <ErrorBanner title="Não foi possível carregar os links" onRetry={() => setAttempt((n) => n + 1)}>{error}</ErrorBanner>;
@@ -129,8 +130,10 @@ export default function OrganicOverview() {
   const metrics: { id: Metric; label: string; value: number | undefined; prev: number | undefined; instagram?: boolean }[] = [
     { id: 'reach', label: 'Alcance no Instagram', value: s?.reach, prev: ps?.reach, instagram: true },
     { id: 'profileViews', label: 'Visitas ao perfil', value: s?.profileViews, prev: ps?.profileViews, instagram: true },
-    { id: 'clicks', label: 'Cliques nos links', value: t.clicks, prev: pt?.clicks },
-    { id: 'leads', label: 'Leads dos links', value: t.leads, prev: pt?.leads },
+    // Sem a contagem por período (stats falhou) os cartões ficam sem número: os totais desde a criação não são do período.
+    { id: 'clicks', label: 'Cliques nos links', value: stats ? t.clicks : undefined, prev: pt?.clicks },
+    { id: 'leads', label: 'Leads dos links', value: stats ? t.leads : undefined, prev: pt?.leads },
+    { id: 'signups', label: 'Inscrições pelos links', value: stats ? t.signups : undefined, prev: pt?.signups },
   ];
   const chosen: Metric = metric ?? (s ? 'reach' : 'clicks');
   const chosenMeta = metrics.find((m) => m.id === chosen)!;
@@ -182,7 +185,7 @@ export default function OrganicOverview() {
         </p>
       </section>
 
-      <Section title="Canais" note={`${int(t.links)} links de ${int(data.creatives.length)} ${data.creatives.length === 1 ? 'peça' : 'peças'}. Abra um canal para ver as peças e cada lugar.`}>
+      <Section title="Canais" note={`${int(t.links)} links de ${int(pieces)} ${pieces === 1 ? 'peça' : 'peças'}. Abra um canal para ver as peças e cada lugar.`}>
         {!t.links ? (
           <EmptyState title="Nenhum link de divulgação ainda" action={<button type="button" className="btn btn-solid" onClick={() => navigate('/trafego/links')}>Criar links</button>}>
             Cadastre a peça em Links e use o link de cada lugar: o clique e o lead voltam para cá.
@@ -196,7 +199,8 @@ export default function OrganicOverview() {
                   <th className="an-num">Links</th>
                   <th className="an-num">Cliques</th>
                   <th className="an-num" title="Cliques contra o período anterior">Variação</th>
-                  <th className="an-num">Leads</th>
+                  <th className="an-num" title="Diagnóstico e contato">Leads</th>
+                  <th className="an-num" title="Newsletter e material gratuito (não entram no clique → lead)">Inscrições</th>
                   <th className="an-num" title="Leads ÷ cliques">Clique → lead</th>
                 </tr>
               </thead>
@@ -221,11 +225,12 @@ export default function OrganicOverview() {
                         <td className="an-num">{int(r.clicks)}</td>
                         <td className="an-num" data-tone={toneOf(c)}>{signed(c)}</td>
                         <td className="an-num">{int(r.leads)}</td>
+                        <td className="an-num">{int(r.signups)}</td>
                         <td className="an-num">{pct(conversion(r))}</td>
                       </tr>
                       {isOpen && (
                         <tr className="og-cards-row">
-                          <td colSpan={6}>
+                          <td colSpan={7}>
                             <ChannelCreatives network={r.network} rows={byCreative(channels, current, data.creatives, r.source, stats?.previous)} />
                           </td>
                         </tr>
@@ -241,6 +246,7 @@ export default function OrganicOverview() {
                   <td className="an-num">{int(t.clicks)}</td>
                   <td className="an-num">{signed(pt ? change(t.clicks, pt.clicks) : null)}</td>
                   <td className="an-num">{int(t.leads)}</td>
+                  <td className="an-num">{int(t.signups)}</td>
                   <td className="an-num">{pct(conversion(t))}</td>
                 </tr>
               </tfoot>
