@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import type { ColumnDef } from '../lib/columns';
+import { useDismiss } from '../lib/useDismiss';
 
 type Props = {
   /** Colunas que ainda não estão visíveis. */
@@ -14,21 +15,7 @@ export default function ColumnPicker({ hidden, onAdd, label = 'Adicionar coluna'
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+  useDismiss(ref, open, () => setOpen(false));
 
   const system = hidden.filter((c) => c.group === 'system');
   const custom = hidden.filter((c) => c.group === 'custom');

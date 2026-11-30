@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { AppWindow, Columns3, PanelRight, SlidersHorizontal } from 'lucide-react';
 import type { FontSize, OpenMode, ViewSettings } from '../lib/viewSettings';
+import { useDismiss } from '../lib/useDismiss';
 
 type Props = {
   settings: ViewSettings;
@@ -26,21 +27,7 @@ export default function ViewSettingsPopover({ settings, onChange, onReset, colum
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+  useDismiss(ref, open, () => setOpen(false));
 
   const canEditColumns = columnsSection?.view === 'table';
 

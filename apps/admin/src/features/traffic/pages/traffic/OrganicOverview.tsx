@@ -3,7 +3,6 @@ import { ChevronRight } from 'lucide-react';
 import { listLinks, loadLinkStats } from '../../lib/campaignLinks';
 import { useChannels } from '../../lib/places';
 import { networkImage } from '../../lib/placeRules';
-import { ProviderLogo } from '../../../access/components/ProviderLogo';
 import type { CampaignLink, LinkStats } from '../../lib/campaignLinks';
 import { belongsTo, listCreatives } from '../../lib/creatives';
 import type { Creative } from '../../lib/creatives';
@@ -13,8 +12,8 @@ import { FORMAT_LABEL, engagementRate, interactions } from '../../lib/instagram'
 import type { IgReport } from '../../lib/instagram';
 import { loadInstagram, savedIgAccount } from '../../lib/instagramApi';
 import type { Point } from '../../../analytics/lib/analyticsSeries';
-import { providerOfSource } from '../../../analytics/lib/brandLogos';
-import { BrandLogo } from '../../../analytics/components/SourceLogo';
+import { NetworkLogo } from '../../../analytics/components/SourceLogo';
+import { MediaThumb } from '../../../../shared/components/MediaThumb';
 import { Section } from '../../../analytics/components/parts';
 import { PeriodPicker } from './PeriodPicker';
 import { lastDays, spanDays } from '../../lib/period';
@@ -25,6 +24,7 @@ import { changeRatio as change, changeTone, formatChange as signed, formatNumber
 import { EmptyState, ErrorBanner } from '../../../../shared/components/ui';
 import { useShell } from '../../../../shared/lib/shell';
 import { LoadingState } from '../../../../shared/components/LoadingState';
+import { ChartFallback } from '../../../../shared/components/ChartFallback';
 
 const TrendChart = lazy(() => import('../../../analytics/components/TrendChart'));
 
@@ -159,7 +159,7 @@ export default function OrganicOverview() {
           ))}
         </div>
         {series ? (
-          <Suspense fallback={<div className="an-chart-wait" />}>
+          <Suspense fallback={<ChartFallback className="an-chart-wait" />}>
             <TrendChart points={series} unit="day" label={chosenMeta.label} isMoney={false} height={240} />
           </Suspense>
         ) : (
@@ -206,9 +206,7 @@ export default function OrganicOverview() {
                         <td>
                           <button type="button" className="og-toggle" aria-expanded={isOpen} onClick={(e) => { e.stopPropagation(); toggle(); }}>
                             <ChevronRight size={14} aria-hidden className="og-chev" />
-                            {providerOfSource(r.source)
-                              ? <BrandLogo provider={providerOfSource(r.source)!} name={r.network} size={18} />
-                              : <ProviderLogo name={r.network} logoUri={networkImage(channels, r.source)} size={18} />}
+                            <NetworkLogo source={r.source} name={r.network} photo={networkImage(channels, r.source)} size={18} />
                             <span>{r.network}</span>
                           </button>
                         </td>
@@ -267,7 +265,7 @@ export default function OrganicOverview() {
                     <tr key={p.id}>
                       <td>
                         <a className="og-post" href={p.permalink} target="_blank" rel="noreferrer">
-                          {p.thumbnail ? <img src={p.thumbnail} alt="" loading="lazy" /> : <span className="og-post-ph" />}
+                          <MediaThumb className="og-post-media" src={p.thumbnail} fallback="" />
                           <span className="og-post-text"><strong>{(p.caption ?? '').split('\n')[0] || 'Sem legenda'}</strong><small>{new Date(p.timestamp).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })}</small></span>
                         </a>
                       </td>

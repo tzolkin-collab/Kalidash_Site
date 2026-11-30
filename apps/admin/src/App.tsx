@@ -31,7 +31,7 @@ import { startTaskNotifications } from './features/workflow/lib/taskNotify';
 import { initAuth, logout, useAuth } from './features/access/lib/auth';
 import { loadTeam } from './features/access/lib/teamSync';
 import { useCan } from './features/access/lib/permissions';
-import { initials } from './features/crm/lib/people';
+import { initials } from './shared/lib/format';
 import { localUserStore } from './features/access/mocks/team';
 import { useStore } from './shared/lib/store';
 import { LoadingState } from './shared/components/LoadingState';

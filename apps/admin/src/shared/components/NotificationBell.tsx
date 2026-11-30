@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { AlertOctagon, Bell, BellRing, TriangleAlert } from 'lucide-react';
 import type { Aviso, Categoria } from '../lib/notify';
 import { clearAll, markAllRead, markRead, unreadCount, useAvisos } from '../lib/notify';
 import { useShell } from '../lib/shell';
+import { useDismiss } from '../lib/useDismiss';
 
 // Sino da barra lateral (notificacoes.md §1–2): a caixa com as três categorias na mesma linha do
 // tempo, mais recente primeiro, com o contador do que não foi lido.
@@ -30,14 +31,7 @@ export default function NotificationBell({ onNavigate }: { onNavigate?: () => vo
   const root = useRef<HTMLDivElement>(null);
   const unread = unreadCount(list);
 
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
-  }, [open]);
+  useDismiss(root, open, () => setOpen(false));
 
   const go = (a: Aviso) => {
     markRead(a.id);

@@ -5,6 +5,7 @@ import type { LucideIcon } from 'lucide-react';
 import { ArrowLeft, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleHelp, FlaskConical, Menu, Search, X } from 'lucide-react';
 import { useShell } from '../lib/shell';
 import { useViewSettings } from '../lib/viewSettings';
+import { useDismiss } from '../lib/useDismiss';
 import Peek from './Peek';
 
 import { Children, isValidElement } from 'react';
@@ -14,15 +15,7 @@ export function CustomSelect({ value, onChange, children, className = '', disabl
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    const handleClick = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, []);
+  useDismiss(ref, open, () => setOpen(false));
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (autoFocus) triggerRef.current?.focus(); }, []);
@@ -107,14 +100,7 @@ export function InfoPop({ icon: Icon, label, title, children, align = 'start' }:
   const id = useId();
   const open = pinned || hover;
 
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) { setPinned(false); setHover(false); } };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setPinned(false); setHover(false); } };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
-  }, [open]);
+  useDismiss(ref, open, () => { setPinned(false); setHover(false); });
 
   return (
     <span className="info-pop" ref={ref} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>

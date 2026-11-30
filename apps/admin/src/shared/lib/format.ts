@@ -98,3 +98,8 @@ export function changeTone(c: number | null): ChangeTone {
   const n = shownChange(c);
   return n > 0 ? 'up' : n < 0 ? 'down' : 'flat';
 }
+
+/** Iniciais para avatar e logo sem imagem ("Ana Souza" → "AS"). */
+export function initials(name: string) {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
+}

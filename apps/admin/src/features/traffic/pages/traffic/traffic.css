@@ -101,11 +101,10 @@ button.tr-item:focus-visible { outline: 2px solid var(--accent); outline-offset:
 /* Ranking de criativos */
 .tr-alert { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; padding: 10px 14px; border-radius: 10px; background: var(--dash-warn-bg); color: var(--dash-warn-ink); font-size: 14px; }
 .tr-alert .an-link { margin-left: auto; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
-.tr-thumb { position: relative; overflow: hidden; }
+.tr-thumb { position: relative; display: grid; place-items: center; flex: none; width: 44px; height: 44px; overflow: hidden; border-radius: 6px; background: var(--bg-surface-hover); border: 1px solid var(--border-subtle); color: var(--text-muted); }
 .tr-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .tr-subbar > .tr-source { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 auto; width: auto; margin-right: auto; font-size: 12.5px; color: var(--text-muted); }
 .tr-rank { flex: none; width: 18px; font-size: 12.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; text-align: right; }
-.tr-thumb { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 6px; background: var(--bg-surface-hover); border: 1px solid var(--border-subtle); color: var(--text-muted); }
 .tr-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 3px; font-size: 12.5px; color: var(--text-muted); }
 .tr-match { display: inline-block; padding: 1px 7px; border-radius: 5px; background: var(--bg-surface-hover); color: var(--text-secondary); font-weight: 600; }
 .tr-match[data-match="nome"] { background: var(--dash-warn-bg); color: var(--dash-warn-ink); }
@@ -129,7 +128,8 @@ button.tr-item:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .ig-profile small { display: block; font-size: 12.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .ig-avatar { display: grid; place-items: center; flex: none; width: 40px; height: 40px; overflow: hidden; border-radius: 50%; border: 1px solid var(--border-subtle); background: var(--bg-surface-hover); }
 .ig-avatar img { width: 100%; height: 100%; object-fit: cover; }
-.ig-cover { display: block; width: 100%; max-height: 360px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border-subtle); }
+.ig-cover { display: block; overflow: hidden; border-radius: 8px; border: 1px solid var(--border-subtle); }
+.ig-cover img { display: block; width: 100%; max-height: 360px; object-fit: cover; }
 .ig-comments { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .ig-comments li { padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle); font-size: 14px; }
 .ig-comments li:last-child { border-bottom: 0; }
@@ -153,7 +153,8 @@ button.tr-item:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .og-table td[data-tone="down"] { color: var(--dash-warn-ink); font-weight: 600; }
 .og-post { display: flex; align-items: center; gap: 12px; min-width: 0; max-width: 560px; color: inherit; text-decoration: none; }
 .og-post:hover strong { text-decoration: underline; text-underline-offset: 3px; }
-.og-post img, .og-post-ph { flex: none; width: 40px; height: 40px; border-radius: 6px; object-fit: cover; background: var(--bg-surface-hover); }
+.og-post-media { display: grid; place-items: center; flex: none; width: 40px; height: 40px; overflow: hidden; border-radius: 6px; background: var(--bg-surface-hover); }
+.og-post-media img { width: 100%; height: 100%; object-fit: cover; }
 .og-post-text { display: grid; min-width: 0; }
 .og-post-text strong { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .og-post-text small { font-size: 12.5px; color: var(--text-muted); }

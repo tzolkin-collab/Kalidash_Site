@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Columns3, Download, X } from 'lucide-react';
+import { Columns3, Download, X } from 'lucide-react';
 import { LEVELS, METRICS, byLevel, csvCell, sum } from '../../lib/paidMedia';
 import type { AdRow, Level, LevelRow } from '../../lib/paidMedia';
 import { BrandLogo } from '../../../analytics/components/SourceLogo';
 import { Segmented } from '../../../analytics/components/parts';
 import { show } from './paidFormat';
+import { useDismiss } from '../../../../shared/lib/useDismiss';
+import { SortHeader } from '../../../../shared/components/SortHeader';
+import { compareNullsLast, useSort } from '../../../../shared/lib/sort';
 
 // Tabela de campanhas no desenho das ferramentas de rastreio de anúncios: abas por nível, seleção que filtra os
 // níveis de baixo, busca, situação, conjuntos de colunas, ordenação, total e exportação. Ligar, pausar e mudar
@@ -38,18 +41,12 @@ export default function PaidCampaigns({ rows, sample }: { rows: AdRow[]; sample?
   const [status, setStatus] = useState<'' | 'ACTIVE' | 'PAUSED'>('');
   const [columns, setColumns] = useState<string[]>(savedColumns);
   const [picking, setPicking] = useState(false);
-  const [order, setOrder] = useState<{ id: string; desc: boolean }>({ id: 'spend', desc: true });
+  const sort = useSort<string>({ id: 'spend', desc: true }, ['name']);
+  const { order } = sort;
   const menu = useRef<HTMLDivElement>(null);
 
   useEffect(() => { try { localStorage.setItem(STORE, JSON.stringify(columns)); } catch { /* sem armazenamento */ } }, [columns]);
-  useEffect(() => {
-    if (!picking) return;
-    const down = (e: MouseEvent) => { if (!menu.current?.contains(e.target as Node)) setPicking(false); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setPicking(false); };
-    document.addEventListener('mousedown', down);
-    document.addEventListener('keydown', key);
-    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); };
-  }, [picking]);
+  useDismiss(menu, picking, () => setPicking(false));
 
   // A ordem das colunas é a escolhida no conjunto (ou a ordem em que a pessoa foi marcando).
   const metrics = columns.map((id) => METRICS.find((m) => m.id === id)!).filter(Boolean);
@@ -62,12 +59,9 @@ export default function PaidCampaigns({ rows, sample }: { rows: AdRow[]; sample?
     const list = byLevel(scoped, level).filter((r) => (!q || `${r.name} ${r.id}`.toLowerCase().includes(q)) && (!status || level === 'account' || r.status === status));
     const metric = METRICS.find((m) => m.id === order.id);
     const value = (r: LevelRow) => (order.id === 'budget' ? r.budget ?? null : metric?.value(r) ?? null);
-    return list.sort((a, b) => {
-      if (order.id === 'name') return (order.desc ? -1 : 1) * a.name.localeCompare(b.name, 'pt-BR');
-      const x = value(a), y = value(b);
-      if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1; // sem valor vai para o fim nos dois sentidos
-      return order.desc ? y - x : x - y;
-    });
+    return list.sort((a, b) => (order.id === 'name'
+      ? (order.desc ? -1 : 1) * a.name.localeCompare(b.name, 'pt-BR')
+      : compareNullsLast(value(a), value(b), order.desc)));
   }, [rows, level, picked, search, status, order]);
 
   const mine = picked[level] ?? [];
@@ -77,11 +71,6 @@ export default function PaidCampaigns({ rows, sample }: { rows: AdRow[]; sample?
   const allMarked = table.length > 0 && marked.length === table.length;
   const mark = (ids: string[]) => setPicked((p) => ({ ...p, [level]: ids }));
 
-  const sortBy = (id: string) => setOrder((o) => ({ id, desc: o.id === id ? !o.desc : id !== 'name' }));
-  const sortButton = (id: string, label: string, hint?: string) => (
-    <button type="button" className="tr-sort" title={hint} onClick={() => sortBy(id)}>{label}{order.id === id && (order.desc ? <ArrowDown size={12} /> : <ArrowUp size={12} />)}</button>
-  );
-  const sorted = (id: string) => (order.id === id ? (order.desc ? 'descending' as const : 'ascending' as const) : undefined);
   const drill = (r: LevelRow) => {
     const next = NEXT[level];
     if (!next) return;
@@ -155,14 +144,12 @@ export default function PaidCampaigns({ rows, sample }: { rows: AdRow[]; sample?
         <table className="data-table an-table">
           <thead>
             <tr>
-              <th className="tr-name" aria-sort={sorted('name')}>
-                <span className="tr-cell">
-                  <input type="checkbox" checked={allMarked} onChange={() => mark(allMarked ? [] : table.map((r) => r.id))} aria-label="Marcar todas as linhas" />
-                  {sortButton('name', SINGULAR[level])}
-                </span>
-              </th>
-              {withBudget && <th className="an-num" aria-sort={sorted('budget')}>{sortButton('budget', 'Orçamento/dia', 'Orçamento diário neste nível')}</th>}
-              {metrics.map((m) => <th key={m.id} className="an-num" aria-sort={sorted(m.id)}>{sortButton(m.id, m.label, m.hint)}</th>)}
+              <SortHeader
+                id="name" sort={sort} label={SINGULAR[level]} className="tr-name"
+                before={<input type="checkbox" checked={allMarked} onChange={() => mark(allMarked ? [] : table.map((r) => r.id))} aria-label="Marcar todas as linhas" />}
+              />
+              {withBudget && <SortHeader id="budget" sort={sort} label="Orçamento/dia" hint="Orçamento diário neste nível" className="an-num" />}
+              {metrics.map((m) => <SortHeader key={m.id} id={m.id} sort={sort} label={m.label} hint={m.hint} className="an-num" />)}
             </tr>
           </thead>
           <tbody>

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { MAX_DAYS, monthCells, periodLabel, presets, rangeOf, samePeriod, spanDays } from '../../lib/period';
 import { todayBR } from '../../../../shared/lib/day';
 import type { Period } from '../../lib/period';
+import { useDismiss } from '../../../../shared/lib/useDismiss';
 
 const WEEKDAYS = ['SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB', 'DOM'];
 const monthName = (y: number, m: number) => { const s = new Date(Date.UTC(y, m, 15)).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }); return s.charAt(0).toUpperCase() + s.slice(1); };
@@ -26,14 +27,7 @@ export function PeriodPicker({ value, onChange }: { value: Period; onChange: (p:
   };
   const close = () => setOpen(false);
 
-  useEffect(() => {
-    if (!open) return;
-    const out = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', out);
-    document.addEventListener('keydown', esc);
-    return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', esc); };
-  }, [open]);
+  useDismiss(box, open, close);
 
   const pick = (day: string) => {
     if (anchor === null) {

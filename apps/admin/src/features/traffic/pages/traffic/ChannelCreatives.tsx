@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { conversion } from '../../lib/organicCompare';
 import { changeRatio as change, changeTone, formatChange as signed, formatNumber as int, formatPct as pct } from '../../../../shared/lib/format';
 import type { CreativeRow } from '../../lib/organicCompare';
+import { CreativeThumb } from './CreativeThumb';
 import { formatLabel } from '../../lib/creatives';
 import type { Creative } from '../../lib/creatives';
 
@@ -9,16 +10,6 @@ import type { Creative } from '../../lib/creatives';
 // aberto mostra cada lugar separado (bio, stories, DM…) com cliques, variação, leads e conversão.
 
 
-function Thumb({ creative }: { creative: Creative | null }) {
-  const [failed, setFailed] = useState(false);
-  return (
-    <span className="og-card-media">
-      {creative?.mediaUrl && !failed
-        ? <img src={creative.mediaUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
-        : <span>{creative ? `${formatLabel(creative.format)} sem imagem` : 'Links sem peça'}</span>}
-    </span>
-  );
-}
 
 export function ChannelCreatives({ network, rows }: { network: string; rows: CreativeRow<Creative>[] }) {
   const [open, setOpen] = useState<string | null>(rows.length === 1 ? rows[0].id : null);
@@ -30,7 +21,7 @@ export function ChannelCreatives({ network, rows }: { network: string; rows: Cre
       <div className="og-cards" role="list" aria-label={`Peças em ${network}`}>
         {rows.map((r) => (
           <button key={r.id || 'solto'} type="button" role="listitem" className="og-card" aria-pressed={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>
-            <Thumb creative={r.creative} />
+            <CreativeThumb className="og-card-media" creative={r.creative} />
             <span className="og-card-body">
               <strong>{r.creative?.title ?? 'Sem peça'}</strong>
               <span className="og-card-meta">{r.creative ? formatLabel(r.creative.format) : 'Links avulsos'} · {r.links} {r.links === 1 ? 'link' : 'links'}</span>

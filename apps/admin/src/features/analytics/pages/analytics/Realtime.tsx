@@ -3,11 +3,13 @@ import { ago, recentBuckets } from '../../lib/analyticsSeries';
 import { fetchAllPages } from '../../../../shared/api/http';
 import type { Lead } from '../../../../shared/domain';
 import { attributionOf, channelOf } from '../../lib/channels';
-import { accountDomain, providerOfSource } from '../../lib/brandLogos';
+import { accountDomain } from '../../lib/brandLogos';
 import { useStore } from '../../../../shared/lib/store';
 import { companiesStore } from '../../../crm/mocks/people';
-import { ProviderLogo } from '../../../access/components/ProviderLogo';
-import { BrandLogo, ChannelLogo } from '../../components/SourceLogo';
+import { ProviderLogo } from '../../../../shared/components/ProviderLogo';
+import { ChannelLogo, NetworkLogo } from '../../components/SourceLogo';
+import { useChannels } from '../../../traffic/lib/places';
+import { networkImage } from '../../../traffic/lib/placeRules';
 import type { Touch } from '../../lib/channels';
 import { listLinks } from '../../../traffic/lib/campaignLinks';
 import type { CampaignLink } from '../../../traffic/lib/campaignLinks';
@@ -36,6 +38,7 @@ function MinuteBars({ values, label, from }: { values: number[]; label: string; 
 
 export default function Realtime({ touch, go }: { touch: Touch; go: (path: string) => void }) {
   const [companies] = useStore(companiesStore);
+  const { channels } = useChannels();
   const [leads, setLeads] = useState<Lead[] | null>(null);
   const [links, setLinks] = useState<CampaignLink[]>([]);
   const [linksFailed, setLinksFailed] = useState(false);
@@ -146,7 +149,7 @@ export default function Realtime({ touch, go }: { touch: Touch; go: (path: strin
           <BarList
             empty={linksFailed ? 'Não consegui ler os links (sem permissão ou a API não respondeu).' : 'Nenhum clique em link de divulgação ainda.'} head={['Link', 'Cliques']}
             rows={clicked.map((l) => ({
-              key: l.id, label: l.label, icon: <BrandLogo provider={providerOfSource(l.utm_source) ?? ''} name={l.utm_source} />,
+              key: l.id, label: l.label, icon: <NetworkLogo source={l.utm_source} name={l.utm_source} photo={networkImage(channels, l.utm_source)} />,
               sub: [clicks.get(l.id) ? `+${clicks.get(l.id)} agora há pouco` : '', l.lastClickAt ? `último ${ago(l.lastClickAt, at)}` : ''].filter(Boolean).join(' · ') || undefined,
               value: l.clicks, display: String(l.clicks),
             }))}

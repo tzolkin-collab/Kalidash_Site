@@ -7,7 +7,7 @@ import type { ApiToken } from '../lib/accessSync';
 import { useAuth } from '../lib/auth';
 import { loadProjects, snippetFor, useApiProjects } from '../../projects/lib/connectSync';
 import { pushErro } from '../../../shared/lib/notify';
-import { initials } from '../../crm/lib/people';
+import { initials } from '../../../shared/lib/format';
 import { useCan } from '../lib/permissions';
 import { ago, effective, expiryFor, groupScopes, maskedToken, overridesFor, summarize } from '../lib/scopes';
 import type { Catalog, ScopeDef, Validity } from '../lib/scopes';

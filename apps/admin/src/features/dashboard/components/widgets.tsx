@@ -17,6 +17,7 @@ import { CustomSelect, EmptyState, StatCard } from '../../../shared/components/u
 import { FunnelShape } from './FunnelShape';
 import { StageBadge } from '../../../shared/components/badges';
 import { LoadingState } from '../../../shared/components/LoadingState';
+import { ChartFallback } from '../../../shared/components/ChartFallback';
 
 // Catálogo de widgets da Dashboard. Cada widget sabe se desenhar a partir dos mesmos números de sempre
 // (DashData, calculado em pages/Dashboard.tsx); o layout (ordem, largura, quem aparece) é de cada pessoa
@@ -374,7 +375,7 @@ export const WIDGETS: WidgetDef[] = [
   panel('trend', 'Criadas e ganhas por semana', 'Vendas', TrendingUp, 'Oportunidades criadas e ganhas nas últimas 8 semanas.', 12, (d) => (
     d.c.trend.every((w) => !w.created && !w.won)
       ? emptyRows('Nada nas últimas 8 semanas', 'As oportunidades criadas e ganhas aparecem aqui, semana a semana.')
-      : <Suspense fallback={<div className="page-loading" role="status">Carregando gráfico…</div>}>
+      : <Suspense fallback={<ChartFallback height={240} />}>
       <Columns data={d.c.trend.map((w) => ({ label: w.label, created: w.created, won: w.won }))} series={[{ key: 'created', label: 'Criadas', color: '#C9C4F5' }, { key: 'won', label: 'Ganhas', color: '#6755DE' }]} />
     </Suspense>
   ), undefined, [8, 12], { inDefault: true, defaultOrder: 3, defaultSpan: 8 }),
@@ -453,7 +454,7 @@ export const WIDGETS: WidgetDef[] = [
   ), (d) => `Tipos de ação · ${periodLabel(d.period).toLowerCase()}`),
   panel('activity-by-day', 'Atividade por dia', 'Atividade', Activity, 'Ações registradas nos últimos 14 dias.', 12, (d) => (
     !d.realHistory ? noHistory : (
-      <Suspense fallback={<div className="page-loading" role="status">Carregando gráfico…</div>}>
+      <Suspense fallback={<ChartFallback height={180} />}>
         <Columns height={180} data={d.c.actDays.map((x) => ({ label: x.label, count: x.count }))} series={[{ key: 'count', label: 'Ações', color: '#6755DE' }]} />
       </Suspense>
     )

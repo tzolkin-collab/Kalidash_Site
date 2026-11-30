@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeftRight, ShieldCheck } from 'lucide-react';
 import { apiFetch } from '../../../shared/api/http';
-import { ProviderLogo } from '../components/ProviderLogo';
+import { ProviderLogo } from '../../../shared/components/ProviderLogo';
 
 // Consentimento do OAuth do MCP (apps/api/mcp_oauth.go). O /oauth/authorize da API manda para cá com os parâmetros
 // do pedido; a pessoa logada vê qual provedor quer acessar, o que ele vai poder fazer, e aprova ou recusa. A API

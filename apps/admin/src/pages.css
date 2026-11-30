@@ -2114,6 +2114,8 @@ textarea.inline-input { resize: vertical; }
 /* Carregamento padrão (shared/components/LoadingState.tsx): barra fina indeterminada e mensagem que troca. */
 .loading-state { display: grid; justify-items: center; gap: 10px; padding: 56px 16px; text-align: center; }
 .loading-state.is-compact { padding: 20px 0; justify-items: start; text-align: left; }
+/* Lugar do gráfico enquanto ele carrega (shared/components/ChartFallback.tsx). */
+.chart-wait { display: grid; align-content: center; padding: 0 16px; }
 .loading-bar { position: relative; display: block; width: 160px; height: 3px; overflow: hidden; border-radius: 3px; background: var(--border-subtle); }
 .loading-bar > span { position: absolute; inset: 0 auto 0 0; width: 40%; border-radius: inherit; background: var(--accent); animation: loading-slide 1.1s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
 .loading-text { margin: 0; font-size: 14px; color: var(--text-secondary); animation: loading-in 0.2s ease-out; }

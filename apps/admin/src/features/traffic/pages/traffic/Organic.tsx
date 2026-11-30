@@ -7,27 +7,25 @@ import { campaignForSlug, normalizeUTM } from '../../../../shared/lib/utm';
 import { createPlace, useChannels } from '../../lib/places';
 import { PLACE_MEDIUMS, networkImage, networksOf, placeInput, placeSlug, placeToChannel } from '../../lib/placeRules';
 import type { ChannelPreset, OrganicPlace } from '../../lib/placeRules';
-import { ProviderLogo } from '../../../access/components/ProviderLogo';
 import type { CampaignLink } from '../../lib/campaignLinks';
 import { FORMATS, archiveCreative, belongsTo, captionWithLink, createCreative, formatLabel, listCreatives, placementTip, savePostUrls } from '../../lib/creatives';
 import type { Creative, CreativeFormat } from '../../lib/creatives';
-import { providerOfSource } from '../../../analytics/lib/brandLogos';
 import { formatDate } from '../../../../shared/lib/format';
 import { CustomSelect, EmptyState, ErrorBanner, Field, SidePanel } from '../../../../shared/components/ui';
 import { LoadingState } from '../../../../shared/components/LoadingState';
-import { BrandLogo } from '../../../analytics/components/SourceLogo';
+import { NetworkLogo } from '../../../analytics/components/SourceLogo';
+import { providerOfSource } from '../../../analytics/lib/brandLogos';
+import { ProviderLogo } from '../../../../shared/components/ProviderLogo';
+import { CreativeThumb } from './CreativeThumb';
 
 // Criativos orgânicos: cadastra a peça, o sistema dá o ID e um link curto por lugar de publicação, e a equipe cola.
 // Cliques vêm do link curto; leads e inscrições, da API, que casa o lead com o link pelas UTMs (um lead conta num link só).
 // A peça soma os links dela (o ID no fim do utm_content diz de quem é o link).
 
 const DEFAULT_CHANNELS = ['ig-bio', 'ig-stories', 'li-post', 'wa-status'];
-/** Logo da rede: a marca quando é uma conhecida; senão a foto cadastrada com o lugar; senão as iniciais. */
-function logoOf(channels: ChannelPreset[], source: string, name: string, size = 20, image?: string) {
-  const provider = providerOfSource(source);
-  if (provider && !image) return <BrandLogo provider={provider} name={name} size={size} />;
-  return <ProviderLogo name={name} logoUri={image ?? networkImage(channels, source)} size={size} />;
-}
+/** Logo da rede (NetworkLogo) com a foto cadastrada dela. */
+const logoOf = (channels: ChannelPreset[], source: string, name: string, size = 20, image?: string) =>
+  <NetworkLogo source={source} name={name} image={image} photo={networkImage(channels, source)} size={size} />;
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Erro desconhecido.');
 
 /** Canal (rede + lugar) de um link do criativo. */
@@ -35,17 +33,6 @@ const channelOfLink = (channels: ChannelPreset[], l: CampaignLink, id: string) =
 
 async function linkFor(c: Creative, ch: ChannelPreset): Promise<CampaignLink> {
   return createLink({ ...linkInputFor(c.destination, c.campaign, ch, c.id), label: `${c.title} · ${ch.network} (${ch.place})`.slice(0, 160) });
-}
-
-function Media({ creative }: { creative: Pick<Creative, 'mediaUrl' | 'format' | 'title'> }) {
-  const [failed, setFailed] = useState(false);
-  return (
-    <div className="tr-media" data-format={creative.format}>
-      {creative.mediaUrl && !failed
-        ? <img src={creative.mediaUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
-        : <span>{formatLabel(creative.format)} sem imagem</span>}
-    </div>
-  );
 }
 
 export default function Organic() {
@@ -103,7 +90,7 @@ export default function Organic() {
             return (
               <li key={c.id}>
                 <button type="button" className="tr-item" onClick={() => setOpen(c.id)}>
-                  <Media creative={c} />
+                  <CreativeThumb className="tr-media" creative={c} />
                   <span className="tr-item-body">
                     <strong>{c.title}</strong>
                     <small>{formatLabel(c.format)} · {c.campaign} · <code>{c.id}</code></small>
@@ -233,7 +220,7 @@ function NewCreative({ channels: all, onPlace, onClose, onCreated }: { channels:
             {busy === 'upload' && <span><ImageUp size={14} /> Enviando…</span>}
           </span>
         </Field>
-        {mediaUrl && <Media creative={{ mediaUrl, format, title }} />}
+        {mediaUrl && <CreativeThumb className="tr-media" creative={{ mediaUrl, format }} />}
         <fieldset className="tr-channels">
           <legend>Onde vai divulgar</legend>
           {networks.map((n) => (
@@ -286,7 +273,7 @@ function CreativePanel({ creative: c, channels, onPlace, links, leads, signups, 
     <SidePanel title={c.title} subtitle={`ID ${c.id} · ${formatLabel(c.format)} · tema ${c.campaign}`} onClose={onClose}>
       <div className="tr-form">
         {error && <ErrorBanner title="Não deu certo">{error}</ErrorBanner>}
-        <Media creative={c} />
+        <CreativeThumb className="tr-media" creative={c} />
         <p className="tr-metrics tr-metrics-big">
           <span><b>{links.reduce((n, l) => n + l.clicks, 0)}</b> cliques</span>
           <span><b>{leads}</b> {leads === 1 ? 'lead' : 'leads'}</span>

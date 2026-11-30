@@ -14,6 +14,7 @@ import { ChannelLogo, SiteLogo } from '../../components/SourceLogo';
 import { BarList, Section, Segmented } from '../../components/parts';
 import { money, pct } from '../../components/format';
 import type { Acquisition } from './useAcquisition';
+import { ChartFallback } from '../../../../shared/components/ChartFallback';
 
 const TrendChart = lazy(() => import('../../components/TrendChart'));
 
@@ -125,7 +126,7 @@ export default function Campaigns({ a, go }: { a: Acquisition; go: (path: string
             <p>{meta.label} ao longo do período{selected && <> · <button type="button" className="an-link" onClick={() => setPicked('')}>ver todos</button></>}</p>
           </header>
           <div className="an-card-body">
-            <Suspense fallback={<div className="an-chart-wait" />}>
+            <Suspense fallback={<ChartFallback className="an-chart-wait" />}>
               <TrendChart points={chart.points} unit={chart.unit} label={meta.label} isMoney={meta.money} height={240} />
             </Suspense>
           </div>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, ExternalLink, Image, Images, MessageCircle, RefreshCw, Video } from 'lucide-react';
+import { ExternalLink, Image, Images, MessageCircle, RefreshCw, Video } from 'lucide-react';
 import { CustomSelect, EmptyState, ErrorBanner, SidePanel } from '../../../../shared/components/ui';
 import { BrandLogo } from '../../../analytics/components/SourceLogo';
 import { Segmented } from '../../../analytics/components/parts';
@@ -7,6 +7,9 @@ import { FORMAT_LABEL, averages, engagementRate, formatKey, interactions, sortMe
 import type { IgComment, IgFormat, IgMedia, IgReport, IgSortKey } from '../../lib/instagram';
 import { loadInstagram, loadInstagramComments, saveIgAccount, savedIgAccount } from '../../lib/instagramApi';
 import { LoadingState } from '../../../../shared/components/LoadingState';
+import { MediaThumb } from '../../../../shared/components/MediaThumb';
+import { SortHeader } from '../../../../shared/components/SortHeader';
+import { useSort } from '../../../../shared/lib/sort';
 import { formatNumber as int, formatPct as pct } from '../../../../shared/lib/format';
 
 // Instagram orgânico: perfil, resumo dos últimos 28 dias e os posts recentes com alcance e engajamento, lidos da Meta
@@ -32,7 +35,8 @@ export default function Instagram() {
   const [account, setAccount] = useState(savedIgAccount);
   const [loaded, setLoaded] = useState<{ key: string; report?: IgReport; error?: string } | null>(null);
   const requestKey = `${account}|${attempt}`;
-  const [order, setOrder] = useState<{ id: IgSortKey; desc: boolean }>({ id: 'timestamp', desc: true });
+  const sort = useSort<IgSortKey>({ id: 'timestamp', desc: true });
+  const { order } = sort;
   const [format, setFormat] = useState<IgFormat>('');
   const [open, setOpen] = useState('');
 
@@ -74,7 +78,7 @@ export default function Instagram() {
       <div className="tr-subbar">
         {acc ? (
           <div className="ig-profile">
-            <span className="ig-avatar">{acc.picture ? <img src={acc.picture} alt="" referrerPolicy="no-referrer" /> : <BrandLogo provider="instagram" name="Instagram" size={40} />}</span>
+            <MediaThumb className="ig-avatar" src={acc.picture} lazy={false} fallback={<BrandLogo provider="instagram" name="Instagram" size={40} />} />
             <span>
               <a href={`https://www.instagram.com/${acc.username}/`} target="_blank" rel="noreferrer"><strong>@{acc.username}</strong> <ExternalLink size={12} aria-hidden /></a>
               <small>{int(acc.followers)} seguidores · {int(acc.mediaCount)} posts · segue {int(acc.follows)}</small>
@@ -118,18 +122,8 @@ export default function Instagram() {
             <table className="data-table an-table">
               <thead>
                 <tr>
-                  <th className="tr-name" aria-sort={order.id === 'timestamp' ? (order.desc ? 'descending' : 'ascending') : undefined}>
-                    <button type="button" className="tr-sort" onClick={() => setOrder((o) => ({ id: 'timestamp', desc: o.id === 'timestamp' ? !o.desc : true }))}>
-                      Post{order.id === 'timestamp' && (order.desc ? <ArrowDown size={12} /> : <ArrowUp size={12} />)}
-                    </button>
-                  </th>
-                  {COLUMNS.map((c) => (
-                    <th key={c.id} className="an-num" aria-sort={order.id === c.id ? (order.desc ? 'descending' : 'ascending') : undefined}>
-                      <button type="button" className="tr-sort" title={c.hint} onClick={() => setOrder((o) => ({ id: c.id, desc: o.id === c.id ? !o.desc : true }))}>
-                        {c.label}{order.id === c.id && (order.desc ? <ArrowDown size={12} /> : <ArrowUp size={12} />)}
-                      </button>
-                    </th>
-                  ))}
+                  <SortHeader id="timestamp" sort={sort} label="Post" className="tr-name" />
+                  {COLUMNS.map((c) => <SortHeader key={c.id} id={c.id} sort={sort} label={c.label} hint={c.hint} className="an-num" />)}
                 </tr>
               </thead>
               <tbody>
@@ -140,10 +134,7 @@ export default function Instagram() {
                     <tr key={m.id} className="clickable" onClick={() => setOpen(m.id)}>
                       <td className="tr-name">
                         <span className="tr-cell">
-                          <span className="tr-thumb" title={FORMAT_LABEL(m)}>
-                            <Icon size={18} aria-hidden />
-                            {m.thumbnail && <img src={m.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.hidden = true; }} />}
-                          </span>
+                          <MediaThumb className="tr-thumb" title={FORMAT_LABEL(m)} src={m.thumbnail} fallback={<Icon size={18} aria-hidden />} />
                           <span className="tr-label">
                             <button type="button" className="tr-drill" onClick={(e) => { e.stopPropagation(); setOpen(m.id); }}>{m.caption?.split('\n')[0]?.slice(0, 80) || '(sem legenda)'}</button>
                             <span className="tr-meta">{FORMAT_LABEL(m)} · {day(m.timestamp)}{above && <> · <span className="tr-match" data-match="id" title="Alcance acima de 1,5× a média dos posts recentes">acima da média</span></>}</span>
@@ -180,7 +171,7 @@ function PostPanel({ post: m, account, onClose }: { post: IgMedia; account: stri
   return (
     <SidePanel title={FORMAT_LABEL(m)} subtitle={new Date(m.timestamp).toLocaleString('pt-BR', { dateStyle: 'long', timeStyle: 'short' })} onClose={onClose}>
       <div className="tr-form">
-        {m.thumbnail && <img className="ig-cover" src={m.thumbnail} alt="" referrerPolicy="no-referrer" />}
+        <MediaThumb className="ig-cover" src={m.thumbnail} lazy={false} fallback={null} />
         {m.permalink && <p><a className="an-link" href={m.permalink} target="_blank" rel="noreferrer">Abrir no Instagram <ExternalLink size={12} aria-hidden /></a></p>}
         <dl className="tr-facts">
           {COLUMNS.map((c) => <div key={c.id}><dt>{c.label}</dt><dd>{c.value(m)}</dd></div>)}

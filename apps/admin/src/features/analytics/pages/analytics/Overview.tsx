@@ -11,6 +11,7 @@ import { MIN_BASE } from '../../lib/acquisitionMetrics';
 import { money, moneyOrDash, pct, times } from '../../components/format';
 import { BrandLogo, ChannelLogo, SiteLogo } from '../../components/SourceLogo';
 import type { Acquisition } from './useAcquisition';
+import { ChartFallback } from '../../../../shared/components/ChartFallback';
 
 const TrendChart = lazy(() => import('../../components/TrendChart'));
 
@@ -59,7 +60,7 @@ export default function Overview({ a, go }: { a: Acquisition; go: (path: string)
             </button>
           ))}
         </div>
-        <Suspense fallback={<div className="an-chart-wait" />}>
+        <Suspense fallback={<ChartFallback className="an-chart-wait" />}>
           <TrendChart points={chart.points} unit={chart.unit} label={meta.label} isMoney={meta.money} />
         </Suspense>
         <p className="an-note">

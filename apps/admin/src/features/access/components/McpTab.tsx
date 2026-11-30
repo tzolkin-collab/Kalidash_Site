@@ -6,7 +6,7 @@ import { useCan } from '../lib/permissions';
 import { pushErro } from '../../../shared/lib/notify';
 import { EmptyState, PopupDialog } from '../../../shared/components/ui';
 import { copyText, LoadError, Offline, Skeleton } from './Access';
-import { ProviderLogo } from './ProviderLogo';
+import { ProviderLogo } from '../../../shared/components/ProviderLogo';
 import { LabelBadge, StatusBadge } from '../../../shared/components/badges';
 
 // Aba "MCP e agentes" (Configurações). Qualquer agente que fale MCP (claude.ai, ChatGPT, Cursor, Claude Code…) se
