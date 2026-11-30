@@ -113,7 +113,7 @@ var mcpTools = []mcpTool{
 		Description: "Lista leads do CRM, do mais novo para o mais antigo. Filtra por texto (nome ou e-mail), status e funil.",
 		Schema: objSchema(map[string]any{
 			"q":          prop("string", "Parte do nome ou do e-mail."),
-			"status":     prop("string", "Status do lead (ex.: NEW, CONTACTED, QUALIFIED, DISQUALIFIED)."),
+			"status":     map[string]any{"type": "string", "enum": []string{"ACTIVE", "QUALIFIED", "DISCARDED"}, "description": "Status do lead: ACTIVE (em aberto), QUALIFIED (virou oportunidade) ou DISCARDED (descartado)."},
 			"pipelineId": prop("string", "Id do funil (veja listar_funis)."),
 			"limit":      prop("integer", "Quantos trazer (1 a 100, padrão 20)."),
 		}),

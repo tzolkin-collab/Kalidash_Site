@@ -295,9 +295,8 @@ func TestPublicLinkRouteScope(t *testing.T) {
 
 // Recarregar o link não infla: mesmo IP conta uma vez em 10 minutos, e cada código tem teto por minuto.
 func TestCountClickDedupeETeto(t *testing.T) {
-	clickMu.Lock()
-	clickSeen, clickMin = map[string]time.Time{}, map[string][]time.Time{}
-	clickMu.Unlock()
+	clickSeen.Reset()
+	clickCap.Reset()
 	now := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
 	if !countClick("abc123", "1.1.1.1", now) || countClick("abc123", "1.1.1.1", now.Add(time.Minute)) {
 		t.Fatal("mesmo IP devia contar uma vez")

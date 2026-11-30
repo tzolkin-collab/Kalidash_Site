@@ -29,6 +29,13 @@ func TestTruncAndURL(t *testing.T) {
 	}
 }
 
+func TestRenderPreservaMarcadoresDoResend(t *testing.T) {
+	got := Render(`<a href="{{{RESEND_UNSUBSCRIBE_URL}}}">sair</a> {{nome}} {{{FIRST_NAME|}}}`, map[string]string{"nome": "Ana"}, true)
+	if got != `<a href="{{{RESEND_UNSUBSCRIBE_URL}}}">sair</a> Ana {{{FIRST_NAME|}}}` {
+		t.Errorf("Render = %s", got)
+	}
+}
+
 func TestRender(t *testing.T) {
 	vars := map[string]string{"nome": "Ana <b>", "linha": "a\nb"}
 	if got := Render("Oi {{ Nome }}{{x}}!", vars, true); got != "Oi Ana &lt;b&gt;!" {

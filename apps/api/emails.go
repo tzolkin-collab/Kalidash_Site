@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	kmail "kalidash-logs/internal/platform/mail"
 	"kalidash-logs/internal/platform/mail/resend"
+	"kalidash-logs/internal/platform/ratelimit"
 	"net/http"
 	"net/mail"
 	"os"
@@ -21,6 +22,9 @@ const (
 	testEmailMaxSubj   = 200
 	testEmailRatePerHr = 10
 )
+
+// testEmailWindow: os testes contam por hora (antes iam na janela de 1 minuto: 10 por minuto, 600 por hora).
+var testEmailWindow = ratelimit.New(time.Hour)
 
 // resendSend é trocável nos testes: nenhum teste chama o Resend de verdade.
 var resendSend = func(to, subject, html string) error {
@@ -47,7 +51,7 @@ func handleTestEmail(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "o e-mail da sua conta é inválido"})
 		return
 	}
-	if !allowRateLimit("emailtest:"+strings.ToLower(m.Email), testEmailRatePerHr, time.Now()) {
+	if !testEmailWindow.Allow(strings.ToLower(m.Email), testEmailRatePerHr, time.Now()) {
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "muitos testes seguidos; tente de novo em alguns minutos"})
 		return
 	}

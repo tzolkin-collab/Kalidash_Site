@@ -397,6 +397,14 @@ func handleConnectLead(w http.ResponseWriter, r *http.Request) {
 			Email: email, Phone: phone, FullName: name, Source: clean(source, 120),
 			IP: ip, UserAgent: clean(ua, 400), Attr: attr,
 		})
+	} else {
+		// Sem conversão de mídia (projeto sem opt-in ou chave de teste) nada vai sair: as duas camadas ficam "skipped"
+		// já agora. Antes ficavam "pending" para sempre e a saúde do rastreio misturava isso com pendência real.
+		for _, channel := range []string{"meta", "ga4"} {
+			if err := tracking.MarkDelivery(eventID, channel, "skipped", "", 0); err != nil {
+				log.Println("⚠️ TrackingEvent (connect):", err)
+			}
+		}
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "id": lead.ID, "eventId": eventID, "serverSide": serverSide})
 }

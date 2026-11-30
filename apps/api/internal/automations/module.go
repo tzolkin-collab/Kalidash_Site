@@ -24,6 +24,9 @@ type Deps struct {
 	HubSpotSend func(emailID, to string, vars map[string]string) (string, error)
 	// LeadStopReason: para o follow-up, o motivo de não enviar ("" = enviar).
 	LeadStopReason func(leadID string) (string, error)
+	// TemplateUsers: outros módulos que usam um modelo (a newsletter, nas edições ainda não enviadas). Cada um devolve
+	// por que o modelo não pode ser apagado ("" = não usa). Assim o DELETE confere todos sem conhecer as tabelas deles.
+	TemplateUsers []func(templateID string) (string, error)
 }
 
 // Module são as automações de e-mail: modelos, fluxos prontos, fila (outbox) e worker.

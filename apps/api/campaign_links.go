@@ -13,8 +13,9 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
+
+	"kalidash-logs/internal/platform/ratelimit"
 )
 
 // Links de divulgação (tagueamento orgânico). No admin (página Links) a equipe escolhe um conteúdo do site e recebe,
@@ -348,43 +349,16 @@ const (
 )
 
 var (
-	clickMu   sync.Mutex
-	clickSeen = map[string]time.Time{}   // código|ip → último clique contado
-	clickMin  = map[string][]time.Time{} // código → cliques contados no último minuto
+	clickSeen = ratelimit.New(clickDedupe) // código|ip: um clique contado por pessoa a cada 10 minutos
+	clickCap  = ratelimit.New(time.Minute)  // código: teto por minuto
 )
 
 func countClick(code, ip string, now time.Time) bool {
-	clickMu.Lock()
-	defer clickMu.Unlock()
 	key := code + "|" + ip
-	if t, ok := clickSeen[key]; ok && now.Sub(t) < clickDedupe {
+	if clickSeen.Full(key, 1, now) || !clickCap.Allow(code, clickCapPerMinute, now) {
 		return false
 	}
-	cutoff := now.Add(-time.Minute)
-	kept := clickMin[code][:0]
-	for _, t := range clickMin[code] {
-		if t.After(cutoff) {
-			kept = append(kept, t)
-		}
-	}
-	if len(kept) >= clickCapPerMinute {
-		clickMin[code] = kept
-		return false
-	}
-	clickMin[code] = append(kept, now)
-	clickSeen[key] = now
-	if len(clickSeen) > 20000 { // limpeza sob varredura
-		for k, t := range clickSeen {
-			if now.Sub(t) >= clickDedupe {
-				delete(clickSeen, k)
-			}
-		}
-		for k, v := range clickMin {
-			if len(v) == 0 || v[len(v)-1].Before(cutoff) {
-				delete(clickMin, k)
-			}
-		}
-	}
+	clickSeen.Add(key, now)
 	return true
 }
 

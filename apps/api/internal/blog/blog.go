@@ -383,7 +383,7 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		a.ID = fmt.Sprintf("%d", time.Now().UnixNano())
+		a.ID = dbx.NewID("art")
 		a.UpdatedBy = mod.deps.Actor(r)
 		if strings.TrimSpace(a.Slug) == "" {
 			a.Slug = text.Slugify(a.Title)
@@ -803,7 +803,7 @@ func (mod *Module) handleBlogCategories(w http.ResponseWriter, r *http.Request) 
 		} else {
 			c.Slug = text.Slugify(c.Slug)
 		}
-		c.ID = fmt.Sprintf("cat-%d", time.Now().UnixNano())
+		c.ID = dbx.NewID("cat")
 		now := time.Now()
 		c.CreatedAt = now
 		c.UpdatedAt = now

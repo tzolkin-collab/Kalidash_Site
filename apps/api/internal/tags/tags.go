@@ -92,7 +92,7 @@ func normalizeCategory(raw string) (string, error) {
 	return c, nil
 }
 
-func newTagID() string { return fmt.Sprintf("tag-%d", time.Now().UnixNano()) }
+func newTagID() string { return dbx.NewID("tag") }
 
 func (mod *Module) registerTagRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/tags", mod.deps.Wrap(mod.handleTags))

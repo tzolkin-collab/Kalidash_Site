@@ -313,7 +313,7 @@ export type ApiKey = {
   status: 'ACTIVE' | 'REVOKED';
 };
 
-/** Artigo do blog: espelha o struct Article do Go (apps/api/blog.go), que é quem manda de
+/** Artigo do blog: espelha o struct Article do Go (apps/api/internal/blog), que é quem manda de
  * verdade — Sem Sanity, sem status/agendamento (não existia de fato). Só rascunho ou publicado. */
 export type Article = {
   id: string;
@@ -350,7 +350,7 @@ export type Article = {
   publishedAt?: string;
 };
 
-/** Categoria do blog gerenciada no admin (apps/api/blog.go -> BlogCategory).
+/** Categoria do blog gerenciada no admin (apps/api/internal/blog -> BlogCategory).
  *  Alimenta os filtros de /blog, o seletor de categoria do artigo e as páginas /blog/categoria/[slug]. */
 export type BlogCategory = {
   id: string;

@@ -127,9 +127,7 @@ func setupConnect(t *testing.T) *connectEnv {
 	oi, ot, oc := connectRateIP, connectRateToken, connectRateCfg
 	connectRateIP, connectRateToken, connectRateCfg = 1000, 1000, 1000
 	t.Cleanup(func() { connectRateIP, connectRateToken, connectRateCfg = oi, ot, oc })
-	rateMu.Lock()
-	rateHits = map[string][]time.Time{}
-	rateMu.Unlock()
+	perMinute.Reset()
 
 	mux := http.NewServeMux()
 	registerAuthRoutes(mux)
@@ -374,9 +372,7 @@ func TestEntradaLimiteDeTaxa(t *testing.T) {
 	c := setupConnect(t)
 	key := c.snippetKey("test")
 	connectRateIP, connectRateToken = 3, 1000
-	rateMu.Lock()
-	rateHits = map[string][]time.Time{}
-	rateMu.Unlock()
+	perMinute.Reset()
 	var codes []int
 	for i := 0; i < 5; i++ {
 		codes = append(codes, c.post(key, testLPOrigin, okLead).Code)
@@ -389,9 +385,7 @@ func TestEntradaLimiteDeTaxa(t *testing.T) {
 	}
 	// IP diferente passa, até bater no limite da chave
 	connectRateIP, connectRateToken = 1000, 2
-	rateMu.Lock()
-	rateHits = map[string][]time.Time{}
-	rateMu.Unlock()
+	perMinute.Reset()
 	codes = nil
 	for i := 0; i < 4; i++ {
 		r := httptest.NewRequest("POST", "/api/connect/leads", strings.NewReader(okLead))

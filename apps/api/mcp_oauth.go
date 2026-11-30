@@ -15,8 +15,9 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"sync"
 	"time"
+
+	"kalidash-logs/internal/platform/ratelimit"
 )
 
 // OAuth 2.1 do servidor MCP: qualquer provedor que fale MCP (claude.ai, ChatGPT, Cursor, Claude Code, VS Code…)
@@ -491,28 +492,10 @@ func httpsOrEmpty(raw string) string {
 	return ""
 }
 
-// limite simples por IP para o registro aberto (evita encher a tabela de clientes).
-var (
-	regMu   sync.Mutex
-	regHits = map[string][]time.Time{}
-)
+// limite simples por IP para o registro aberto (evita encher a tabela de clientes): 20 por hora.
+var regWindow = ratelimit.New(time.Hour)
 
-func registerAllowed(ip string, now time.Time) bool {
-	regMu.Lock()
-	defer regMu.Unlock()
-	keep := regHits[ip][:0]
-	for _, t := range regHits[ip] {
-		if now.Sub(t) < time.Hour {
-			keep = append(keep, t)
-		}
-	}
-	if len(keep) >= 20 {
-		regHits[ip] = keep
-		return false
-	}
-	regHits[ip] = append(keep, now)
-	return true
-}
+func registerAllowed(ip string, now time.Time) bool { return regWindow.Allow(ip, 20, now) }
 
 // ---- rotas ----
 

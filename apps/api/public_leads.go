@@ -3,17 +3,18 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"kalidash-logs/internal/newsletter"
-	"kalidash-logs/internal/platform/httpx"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
+
+	"kalidash-logs/internal/newsletter"
+	"kalidash-logs/internal/platform/httpx"
+	"kalidash-logs/internal/platform/ratelimit"
 )
 
 // Captura pública de lead (formulário do diagnóstico da Home). É a única rota escrita por
@@ -110,40 +111,16 @@ func validateLead(in leadInput) (leadInput, string) {
 	return in, ""
 }
 
-// ---- limite de taxa por IP (janela deslizante simples, em memória) ----
+// ---- limite de taxa (internal/platform/ratelimit) ----
 
-var (
-	rateMu   sync.Mutex
-	rateHits = map[string][]time.Time{}
-)
+// perMinute: a janela de 1 minuto das rotas públicas e de escrita (captura de lead, connect.js, upload, histórico).
+// Cada chamada leva o próprio limite; a chave diz o que se conta ("upload:"+IP, "connect-tok:"+id...).
+var perMinute = ratelimit.New(time.Minute)
 
 func allowRate(ip string, now time.Time) bool { return allowRateLimit(ip, leadRatePerMin, now) }
 
-// allowRateLimit: janela deslizante de 1 minuto por chave (IP da captura de lead, "upload:"+IP do upload).
-func allowRateLimit(ip string, limit int, now time.Time) bool {
-	rateMu.Lock()
-	defer rateMu.Unlock()
-	cutoff := now.Add(-time.Minute)
-	kept := rateHits[ip][:0]
-	for _, t := range rateHits[ip] {
-		if t.After(cutoff) {
-			kept = append(kept, t)
-		}
-	}
-	if len(kept) >= limit {
-		rateHits[ip] = kept
-		return false
-	}
-	rateHits[ip] = append(kept, now)
-	if len(rateHits) > 10000 { // evita crescer sem limite sob varredura de IPs
-		for k, v := range rateHits {
-			if len(v) == 0 || v[len(v)-1].Before(cutoff) {
-				delete(rateHits, k)
-			}
-		}
-	}
-	return true
-}
+// allowRateLimit: até limit usos por minuto para key.
+func allowRateLimit(key string, limit int, now time.Time) bool { return perMinute.Allow(key, limit, now) }
 
 // clientIP: atrás do proxy do EasyPanel/Traefik o IP real vem em X-Forwarded-For.
 func clientIP(r *http.Request) string { return httpx.ClientIP(r) }
@@ -378,18 +355,17 @@ func saveLead(in leadInput) error {
 	defer tx.Rollback()
 
 	now := time.Now()
-	id := func(prefix string) string { return fmt.Sprintf("%s%d", prefix, time.Now().UnixNano()) }
 
 	var contactID string
 	err = tx.QueryRow(`SELECT id FROM Contact WHERE LOWER(email) = ? LIMIT 1`, in.Email).Scan(&contactID)
 	if err != nil {
-		contactID = id("c")
+		contactID = wfID("c")
 		if _, err := tx.Exec(`INSERT INTO Contact (id, name, email, phone) VALUES (?, ?, ?, ?)`, contactID, in.Name, in.Email, in.Phone); err != nil {
 			return err
 		}
 	}
 
-	oppID := id("o")
+	oppID := wfID("opp")
 	tags, _ := json.Marshal([]string{"Inbound", "Site"})
 	title := "Diagnóstico — " + in.Name
 	if _, err := tx.Exec(
@@ -406,7 +382,7 @@ func saveLead(in leadInput) error {
 	if attr := attributionNote(in.Attribution); attr != "" {
 		note += "\n\nOrigem:\n" + attr
 	}
-	if _, err := tx.Exec(`INSERT INTO Note (id, content, type, opportunityId, createdAt) VALUES (?, ?, 'NOTE', ?, ?)`, id("n"), note, oppID, now); err != nil {
+	if _, err := tx.Exec(`INSERT INTO Note (id, content, type, opportunityId, createdAt) VALUES (?, ?, 'NOTE', ?, ?)`, wfID("note"), note, oppID, now); err != nil {
 		return err
 	}
 	return tx.Commit()

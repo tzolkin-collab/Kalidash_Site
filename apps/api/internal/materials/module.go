@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"kalidash-logs/internal/platform/ratelimit"
 	"kalidash-logs/internal/platform/storage"
 )
 
@@ -27,7 +28,7 @@ type Module struct {
 	db   *sql.DB
 	deps Deps
 	// unlockFails: códigos errados no último minuto, no site inteiro (materials.go, unlockFailuresPerMinute).
-	unlockFails *failureWindow
+	unlockFails *ratelimit.Window
 	now         func() time.Time
 }
 
@@ -48,7 +49,7 @@ func New(db *sql.DB, deps Deps) *Module {
 	if deps.Uploader == nil {
 		deps.Uploader = func() storage.Uploader { return nil }
 	}
-	return &Module{db: db, deps: deps, unlockFails: &failureWindow{}, now: time.Now}
+	return &Module{db: db, deps: deps, unlockFails: ratelimit.New(time.Minute), now: time.Now}
 }
 
 // EnsureSchema cria as tabelas Material e MaterialSettings se não existirem.

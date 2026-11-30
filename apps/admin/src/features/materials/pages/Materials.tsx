@@ -17,7 +17,7 @@ import { useShell } from '../../../shared/lib/shell';
 import { EmptyState, ErrorBanner, Field, Page, PageHeader, PopupDialog, SearchBox, Switch } from '../../../shared/components/ui';
 import { LabelBadge, StatusBadge } from '../../../shared/components/badges';
 
-// Materiais Kalidash (apps/api/materials.go): páginas de entrega no site, em /materiais/<slug>. Cada material tem
+// Materiais Kalidash (apps/api/internal/materials): páginas de entrega no site, em /materiais/<slug>. Cada material tem
 // conteúdo no editor do blog, arquivos para baixar, links e o modo de acesso (livre ou por código).
 
 const siteLink = (slug: string) => `${SITE_URL}/materiais/${slug}`;

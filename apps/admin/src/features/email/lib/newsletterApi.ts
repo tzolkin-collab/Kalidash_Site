@@ -4,7 +4,7 @@ import { apiFetch, request, type ApiInit } from '../../../shared/api/http';
 import { resolveAssetUrl, SITE_URL } from '../../../shared/lib/site';
 import { createStore, useStore } from '../../../shared/lib/store';
 
-// Edições da newsletter (apps/api/newsletter_editions.go): cada edição usa um modelo salvo em E-mails e sai pelo
+// Edições da newsletter (apps/api/internal/newsletter): cada edição usa um modelo salvo em E-mails e sai pelo
 // Resend Broadcasts, para um segmento (público). 'off' quando a API não tem EMAIL_AUTOMATIONS=1 (rota 404).
 
 export type EditionStatus = 'DRAFT' | 'SENDING' | 'SCHEDULED' | 'SENT' | 'FAILED';

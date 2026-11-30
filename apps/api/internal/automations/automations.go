@@ -197,16 +197,12 @@ func Enqueue(x dbx.Execer, ev Event, now time.Time) (int, error) {
 	return n, nil
 }
 
-// ---- modelo → e-mail ----
-
 // ---- worker ----
 
 // Tentativas e intervalos são os do outbox (internal/platform/outbox).
 const emailMaxAttempts = outbox.MaxAttempts
 
 var retryDelay = outbox.RetryDelay
-
-// sendError diz se vale tentar de novo (rede, 429, 5xx) ou não (4xx: endereço inválido, domínio não verificado).
 
 type dueJob struct {
 	ID, AutomationID, EntityKind, EntityID, To, Key string
@@ -510,6 +506,17 @@ func (mod *Module) HandleTemplateByID(w http.ResponseWriter, r *http.Request) {
 		if used > 0 {
 			httpx.JSON(w, http.StatusConflict, map[string]string{"error": "este modelo está em uso por uma automação: troque o modelo dela antes de apagar"})
 			return
+		}
+		for _, inUse := range mod.deps.TemplateUsers {
+			reason, err := inUse(id)
+			if err != nil {
+				httpx.Err(w, err)
+				return
+			}
+			if reason != "" {
+				httpx.JSON(w, http.StatusConflict, map[string]string{"error": reason})
+				return
+			}
 		}
 		res, err := mod.db.Exec(`DELETE FROM EmailTemplate WHERE id = ?`, id)
 		if err != nil {

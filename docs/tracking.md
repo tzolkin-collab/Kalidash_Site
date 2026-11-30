@@ -54,7 +54,7 @@ Exemplo (link do "comente aqui" no Instagram que leva ao material):
 
 ### 2.1 Links de divulgação (tagueamento orgânico)
 
-Admin > **Links de divulgação** (`apps/admin/src/pages/Links.tsx`, quem edita o blog). Escolha o conteúdo (página do
+Admin > **Links de divulgação** (`apps/admin/src/features/traffic/pages/traffic/Organic.tsx`, quem edita o blog). Escolha o conteúdo (página do
 site ou artigo publicado), confira o tema (`utm_campaign`, vem do slug) e copie, por canal:
 
 - **Link curto** `kalidash.com.br/l/<código>`: para bio, stories e WhatsApp. O site (`apps/site/src/app/l/[code]/route.ts`)

@@ -80,6 +80,7 @@ func automationsModule() *automations.Module {
 	return automations.New(db, automations.Deps{
 		Wrap: wrap, Actor: actorName, Mailer: resendJobMailer{}, HubSpotOn: hubspotEnabled,
 		HubSpotSend: hubspot.SendJob, LeadStopReason: leadStopReason,
+		TemplateUsers: []func(string) (string, error){newsletterModule().TemplateInUse},
 	})
 }
 

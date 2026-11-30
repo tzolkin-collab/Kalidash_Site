@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { apiFetch, request, type ApiInit } from '../../../shared/api/http';
 import { createStore, useStore } from '../../../shared/lib/store';
 
-// Automações de e-mail no servidor (apps/api/email_automations.go): modelos, fluxos prontos que se ligam e
+// Automações de e-mail no servidor (apps/api/internal/automations): modelos, fluxos prontos que se ligam e
 // desligam (D27) e a fila de envios. 'off' quando a API não tem EMAIL_AUTOMATIONS=1 (a rota responde 404).
 
 export type EmailMode = 'loading' | 'api' | 'off';

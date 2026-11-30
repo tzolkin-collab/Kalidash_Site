@@ -103,7 +103,9 @@ func IsHTTPURL(s string) bool {
 }
 
 // Render troca {{chave}} pelos valores. No HTML o valor é escapado; no assunto vai como texto (sem quebra
-// de linha). Chave desconhecida vira vazio, para nunca mandar "{{nome}}" para o lead.
+// de linha). Chave desconhecida vira vazio, para nunca mandar "{{nome}}" para o lead. Marcadores com três chaves
+// ({{{RESEND_UNSUBSCRIBE_URL}}}, {{{FIRST_NAME|}}}) são do Resend e passam intactos: antes viravam "}" e o link de
+// descadastro saía quebrado.
 func Render(text string, vars map[string]string, escape bool) string {
 	var b strings.Builder
 	for {
@@ -111,6 +113,13 @@ func Render(text string, vars map[string]string, escape bool) string {
 		if i < 0 {
 			b.WriteString(text)
 			break
+		}
+		if strings.HasPrefix(text[i:], "{{{") {
+			if k := strings.Index(text[i:], "}}}"); k >= 0 {
+				b.WriteString(text[:i+k+3])
+				text = text[i+k+3:]
+				continue
+			}
 		}
 		j := strings.Index(text[i:], "}}")
 		if j < 0 {

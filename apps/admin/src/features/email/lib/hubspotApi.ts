@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { apiFetch, request } from '../../../shared/api/http';
 import { createStore, useStore } from '../../../shared/lib/store';
 
-// HubSpot como motor das automações de e-mail e da newsletter (apps/api/hubspot.go). O Kalidash manda cada lead,
+// HubSpot como motor das automações de e-mail e da newsletter (apps/api/internal/hubspot). O Kalidash manda cada lead,
 // inscrição e mudança de etapa para o contato no HubSpot; os fluxos de e-mail são montados lá.
 
 export type HubspotProp = { name: string; label: string; type: 'string' | 'datetime'; trigger: string; event: string };

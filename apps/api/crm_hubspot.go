@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"log"
 	"strings"
 	"time"
@@ -37,12 +38,8 @@ func leadHubspotProps(in inboundLead, leadID, funnel, stage string, now time.Tim
 	} else {
 		put("kalidash_origem", firstNonEmpty(in.Project.SourceName, in.Project.Name))
 	}
-	if attr, ok := in.Custom["attribution"].(map[string]any); ok {
-		for _, k := range []string{"utm_source", "utm_medium", "utm_campaign"} {
-			if s, _ := attr[k].(string); s != "" {
-				put("kalidash_"+k, s)
-			}
-		}
+	for _, k := range []string{"utm_source", "utm_medium", "utm_campaign"} {
+		put("kalidash_"+k, attrValue(in.Custom["attribution"], k))
 	}
 	if in.EmailEvent == "newsletter.inscrito" {
 		p["kalidash_newsletter_em"] = hubspot.Time(now)
@@ -50,6 +47,20 @@ func leadHubspotProps(in inboundLead, leadID, funnel, stage string, now time.Tim
 		p["kalidash_lead_em"] = hubspot.Time(now)
 	}
 	return p
+}
+
+// attrValue lê uma chave da atribuição nas duas formas em que ela chega aqui: map[string]string (montada agora pela
+// entrada, cleanAttribution) ou map[string]any (lida do JSON do banco, no backfill). Antes só a segunda era lida, e
+// as UTMs dos leads novos nunca chegavam ao HubSpot.
+func attrValue(attr any, key string) string {
+	switch a := attr.(type) {
+	case map[string]string:
+		return a[key]
+	case map[string]any:
+		s, _ := a[key].(string)
+		return s
+	}
+	return ""
 }
 
 // funnelAndStage devolve os nomes do funil e da etapa (vazios se as tabelas de funil não existirem).
@@ -101,19 +112,20 @@ func emitHubspotOpportunityStage(oppID string, won bool) {
 func backfillHubspot(now time.Time) (int, error) {
 	n := 0
 	rows, err := db.Query(`SELECT l.id, l.name, l.email, COALESCE(l.phone, ''), l.stageId, l.sourceName,
-		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(l.customData, '$.formSource')), ''), l.createdAt
+		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(l.customData, '$.formSource')), ''),
+		COALESCE(JSON_EXTRACT(l.customData, '$.attribution'), ''), l.createdAt
 		FROM ` + leadTbl + ` l WHERE l.archivedAt IS NULL AND l.email <> '' ORDER BY l.createdAt`)
 	if err != nil {
 		return 0, err
 	}
 	type row struct {
-		id, name, email, phone, stage, source, form string
-		created                                     time.Time
+		id, name, email, phone, stage, source, form, attr string
+		created                                           time.Time
 	}
 	var leads []row
 	for rows.Next() {
 		var x row
-		if err := rows.Scan(&x.id, &x.name, &x.email, &x.phone, &x.stage, &x.source, &x.form, &x.created); err != nil {
+		if err := rows.Scan(&x.id, &x.name, &x.email, &x.phone, &x.stage, &x.source, &x.form, &x.attr, &x.created); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -125,6 +137,10 @@ func backfillHubspot(now time.Time) (int, error) {
 		in := inboundLead{Name: x.name, Phone: x.phone, Project: Project{SourceName: x.source}, Custom: map[string]any{}}
 		if x.form != "" {
 			in.Custom["formSource"] = x.form
+		}
+		var attr map[string]any
+		if json.Unmarshal([]byte(x.attr), &attr) == nil && len(attr) > 0 {
+			in.Custom["attribution"] = attr // o backfill também leva as UTMs (antes ia sem)
 		}
 		news := newsletter.ParseSource(x.form).Newsletter
 		if news {

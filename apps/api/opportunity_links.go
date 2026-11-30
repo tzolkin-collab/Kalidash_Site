@@ -3,7 +3,6 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -203,7 +202,7 @@ func createOpportunity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	newOpp.Value = v
-	newOpp.ID = fmt.Sprintf("%d", time.Now().UnixNano())
+	newOpp.ID = wfID("opp")
 	newOpp.CreatedAt = time.Now()
 	tagsJSON, _ := json.Marshal(newOpp.Tags)
 	if newOpp.Priority == "" {

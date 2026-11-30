@@ -9,7 +9,8 @@ func TestLeadHubspotProps(t *testing.T) {
 	now := time.Date(2026, 11, 28, 15, 4, 5, 0, time.UTC)
 	in := inboundLead{Name: "  Ana Maria Souza ", Phone: "11 99999-0000", Custom: map[string]any{
 		"formSource":  "blog-newsletter-material-guia-crm",
-		"attribution": map[string]any{"utm_source": "instagram", "utm_campaign": "black"},
+		// o tipo que a entrada grava de verdade (cleanAttribution); o teste antigo usava map[string]any e escondia o bug
+		"attribution": map[string]string{"utm_source": "instagram", "utm_campaign": "black"},
 	}, EmailEvent: "newsletter.inscrito"}
 	p := leadHubspotProps(in, "l_1", "Vendas", "Novo", now)
 	want := map[string]string{
@@ -28,6 +29,12 @@ func TestLeadHubspotProps(t *testing.T) {
 	}
 	if _, ok := p["kalidash_utm_medium"]; ok {
 		t.Error("valor vazio não deve ir (apagaria o que está no HubSpot)")
+	}
+
+	// lido do banco (backfill): JSON vira map[string]any
+	fromDB := leadHubspotProps(inboundLead{Name: "Ana", Custom: map[string]any{"attribution": map[string]any{"utm_medium": "social"}}}, "l_3", "", "", now)
+	if fromDB["kalidash_utm_medium"] != "social" {
+		t.Errorf("atribuição lida do banco: %v", fromDB)
 	}
 
 	lead := leadHubspotProps(inboundLead{Name: "Bruno", Project: Project{SourceName: "Site"}}, "l_2", "", "", now)

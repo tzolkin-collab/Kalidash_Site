@@ -76,6 +76,25 @@ func TestIntegrationEmailAutomations(t *testing.T) {
 	if res := call(automationsModule().HandleTemplateByID, "DELETE", "/api/email/templates/x", tpl.ID, nil); res.code != 409 {
 		t.Errorf("apagar modelo em uso: %d", res.code)
 	}
+	// Nem o que só uma edição da newsletter ainda não enviada usa (E17); enviada já guardou o HTML e libera.
+	other := call(automationsModule().HandleTemplates, "POST", "/api/email/templates", "", map[string]any{
+		"name": "Edição", "subject": "Novidades", "html": "<p>Oi</p>",
+	})
+	var otherTpl automations.EmailTemplateDTO
+	other.into(t, &otherTpl)
+	db.Exec(`DELETE FROM NewsletterEdition WHERE id = 'ne-e17'`)
+	if _, err := db.Exec(`INSERT INTO NewsletterEdition (id, name, templateId, subject, audience, status, createdAt, updatedAt) VALUES ('ne-e17', 'Rascunho', ?, 'x', 'newsletter', 'DRAFT', NOW(), NOW())`, otherTpl.ID); err != nil {
+		t.Fatal(err)
+	}
+	if res := call(automationsModule().HandleTemplateByID, "DELETE", "/api/email/templates/x", otherTpl.ID, nil); res.code != 409 || !strings.Contains(string(res.body), "newsletter") {
+		t.Errorf("apagar modelo de edição em rascunho: %d %s", res.code, res.body)
+	}
+	if _, err := db.Exec(`UPDATE NewsletterEdition SET status = 'SENT' WHERE id = 'ne-e17'`); err != nil {
+		t.Fatal(err)
+	}
+	if res := call(automationsModule().HandleTemplateByID, "DELETE", "/api/email/templates/x", otherTpl.ID, nil); res.code != 204 {
+		t.Errorf("modelo de edição já enviada deveria apagar: %d %s", res.code, res.body)
+	}
 
 	// Lead do formulário: o job entra na transação do lead.
 	lead, err := (sqlConnectStore{}).IngestLead(inboundLead{

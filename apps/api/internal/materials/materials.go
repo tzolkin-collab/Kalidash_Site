@@ -17,7 +17,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 )
@@ -570,38 +569,6 @@ const unlocksPerMinute = 20
 // (minCodeLen), adivinhar um leva dias.
 const unlockFailuresPerMinute = 60
 
-// failureWindow conta erros numa janela deslizante de 1 minuto.
-type failureWindow struct {
-	mu   sync.Mutex
-	hits []time.Time
-}
-
-func (f *failureWindow) prune(now time.Time) {
-	cutoff := now.Add(-time.Minute)
-	kept := f.hits[:0]
-	for _, t := range f.hits {
-		if t.After(cutoff) {
-			kept = append(kept, t)
-		}
-	}
-	f.hits = kept
-}
-
-// full diz se a janela já tem `limit` erros.
-func (f *failureWindow) full(now time.Time, limit int) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.prune(now)
-	return len(f.hits) >= limit
-}
-
-func (f *failureWindow) add(now time.Time) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.prune(now)
-	f.hits = append(f.hits, now)
-}
-
 // mod.handleMaterialUnlock confere o código. Com slug, o código precisa ser daquele material; sem slug (a tela geral
 // /materiais), o código leva ao material dono dele. Devolve o material inteiro.
 func (mod *Module) handleMaterialUnlock(w http.ResponseWriter, r *http.Request) {
@@ -624,14 +591,14 @@ func (mod *Module) handleMaterialUnlock(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	now := mod.now()
-	if mod.unlockFails.full(now, unlockFailuresPerMinute) {
+	if mod.unlockFails.Full("", unlockFailuresPerMinute, now) {
 		w.Header().Set("Retry-After", "60")
 		httpx.JSON(w, http.StatusTooManyRequests, map[string]string{"error": "Muitas tentativas de código no site agora. Espere um minuto e tente de novo."})
 		return
 	}
 	code := normalizeCode(in.Code)
 	wrong := func() {
-		mod.unlockFails.add(now)
+		mod.unlockFails.Add("", now)
 		httpx.JSON(w, http.StatusNotFound, map[string]string{"error": "Código não encontrado. Confira e tente de novo."})
 	}
 	if !materialCodeRe.MatchString(code) { // vazio, curto demais ou com caractere que nenhum código tem

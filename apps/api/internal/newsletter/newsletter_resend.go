@@ -18,7 +18,7 @@ import (
 // segmento de materiais, se ele estiver configurado.
 //
 // Variáveis (sem RESEND_API_KEY ou sem RESEND_NEWSLETTER_SEGMENT_ID nada é enviado ao Resend):
-//   RESEND_API_KEY                  a mesma chave do envio de teste (emails.go)
+//   RESEND_API_KEY                  a mesma chave do envio de teste (apps/api/emails.go)
 //   RESEND_NEWSLETTER_SEGMENT_ID    segmento "Newsletter do blog"
 //   RESEND_MATERIAL_SEGMENT_ID      opcional: segmento de quem pediu material gratuito
 //

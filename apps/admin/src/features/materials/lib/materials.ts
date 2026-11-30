@@ -1,6 +1,6 @@
 import { apiFetch } from '../../../shared/api/http';
 
-// Materiais Kalidash (apps/api/materials.go): páginas de entrega de materiais no site, em /materiais/<slug>.
+// Materiais Kalidash (apps/api/internal/materials): páginas de entrega de materiais no site, em /materiais/<slug>.
 
 export type MaterialAccess = 'FREE' | 'CODE';
 export type MaterialFile = { name: string; url: string; size: number; type: string };

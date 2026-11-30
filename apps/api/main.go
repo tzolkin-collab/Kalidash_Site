@@ -333,7 +333,7 @@ func handleNotes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		n.OpportunityID = oppID
-		n.ID = fmt.Sprintf("%d", time.Now().UnixNano())
+		n.ID = wfID("note")
 		n.CreatedAt = time.Now()
 		if n.Type == "" {
 			n.Type = "NOTE"
@@ -375,8 +375,10 @@ func handleSendEmail(w http.ResponseWriter, r *http.Request) {
 	if !canTouchOpportunity(w, r, req.OpportunityID, true) { // opportunities:own (WP3b, D4)
 		return
 	}
-	if !resend.FromEnv().Configured() {
-		http.Error(w, "API Key do Resend não configurada na VPS", http.StatusInternalServerError)
+	// CanSend (chave E remetente): sem RESEND_FROM_EMAIL o e-mail ao contato sairia do remetente de teste do Resend,
+	// que ele só entrega ao dono da conta. O remetente de teste fica só no "Enviar teste" (emails.go).
+	if !resend.FromEnv().CanSend() {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "envio de e-mail não configurado: faltam RESEND_API_KEY e/ou RESEND_FROM_EMAIL na VPS"})
 		return
 	}
 
@@ -408,7 +410,7 @@ func handleSendEmail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Sucesso! Grava a nota do tipo EMAIL na timeline
-	noteID := fmt.Sprintf("%d", time.Now().UnixNano())
+	noteID := wfID("note")
 	content := fmt.Sprintf("Assunto: %s\n\n%s", req.Subject, req.Body)
 	insertQuery := `INSERT INTO Note (id, content, type, opportunityId, createdAt) VALUES (?, ?, ?, ?, ?)`
 	_, err = db.Exec(insertQuery, noteID, content, "EMAIL", req.OpportunityID, time.Now())
