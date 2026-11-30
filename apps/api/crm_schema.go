@@ -1,11 +1,10 @@
 package main
 
 import (
-	"fmt"
+	"kalidash-logs/internal/platform/migrate"
 	"log"
 	"net/http"
 	"os"
-	"strings"
 )
 
 // API de pessoas, empresas e leads (docs/plano-schema.md §3 e §4, recorte do que o admin usa:
@@ -18,56 +17,57 @@ import (
 
 func crmEnabled() bool { return os.Getenv("CRM_API") == "1" }
 
-type colSpec struct{ table, col, ddl string }
+// colSpec: uma coluna a garantir na subida (internal/platform/migrate).
+type colSpec = migrate.Column
 
 // Colunas novas de Contact (pessoa) e Company, todas com padrão ou NULL.
 var crmColumns = []colSpec{
-	{"Contact", "role", "VARCHAR(120) NULL"},
-	{"Contact", "lifecycle", "VARCHAR(12) NOT NULL DEFAULT 'LEAD'"},
-	{"Contact", "legacyClient", "TINYINT(1) NOT NULL DEFAULT 0"},
-	{"Contact", "inactiveReason", "VARCHAR(255) NULL"},
-	{"Contact", "firstWonAt", "DATETIME NULL"},
-	{"Contact", "lgpdBasis", "VARCHAR(120) NULL"},
-	{"Contact", "lgpdAt", "DATETIME NULL"},
-	{"Contact", "documentEnc", "TEXT NULL"},
-	{"Contact", "documentHash", "VARCHAR(64) NULL"},
-	{"Contact", "tags", "JSON NULL"},
-	{"Contact", "extra", "JSON NULL"},
-	{"Contact", "archivedAt", "DATETIME NULL"},
-	{"Contact", "createdAt", "DATETIME NULL"},
-	{"Contact", "updatedAt", "DATETIME NULL"},
+	{Table: "Contact", Name: "role", DDL: "VARCHAR(120) NULL"},
+	{Table: "Contact", Name: "lifecycle", DDL: "VARCHAR(12) NOT NULL DEFAULT 'LEAD'"},
+	{Table: "Contact", Name: "legacyClient", DDL: "TINYINT(1) NOT NULL DEFAULT 0"},
+	{Table: "Contact", Name: "inactiveReason", DDL: "VARCHAR(255) NULL"},
+	{Table: "Contact", Name: "firstWonAt", DDL: "DATETIME NULL"},
+	{Table: "Contact", Name: "lgpdBasis", DDL: "VARCHAR(120) NULL"},
+	{Table: "Contact", Name: "lgpdAt", DDL: "DATETIME NULL"},
+	{Table: "Contact", Name: "documentEnc", DDL: "TEXT NULL"},
+	{Table: "Contact", Name: "documentHash", DDL: "VARCHAR(64) NULL"},
+	{Table: "Contact", Name: "tags", DDL: "JSON NULL"},
+	{Table: "Contact", Name: "extra", DDL: "JSON NULL"},
+	{Table: "Contact", Name: "archivedAt", DDL: "DATETIME NULL"},
+	{Table: "Contact", Name: "createdAt", DDL: "DATETIME NULL"},
+	{Table: "Contact", Name: "updatedAt", DDL: "DATETIME NULL"},
 
-	{"Company", "legalName", "VARCHAR(255) NULL"},
-	{"Company", "document", "VARCHAR(14) NULL"},
-	{"Company", "defaultContactId", "VARCHAR(64) NULL"},
-	{"Company", "lifecycle", "VARCHAR(12) NOT NULL DEFAULT 'LEAD'"},
-	{"Company", "segment", "VARCHAR(120) NOT NULL DEFAULT ''"},
-	{"Company", "sizeRange", "VARCHAR(40) NULL"},
-	{"Company", "city", "VARCHAR(120) NULL"},
-	{"Company", "state", "VARCHAR(2) NULL"},
-	{"Company", "legacyClient", "TINYINT(1) NOT NULL DEFAULT 0"},
-	{"Company", "inactiveReason", "VARCHAR(255) NULL"},
-	{"Company", "firstWonAt", "DATETIME NULL"},
-	{"Company", "extra", "JSON NULL"},
-	{"Company", "archivedAt", "DATETIME NULL"},
-	{"Company", "createdAt", "DATETIME NULL"},
-	{"Company", "updatedAt", "DATETIME NULL"},
+	{Table: "Company", Name: "legalName", DDL: "VARCHAR(255) NULL"},
+	{Table: "Company", Name: "document", DDL: "VARCHAR(14) NULL"},
+	{Table: "Company", Name: "defaultContactId", DDL: "VARCHAR(64) NULL"},
+	{Table: "Company", Name: "lifecycle", DDL: "VARCHAR(12) NOT NULL DEFAULT 'LEAD'"},
+	{Table: "Company", Name: "segment", DDL: "VARCHAR(120) NOT NULL DEFAULT ''"},
+	{Table: "Company", Name: "sizeRange", DDL: "VARCHAR(40) NULL"},
+	{Table: "Company", Name: "city", DDL: "VARCHAR(120) NULL"},
+	{Table: "Company", Name: "state", DDL: "VARCHAR(2) NULL"},
+	{Table: "Company", Name: "legacyClient", DDL: "TINYINT(1) NOT NULL DEFAULT 0"},
+	{Table: "Company", Name: "inactiveReason", DDL: "VARCHAR(255) NULL"},
+	{Table: "Company", Name: "firstWonAt", DDL: "DATETIME NULL"},
+	{Table: "Company", Name: "extra", DDL: "JSON NULL"},
+	{Table: "Company", Name: "archivedAt", DDL: "DATETIME NULL"},
+	{Table: "Company", Name: "createdAt", DDL: "DATETIME NULL"},
+	{Table: "Company", Name: "updatedAt", DDL: "DATETIME NULL"},
 }
 
 // Responsável como pessoa da equipe (TeamMember.id), WP3b. A coluna Opportunity.ownerId aponta para a tabela
 // User do Prisma (com chave estrangeira), que não é a equipe do login, então o vínculo novo é outra coluna.
 var crmOwnerColumns = []colSpec{
-	{"Opportunity", "ownerMemberId", "VARCHAR(64) NULL"},
-	{leadTbl, "ownerMemberId", "VARCHAR(64) NULL"},
+	{Table: "Opportunity", Name: "ownerMemberId", DDL: "VARCHAR(64) NULL"},
+	{Table: leadTbl, Name: "ownerMemberId", DDL: "VARCHAR(64) NULL"},
 	// WP4-2 (D28): motivo de perda da oportunidade (lista do funil + "Outro" com nota) e a nota do descarte do lead.
-	{"Opportunity", "lostReason", "VARCHAR(120) NULL"},
-	{"Opportunity", "lostReasonNote", "VARCHAR(500) NULL"},
-	{leadTbl, "discardNote", "VARCHAR(500) NULL"},
+	{Table: "Opportunity", Name: "lostReason", DDL: "VARCHAR(120) NULL"},
+	{Table: "Opportunity", Name: "lostReasonNote", DDL: "VARCHAR(500) NULL"},
+	{Table: leadTbl, Name: "discardNote", DDL: "VARCHAR(500) NULL"},
 }
 
-var crmIndexes = []struct{ name, table, col string }{
-	{"uq_contact_dochash", "Contact", "documentHash"},
-	{"uq_company_document", "Company", "document"},
+var crmIndexes = []migrate.Index{
+	{Table: "Contact", Name: "uq_contact_dochash", Cols: "documentHash", Unique: true},
+	{Table: "Company", Name: "uq_company_document", Cols: "document", Unique: true},
 }
 
 const crmTables = `
@@ -130,61 +130,21 @@ CREATE TABLE IF NOT EXISTS ChangeLog (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 `
 
-func columnExists(table, col string) (bool, error) {
-	var n int
-	err := db.QueryRow(`SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`, table, col).Scan(&n)
-	return n > 0, err
-}
-
-func indexExists(table, name string) (bool, error) {
-	var n int
-	err := db.QueryRow(`SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?`, table, name).Scan(&n)
-	return n > 0, err
-}
-
 // ensureCRMSchema é idempotente. Falha alta (Fatal): com CRM_API=1 o operador pediu o recurso.
 func ensureCRMSchema() {
-	for _, c := range crmColumns {
-		ok, err := columnExists(c.table, c.col)
-		if err != nil {
-			log.Fatalf("❌ CRM: não consegui ler %s.%s: %v", c.table, c.col, err)
-		}
-		if ok {
-			continue
-		}
-		if _, err := db.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", c.table, c.col, c.ddl)); err != nil {
-			log.Fatalf("❌ CRM: não consegui adicionar %s.%s: %v", c.table, c.col, err)
-		}
+	if err := migrate.AddColumns(db, crmColumns...); err != nil {
+		log.Fatalf("❌ CRM: %v", err)
 	}
-	for _, ix := range crmIndexes {
-		ok, err := indexExists(ix.table, ix.name)
-		if err != nil {
-			log.Fatalf("❌ CRM: não consegui ler o índice %s: %v", ix.name, err)
-		}
-		if ok {
-			continue
-		}
-		if _, err := db.Exec(fmt.Sprintf("CREATE UNIQUE INDEX %s ON %s (%s)", ix.name, ix.table, ix.col)); err != nil {
-			log.Fatalf("❌ CRM: não consegui criar o índice %s: %v", ix.name, err)
-		}
+	if err := migrate.AddIndexes(db, crmIndexes...); err != nil {
+		log.Fatalf("❌ CRM: %v", err)
 	}
 	for _, stmt := range splitStatements(crmTables) {
 		if _, err := db.Exec(stmt); err != nil {
 			log.Fatalf("❌ CRM: erro ao criar tabelas: %v", err)
 		}
 	}
-	for _, c := range crmOwnerColumns { // depois das tabelas: Lead nasce acima
-		name := strings.Trim(c.table, "`")
-		ok, err := columnExists(name, c.col)
-		if err != nil {
-			log.Fatalf("❌ CRM: não consegui ler %s.%s: %v", name, c.col, err)
-		}
-		if ok {
-			continue
-		}
-		if _, err := db.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", c.table, c.col, c.ddl)); err != nil {
-			log.Fatalf("❌ CRM: não consegui adicionar %s.%s: %v", name, c.col, err)
-		}
+	if err := migrate.AddColumns(db, crmOwnerColumns...); err != nil { // depois das tabelas: Lead nasce acima
+		log.Fatalf("❌ CRM: %v", err)
 	}
 	if _, err := dataKey(); err != nil {
 		log.Println("⚠️ CRM:", err, "— CPF de pessoas será recusado até configurar.")

@@ -8,6 +8,7 @@ import (
 	"io"
 	"kalidash-logs/internal/platform/dbx"
 	"kalidash-logs/internal/platform/httpx"
+	"kalidash-logs/internal/platform/migrate"
 	"kalidash-logs/internal/platform/settings"
 	"kalidash-logs/internal/platform/text"
 	"log"
@@ -102,25 +103,17 @@ func (mod *Module) ensureBlogSchema() {
 		log.Fatal("❌ Erro ao criar tabela Article:", err)
 	}
 
-	// bodyJson: documento nativo do BlockNote (fonte de verdade do editor). Tabela já existia
-	// antes do BlockNote (Sanity/TipTap-era), então entra por ALTER — "Duplicate column" é o
-	// caminho normal em toda subida depois da primeira.
-	_, err = mod.db.Exec(`ALTER TABLE Article ADD COLUMN bodyJson LONGTEXT NULL AFTER body`)
-	if err != nil && !strings.Contains(err.Error(), "Duplicate column") {
-		log.Fatal("❌ Erro ao adicionar coluna bodyJson:", err)
-	}
-
-	// BC-1: colunas de SEO e "atualizado em". Mesmo padrão do bodyJson (ALTER aditivo, "Duplicate column" é normal).
-	for _, col := range []string{
-		`ogImageUrl VARCHAR(500) NULL`,
-		`canonicalUrl VARCHAR(500) NULL`,
-		`noindex TINYINT(1) NOT NULL DEFAULT 0`,
-		`updatedBy VARCHAR(160) NULL`,
-		`contentUpdatedAt DATETIME NULL`,
-	} {
-		if _, err := mod.db.Exec(`ALTER TABLE Article ADD COLUMN ` + col); err != nil && !strings.Contains(err.Error(), "Duplicate column") {
-			log.Fatal("❌ Erro ao adicionar coluna de SEO no Article:", err)
-		}
+	// bodyJson: documento nativo do BlockNote (fonte de verdade do editor); a tabela já existia antes do BlockNote.
+	// BC-1: colunas de SEO e "atualizado em". Aditivo e idempotente (internal/platform/migrate).
+	if err := migrate.AddColumns(mod.db,
+		migrate.Column{Table: "Article", Name: "bodyJson", DDL: "LONGTEXT NULL AFTER body"},
+		migrate.Column{Table: "Article", Name: "ogImageUrl", DDL: "VARCHAR(500) NULL"},
+		migrate.Column{Table: "Article", Name: "canonicalUrl", DDL: "VARCHAR(500) NULL"},
+		migrate.Column{Table: "Article", Name: "noindex", DDL: "TINYINT(1) NOT NULL DEFAULT 0"},
+		migrate.Column{Table: "Article", Name: "updatedBy", DDL: "VARCHAR(160) NULL"},
+		migrate.Column{Table: "Article", Name: "contentUpdatedAt", DDL: "DATETIME NULL"},
+	); err != nil {
+		log.Fatal("❌ Blog: ", err)
 	}
 
 	// Slugs antigos: trocar o slug de um artigo guarda o anterior aqui, e /blog/<antigo> responde 301 para o atual.

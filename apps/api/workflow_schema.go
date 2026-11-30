@@ -2,7 +2,7 @@ package main
 
 import (
 	"kalidash-logs/internal/platform/dbx"
-	"fmt"
+	"kalidash-logs/internal/platform/migrate"
 	"log"
 	"net/http"
 	"os"
@@ -101,24 +101,15 @@ func ensureWorkflowSchema() {
 //   - Opportunity.pipelineId: o funil da oportunidade (antes deduzido do id da etapa). Preenchido na criação e no
 //     move; as antigas recebem o funil pelo id da etapa (backfillOpportunityPipelines).
 var workflowColumns = []colSpec{
-	{"Task", "assigneeMemberId", "VARCHAR(64) NULL"},
-	{"Opportunity", "pipelineId", "VARCHAR(64) NULL"},
-	{"StageRequirement", "fieldKey", "VARCHAR(40) NULL"}, // D41: qual dado a tarefa de campo exige (cnpj, cpf, email, phone)
-	{"Task", "status", "VARCHAR(10) NOT NULL DEFAULT 'TODO'"}, // andamento: TODO, DOING, BLOCKED, DONE (DONE andam junto com `done`)
+	{Table: "Task", Name: "assigneeMemberId", DDL: "VARCHAR(64) NULL"},
+	{Table: "Opportunity", Name: "pipelineId", DDL: "VARCHAR(64) NULL"},
+	{Table: "StageRequirement", Name: "fieldKey", DDL: "VARCHAR(40) NULL"},      // D41: qual dado a tarefa de campo exige (cnpj, cpf, email, phone)
+	{Table: "Task", Name: "status", DDL: "VARCHAR(10) NOT NULL DEFAULT 'TODO'"}, // andamento: TODO, DOING, BLOCKED, DONE (DONE andam junto com `done`)
 }
 
 func ensureWorkflowColumns() {
-	for _, c := range workflowColumns {
-		ok, err := columnExists(c.table, c.col)
-		if err != nil {
-			log.Fatalf("❌ Funis: não consegui ler %s.%s: %v", c.table, c.col, err)
-		}
-		if ok {
-			continue
-		}
-		if _, err := db.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", c.table, c.col, c.ddl)); err != nil {
-			log.Fatalf("❌ Funis: não consegui adicionar %s.%s: %v", c.table, c.col, err)
-		}
+	if err := migrate.AddColumns(db, workflowColumns...); err != nil {
+		log.Fatalf("❌ Funis: %v", err)
 	}
 	// Tarefa já concluída antes do status existir vira DONE (idempotente: só toca em quem está incoerente).
 	if _, err := db.Exec(`UPDATE Task SET status = 'DONE' WHERE done = 1 AND status <> 'DONE'`); err != nil {

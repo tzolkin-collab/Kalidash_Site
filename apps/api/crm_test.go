@@ -210,7 +210,7 @@ func TestSchemaListasEFlag(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, c := range crmColumns {
-		k := c.table + "." + c.col
+		k := c.Table + "." + c.Name
 		if seen[k] {
 			t.Errorf("coluna repetida: %s", k)
 		}

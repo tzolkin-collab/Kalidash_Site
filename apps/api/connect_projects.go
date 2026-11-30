@@ -1,12 +1,13 @@
 package main
 
 import (
-	"kalidash-logs/internal/hubspot"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
+	"kalidash-logs/internal/hubspot"
 	"kalidash-logs/internal/platform/httpx"
+	"kalidash-logs/internal/platform/migrate"
 	"log"
 	"net/http"
 	"net/url"
@@ -155,26 +156,14 @@ func ensureConnectSchema() {
 		}
 	}
 	// D40: tabelas antigas têm funil e etapa NOT NULL; afrouxa para NULL (só quando ainda for NOT NULL, idempotente).
-	for _, c := range []struct{ col, ddl string }{{"pipelineId", "VARCHAR(64) NULL"}, {"stageId", "VARCHAR(128) NULL"}} {
-		var nullable string
-		if err := db.QueryRow(`SELECT IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ConnectedProject' AND COLUMN_NAME = ?`, c.col).Scan(&nullable); err != nil {
-			log.Fatalf("❌ CONNECT: não consegui ler ConnectedProject.%s: %v", c.col, err)
-		}
-		if strings.EqualFold(nullable, "NO") {
-			if _, err := db.Exec("ALTER TABLE ConnectedProject MODIFY " + c.col + " " + c.ddl); err != nil {
-				log.Fatalf("❌ CONNECT: não consegui permitir NULL em ConnectedProject.%s: %v", c.col, err)
-			}
+	for _, c := range []colSpec{{Table: "ConnectedProject", Name: "pipelineId", DDL: "VARCHAR(64) NULL"}, {Table: "ConnectedProject", Name: "stageId", DDL: "VARCHAR(128) NULL"}} {
+		if err := migrate.MakeNullable(db, c.Table, c.Name, c.DDL); err != nil {
+			log.Fatalf("❌ CONNECT: %v", err)
 		}
 	}
 	// Conversões de mídia por projeto (opt-in): tabelas antigas ganham a coluna desligada.
-	var hasMedia int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ConnectedProject' AND COLUMN_NAME = 'mediaConversions'`).Scan(&hasMedia); err != nil {
-		log.Fatalf("❌ CONNECT: não consegui ler ConnectedProject.mediaConversions: %v", err)
-	}
-	if hasMedia == 0 {
-		if _, err := db.Exec("ALTER TABLE ConnectedProject ADD COLUMN mediaConversions TINYINT(1) NOT NULL DEFAULT 0 AFTER sourceName"); err != nil {
-			log.Fatalf("❌ CONNECT: não consegui criar ConnectedProject.mediaConversions: %v", err)
-		}
+	if _, err := migrate.AddColumn(db, colSpec{Table: "ConnectedProject", Name: "mediaConversions", DDL: "TINYINT(1) NOT NULL DEFAULT 0 AFTER sourceName"}); err != nil {
+		log.Fatalf("❌ CONNECT: %v", err)
 	}
 	log.Println("✅ Projetos conectados e connect.js prontos (CRM_API=1 + AUTH_API=1)")
 }

@@ -34,3 +34,13 @@ func TestAfterFailure(t *testing.T) {
 		t.Fatalf("última tentativa deveria falhar: %s", st)
 	}
 }
+
+// Uma pane numa volta do worker fica no log; o processo segue e a próxima volta roda.
+func TestSafeRunSeguraPane(t *testing.T) {
+	if n := safeRun("teste", func(time.Time) int { panic("vars inválidas") }, time.Now()); n != 0 {
+		t.Errorf("volta com pane devolve 0: %d", n)
+	}
+	if n := safeRun("teste", func(time.Time) int { return 3 }, time.Now()); n != 3 {
+		t.Errorf("volta normal: %d", n)
+	}
+}
