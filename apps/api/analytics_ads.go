@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"net/url"
 	"strconv"
-	"sync"
 	"time"
+
+	"kalidash-logs/internal/platform/period"
+	"kalidash-logs/internal/platform/ttlcache"
 )
 
 // Leitura por anúncio da Meta para o admin > Tráfego > Pago. SOMENTE LEITURA (só GET): uma linha por anúncio e por
@@ -32,15 +33,18 @@ type adRow struct {
 	AdID           string `json:"adId"`
 	AdName         string `json:"adName"`
 	AdStatus       string `json:"adStatus"`
-	CreativeID     string `json:"creativeId"`
-	AssetKey       string `json:"assetKey,omitempty"`
-	ThumbnailURL   string `json:"thumbnailUrl,omitempty"`
-	Format         string `json:"format"`
-	Spend          int64  `json:"spend"` // centavos
-	Impressions    int64  `json:"impressions"`
-	Clicks         int64  `json:"clicks"` // cliques no link
-	PageViews      int64  `json:"pageViews"`
-	Views3s        int64  `json:"views3s"`
+	// AdIssue: o anúncio não está só pausado (reprovado, em análise, com problema); vazio nos outros casos. O status
+	// continua ACTIVE/PAUSED para os filtros; isto diz à equipe que precisa agir.
+	AdIssue      string `json:"adIssue,omitempty"`
+	CreativeID   string `json:"creativeId"`
+	AssetKey     string `json:"assetKey,omitempty"`
+	ThumbnailURL string `json:"thumbnailUrl,omitempty"`
+	Format       string `json:"format"`
+	Spend        int64  `json:"spend"` // centavos
+	Impressions  int64  `json:"impressions"`
+	Clicks       int64  `json:"clicks"` // cliques no link
+	PageViews    int64  `json:"pageViews"`
+	Views3s      int64  `json:"views3s"`
 }
 
 type adsReport struct {
@@ -49,6 +53,7 @@ type adsReport struct {
 	Configured bool      `json:"configured"`
 	Currency   string    `json:"currency,omitempty"`
 	Rows       []adRow   `json:"rows"`
+	Warning    string    `json:"warning,omitempty"` // leu os números, mas faltou parte (estrutura dos anúncios)
 	Error      string    `json:"error,omitempty"`
 	FetchedAt  time.Time `json:"fetchedAt"`
 }
@@ -59,49 +64,7 @@ const metaAdsMaxDays = 92
 // metaAdsBatch: anúncios por chamada ao buscar a estrutura.
 const metaAdsBatch = 50
 
-var (
-	adsMu    sync.Mutex
-	adsCache = map[string]adsReport{}
-)
-
-// metaPages percorre uma lista paginada da Meta com o token só no cabeçalho.
-func metaPages(ctx context.Context, c spendConfig, first string, each func(json.RawMessage) error) error {
-	next := first
-	for page := 0; next != ""; page++ {
-		if page >= metaMaxPages {
-			return errors.New("Meta: lista incompleta, escolha um período menor")
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, next, nil)
-		if err != nil {
-			return errors.New("Meta: endereço inválido")
-		}
-		req.Header.Set("Authorization", "Bearer "+c.MetaToken)
-		var body struct {
-			Data   []json.RawMessage `json:"data"`
-			Paging struct {
-				Next string `json:"next"`
-			} `json:"paging"`
-			Error *struct {
-				Message string `json:"message"`
-				Code    int    `json:"code"`
-			} `json:"error"`
-		}
-		err = doJSON(req, &body)
-		if body.Error != nil {
-			return fmt.Errorf("Meta (%d): %s", body.Error.Code, body.Error.Message)
-		}
-		if err != nil {
-			return fmt.Errorf("Meta: %w", err)
-		}
-		for _, item := range body.Data {
-			if err := each(item); err != nil {
-				return err
-			}
-		}
-		next = withoutQueryParam(body.Paging.Next, "access_token")
-	}
-	return nil
-}
+var adsCache = ttlcache.New[adsReport](50)
 
 type metaAction struct {
 	Type  string `json:"action_type"`
@@ -161,8 +124,32 @@ func activeOrPaused(status string) string {
 	return "PAUSED"
 }
 
-func metaAdRows(ctx context.Context, c spendConfig, from, to string) ([]adRow, string, error) {
-	base := fmt.Sprintf("%s/%s/act_%s", metaGraphBase, c.MetaVersion, url.PathEscape(c.MetaAccount))
+// adIssue traduz o effective_status da Meta que pede ação (antes tudo virava "pausado").
+func adIssue(status string) string {
+	switch status {
+	case "DISAPPROVED":
+		return "Reprovado pela Meta"
+	case "WITH_ISSUES":
+		return "Com problema na Meta"
+	case "PENDING_REVIEW", "IN_PROCESS":
+		return "Em análise na Meta"
+	case "PENDING_BILLING_INFO":
+		return "Falta forma de pagamento"
+	}
+	return ""
+}
+
+// adsRead: o que a leitura por anúncio devolve. Warning: os números vieram, mas a estrutura (status, orçamento,
+// criativo) falhou; as linhas ficam como as de anúncio apagado.
+type adsRead struct {
+	Rows     []adRow
+	Currency string
+	Warning  string
+}
+
+func metaAdRows(ctx context.Context, c spendConfig, from, to string) (adsRead, error) {
+	client := metaClient(c.MetaToken, c.MetaVersion)
+	base := "act_" + url.PathEscape(c.MetaAccount)
 	tr, _ := json.Marshal(map[string]string{"since": from, "until": to})
 	q := url.Values{
 		"level":          {"ad"},
@@ -173,7 +160,7 @@ func metaAdRows(ctx context.Context, c spendConfig, from, to string) ([]adRow, s
 	}
 	rows := []adRow{}
 	currency := ""
-	err := metaPages(ctx, c, base+"/insights?"+q.Encode(), func(raw json.RawMessage) error {
+	err := client.Pages(ctx, base+"/insights", q, func(raw json.RawMessage) error {
 		var d struct {
 			Date         string       `json:"date_start"`
 			AccountID    string       `json:"account_id"`
@@ -205,8 +192,11 @@ func metaAdRows(ctx context.Context, c spendConfig, from, to string) ([]adRow, s
 		})
 		return nil
 	})
-	if err != nil || len(rows) == 0 {
-		return rows, currency, err
+	if err != nil {
+		return adsRead{}, err
+	}
+	if len(rows) == 0 {
+		return adsRead{Rows: rows, Currency: currency}, nil
 	}
 	// Só a estrutura dos anúncios que entregaram: a conta acumula centenas de anúncios antigos, e listar todos era a
 	// parte lenta da tela. Em lotes, com o filtro por ID (o parâmetro "ids" saiu na v26).
@@ -219,6 +209,7 @@ func metaAdRows(ctx context.Context, c spendConfig, from, to string) ([]adRow, s
 		}
 	}
 	ads := map[string]metaAd{}
+	warning := ""
 	for from := 0; from < len(ids); from += metaAdsBatch {
 		filter, _ := json.Marshal([]map[string]any{{"field": "ad.id", "operator": "IN", "value": ids[from:min(from+metaAdsBatch, len(ids))]}})
 		aq := url.Values{
@@ -226,7 +217,7 @@ func metaAdRows(ctx context.Context, c spendConfig, from, to string) ([]adRow, s
 			"filtering": {string(filter)},
 			"limit":     {strconv.Itoa(metaAdsBatch)},
 		}
-		err = metaPages(ctx, c, base+"/ads?"+aq.Encode(), func(raw json.RawMessage) error {
+		err = client.Pages(ctx, base+"/ads", aq, func(raw json.RawMessage) error {
 			var a metaAd
 			if err := json.Unmarshal(raw, &a); err != nil {
 				return errors.New("Meta: resposta inesperada")
@@ -235,7 +226,11 @@ func metaAdRows(ctx context.Context, c spendConfig, from, to string) ([]adRow, s
 			return nil
 		})
 		if err != nil {
-			return nil, "", err
+			// Os números já chegaram: um lote que falha (timeout, limite de chamadas) não esvazia a tela. As linhas sem
+			// estrutura ficam como as de anúncio apagado, e a tela avisa.
+			log.Printf("⚠️ analytics (estrutura dos anúncios Meta): %v", err)
+			warning = "Gasto e entrega estão completos, mas a Meta não devolveu o status, o orçamento e o criativo de parte dos anúncios (" + err.Error() + ")."
+			break
 		}
 	}
 	for i := range rows {
@@ -245,6 +240,7 @@ func metaAdRows(ctx context.Context, c spendConfig, from, to string) ([]adRow, s
 		}
 		r := &rows[i]
 		r.AdStatus, r.CampaignStatus, r.AdsetStatus = activeOrPaused(a.Status), activeOrPaused(a.Campaign.Status), activeOrPaused(a.Adset.Status)
+		r.AdIssue = adIssue(a.Status)
 		// orçamento vem na menor unidade da moeda (centavos)
 		r.CampaignBudget, _ = strconv.ParseInt(a.Campaign.Budget, 10, 64)
 		r.AdsetBudget, _ = strconv.ParseInt(a.Adset.Budget, 10, 64)
@@ -253,7 +249,7 @@ func metaAdRows(ctx context.Context, c spendConfig, from, to string) ([]adRow, s
 			r.Format = "video"
 		}
 	}
-	return rows, currency, nil
+	return adsRead{Rows: rows, Currency: currency, Warning: warning}, nil
 }
 
 // fetchMetaAds é trocável nos testes.
@@ -264,46 +260,35 @@ func handleAnalyticsAds(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	from, err1 := time.Parse(dateLayout, r.URL.Query().Get("from"))
-	to, err2 := time.Parse(dateLayout, r.URL.Query().Get("to"))
-	if err1 != nil || err2 != nil || to.Before(from) || to.Sub(from) > (metaAdsMaxDays-1)*24*time.Hour {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("from e to no formato AAAA-MM-DD, com no máximo %d dias", metaAdsMaxDays)})
-		return
-	}
-	f, t := from.Format(dateLayout), to.Format(dateLayout)
-	cfg := loadSpendConfig()
-	rep := adsReport{From: f, To: t, Configured: cfg.metaOn(), Rows: []adRow{}, FetchedAt: time.Now()}
-	if !cfg.metaOn() {
-		writeJSON(w, http.StatusOK, rep)
-		return
-	}
-	key := cfg.MetaAccount + "|" + f + "|" + t
-	adsMu.Lock()
-	cached, ok := adsCache[key]
-	adsMu.Unlock()
-	ttl := spendTTL
-	if cached.Error != "" {
-		ttl = time.Minute // erro fica pouco tempo, para não martelar a Meta
-	}
-	if ok && time.Since(cached.FetchedAt) < ttl {
-		writeJSON(w, http.StatusOK, cached)
-		return
-	}
-	// contexto próprio: o resultado vai para o cache mesmo que a aba seja fechada
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	rows, currency, err := fetchMetaAds(ctx, cfg, f, t)
+	from, to, err := period.Parse(r.URL.Query(), time.Now(), period.Opts{DefaultDays: defaultStatDays, MaxDays: metaAdsMaxDays})
 	if err != nil {
-		log.Printf("❌ analytics (anúncios Meta): %v", err)
-		rep.Error = err.Error()
-	} else {
-		rep.Rows, rep.Currency = rows, currency
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
 	}
-	adsMu.Lock()
-	if len(adsCache) > 50 {
-		adsCache = map[string]adsReport{}
+	f, t := from.Format(dateLayout), to.AddDate(0, 0, -1).Format(dateLayout)
+	cfg := loadSpendConfig()
+	if !cfg.metaOn() {
+		writeJSON(w, http.StatusOK, adsReport{From: f, To: t, Rows: []adRow{}, FetchedAt: time.Now()})
+		return
 	}
-	adsCache[key] = rep
-	adsMu.Unlock()
+	opts := platformTTL
+	opts.Fresh = r.URL.Query().Get("fresh") == "1"
+	rep, _ := adsCache.Get(cfg.MetaAccount+"|"+f+"|"+t, opts, func() (adsReport, error) {
+		rep := adsReport{From: f, To: t, Configured: true, Rows: []adRow{}, FetchedAt: time.Now()}
+		// contexto próprio: o resultado vai para o cache mesmo que a aba seja fechada
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		got, err := fetchMetaAds(ctx, cfg, f, t)
+		if err != nil {
+			log.Printf("❌ analytics (anúncios Meta): %v", err)
+			rep.Error = err.Error()
+			return rep, err
+		}
+		rep.Rows, rep.Currency, rep.Warning = got.Rows, got.Currency, got.Warning
+		if rep.Warning != "" {
+			return rep, errors.New(rep.Warning) // relatório parcial fica só o tempo de erro: a próxima abertura tenta de novo
+		}
+		return rep, nil
+	})
 	writeJSON(w, http.StatusOK, rep)
 }

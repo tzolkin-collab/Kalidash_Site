@@ -152,9 +152,9 @@ func TestInstagramRoutes(t *testing.T) {
 	defer func() { metaGraphBase = old }()
 	t.Setenv("META_ADS_ACCESS_TOKEN", "segredo")
 	t.Setenv("META_AD_ACCOUNT_ID", "")
-	igMu.Lock()
-	igCache, igAccounts, igAccErr, igAccountAt = map[string]igReport{}, nil, "", time.Time{}
-	igMu.Unlock()
+	igAccountsCache.Reset()
+	igReportCache.Reset()
+	igKnownMedia.Reset()
 
 	get := func(q string) (int, string) {
 		w := httptest.NewRecorder()

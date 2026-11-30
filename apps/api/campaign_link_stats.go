@@ -1,11 +1,12 @@
 package main
 
 import (
-	"errors"
 	"log"
 	"net/http"
 	"net/url"
 	"time"
+
+	"kalidash-logs/internal/platform/period"
 )
 
 // Cliques e leads dos links de divulgação por período, para o Orgânico > Geral comparar o período com o anterior.
@@ -36,13 +37,10 @@ func ensureCampaignLinkStatsSchema() {
 	}
 }
 
-// brt: o dia do clique é o dia no Brasil, não o do servidor.
-var brt = time.FixedZone("BRT", -3*60*60)
+// brt: o dia do clique é o dia no Brasil, não o do servidor (internal/platform/period, a regra de dia da API toda).
+var brt = period.BRT
 
-func brDay(t time.Time) time.Time {
-	y, m, d := t.In(brt).Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, brt)
-}
+func brDay(t time.Time) time.Time { return period.Day(t) }
 
 // linkCount: Leads é diagnóstico e contato; Signups, inscrição na newsletter e pedido de material.
 type linkCount struct {
@@ -81,30 +79,10 @@ const maxStatDays = 92
 const defaultStatDays = 28
 
 // parseStatsPeriod lê o período do pedido: from e to (dias no Brasil, to entra) ou, sem eles, os últimos 28 dias.
-// Devolve o início e o fim exclusivo, à meia-noite de Brasília. Um fim depois de hoje vira hoje. Também é a leitura
-// de período do Instagram (analytics_instagram.go).
+// Devolve o início e o fim exclusivo, à meia-noite de Brasília. Um fim depois de hoje vira hoje. É a regra de
+// internal/platform/period, também usada pelo Instagram, pelo investimento e pelos anúncios.
 func parseStatsPeriod(q url.Values, now time.Time) (time.Time, time.Time, error) {
-	today := brDay(now).AddDate(0, 0, 1) // fim exclusivo: amanhã à meia-noite, hoje entra
-	f, t := q.Get("from"), q.Get("to")
-	if f == "" && t == "" {
-		return today.AddDate(0, 0, -defaultStatDays), today, nil
-	}
-	from, err1 := time.ParseInLocation(dateLayout, f, brt)
-	to, err2 := time.ParseInLocation(dateLayout, t, brt)
-	if err1 != nil || err2 != nil {
-		return time.Time{}, time.Time{}, errors.New("datas inválidas: use from e to no formato AAAA-MM-DD")
-	}
-	to = to.AddDate(0, 0, 1)
-	if to.After(today) {
-		to = today
-	}
-	if !from.Before(to) {
-		return time.Time{}, time.Time{}, errors.New("o início do período tem de ser antes do fim (e não depois de hoje)")
-	}
-	if to.Sub(from) > maxStatDays*24*time.Hour {
-		return time.Time{}, time.Time{}, errors.New("período longo demais: até 92 dias")
-	}
-	return from, to, nil
+	return period.Parse(q, now, period.Opts{DefaultDays: defaultStatDays, MaxDays: maxStatDays})
 }
 
 // buildLinkStatsRange: o período [from, to) e o anterior, do mesmo tamanho.

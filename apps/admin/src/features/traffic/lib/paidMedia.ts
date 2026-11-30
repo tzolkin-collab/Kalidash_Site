@@ -32,6 +32,8 @@ export type AdRow = Counts & {
   adId: string;
   adName: string;
   adStatus: Status;
+  /** O anúncio precisa de ação (reprovado, em análise, com problema); o status continua ACTIVE/PAUSED para os filtros. */
+  adIssue?: string;
   /** ID do criativo no Meta. Muda quando o anúncio é recriado em outra conta. */
   creativeId: string;
   /** O que identifica o arquivo ou a publicação: hash da imagem, ID do vídeo ou ID do post. */

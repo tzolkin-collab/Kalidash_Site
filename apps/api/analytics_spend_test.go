@@ -11,9 +11,7 @@ import (
 )
 
 func resetSpendCache() {
-	spendMu.Lock()
-	spendCache = map[string]spendEntry{}
-	spendMu.Unlock()
+	spendCache.Reset()
 }
 
 func setSpendEnv(t *testing.T, meta, google bool) {

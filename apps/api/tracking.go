@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"kalidash-logs/internal/platform/meta"
 )
 
 // Camada servidor do rastreamento de conversão (formulários do site, POST /api/public/leads).
@@ -45,16 +47,14 @@ type trackingConfig struct {
 }
 
 func loadTrackingConfig() trackingConfig {
+	version, _ := meta.VersionFromEnv() // a mesma versão de anúncios e Instagram (antes eram duas variáveis)
 	c := trackingConfig{
 		PixelID:      strings.TrimSpace(os.Getenv("META_PIXEL_ID")),
 		MetaToken:    strings.TrimSpace(os.Getenv("META_CAPI_ACCESS_TOKEN")),
 		MetaTestCode: strings.TrimSpace(os.Getenv("META_TEST_EVENT_CODE")),
-		GraphVersion: strings.TrimSpace(os.Getenv("META_GRAPH_VERSION")),
+		GraphVersion: version,
 		GA4ID:        strings.TrimSpace(os.Getenv("GA4_MEASUREMENT_ID")),
 		GA4Secret:    strings.TrimSpace(os.Getenv("GA4_API_SECRET")),
-	}
-	if c.GraphVersion == "" {
-		c.GraphVersion = "v26.0"
 	}
 	return c
 }
@@ -388,8 +388,9 @@ func metaPayload(cfg trackingConfig, ev conversionEvent) map[string]any {
 	return body
 }
 
+// metaEndpoint: o mesmo endereço da Graph das leituras (metaGraphBase), não mais um fixo só da CAPI.
 var metaEndpoint = func(cfg trackingConfig) string {
-	return fmt.Sprintf("https://graph.facebook.com/%s/%s/events", cfg.GraphVersion, url.PathEscape(cfg.PixelID))
+	return (&meta.Client{Base: metaGraphBase, Version: cfg.GraphVersion}).URL(url.PathEscape(cfg.PixelID) + "/events")
 }
 
 func sendMetaCAPI(cfg trackingConfig, ev conversionEvent) (bool, error) {

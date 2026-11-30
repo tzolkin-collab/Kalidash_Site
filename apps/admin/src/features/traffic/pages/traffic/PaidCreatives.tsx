@@ -129,7 +129,7 @@ function Detail({ group: g, onClose }: { group: CreativeGroup; onClose: () => vo
               <div className="tr-link-head">
                 <BrandLogo provider="meta" name="Meta" size={24} />
                 <span><strong>{a.accountName}</strong><code>{a.campaignName} · {a.adsetName}</code></span>
-                <small>{a.adStatus === 'ACTIVE' ? 'ativo' : 'pausado'}</small>
+                <small>{a.adIssue ?? (a.adStatus === 'ACTIVE' ? 'ativo' : 'pausado')}</small>
               </div>
               <p>{a.adName} · anúncio {a.adId} · criativo {a.creativeId}</p>
               <p>{['spend', 'leads', 'cpl', 'sales', 'roas'].map((id) => `${metric(id).label} ${show(metric(id).value(a), metric(id).kind)}`).join(' · ')}</p>

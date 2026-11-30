@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"log"
 	"math"
 	"net/http"
@@ -16,10 +14,15 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"kalidash-logs/internal/platform/meta"
+	"kalidash-logs/internal/platform/period"
+	"kalidash-logs/internal/platform/remote"
+	"kalidash-logs/internal/platform/ttlcache"
 )
 
-// Investimento em mídia para a página Analytics. Lido na hora das plataformas, com cache de 15 minutos em memória;
-// nada é gravado no banco.
+// Investimento em mídia para a página Analytics. Lido na hora das plataformas, com cache de 15 minutos em memória
+// (internal/platform/ttlcache); nada é gravado no banco. A Meta é lida pelo cliente único (internal/platform/meta).
 //
 //   GET /api/analytics/spend?from=2026-09-01&to=2026-11-30   gasto por campanha no período (leads:read)
 //
@@ -55,10 +58,11 @@ type spendConfig struct {
 func envStr(k string) string { return strings.TrimSpace(os.Getenv(k)) }
 
 func loadSpendConfig() spendConfig {
+	version, _ := meta.VersionFromEnv()
 	c := spendConfig{
 		MetaToken:         envStr("META_ADS_ACCESS_TOKEN"),
 		MetaAccount:       strings.TrimPrefix(envStr("META_AD_ACCOUNT_ID"), "act_"),
-		MetaVersion:       envStr("META_ADS_GRAPH_VERSION"),
+		MetaVersion:       version,
 		GAdsDevToken:      envStr("GOOGLE_ADS_DEVELOPER_TOKEN"),
 		GAdsClientID:      envStr("GOOGLE_ADS_CLIENT_ID"),
 		GAdsSecret:        envStr("GOOGLE_ADS_CLIENT_SECRET"),
@@ -66,9 +70,6 @@ func loadSpendConfig() spendConfig {
 		GAdsCustomer:      digits(envStr("GOOGLE_ADS_CUSTOMER_ID")),
 		GAdsLoginCustomer: digits(envStr("GOOGLE_ADS_LOGIN_CUSTOMER_ID")),
 		GAdsVersion:       envStr("GOOGLE_ADS_API_VERSION"),
-	}
-	if c.MetaVersion == "" {
-		c.MetaVersion = "v26.0"
 	}
 	if c.GAdsVersion == "" {
 		c.GAdsVersion = "v26"
@@ -81,6 +82,7 @@ func (c spendConfig) googleOn() bool {
 	return c.GAdsDevToken != "" && c.GAdsClientID != "" && c.GAdsSecret != "" && c.GAdsRefresh != "" && c.GAdsCustomer != ""
 }
 
+// spendHTTP é o cliente HTTP das leituras de plataforma (Meta, Google Ads).
 var spendHTTP = &http.Client{Timeout: 20 * time.Second}
 
 // Endereços das plataformas (trocáveis nos testes). O token OAuth usa googleTokenURL, de auth_google.go.
@@ -92,6 +94,11 @@ var (
 // metaMaxPages limita a paginação dos insights (500 campanhas por página). Trocável nos testes.
 var metaMaxPages = 100
 
+// metaClient é o cliente da Graph com o token dado (anúncios, Instagram) e os endereços trocáveis nos testes.
+func metaClient(token, version string) *meta.Client {
+	return &meta.Client{Base: metaGraphBase, Version: version, Token: token, HTTP: spendHTTP, MaxPages: metaMaxPages}
+}
+
 // Busca por plataforma. Trocáveis nos testes.
 var (
 	fetchMetaSpend   = metaSpend
@@ -100,41 +107,40 @@ var (
 
 // ---- cache ----
 
-const spendTTL = 15 * time.Minute
+// spendTTL: quanto uma leitura de plataforma vale (investimento, anúncios, Instagram). Erro vale platformErrTTL, para
+// não martelar a plataforma.
+const (
+	spendTTL       = 15 * time.Minute
+	platformErrTTL = time.Minute
+)
+
+var platformTTL = ttlcache.Opts{TTL: spendTTL, ErrTTL: platformErrTTL}
+
+type spendResult struct {
+	campaigns []spendCampaign
+	currency  string
+}
 
 type spendEntry struct {
-	at        time.Time
 	campaigns []spendCampaign
 	currency  string
 	err       string
 }
 
-var (
-	spendMu    sync.Mutex
-	spendCache = map[string]spendEntry{}
-)
+var spendCache = ttlcache.New[spendResult](200)
 
 func cachedSpend(platform, from, to string, fetch func() ([]spendCampaign, string, error)) spendEntry {
-	key := platform + "|" + from + "|" + to
-	spendMu.Lock()
-	if e, ok := spendCache[key]; ok && time.Since(e.at) < spendTTL {
-		spendMu.Unlock()
-		return e
-	}
-	spendMu.Unlock()
-	camps, cur, err := fetch()
-	e := spendEntry{at: time.Now(), campaigns: camps, currency: cur}
+	res, err := spendCache.Get(platform+"|"+from+"|"+to, platformTTL, func() (spendResult, error) {
+		camps, cur, err := fetch()
+		if err != nil {
+			log.Printf("❌ analytics (investimento %s): %v", platform, err)
+		}
+		return spendResult{camps, cur}, err
+	})
+	e := spendEntry{campaigns: res.campaigns, currency: res.currency}
 	if err != nil {
-		log.Printf("❌ analytics (investimento %s): %v", platform, err)
 		e.err = err.Error()
-		e.at = time.Now().Add(-spendTTL + time.Minute) // erro fica 1 minuto, para não martelar a plataforma
 	}
-	spendMu.Lock()
-	if len(spendCache) > 200 {
-		spendCache = map[string]spendEntry{}
-	}
-	spendCache[key] = e
-	spendMu.Unlock()
 	return e
 }
 
@@ -143,19 +149,31 @@ func cachedSpend(platform, from, to string, fetch func() ([]spendCampaign, strin
 func registerAnalyticsSpendRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/analytics/spend", enableCORS(handleSpend))
 	mux.HandleFunc("/api/analytics/ads", enableCORS(handleAnalyticsAds)) // leitura por anúncio (analytics_ads.go)
-	registerInstagramRoutes(mux)                                          // Instagram orgânico (analytics_instagram.go)
+	registerInstagramRoutes(mux)                                         // Instagram orgânico (analytics_instagram.go)
 	logSpendConfig()
 }
 
-// logSpendConfig diz na subida quais plataformas de investimento estão ligadas e, das incompletas, só os NOMES das
-// variáveis que faltam (nunca os valores).
+// logSpendConfig diz na subida quais integrações de mídia e rastreio estão ligadas e, das incompletas, só os NOMES
+// das variáveis que faltam (nunca os valores). Antes cobria só Meta Ads e Google Ads.
 func logSpendConfig() {
 	groups := []struct {
 		name string
 		keys []string
 	}{
-		{"Meta", []string{"META_ADS_ACCESS_TOKEN", "META_AD_ACCOUNT_ID"}},
+		{"Meta Ads (investimento e Tráfego > Pago)", []string{"META_ADS_ACCESS_TOKEN", "META_AD_ACCOUNT_ID"}},
 		{"Google Ads", []string{"GOOGLE_ADS_DEVELOPER_TOKEN", "GOOGLE_ADS_CLIENT_ID", "GOOGLE_ADS_CLIENT_SECRET", "GOOGLE_ADS_REFRESH_TOKEN", "GOOGLE_ADS_CUSTOMER_ID"}},
+		{"API de Conversões da Meta", []string{"META_PIXEL_ID", "META_CAPI_ACCESS_TOKEN"}},
+		{"GA4 Measurement Protocol", []string{"GA4_MEASUREMENT_ID", "GA4_API_SECRET"}},
+		{"GA4 Data API (Dashboard)", []string{"GA4_PROPERTY_ID", "GA4_SERVICE_ACCOUNT"}},
+	}
+	if _, legacy := meta.VersionFromEnv(); legacy {
+		log.Printf("⚠️ META_ADS_GRAPH_VERSION é o nome antigo: renomeie para META_GRAPH_VERSION (vale para anúncios, Instagram e API de Conversões)")
+	}
+	switch {
+	case envStr("META_INSTAGRAM_ACCESS_TOKEN") != "":
+		log.Printf("✅ Instagram: token próprio (META_INSTAGRAM_ACCESS_TOKEN)")
+	case envStr("META_ADS_ACCESS_TOKEN") != "":
+		log.Printf("Instagram: usando o token dos anúncios (META_ADS_ACCESS_TOKEN); trocar esse token muda o Instagram também")
 	}
 	for _, g := range groups {
 		var missing []string
@@ -166,36 +184,35 @@ func logSpendConfig() {
 		}
 		switch {
 		case len(missing) == 0:
-			log.Printf("✅ Investimento em mídia: %s ligado", g.name)
+			log.Printf("✅ Integração: %s ligada", g.name)
 		case len(missing) < len(g.keys):
-			log.Printf("⚠️ Investimento em mídia: %s incompleto, faltam %s", g.name, strings.Join(missing, ", "))
+			log.Printf("⚠️ Integração: %s incompleta, faltam %s", g.name, strings.Join(missing, ", "))
 		default:
-			log.Printf("Investimento em mídia: %s desligado (nenhuma das variáveis no ambiente)", g.name)
+			log.Printf("Integração: %s desligada (nenhuma das variáveis no ambiente)", g.name)
 		}
 	}
 }
 
-const dateLayout = "2006-01-02"
+const dateLayout = period.Layout
+
+// metaInsightsMonths: a Meta guarda insights por 37 meses; mais que isso a chamada falha.
+const metaInsightsMonths = 37
 
 func handleSpend(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	from, err1 := time.Parse(dateLayout, r.URL.Query().Get("from"))
-	to, err2 := time.Parse(dateLayout, r.URL.Query().Get("to"))
-	if err1 != nil || err2 != nil || to.Before(from) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "from e to no formato AAAA-MM-DD, com from <= to"})
+	now := time.Now()
+	from, to, err := period.Parse(r.URL.Query(), now, period.Opts{DefaultDays: defaultStatDays})
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	// A Meta guarda insights por 37 meses; mais que isso a chamada falha.
-	if oldest := time.Now().AddDate(0, -37, 1); from.Before(oldest) {
-		from = time.Date(oldest.Year(), oldest.Month(), oldest.Day(), 0, 0, 0, 0, time.UTC)
+	if oldest := period.Day(now).AddDate(0, -metaInsightsMonths, 1); from.Before(oldest) {
+		from = oldest
 	}
-	if to.Before(from) {
-		to = from
-	}
-	f, t := from.Format(dateLayout), to.Format(dateLayout)
+	f, t := from.Format(dateLayout), to.AddDate(0, 0, -1).Format(dateLayout)
 	cfg := loadSpendConfig()
 	rep := spendReport{From: f, To: t, Configured: map[string]bool{"meta": cfg.metaOn(), "google": cfg.googleOn()}, Currency: map[string]string{}, Campaigns: []spendCampaign{}, Errors: map[string]string{}, FetchedAt: time.Now()}
 
@@ -247,47 +264,28 @@ func metaSpend(ctx context.Context, c spendConfig, from, to string) ([]spendCamp
 		"time_range": {string(tr)},
 		"limit":      {"500"},
 	}
-	next := fmt.Sprintf("%s/%s/act_%s/insights?%s", metaGraphBase, c.MetaVersion, url.PathEscape(c.MetaAccount), q.Encode())
 	var out []spendCampaign
 	currency := ""
-	for page := 0; next != ""; page++ {
-		if page >= metaMaxPages {
-			return nil, "", errors.New("Meta: lista de campanhas incompleta, escolha um período menor")
+	err := metaClient(c.MetaToken, c.MetaVersion).Pages(ctx, "act_"+url.PathEscape(c.MetaAccount)+"/insights", q, func(raw json.RawMessage) error {
+		var d struct {
+			CampaignID   string `json:"campaign_id"`
+			CampaignName string `json:"campaign_name"`
+			Spend        string `json:"spend"`
+			Impressions  string `json:"impressions"`
+			Clicks       string `json:"clicks"`
+			Currency     string `json:"account_currency"`
 		}
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, next, nil)
-		req.Header.Set("Authorization", "Bearer "+c.MetaToken)
-		var body struct {
-			Data []struct {
-				CampaignID   string `json:"campaign_id"`
-				CampaignName string `json:"campaign_name"`
-				Spend        string `json:"spend"`
-				Impressions  string `json:"impressions"`
-				Clicks       string `json:"clicks"`
-				Currency     string `json:"account_currency"`
-			} `json:"data"`
-			Paging struct {
-				Next string `json:"next"`
-			} `json:"paging"`
-			Error *struct {
-				Message string `json:"message"`
-				Code    int    `json:"code"`
-			} `json:"error"`
+		if json.Unmarshal(raw, &d) != nil {
+			return fmt.Errorf("Meta: resposta inesperada")
 		}
-		err := doJSON(req, &body)
-		if body.Error != nil {
-			return nil, "", fmt.Errorf("Meta (%d): %s", body.Error.Code, body.Error.Message)
+		out = append(out, spendCampaign{Platform: "meta", ID: d.CampaignID, Name: d.CampaignName, SpendCents: toCentsStr(d.Spend), Impressions: atoi64(d.Impressions), Clicks: atoi64(d.Clicks)})
+		if currency == "" {
+			currency = d.Currency
 		}
-		if err != nil {
-			return nil, "", fmt.Errorf("Meta: %w", err)
-		}
-		for _, d := range body.Data {
-			out = append(out, spendCampaign{Platform: "meta", ID: d.CampaignID, Name: d.CampaignName, SpendCents: toCentsStr(d.Spend), Impressions: atoi64(d.Impressions), Clicks: atoi64(d.Clicks)})
-			if currency == "" {
-				currency = d.Currency
-			}
-		}
-		// O token vai só no cabeçalho: tira o access_token que a Meta repete no link da próxima página.
-		next = withoutQueryParam(body.Paging.Next, "access_token")
+		return nil
+	})
+	if err != nil {
+		return nil, "", err
 	}
 	return out, currency, nil
 }
@@ -362,61 +360,9 @@ func googleSpend(ctx context.Context, c spendConfig, from, to string) ([]spendCa
 
 // ---- utilitários ----
 
-// doJSON faz a chamada e decodifica o JSON mesmo com status de erro (a Meta explica o erro no corpo). Status de
-// erro vira erro com o começo do corpo; nenhuma credencial vai na mensagem.
-func doJSON(req *http.Request, out any) error {
-	res, err := spendHTTP.Do(req)
-	if err != nil {
-		// *url.Error repete a URL inteira; a query pode trazer credencial (o link de página da Meta traz o token).
-		var ue *url.Error
-		if errors.As(err, &ue) {
-			return fmt.Errorf("%s %s: %v", ue.Op, redactURL(ue.URL), ue.Err)
-		}
-		return err
-	}
-	defer res.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
-	if err != nil {
-		return err
-	}
-	jerr := json.Unmarshal(body, out)
-	if res.StatusCode >= 400 {
-		msg := strings.TrimSpace(string(body))
-		if len(msg) > 300 {
-			msg = msg[:300] + "…"
-		}
-		return fmt.Errorf("HTTP %d: %s", res.StatusCode, msg)
-	}
-	if jerr != nil {
-		return errors.New("resposta inesperada da plataforma")
-	}
-	return nil
-}
-
-// redactURL tira a query (e qualquer credencial nela) de uma URL usada em mensagem de erro.
-func redactURL(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return "(url)"
-	}
-	u.RawQuery, u.User, u.Fragment = "", nil, ""
-	return u.String()
-}
-
-// withoutQueryParam devolve a URL sem o parâmetro `key`; URL vazia ou inválida volta vazia (fim da paginação).
-func withoutQueryParam(raw, key string) string {
-	if raw == "" {
-		return ""
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return ""
-	}
-	q := u.Query()
-	q.Del(key)
-	u.RawQuery = q.Encode()
-	return u.String()
-}
+// doJSON chama uma plataforma pelo cliente spendHTTP (internal/platform/remote: JSON mesmo com status de erro, sem
+// credencial na mensagem). Usado pelo Google Ads; a Meta vai pelo internal/platform/meta.
+func doJSON(req *http.Request, out any) error { return remote.DoJSON(spendHTTP, req, out) }
 
 func atoi64(s string) int64 {
 	n, _ := strconv.ParseInt(strings.TrimSpace(s), 10, 64)

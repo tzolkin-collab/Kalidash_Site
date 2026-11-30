@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -13,10 +12,15 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"kalidash-logs/internal/platform/meta"
+	"kalidash-logs/internal/platform/period"
+	"kalidash-logs/internal/platform/text"
+	"kalidash-logs/internal/platform/ttlcache"
 )
 
-// Instagram orgânico para o admin > Tráfego > Instagram. SOMENTE LEITURA (só GET), cache de 15 minutos em memória,
-// nada gravado no banco.
+// Instagram orgânico para o admin > Tráfego > Instagram. SOMENTE LEITURA (só GET), cache de 15 minutos em memória
+// (internal/platform/ttlcache), nada gravado no banco. Lê pelo cliente único da Meta (internal/platform/meta).
 //
 //   GET /api/analytics/instagram?from=&to=|days=7|14|28  perfil, resumo do período (e do anterior) e os posts recentes
 //   GET /api/analytics/instagram/comments?media=<id>   comentários de um post da conta
@@ -63,14 +67,14 @@ type igMedia struct {
 
 // igSummary: totais da conta no período (insights da conta). Nil = a Meta não entregou aquela métrica.
 type igSummary struct {
-	From          string `json:"from"`
-	To            string `json:"to"`
-	Reach         *int64 `json:"reach,omitempty"`
-	Views         *int64 `json:"views,omitempty"`
-	Engaged       *int64 `json:"engaged,omitempty"`
-	Interactions  *int64 `json:"interactions,omitempty"`
-	ProfileViews  *int64 `json:"profileViews,omitempty"`
-	FollowersGain *int64 `json:"followersGain,omitempty"`
+	From          string  `json:"from"`
+	To            string  `json:"to"`
+	Reach         *int64  `json:"reach,omitempty"`
+	Views         *int64  `json:"views,omitempty"`
+	Engaged       *int64  `json:"engaged,omitempty"`
+	Interactions  *int64  `json:"interactions,omitempty"`
+	ProfileViews  *int64  `json:"profileViews,omitempty"`
+	FollowersGain *int64  `json:"followersGain,omitempty"`
 	Daily         []igDay `json:"daily,omitempty"` // alcance de cada dia do período (para o gráfico)
 }
 
@@ -103,7 +107,7 @@ type igComment struct {
 type igConfig struct {
 	Token, UserID, Version string
 	Days                   int // período do resumo da conta; 0 = igInsightDays
-	// From e To (fim exclusivo, meia-noite UTC do dia) trocam Days por um período escolhido no calendário.
+	// From e To (fim exclusivo, o dia do calendário à meia-noite UTC) trocam Days por um período do calendário.
 	From, To time.Time
 }
 
@@ -118,7 +122,8 @@ func (c igConfig) days() int {
 }
 
 func loadIGConfig() igConfig {
-	c := igConfig{Token: envStr("META_INSTAGRAM_ACCESS_TOKEN"), UserID: digits(envStr("META_INSTAGRAM_USER_ID")), Version: loadSpendConfig().MetaVersion}
+	version, _ := meta.VersionFromEnv()
+	c := igConfig{Token: envStr("META_INSTAGRAM_ACCESS_TOKEN"), UserID: digits(envStr("META_INSTAGRAM_USER_ID")), Version: version}
 	if c.Token == "" {
 		c.Token = envStr("META_ADS_ACCESS_TOKEN")
 	}
@@ -127,38 +132,9 @@ func loadIGConfig() igConfig {
 
 func (c igConfig) on() bool { return c.Token != "" }
 
-// graphError é o erro que a Meta devolve no corpo.
-type graphError struct {
-	Message string `json:"message"`
-	Code    int    `json:"code"`
-}
-
-// igGet faz um GET na Graph API com o token só no cabeçalho.
+// igGet faz um GET na Graph API pelo cliente único (internal/platform/meta), com o token só no cabeçalho.
 func igGet(ctx context.Context, c igConfig, path string, q url.Values, out any) error {
-	u := fmt.Sprintf("%s/%s/%s", metaGraphBase, c.Version, strings.TrimPrefix(path, "/"))
-	if len(q) > 0 {
-		u += "?" + q.Encode()
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return errors.New("Meta: endereço inválido")
-	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
-	var raw json.RawMessage
-	err = doJSON(req, &raw)
-	var env struct {
-		Error *graphError `json:"error"`
-	}
-	if len(raw) > 0 && json.Unmarshal(raw, &env) == nil && env.Error != nil {
-		return fmt.Errorf("Meta (%d): %s", env.Error.Code, env.Error.Message)
-	}
-	if err != nil {
-		return fmt.Errorf("Meta: %w", err)
-	}
-	if json.Unmarshal(raw, out) != nil {
-		return errors.New("Meta: resposta inesperada")
-	}
-	return nil
+	return metaClient(c.Token, c.Version).Get(ctx, path, q, out)
 }
 
 // igAccountRef: uma conta do Instagram que o token alcança, para a escolha na tela.
@@ -335,9 +311,11 @@ func igNum(v any) (int64, bool) {
 	return 0, false
 }
 
-// igMetrics lê os insights pedindo `metrics` e, se a Meta recusar a lista (métrica que não existe para aquele tipo de
-// post), tenta a seguinte. Devolve o valor de cada métrica encontrada.
-func igMetrics(ctx context.Context, c igConfig, path string, extra url.Values, lists ...string) map[string]int64 {
+// igMetrics lê os insights pedindo `metrics` e, se a Meta recusar a lista por métrica que não existe para aquele tipo
+// de post (código 100), tenta a seguinte. Outro erro (token, permissão, limite de chamadas, rede) para na hora e volta:
+// antes virava "a Meta não entrega esta métrica" e ainda gastava mais duas chamadas por post num limite de chamadas.
+// Nenhuma lista aceita: nil, nil.
+func igMetrics(ctx context.Context, c igConfig, path string, extra url.Values, lists ...string) (map[string]int64, error) {
 	for _, metrics := range lists {
 		q := url.Values{"metric": {metrics}}
 		for k, v := range extra {
@@ -347,7 +325,10 @@ func igMetrics(ctx context.Context, c igConfig, path string, extra url.Values, l
 			Data []igInsight `json:"data"`
 		}
 		if err := igGet(ctx, c, path, q, &body); err != nil {
-			continue
+			if meta.IsKind(err, meta.KindInvalid) {
+				continue
+			}
+			return nil, err
 		}
 		out := map[string]int64{}
 		for _, d := range body.Data {
@@ -369,9 +350,9 @@ func igMetrics(ctx context.Context, c igConfig, path string, extra url.Values, l
 				out[d.Name] = sum
 			}
 		}
-		return out
+		return out, nil
 	}
-	return nil
+	return nil, nil
 }
 
 func ptr(m map[string]int64, k string) *int64 {
@@ -381,31 +362,50 @@ func ptr(m map[string]int64, k string) *int64 {
 	return nil
 }
 
-func igMediaInsights(ctx context.Context, c igConfig, media []igMedia) {
+// igMediaInsights preenche os números de cada post. Devolve o primeiro erro que não seja "métrica inexistente" (os
+// posts afetados ficam sem números e a tela avisa a causa).
+func igMediaInsights(ctx context.Context, c igConfig, media []igMedia) error {
 	sem := make(chan struct{}, igInsightConc)
 	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var first error
 	for i := range media {
 		wg.Add(1)
 		go func(m *igMedia) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			got := igMetrics(ctx, c, m.ID+"/insights", nil, "reach,views,saved,shares,total_interactions", "reach,saved,shares,total_interactions", "reach,saved")
+			got, err := igMetrics(ctx, c, m.ID+"/insights", nil, "reach,views,saved,shares,total_interactions", "reach,saved,shares,total_interactions", "reach,saved")
+			if err != nil {
+				mu.Lock()
+				if first == nil {
+					first = err
+				}
+				mu.Unlock()
+				return
+			}
 			m.Reach, m.Views, m.Saved, m.Shares, m.Interactions = ptr(got, "reach"), ptr(got, "views"), ptr(got, "saved"), ptr(got, "shares"), ptr(got, "total_interactions")
 		}(&media[i])
 	}
 	wg.Wait()
+	return first
 }
 
 // igDailyReach: alcance de cada dia em [since, until). A Meta marca cada valor com o fim do dia (end_time do dia
 // seguinte, meia-noite no fuso da conta); o dia do valor é o anterior.
-func igDailyReach(ctx context.Context, c igConfig, id string, since, until time.Time) []igDay {
+func igDailyReach(ctx context.Context, c igConfig, id string, since, until time.Time) ([]igDay, error) {
 	q := url.Values{"metric": {"reach"}, "period": {"day"}, "since": {fmt.Sprint(since.Unix())}, "until": {fmt.Sprint(until.Unix())}}
 	var body struct {
 		Data []igInsight `json:"data"`
 	}
-	if err := igGet(ctx, c, id+"/insights", q, &body); err != nil || len(body.Data) == 0 {
-		return nil
+	if err := igGet(ctx, c, id+"/insights", q, &body); err != nil {
+		if meta.IsKind(err, meta.KindInvalid) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if len(body.Data) == 0 {
+		return nil, nil
 	}
 	out := []igDay{}
 	for _, v := range body.Data[0].Values {
@@ -416,18 +416,20 @@ func igDailyReach(ctx context.Context, c igConfig, id string, since, until time.
 		}
 		out = append(out, igDay{Day: end.Add(-12 * time.Hour).Format(dateLayout), Reach: n})
 	}
-	return out
+	return out, nil
 }
 
 // igAccountSummary soma os insights da conta em [since, until) (meia-noite UTC). Acima de 30 dias lê em partes e soma
 // o que é soma (visualizações, interações, visitas, seguidores); alcance e contas engajadas são pessoas únicas, não se
-// somam entre partes, e ficam vazios. O alcance de cada dia (gráfico) vem inteiro.
-func igAccountSummary(ctx context.Context, c igConfig, id string, since, until time.Time) (*igSummary, bool) {
+// somam entre partes, e ficam vazios. O alcance de cada dia (gráfico) vem inteiro. ok: veio algum número da conta;
+// err: o primeiro erro de verdade (não "métrica inexistente"), para a tela dizer a causa.
+func igAccountSummary(ctx context.Context, c igConfig, id string, since, until time.Time) (*igSummary, bool, error) {
 	if until.Sub(since) <= igMaxSpan*24*time.Hour {
 		return igSummarySpan(ctx, c, id, since, until)
 	}
 	s := &igSummary{From: since.Format(dateLayout), To: until.AddDate(0, 0, -1).Format(dateLayout)}
 	ok := false
+	var first error
 	add := func(dst **int64, v *int64) {
 		if v == nil {
 			return
@@ -444,29 +446,45 @@ func igAccountSummary(ctx context.Context, c igConfig, id string, since, until t
 		if b.After(until) {
 			b = until
 		}
-		part, got := igSummarySpan(ctx, c, id, a, b)
+		part, got, err := igSummarySpan(ctx, c, id, a, b)
 		ok = ok || got
+		if first == nil {
+			first = err
+		}
 		s.Daily = append(s.Daily, part.Daily...)
 		add(&s.Views, part.Views)
 		add(&s.Interactions, part.Interactions)
 		add(&s.ProfileViews, part.ProfileViews)
 		add(&s.FollowersGain, part.FollowersGain)
 	}
-	return s, ok
+	return s, ok, first
 }
 
 // igSummarySpan: um pedido só (até 30 dias).
-func igSummarySpan(ctx context.Context, c igConfig, id string, since, until time.Time) (*igSummary, bool) {
+func igSummarySpan(ctx context.Context, c igConfig, id string, since, until time.Time) (*igSummary, bool, error) {
 	span := url.Values{"period": {"day"}, "since": {fmt.Sprint(since.Unix())}, "until": {fmt.Sprint(until.Unix())}}
 	total := url.Values{"metric_type": {"total_value"}}
 	for k, v := range span {
 		total[k] = v
 	}
-	got := igMetrics(ctx, c, id+"/insights", total, "reach,views,accounts_engaged,total_interactions,profile_views", "reach,accounts_engaged,total_interactions", "reach")
-	gain := igMetrics(ctx, c, id+"/insights", span, "follower_count")
-	daily := igDailyReach(ctx, c, id, since, until)
+	got, err1 := igMetrics(ctx, c, id+"/insights", total, "reach,views,accounts_engaged,total_interactions,profile_views", "reach,accounts_engaged,total_interactions", "reach")
+	gain, err2 := igMetrics(ctx, c, id+"/insights", span, "follower_count")
+	daily, err3 := igDailyReach(ctx, c, id, since, until)
 	s := &igSummary{Daily: daily, From: since.Format(dateLayout), To: until.AddDate(0, 0, -1).Format(dateLayout), Reach: ptr(got, "reach"), Views: ptr(got, "views"), Engaged: ptr(got, "accounts_engaged"), Interactions: ptr(got, "total_interactions"), ProfileViews: ptr(got, "profile_views"), FollowersGain: ptr(gain, "follower_count")}
-	return s, got != nil
+	return s, got != nil, errors.Join(err1, err2, err3)
+}
+
+// igWarning: o aviso da tela quando parte dos números não veio. Com a causa da Meta (token, permissão, limite de
+// chamadas) quando há uma; sem causa, a Meta simplesmente não entregou a métrica.
+func igWarning(what string, err error) string {
+	if err == nil {
+		return "A Meta não entregou " + what + ". Confira se o token tem instagram_manage_insights."
+	}
+	var me *meta.Error
+	if errors.As(err, &me) {
+		return "A Meta não entregou " + what + ": " + me.Error()
+	}
+	return "A Meta não entregou " + what + ": " + err.Error()
 }
 
 // igRead monta o relatório de uma conta (c.UserID). Trocável nos testes.
@@ -484,11 +502,12 @@ var igRead = func(ctx context.Context, c igConfig, now time.Time) igReport {
 		rep.Error = err.Error()
 		return rep
 	}
-	igMediaInsights(ctx, c, media)
+	mediaErr := igMediaInsights(ctx, c, media)
 	sort.SliceStable(media, func(i, j int) bool { return media[i].Timestamp > media[j].Timestamp })
 	rep.Media = media
-	// Período até ontem (a Meta fecha o dia depois) e o anterior, do mesmo tamanho, em paralelo.
-	until := now.UTC().Truncate(24 * time.Hour)
+	// Período até ontem no Brasil (a Meta fecha o dia depois) e o anterior, do mesmo tamanho, em paralelo. Antes o
+	// "hoje" era o UTC, que entre 21h e meia-noite já é o dia seguinte: o dia corrente, ainda aberto, entrava.
+	until := period.CalendarUTC(period.Day(now))
 	since := until.AddDate(0, 0, -c.days())
 	if !c.From.IsZero() {
 		since = c.From
@@ -500,18 +519,21 @@ var igRead = func(ctx context.Context, c igConfig, now time.Time) igReport {
 		rep.Warning = "A Meta ainda não fechou os números deste período: o dia de hoje aparece amanhã."
 		return rep
 	}
+	if mediaErr != nil {
+		rep.Warning = igWarning("os números de parte dos posts", mediaErr)
+	}
 	days := int(until.Sub(since).Hours()/24 + 0.5)
 	var prev *igSummary
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		prev, _ = igAccountSummary(ctx, c, id, since.AddDate(0, 0, -days), since)
+		prev, _, _ = igAccountSummary(ctx, c, id, since.AddDate(0, 0, -days), since)
 	}()
-	sum, ok := igAccountSummary(ctx, c, id, since, until)
+	sum, ok, err := igAccountSummary(ctx, c, id, since, until)
 	<-done
 	rep.Summary, rep.Previous = sum, prev
 	if !ok {
-		rep.Warning = "A Meta não entregou os números da conta (alcance, visitas ao perfil). Confira se o token tem instagram_manage_insights."
+		rep.Warning = igWarning("os números da conta (alcance, visitas ao perfil)", err)
 	}
 	return rep
 }
@@ -519,12 +541,15 @@ var igRead = func(ctx context.Context, c igConfig, now time.Time) igReport {
 // listAccounts é trocável nos testes.
 var listAccounts = listIGUsers
 
+// Três caches separados (antes o relatório inteiro era a única entrada, e abrir os comentários com o período do
+// calendário relia perfil, 30 posts e até 90 chamadas de insights só para validar o id do post):
+//   - igAccountsCache: as contas que o token alcança;
+//   - igReportCache: o relatório (perfil, posts e resumo) por conta e período;
+//   - igKnownMedia: os ids dos posts recentes de cada conta, que é o que os comentários precisam.
 var (
-	igMu        sync.Mutex
-	igCache     = map[string]igReport{}
-	igAccounts  []igAccountRef
-	igAccErr    string
-	igAccountAt time.Time
+	igAccountsCache = ttlcache.New[[]igAccountRef](4)
+	igReportCache   = ttlcache.New[igReport](20)
+	igKnownMedia    = ttlcache.New[map[string]bool](20)
 )
 
 func registerInstagramRoutes(mux *http.ServeMux) {
@@ -534,28 +559,21 @@ func registerInstagramRoutes(mux *http.ServeMux) {
 
 // cachedAccounts lista as contas que o token alcança (15 minutos de cache; erro só 1 minuto).
 func cachedAccounts(c igConfig, fresh bool) ([]igAccountRef, string) {
-	igMu.Lock()
-	list, errMsg, at := igAccounts, igAccErr, igAccountAt
-	igMu.Unlock()
-	ttl := spendTTL
-	if errMsg != "" {
-		ttl = time.Minute
-	}
-	if !fresh && !at.IsZero() && time.Since(at) < ttl {
-		return list, errMsg
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	defer cancel()
-	list, err := listAccounts(ctx, c)
-	errMsg = ""
+	opts := platformTTL
+	opts.Fresh = fresh
+	list, err := igAccountsCache.Get("accounts", opts, func() ([]igAccountRef, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		list, err := listAccounts(ctx, c)
+		if err != nil {
+			log.Printf("❌ analytics (Instagram, contas): %v", err)
+		}
+		return list, err
+	})
 	if err != nil {
-		errMsg = err.Error()
-		log.Printf("❌ analytics (Instagram, contas): %s", errMsg)
+		return list, err.Error()
 	}
-	igMu.Lock()
-	igAccounts, igAccErr, igAccountAt = list, errMsg, time.Now()
-	igMu.Unlock()
-	return list, errMsg
+	return list, ""
 }
 
 // pickAccount escolhe a conta do pedido: a pedida (se o token a alcança), senão META_INSTAGRAM_USER_ID, senão a
@@ -581,30 +599,43 @@ func pickAccount(c igConfig, list []igAccountRef, asked string) string {
 // cachedInstagram devolve o relatório da conta (15 minutos; erro só 1 minuto) ou lê de novo. fresh=true força a leitura.
 func cachedInstagram(c igConfig, fresh bool) igReport {
 	key := fmt.Sprintf("%s|%d|%s|%s", c.UserID, c.days(), c.From.Format(dateLayout), c.To.Format(dateLayout))
-	igMu.Lock()
-	cached, ok := igCache[key]
-	igMu.Unlock()
-	ttl := spendTTL
-	if cached.Error != "" {
-		ttl = time.Minute
-	}
-	if ok && !fresh && time.Since(cached.FetchedAt) < ttl {
-		return cached
-	}
-	// contexto próprio: o resultado vai para o cache mesmo que a aba seja fechada
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	rep := igRead(ctx, c, time.Now())
-	if rep.Error != "" {
-		log.Printf("❌ analytics (Instagram): %s", rep.Error)
-	}
-	igMu.Lock()
-	if len(igCache) > 20 {
-		igCache = map[string]igReport{}
-	}
-	igCache[key] = rep
-	igMu.Unlock()
+	opts := platformTTL
+	opts.Fresh = fresh
+	rep, _ := igReportCache.Get(key, opts, func() (igReport, error) {
+		// contexto próprio: o resultado vai para o cache mesmo que a aba seja fechada
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		rep := igRead(ctx, c, time.Now())
+		if rep.Error != "" {
+			log.Printf("❌ analytics (Instagram): %s", rep.Error)
+			return rep, errors.New(rep.Error)
+		}
+		igKnownMedia.Set(c.UserID, mediaIDs(rep.Media))
+		return rep, nil
+	})
 	return rep
+}
+
+func mediaIDs(media []igMedia) map[string]bool {
+	ids := make(map[string]bool, len(media))
+	for _, m := range media {
+		ids[m.ID] = true
+	}
+	return ids
+}
+
+// knownMedia: os ids dos posts recentes da conta. Vem do relatório já lido; sem ele, lê só a lista de posts (sem
+// insights, sem resumo).
+func knownMedia(ctx context.Context, c igConfig) (map[string]bool, error) {
+	return igKnownMedia.Get(c.UserID, platformTTL, func() (map[string]bool, error) {
+		var list struct {
+			Data []igMedia `json:"data"`
+		}
+		if err := igGet(ctx, c, c.UserID+"/media", url.Values{"fields": {"id"}, "limit": {fmt.Sprint(igMediaLimit)}}, &list); err != nil {
+			return nil, err
+		}
+		return mediaIDs(list.Data), nil
+	})
 }
 
 // reportFor resolve a conta do pedido e devolve o relatório dela, com a lista de contas para a escolha na tela.
@@ -641,9 +672,10 @@ func handleInstagram(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		// a Meta conta o dia pela meia-noite UTC: o mesmo dia do calendário, em UTC
-		utc := func(t time.Time) time.Time { y, m, d := t.Date(); return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
-		c.From, c.To = utc(from), utc(to)
+		// O pedido de insights da conta vai em since/until (Unix). Mandamos o dia do calendário à meia-noite UTC, como
+		// sempre foi; o dia de cada valor diário sai do end_time (igDailyReach). 🟡 HIPÓTESE: a Meta fecha o dia no
+		// fuso da conta; confirmar com a Meta antes de trocar a âncora.
+		c.From, c.To = period.CalendarUTC(from), period.CalendarUTC(to)
 	}
 	writeJSON(w, http.StatusOK, reportFor(c, digits(r.URL.Query().Get("account")), r.URL.Query().Get("fresh") == "1"))
 }
@@ -661,20 +693,23 @@ func handleInstagramComments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	media := r.URL.Query().Get("media")
-	rep := reportFor(c, digits(r.URL.Query().Get("account")), false)
-	known := false
-	for _, m := range rep.Media {
-		if m.ID == media {
-			known = true
-			break
-		}
-	}
-	if media == "" || !known {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "post não encontrado entre os posts recentes da conta"})
+	list, listErr := cachedAccounts(c, false)
+	c.UserID = pickAccount(c, list, digits(r.URL.Query().Get("account")))
+	if c.UserID == "" {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": text.FirstNonEmpty(listErr, "nenhuma conta do Instagram ao alcance do token")})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
+	known, err := knownMedia(ctx, c)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	if media == "" || !known[media] {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "post não encontrado entre os posts recentes da conta"})
+		return
+	}
 	var body struct {
 		Data []struct {
 			ID        string `json:"id"`

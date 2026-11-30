@@ -30,7 +30,8 @@ export async function loadSpend(from: string, to: string): Promise<SpendReport> 
 }
 
 // GET /api/analytics/ads (apps/api/analytics_ads.go): uma linha por anúncio e por dia, lida da Meta. Até 92 dias.
-export type AdsReport = { from: string; to: string; configured: boolean; currency?: string; rows: MetaRow[]; error?: string; fetchedAt: string };
+/** warning: os números vieram, mas a Meta não devolveu a estrutura (status, orçamento, criativo) de parte dos anúncios. */
+export type AdsReport = { from: string; to: string; configured: boolean; currency?: string; rows: MetaRow[]; warning?: string; error?: string; fetchedAt: string };
 export async function loadAds(from: string, to: string): Promise<AdsReport> {
   // Limite de espera: sem ele, uma conexão presa deixava a tela em "Lendo os anúncios…" para sempre.
   const res = await fetch(`${API_URL}/api/analytics/ads?from=${from}&to=${to}`, { credentials: 'include', signal: AbortSignal.timeout(75_000) })

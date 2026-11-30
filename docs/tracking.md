@@ -198,8 +198,9 @@ outra.
 - Com investimento, o resumo ganha **Investimento** e **Custo por lead qualificado** (com o retorno, receita ÷
   investimento); canais e campanhas ganham investimento, custo por qualificado e retorno.
 - Campanha ou canal com gasto e nenhum lead no período aparece com zero leads e o aviso "Gastou sem trazer lead".
-- Versões: Marketing API `v26.0` e Google Ads API `v26` por padrão (`META_ADS_GRAPH_VERSION`,
-  `GOOGLE_ADS_API_VERSION`). As duas plataformas aposentam versões; ao ver erro de versão, suba o número.
+- Versões: Graph API da Meta `v26.0` e Google Ads API `v26` por padrão (`META_GRAPH_VERSION`, uma só para anúncios,
+  Instagram e API de Conversões; `GOOGLE_ADS_API_VERSION`). As duas plataformas aposentam versões; ao ver erro de
+  versão, suba o número. `META_ADS_GRAPH_VERSION` é o nome antigo e ainda vale, com aviso na subida.
 
 **Próxima etapa**: o campo opcional "Como você conheceu a Kalidash?" para comparar a origem declarada com a
 rastreada.
