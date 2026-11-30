@@ -1,145 +1,290 @@
-import { useEffect, useMemo, useState } from 'react';
-import { CHANNELS, listLinks } from '../../lib/campaignLinks';
-import type { CampaignLink } from '../../lib/campaignLinks';
+import { Fragment, Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
+import { listLinks, loadLinkStats } from '../../lib/campaignLinks';
+import { useChannels } from '../../lib/places';
+import { networkImage } from '../../lib/placeRules';
+import { ProviderLogo } from '../../../access/components/ProviderLogo';
+import type { CampaignLink, LinkStats } from '../../lib/campaignLinks';
 import { listCreatives } from '../../lib/creatives';
-import { byNetwork, byPlace, conversion, share, totals } from '../../lib/organicCompare';
-import type { CompareRow } from '../../lib/organicCompare';
-import { averages } from '../../lib/instagram';
+import type { Creative } from '../../lib/creatives';
+import { ChannelCreatives } from './ChannelCreatives';
+import { byCreative, byNetwork, change, conversion, inPeriod, totals } from '../../lib/organicCompare';
+import { FORMAT_LABEL, engagementRate, interactions } from '../../lib/instagram';
 import type { IgReport } from '../../lib/instagram';
 import { loadInstagram, savedIgAccount } from '../../lib/instagramApi';
+import type { Point } from '../../../analytics/lib/analyticsSeries';
 import { providerOfSource } from '../../../analytics/lib/brandLogos';
 import { BrandLogo } from '../../../analytics/components/SourceLogo';
+import { Section } from '../../../analytics/components/parts';
+import { PeriodPicker } from './PeriodPicker';
+import { lastDays, spanDays, todayBR } from '../../lib/period';
+import type { Period } from '../../lib/period';
+import { Delta } from '../../../dashboard/components/widgets';
 import { EmptyState, ErrorBanner } from '../../../../shared/components/ui';
 import { useShell } from '../../../../shared/lib/shell';
+import { LoadingState } from '../../../../shared/components/LoadingState';
 
-// Orgânico > Geral: um quadro para comparar. Cada canal (Instagram, LinkedIn, WhatsApp…) e cada lugar (bio, stories,
-// DM…) pelos links curtos: links, cliques, leads e quanto do clique vira lead. Ao lado, o alcance do Instagram, para
-// ver quanto do que é visto vira clique.
+const TrendChart = lazy(() => import('../../../analytics/components/TrendChart'));
+
+// Orgânico > Geral, no mesmo desenho do Analytics > Visão geral:
+//   1. Quatro números do período (alcance e visitas do Instagram, cliques e leads dos links) com a variação contra o
+//      período anterior; o escolhido vira o gráfico dia a dia, com o anterior tracejado.
+//   2. Canais: tabela com links, cliques, leads e conversão; cada canal abre os lugares (bio, stories, DM…).
+//   3. Posts publicados no período, pelo alcance.
+
+
+type Metric = 'reach' | 'profileViews' | 'clicks' | 'leads';
 
 const int = (v: number | null | undefined) => (typeof v === 'number' ? v.toLocaleString('pt-BR') : '—');
 const pct = (v: number | null) => (v === null ? '—' : `${(v * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
+const ratio = (a: number | undefined, b: number | undefined) => (a !== undefined && b ? a / b : null);
+const at = (iso: string) => new Date(`${iso}T12:00:00`).getTime();
+const short = (iso?: string) => (iso ? new Date(at(iso)).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '');
+const dayBefore = (iso: string) => new Date(at(iso) - 864e5).toISOString().slice(0, 10);
 
-function Share({ value, total }: { value: number; total: number }) {
-  if (!total) return null; // sem nada para comparar, a barra vazia só faz ruído
-  return <span className="an-share" aria-hidden><span style={{ width: `${Math.max(value ? 3 : 0, Math.round(share(value, total) * 100))}%` }} /></span>;
+/** Variação escrita para a tabela: "+12%", "−8%", "0%" ou "—" sem base. */
+function signed(c: number | null): string {
+  if (c === null) return '—';
+  const v = `${Math.round(Math.abs(c) * 100)}%`;
+  return c > 0 ? `+${v}` : c < 0 ? `−${v}` : v;
 }
+const toneOf = (c: number | null) => (c === null || c === 0 ? undefined : c > 0 ? 'up' : 'down');
 
-function CompareTable({ title, rows, place }: { title: string; rows: CompareRow[]; place?: boolean }) {
-  const t = totals(rows);
-  return (
-    <section className="og-block">
-      <h3>{title}</h3>
-      <div className="tr-table">
-        <table className="data-table an-table">
-          <thead>
-            <tr>
-              <th className="tr-name">{place ? 'Canal · lugar' : 'Canal'}</th>
-              <th className="an-num">Links</th>
-              <th className="an-num" title="Aberturas dos links curtos">Cliques</th>
-              <th className="an-num" title="Leads cuja última campanha é a do link">Leads</th>
-              <th className="an-num" title="Leads ÷ cliques">Clique → lead</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.key}>
-                <td className="tr-name">
-                  <span className="tr-cell">
-                    <BrandLogo provider={providerOfSource(r.source) ?? ''} name={r.network} size={20} />
-                    <span className="tr-label"><strong>{r.network}</strong>{place && <span className="tr-meta">{r.place}</span>}</span>
-                  </span>
-                </td>
-                <td className="an-num">{int(r.links)}</td>
-                <td className="an-num">{int(r.clicks)}<Share value={r.clicks} total={t.clicks} /></td>
-                <td className="an-num">{int(r.leads)}<Share value={r.leads} total={t.leads} /></td>
-                <td className="an-num">{pct(conversion(r))}</td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr>
-              <td className="tr-name">Total</td>
-              <td className="an-num">{int(t.links)}</td>
-              <td className="an-num">{int(t.clicks)}</td>
-              <td className="an-num">{int(t.leads)}</td>
-              <td className="an-num">{pct(conversion(t))}</td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-    </section>
-  );
+/** Série do gráfico: os dias do período, cada um com o dia correspondente do período anterior. */
+function points(cur: { day: string; value: number }[], prev: { day: string; value: number }[]): Point[] {
+  return cur.map((d, i) => ({ start: at(d.day), end: at(d.day), current: d.value, previous: prev[i]?.value ?? null }));
 }
 
 export default function OrganicOverview() {
   const { navigate } = useShell();
-  const [data, setData] = useState<{ links: CampaignLink[]; creatives: number } | null>(null);
+  const [data, setData] = useState<{ links: CampaignLink[]; creatives: Creative[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [ig, setIg] = useState<IgReport | null>(null);
+  const [period, setPeriod] = useState<Period>(() => lastDays(28, todayBR()));
+  const key = `${period.from}|${period.to}`;
+  const [stats, setStats] = useState<LinkStats | null>(null);
+  const [statsError, setStatsError] = useState(false);
+  const [igLoaded, setIgLoaded] = useState<{ key: string; report: IgReport | null } | null>(null);
+  const [metric, setMetric] = useState<Metric | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const { channels } = useChannels(); // fixos + lugares cadastrados pela equipe
 
   useEffect(() => {
     let live = true;
     Promise.all([listLinks(), listCreatives()])
-      .then(([links, creatives]) => { if (live) { setData({ links, creatives: creatives.length }); setError(null); } })
+      .then(([links, creatives]) => { if (live) { setData({ links, creatives }); setError(null); } })
       .catch((e: unknown) => { if (live) setError(e instanceof Error ? e.message : 'erro'); });
     return () => { live = false; };
   }, [attempt]);
   useEffect(() => {
     let live = true;
-    // O Instagram é complemento: se falhar, o quadro dos links continua.
-    loadInstagram(savedIgAccount()).then((r) => { if (live) setIg(r); }).catch(() => { if (live) setIg(null); });
+    loadLinkStats(period)
+      .then((r) => { if (live) { setStats(r); setStatsError(false); } })
+      .catch(() => { if (live) { setStats(null); setStatsError(true); } });
     return () => { live = false; };
-  }, []);
+  }, [period, attempt]);
+  useEffect(() => {
+    let live = true;
+    // O Instagram é complemento: se falhar, o resto da página continua.
+    loadInstagram(savedIgAccount(), false, period)
+      .then((r) => { if (live) setIgLoaded({ key, report: r }); })
+      .catch(() => { if (live) setIgLoaded({ key, report: null }); });
+    return () => { live = false; };
+  }, [period, key]);
 
-  const networks = useMemo(() => byNetwork(CHANNELS, data?.links ?? []), [data]);
-  const places = useMemo(() => byPlace(CHANNELS, data?.links ?? []), [data]);
+  // Só vale o Instagram lido para o período escolhido; enquanto o novo não chega, os números dele ficam em espera.
+  const igReady = igLoaded?.key === key;
+  const ig = igReady && igLoaded.report?.account ? igLoaded.report : null;
+  const s = ig?.summary;
+  const ps = ig?.previous;
+
+  const current = useMemo(() => (data && stats ? inPeriod(data.links, stats.current) : data?.links ?? []), [data, stats]);
+  const previous = useMemo(() => (data && stats ? inPeriod(data.links, stats.previous) : null), [data, stats]);
+  // Ordem da tabela: quem trouxe mais leads, depois cliques, depois quem tem mais links publicados.
+  const networks = useMemo(() => byNetwork(channels, current).sort((a, b) => b.leads - a.leads || b.clicks - a.clicks || b.links - a.links), [channels, current]);
+  const prevNetworks = useMemo(() => (previous ? byNetwork(channels, previous) : null), [channels, previous]);
   const t = totals(networks);
-  const igRow = networks.find((r) => r.source === 'instagram');
-  const igAvg = useMemo(() => averages(ig?.media ?? []), [ig]);
-  const s = ig?.account ? ig.summary : undefined;
+  const pt = prevNetworks ? totals(prevNetworks) : null;
+
+  const posts = useMemo(() => {
+    if (!ig || !s) return [];
+    const from = at(s.from) - 12 * 3600e3;
+    const to = at(s.to) + 12 * 3600e3;
+    return ig.media.filter((p) => { const t = Date.parse(p.timestamp); return t >= from && t < to; }).sort((a, b) => (b.reach ?? -1) - (a.reach ?? -1)).slice(0, 6);
+  }, [ig, s]);
+
+  const charts = useMemo((): Record<Metric, Point[] | null> => {
+    const daily = stats?.daily ?? []; // API antiga não manda a série: fica sem gráfico, não quebra
+    const half = daily.length / 2;
+    const link = (k: 'clicks' | 'leads') => (daily.length
+      ? points(daily.slice(half).map((d) => ({ day: d.day, value: d[k] })), daily.slice(0, half).map((d) => ({ day: d.day, value: d[k] })))
+      : null);
+    const reach = s?.daily?.length ? points(s.daily.map((d) => ({ day: d.day, value: d.reach })), (ps?.daily ?? []).map((d) => ({ day: d.day, value: d.reach }))) : null;
+    return { reach, profileViews: null, clicks: link('clicks'), leads: link('leads') };
+  }, [stats, s, ps]);
+
+  if (error) return <ErrorBanner title="Não foi possível carregar os links" onRetry={() => setAttempt((n) => n + 1)}>{error}</ErrorBanner>;
+  if (!data) return <LoadingState items={['os links de divulgação', 'as peças', 'os canais']} />;
+
+  const metrics: { id: Metric; label: string; value: number | undefined; prev: number | undefined; instagram?: boolean }[] = [
+    { id: 'reach', label: 'Alcance no Instagram', value: s?.reach, prev: ps?.reach, instagram: true },
+    { id: 'profileViews', label: 'Visitas ao perfil', value: s?.profileViews, prev: ps?.profileViews, instagram: true },
+    { id: 'clicks', label: 'Cliques nos links', value: t.clicks, prev: pt?.clicks },
+    { id: 'leads', label: 'Leads dos links', value: t.leads, prev: pt?.leads },
+  ];
+  const chosen: Metric = metric ?? (s ? 'reach' : 'clicks');
+  const chosenMeta = metrics.find((m) => m.id === chosen)!;
+  const series = charts[chosen];
+
+  const path = [
+    s?.reach ? `${pct(ratio(s.profileViews, s.reach))} das contas alcançadas visitaram o perfil` : '',
+    t.clicks ? `${pct(conversion(t))} dos cliques nos links viraram lead` : 'nenhum clique nos links no período',
+  ].filter(Boolean).join('; ');
 
   return (
     <>
-      {error && <ErrorBanner title="Não foi possível carregar os links" onRetry={() => setAttempt((n) => n + 1)}>{error}</ErrorBanner>}
-      {!data && !error && <p className="an-empty" role="status">Carregando os links e os criativos…</p>}
+      <div className="og-period">
+        <PeriodPicker value={period} onChange={setPeriod} />
+        <span className="og-span">
+          {statsError
+            ? 'Sem contagem por período agora: cliques e leads desde a criação dos links.'
+            : stats ? `Comparado com ${short(stats.prevFrom)} a ${short(dayBefore(stats.from))}` : ''}
+        </span>
+      </div>
 
-      {data && (
-        <>
-          <dl className="tr-summary">
-            <div title="Peças cadastradas em Criativos"><dt>Criativos</dt><dd>{int(data.creatives)}</dd></div>
-            <div title="Links curtos ativos"><dt>Links</dt><dd>{int(t.links)}</dd></div>
-            <div title="Aberturas dos links curtos, desde a criação"><dt>Cliques</dt><dd>{int(t.clicks)}</dd></div>
-            <div title="Leads cuja última campanha é a de um link"><dt>Leads</dt><dd>{int(t.leads)}</dd></div>
-            <div title="Leads ÷ cliques"><dt>Clique → lead</dt><dd>{pct(conversion(t))}</dd></div>
-          </dl>
+      <section className="an-panel" aria-label="Orgânico no período">
+        <div className="an-metrics" role="tablist" aria-label="Métrica do gráfico">
+          {metrics.map((m) => (
+            <button key={m.id} type="button" role="tab" aria-selected={chosen === m.id} className="an-metric" onClick={() => setMetric(m.id)}>
+              <span className="an-metric-label">{m.label}</span>
+              <span className="an-metric-value">{m.instagram && !igReady ? '…' : int(m.value)}</span>
+              {m.instagram && !igReady ? <span className="dash-delta" data-tone="flat">Lendo o Instagram</span>
+                : m.value === undefined ? <span className="dash-delta" data-tone="flat">{!m.instagram ? 'Sem dados' : !ig ? 'Sem conta do Instagram' : m.id === 'reach' && spanDays(period) > 30 ? 'A Meta dá até 30 dias' : 'Sem dados'}</span>
+                : <Delta value={m.prev === undefined ? null : change(m.value, m.prev)} hasPrevious />}
+            </button>
+          ))}
+        </div>
+        {series ? (
+          <Suspense fallback={<div className="an-chart-wait" />}>
+            <TrendChart points={series} unit="day" label={chosenMeta.label} isMoney={false} height={240} />
+          </Suspense>
+        ) : (
+          <p className="og-nochart">
+            {chosen === 'profileViews'
+              ? 'A Meta entrega as visitas ao perfil só como total do período, sem o número de cada dia.'
+              : chosenMeta.instagram && !igReady ? 'Lendo o Instagram…' : 'Sem números dia a dia para mostrar.'}
+          </p>
+        )}
+        <p className="an-note">
+          {path.charAt(0).toUpperCase() + path.slice(1)}.
+          {ig && <> Conta @{ig.account?.username}{period.to === todayBR() ? '; alcance e visitas vão até ontem (a Meta fecha o dia depois)' : ''}.</>}
+          {stats?.clicksSince && stats.clicksSince > stats.prevFrom && <> Cliques por dia contam desde {short(stats.clicksSince)}.</>}
+        </p>
+      </section>
 
-          {!t.links ? (
-            <EmptyState title="Nenhum link de divulgação ainda" action={<button type="button" className="btn btn-solid" onClick={() => navigate('/trafego/criativos')}>Ir para Criativos</button>}>
-              A comparação aparece quando os criativos tiverem links publicados. Cadastre a peça em Criativos e use o link de cada lugar.
-            </EmptyState>
+      <Section title="Canais" note={`${int(t.links)} links de ${int(data.creatives.length)} ${data.creatives.length === 1 ? 'peça' : 'peças'}. Abra um canal para ver as peças e cada lugar.`}>
+        {!t.links ? (
+          <EmptyState title="Nenhum link de divulgação ainda" action={<button type="button" className="btn btn-solid" onClick={() => navigate('/trafego/links')}>Criar links</button>}>
+            Cadastre a peça em Links e use o link de cada lugar: o clique e o lead voltam para cá.
+          </EmptyState>
+        ) : (
+          <div className="tr-table og-table">
+            <table className="data-table an-table">
+              <thead>
+                <tr>
+                  <th>Canal</th>
+                  <th className="an-num">Links</th>
+                  <th className="an-num">Cliques</th>
+                  <th className="an-num" title="Cliques contra o período anterior">Variação</th>
+                  <th className="an-num">Leads</th>
+                  <th className="an-num" title="Leads ÷ cliques">Clique → lead</th>
+                </tr>
+              </thead>
+              <tbody>
+                {networks.map((r) => {
+                  const isOpen = open === r.source;
+                  const c = prevNetworks ? change(r.clicks, prevNetworks.find((p) => p.source === r.source)?.clicks ?? 0) : null;
+                  const toggle = () => setOpen(isOpen ? null : r.source);
+                  return (
+                    <Fragment key={r.key}>
+                      <tr className="og-row" data-open={isOpen || undefined} onClick={toggle}>
+                        <td>
+                          <button type="button" className="og-toggle" aria-expanded={isOpen} onClick={(e) => { e.stopPropagation(); toggle(); }}>
+                            <ChevronRight size={14} aria-hidden className="og-chev" />
+                            {providerOfSource(r.source)
+                              ? <BrandLogo provider={providerOfSource(r.source)!} name={r.network} size={18} />
+                              : <ProviderLogo name={r.network} logoUri={networkImage(channels, r.source)} size={18} />}
+                            <span>{r.network}</span>
+                          </button>
+                        </td>
+                        <td className="an-num">{int(r.links)}</td>
+                        <td className="an-num">{int(r.clicks)}</td>
+                        <td className="an-num" data-tone={toneOf(c)}>{signed(c)}</td>
+                        <td className="an-num">{int(r.leads)}</td>
+                        <td className="an-num">{pct(conversion(r))}</td>
+                      </tr>
+                      {isOpen && (
+                        <tr className="og-cards-row">
+                          <td colSpan={6}>
+                            <ChannelCreatives network={r.network} rows={byCreative(channels, current, data.creatives, r.source, stats?.previous)} />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td>Total</td>
+                  <td className="an-num">{int(t.links)}</td>
+                  <td className="an-num">{int(t.clicks)}</td>
+                  <td className="an-num">{signed(pt ? change(t.clicks, pt.clicks) : null)}</td>
+                  <td className="an-num">{int(t.leads)}</td>
+                  <td className="an-num">{pct(conversion(t))}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+      </Section>
+
+      {ig && (
+        <Section title="Posts do período" note={`Publicados por @${ig.account?.username} no período, pelo alcance.`}>
+          {!posts.length ? (
+            <p className="an-none">Nenhum post publicado no período. <button type="button" className="an-link" onClick={() => navigate('/trafego/instagram')}>Ver todos os posts</button></p>
           ) : (
-            <div className="og-grid">
-              <CompareTable title="Por canal" rows={networks} />
-              <CompareTable title="Por lugar" rows={places} place />
+            <div className="tr-table og-table">
+              <table className="data-table an-table">
+                <thead>
+                  <tr>
+                    <th>Post</th>
+                    <th>Formato</th>
+                    <th className="an-num">Alcance</th>
+                    <th className="an-num">Interações</th>
+                    <th className="an-num" title="Interações ÷ alcance">Engajamento</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {posts.map((p) => (
+                    <tr key={p.id}>
+                      <td>
+                        <a className="og-post" href={p.permalink} target="_blank" rel="noreferrer">
+                          {p.thumbnail ? <img src={p.thumbnail} alt="" loading="lazy" /> : <span className="og-post-ph" />}
+                          <span className="og-post-text"><strong>{(p.caption ?? '').split('\n')[0] || 'Sem legenda'}</strong><small>{new Date(p.timestamp).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })}</small></span>
+                        </a>
+                      </td>
+                      <td>{FORMAT_LABEL(p)}</td>
+                      <td className="an-num">{int(p.reach)}</td>
+                      <td className="an-num">{int(interactions(p))}</td>
+                      <td className="an-num">{pct(engagementRate(p))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
-
-          {ig?.account && (
-            <section className="og-block">
-              <h3>Instagram: do alcance ao lead</h3>
-              <p className="tr-hint">Alcance da conta @{ig.account.username} nos últimos 28 dias, ao lado dos cliques e leads de todos os links do Instagram (desde a criação). Os períodos não são iguais: use para ordem de grandeza.</p>
-              <dl className="tr-summary">
-                <div title="Contas diferentes que viram algum conteúdo (28 dias)"><dt>Alcance</dt><dd>{int(s?.reach)}</dd></div>
-                <div title="Visitas ao perfil (28 dias)"><dt>Visitas ao perfil</dt><dd>{int(s?.profileViews)}</dd></div>
-                <div title="Interações ÷ alcance, na média dos posts recentes"><dt>Engajamento médio</dt><dd>{pct(igAvg.rate)}</dd></div>
-                <div title="Aberturas dos links do Instagram"><dt>Cliques nos links</dt><dd>{int(igRow?.clicks ?? 0)}</dd></div>
-                <div title="Leads dos links do Instagram"><dt>Leads</dt><dd>{int(igRow?.leads ?? 0)}</dd></div>
-              </dl>
-              <button type="button" className="an-link" onClick={() => navigate('/trafego/instagram')}>Ver os posts no Instagram</button>
-            </section>
-          )}
-        </>
+        </Section>
       )}
     </>
   );

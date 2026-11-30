@@ -106,7 +106,9 @@ func initDB() {
 	blogModule().EnsureSchema()      // Blog (internal/blog)
 	materialsModule().EnsureSchema() // Materiais (internal/materials)
 	ensureCampaignLinkSchema()       // tabela nova CampaignLink (links de divulgação, campaign_links.go)
+	ensureCampaignLinkStatsSchema()  // cliques por dia dos links (campaign_link_stats.go)
 	ensureCreativeSchema()           // tabela nova Creative (criativos orgânicos, creatives.go)
+	ensureOrganicPlaceSchema()       // lugares de divulgação cadastrados pela equipe (organic_places.go)
 	ensureTrackingSchema()           // tabela nova TrackingEvent (idempotência da captura de lead); não altera nada existente
 	alignCollations()                // tabelas da API na mesma collation das do Prisma (collation.go)
 	initStorage()
@@ -432,6 +434,7 @@ func main() {
 	registerAnalyticsSpendRoutes(mux)                     // investimento em mídia da Meta e do Google Ads (analytics_spend.go)
 	registerCampaignLinkRoutes(mux)                       // links de divulgação e links curtos /l/ (campaign_links.go)
 	registerCreativeRoutes(mux)                           // criativos orgânicos do admin > Tráfego (creatives.go)
+	registerOrganicPlaceRoutes(mux)                       // lugares de divulgação da equipe (organic_places.go)
 
 	if workflowEnabled() {
 		registerWorkflowRoutes(mux)

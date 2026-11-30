@@ -6,6 +6,7 @@ import { Segmented } from '../../../analytics/components/parts';
 import { FORMAT_LABEL, averages, engagementRate, formatKey, interactions, sortMedia } from '../../lib/instagram';
 import type { IgComment, IgFormat, IgMedia, IgReport, IgSortKey } from '../../lib/instagram';
 import { loadInstagram, loadInstagramComments, saveIgAccount, savedIgAccount } from '../../lib/instagramApi';
+import { LoadingState } from '../../../../shared/components/LoadingState';
 
 // Instagram orgânico: perfil, resumo dos últimos 28 dias e os posts recentes com alcance e engajamento, lidos da Meta
 // (nada é alterado lá). Sem conta conectada mostra como conectar; número que a Meta não entrega aparece como "—".
@@ -91,7 +92,7 @@ export default function Instagram() {
       </div>
 
       {failure && <ErrorBanner title="Não consegui ler o Instagram" onRetry={() => setAttempt((n) => n + 1)}>{failure}</ErrorBanner>}
-      {!current && <p className="an-empty" role="status">Lendo o Instagram na Meta. A primeira leitura pode levar alguns segundos.</p>}
+      {!current && <LoadingState prefix="Lendo" items={['a conta do Instagram', 'o perfil', 'os posts', 'o alcance do período', 'os números de cada post']} hint="A primeira leitura na Meta pode levar alguns segundos." />}
       {report?.warning && <p className="tr-hint">{report.warning}</p>}
 
       {s && (

@@ -13,6 +13,7 @@ import { listLinks } from '../../../traffic/lib/campaignLinks';
 import type { CampaignLink } from '../../../traffic/lib/campaignLinks';
 import { ErrorBanner } from '../../../../shared/components/ui';
 import { BarList, Card } from '../../components/parts';
+import { LoadingState } from '../../../../shared/components/LoadingState';
 
 // Tempo real: o que o CRM e os links curtos registram, relido a cada 15 s enquanto a aba está visível. Não há
 // visitantes ao vivo: o CRM não coleta pageview (isso mora no GA4 e no Clarity).
@@ -80,7 +81,7 @@ export default function Realtime({ touch, go }: { touch: Touch; go: (path: strin
   if (!leads) {
     return error
       ? <ErrorBanner title="Não consegui ler o tempo real" onRetry={() => void load()}>{error}</ErrorBanner>
-      : <p className="an-empty">Lendo os últimos registros…</p>;
+      : <LoadingState prefix="Lendo" items={['os últimos registros', 'os leads de agora']} compact />;
   }
 
   const dates = leads.map((l) => l.createdAt);

@@ -47,6 +47,9 @@ func fakeInstagramMeta(t *testing.T) *httptest.Server {
 			w.Write([]byte(`{"data":[{"name":"reach","values":[{"value":900}]},{"name":"shares","values":[{"value":12}]}]}`))
 		case strings.HasSuffix(p, "/ig1/insights") && metric == "follower_count":
 			w.Write([]byte(`{"data":[{"name":"follower_count","values":[{"value":3},{"value":5}]}]}`))
+		case strings.HasSuffix(p, "/ig1/insights") && metric == "reach" && r.URL.Query().Get("metric_type") == "":
+			// série diária: cada valor marcado com o fim do dia (meia-noite do dia seguinte, fuso da conta)
+			w.Write([]byte(`{"data":[{"name":"reach","values":[{"value":120,"end_time":"2026-11-03T08:00:00+0000"},{"value":95,"end_time":"2026-11-04T08:00:00+0000"}]}]}`))
 		case strings.HasSuffix(p, "/ig1/insights"):
 			if r.URL.Query().Get("metric_type") != "total_value" {
 				t.Errorf("insights da conta sem total_value")
@@ -85,6 +88,12 @@ func TestInstagramRead(t *testing.T) {
 	s := rep.Summary
 	if s == nil || *s.Reach != 4000 || *s.ProfileViews != 150 || s.Views != nil || *s.FollowersGain != 8 || s.From != "2026-11-02" || s.To != "2026-11-29" || rep.Warning != "" {
 		t.Errorf("resumo de 28 dias: %+v %q", s, rep.Warning)
+	}
+	if d := s.Daily; len(d) != 2 || d[0] != (igDay{Day: "2026-11-02", Reach: 120}) || d[1].Day != "2026-11-03" {
+		t.Errorf("alcance por dia: %+v", d)
+	}
+	if p := rep.Previous; p == nil || p.From != "2026-10-05" || p.To != "2026-11-01" {
+		t.Errorf("período anterior, do mesmo tamanho: %+v", p)
 	}
 }
 

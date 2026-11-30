@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { byNetwork, byPlace, conversion, placeOf, share, totals } from '../src/features/traffic/lib/organicCompare.ts';
+import { byCreative, byNetwork, byPlace, change, conversion, inPeriod, placeOf, share, totals } from '../src/features/traffic/lib/organicCompare.ts';
 import type { CampaignLink } from '../src/features/traffic/lib/campaignLinks.ts';
 
 const link = (source: string, content: string, clicks: number, leads?: number): CampaignLink => ({
@@ -45,4 +45,27 @@ test('conversão e participação', () => {
   assert.equal(conversion({ clicks: 0, leads: 0 }), null);
   assert.equal(share(5, 20), 0.25);
   assert.equal(share(5, 0), 0);
+});
+
+test('período troca os totais pelos números do período', () => {
+  const p = inPeriod(links, { 'instagram-bio': { clicks: 3, leads: 1 } });
+  assert.deepEqual(p.map((l) => [l.id, l.clicks, l.leads]).slice(1, 3), [['instagram-stories', 0, 0], ['instagram-bio', 3, 1]]);
+  assert.equal(p.length, links.length);
+});
+
+test('variação contra o anterior', () => {
+  assert.equal(change(15, 10), 0.5);
+  assert.equal(change(5, 10), -0.5);
+  assert.equal(change(5, 0), null);
+  assert.equal(change(undefined, 10), null);
+});
+
+test('criativos de um canal, cada lugar separado', () => {
+  const extra = [...links, link('instagram', 'bio_cr1', 5, 1), link('instagram', 'bio_cr2', 2)];
+  const rows = byCreative(CH, extra, [{ id: 'cr1', title: 'Guia' }, { id: 'cr2', title: 'Post' }], 'instagram', { 'instagram-stories_cr1': { clicks: 20, leads: 0 } });
+  assert.deepEqual(rows.map((r) => [r.id, r.links, r.clicks, r.leads]), [['cr1', 2, 45, 5], ['cr2', 1, 2, 0], ['', 2, 40, 1]]);
+  assert.equal(rows[0].creative?.title, 'Guia');
+  assert.deepEqual(rows[0].parts.map((p) => [p.place, p.clicks, p.prevClicks]), [['Stories (figurinha de link)', 40, 20], ['Link da bio', 5, 0]]);
+  assert.equal(rows[2].creative, null);
+  assert.equal(byCreative(CH, extra, [], 'tiktok').length, 0);
 });

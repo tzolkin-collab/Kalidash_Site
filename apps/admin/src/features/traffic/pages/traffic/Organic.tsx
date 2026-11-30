@@ -2,7 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Check, Copy, ExternalLink, ImageUp, Plus } from 'lucide-react';
 import type { Article } from '../../../../shared/domain';
 import { listArticles, uploadImage } from '../../../blog/lib/blog';
-import { CHANNELS, SITE_PAGES, createLink, linkInputFor, listLinks, normalizeUTM, shortLabel, shortUrl } from '../../lib/campaignLinks';
+import { SITE_PAGES, createLink, linkInputFor, listLinks, normalizeUTM, shortLabel, shortUrl } from '../../lib/campaignLinks';
+import { createPlace, useChannels } from '../../lib/places';
+import { PLACE_MEDIUMS, networkImage, networksOf, placeInput, placeSlug } from '../../lib/placeRules';
+import type { OrganicPlace } from '../../lib/placeRules';
+import { ProviderLogo } from '../../../access/components/ProviderLogo';
 import type { CampaignLink, ChannelPreset } from '../../lib/campaignLinks';
 import { FORMATS, archiveCreative, belongsTo, captionWithLink, createCreative, creativeLeads, listCreatives, placementTip, savePostUrls } from '../../lib/creatives';
 import type { Creative, CreativeFormat } from '../../lib/creatives';
@@ -11,18 +15,24 @@ import { formatDate } from '../../../../shared/lib/format';
 import { useStore } from '../../../../shared/lib/store';
 import { leadsStore } from '../../../crm/mocks/leads';
 import { CustomSelect, EmptyState, ErrorBanner, Field, SidePanel } from '../../../../shared/components/ui';
+import { LoadingState } from '../../../../shared/components/LoadingState';
 import { BrandLogo } from '../../../analytics/components/SourceLogo';
 
 // Criativos orgânicos: cadastra a peça, o sistema dá o ID e um link curto por lugar de publicação, e a equipe cola.
 // Cliques vêm do link curto; leads, do ID no fim do utm_content.
 
 const DEFAULT_CHANNELS = ['ig-bio', 'ig-stories', 'li-post', 'wa-status'];
-const logoOf = (source: string, name: string, size = 20) => <BrandLogo provider={providerOfSource(source) ?? ''} name={name} size={size} />;
+/** Logo da rede: a marca quando é uma conhecida; senão a foto cadastrada com o lugar; senão as iniciais. */
+function logoOf(channels: ChannelPreset[], source: string, name: string, size = 20, image?: string) {
+  const provider = providerOfSource(source);
+  if (provider && !image) return <BrandLogo provider={provider} name={name} size={size} />;
+  return <ProviderLogo name={name} logoUri={image ?? networkImage(channels, source)} size={size} />;
+}
 const formatLabel = (f: string) => FORMATS.find((x) => x.id === f)?.label ?? f;
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Erro desconhecido.');
 
 /** Canal (rede + lugar) de um link do criativo. */
-const channelOfLink = (l: CampaignLink, id: string) => CHANNELS.find((c) => c.source === l.utm_source && l.utm_content === `${c.content}_${id}`);
+const channelOfLink = (channels: ChannelPreset[], l: CampaignLink, id: string) => channels.find((c) => c.source === l.utm_source && l.utm_content === `${c.content}_${id}`);
 
 async function linkFor(c: Creative, ch: ChannelPreset): Promise<CampaignLink> {
   return createLink({ ...linkInputFor(c.destination, c.campaign, ch, c.id), label: `${c.title} · ${ch.network} (${ch.place})`.slice(0, 160) });
@@ -45,6 +55,7 @@ export default function Organic() {
   const [error, setError] = useState<string | null>(null);
   const [leads] = useStore(leadsStore);
   const [open, setOpen] = useState<'new' | string | null>(null);
+  const { channels, add: addPlace } = useChannels();
 
   const reload = useCallback(async () => {
     try {
@@ -77,6 +88,8 @@ export default function Organic() {
       </div>
       {error && <ErrorBanner title="Não foi possível carregar os criativos" onRetry={() => void reload()}>{error}</ErrorBanner>}
 
+      {!creatives && !error && <LoadingState items={['os criativos', 'os links de cada lugar', 'os cliques e leads']} />}
+
       {creatives && !creatives.length && (
         <EmptyState title="Nenhum criativo orgânico ainda" action={<button type="button" className="btn btn-solid" onClick={() => setOpen('new')}><Plus size={14} /> Novo criativo</button>}>
           Ao salvar, a peça ganha um ID e um link curto para cada lugar onde for divulgada.
@@ -95,7 +108,7 @@ export default function Organic() {
                   <span className="tr-item-body">
                     <strong>{c.title}</strong>
                     <small>{formatLabel(c.format)} · {c.campaign} · <code>{c.id}</code></small>
-                    <span className="tr-item-logos">{sources.map((src) => <span key={src}>{logoOf(src, src)}</span>)}{!sources.length && <small>sem link ainda</small>}</span>
+                    <span className="tr-item-logos">{sources.map((src) => <span key={src}>{logoOf(channels, src, channels.find((ch) => ch.source === src)?.network ?? src)}</span>)}{!sources.length && <small>sem link ainda</small>}</span>
                     <span className="tr-metrics">
                       <span><b>{s.clicks}</b> {s.clicks === 1 ? 'clique' : 'cliques'}</span>
                       <span><b>{s.leads}</b> {s.leads === 1 ? 'lead' : 'leads'}</span>
@@ -111,6 +124,8 @@ export default function Organic() {
 
       {open === 'new' && (
         <NewCreative
+          channels={channels}
+          onPlace={addPlace}
           onClose={() => setOpen(null)}
           onCreated={(c, made) => { setCreatives((cur) => [c, ...(cur ?? [])]); addLinks(made); setOpen(c.id); }}
         />
@@ -119,6 +134,8 @@ export default function Organic() {
         <CreativePanel
           key={selected.id}
           creative={selected}
+          channels={channels}
+          onPlace={addPlace}
           links={stats.get(selected.id)!.links}
           leads={stats.get(selected.id)!.leads}
           onClose={() => setOpen(null)}
@@ -131,7 +148,8 @@ export default function Organic() {
   );
 }
 
-function NewCreative({ onClose, onCreated }: { onClose: () => void; onCreated: (c: Creative, links: CampaignLink[]) => void }) {
+function NewCreative({ channels: all, onPlace, onClose, onCreated }: { channels: ChannelPreset[]; onPlace: (p: OrganicPlace) => void; onClose: () => void; onCreated: (c: Creative, links: CampaignLink[]) => void }) {
+  const [newPlace, setNewPlace] = useState(false);
   const [articles, setArticles] = useState<Article[]>([]);
   const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
@@ -170,7 +188,7 @@ function NewCreative({ onClose, onCreated }: { onClose: () => void; onCreated: (
       const c = await createCreative({ title, caption, format, campaign, destination, mediaUrl, postUrls: [] });
       const made: CampaignLink[] = [];
       // Um link que falhar não desfaz o criativo: dá para gerar de novo dentro dele.
-      for (const ch of CHANNELS.filter((x) => channels.includes(x.id))) {
+      for (const ch of all.filter((x) => channels.includes(x.id))) {
         try { made.push(await linkFor(c, ch)); } catch { /* aparece como "Gerar link" no criativo */ }
       }
       onCreated(c, made);
@@ -180,7 +198,7 @@ function NewCreative({ onClose, onCreated }: { onClose: () => void; onCreated: (
     }
   };
 
-  const networks = [...new Set(CHANNELS.map((c) => c.network))];
+  const networks = [...new Set(all.map((c) => c.network))];
 
   return (
     <SidePanel
@@ -218,8 +236,8 @@ function NewCreative({ onClose, onCreated }: { onClose: () => void; onCreated: (
           <legend>Onde vai divulgar</legend>
           {networks.map((n) => (
             <div key={n}>
-              <span className="tr-network">{logoOf(CHANNELS.find((c) => c.network === n)!.source, n, 18)}{n}</span>
-              {CHANNELS.filter((c) => c.network === n).map((c) => (
+              <span className="tr-network">{logoOf(all, all.find((c) => c.network === n)!.source, n, 18)}{n}</span>
+              {all.filter((c) => c.network === n).map((c) => (
                 <label key={c.id}>
                   <input type="checkbox" checked={channels.includes(c.id)} onChange={(e) => setChannels((cur) => (e.target.checked ? [...cur, c.id] : cur.filter((x) => x !== c.id)))} />
                   {c.place}
@@ -227,14 +245,17 @@ function NewCreative({ onClose, onCreated }: { onClose: () => void; onCreated: (
               ))}
             </div>
           ))}
+          {newPlace
+            ? <NewPlaceForm channels={all} onCancel={() => setNewPlace(false)} onCreated={(p) => { onPlace(p); setChannels((cur) => [...cur, `pl-${p.id}`]); setNewPlace(false); }} />
+            : <button type="button" className="link-btn tr-add-place" onClick={() => setNewPlace(true)}><Plus size={13} /> Cadastrar outro lugar</button>}
         </fieldset>
       </div>
     </SidePanel>
   );
 }
 
-function CreativePanel({ creative: c, links, leads, onClose, onLink, onPosts, onArchived }: {
-  creative: Creative; links: CampaignLink[]; leads: number; onClose: () => void;
+function CreativePanel({ creative: c, channels, onPlace, links, leads, onClose, onLink, onPosts, onArchived }: {
+  creative: Creative; channels: ChannelPreset[]; onPlace: (p: OrganicPlace) => void; links: CampaignLink[]; leads: number; onClose: () => void;
   onLink: (l: CampaignLink) => void; onPosts: (urls: string[]) => void; onArchived: () => void;
 }) {
   const [copied, setCopied] = useState('');
@@ -257,7 +278,7 @@ function CreativePanel({ creative: c, links, leads, onClose, onLink, onPosts, on
       setError('O navegador não deixou copiar. Selecione o link e copie à mão.');
     }
   };
-  const missing = CHANNELS.filter((ch) => !links.some((l) => channelOfLink(l, c.id)?.id === ch.id));
+  const missing = channels.filter((ch) => !links.some((l) => channelOfLink(channels, l, c.id)?.id === ch.id));
 
   return (
     <SidePanel title={c.title} subtitle={`ID ${c.id} · ${formatLabel(c.format)} · tema ${c.campaign}`} onClose={onClose}>
@@ -272,12 +293,12 @@ function CreativePanel({ creative: c, links, leads, onClose, onLink, onPosts, on
         <h3>Links para publicar</h3>
         <ul className="tr-links">
           {links.map((l) => {
-            const ch = channelOfLink(l, c.id);
+            const ch = channelOfLink(channels, l, c.id);
             const tip = ch ? placementTip(ch.id) : '';
             return (
               <li key={l.id}>
                 <div className="tr-link-head">
-                  {logoOf(l.utm_source, l.utm_source, 24)}
+                  {logoOf(channels, l.utm_source, ch?.network ?? l.utm_source, 24, ch?.imageUrl)}
                   <span><strong>{ch ? `${ch.network} · ${ch.place}` : l.label}</strong><code>{shortLabel(l.code)}</code></span>
                   <small>{l.clicks} {l.clicks === 1 ? 'clique' : 'cliques'}</small>
                 </div>
@@ -290,11 +311,22 @@ function CreativePanel({ creative: c, links, leads, onClose, onLink, onPosts, on
             );
           })}
         </ul>
-        {missing.length > 0 && (
+        {adding === NEW_PLACE ? (
+          <NewPlaceForm
+            channels={channels}
+            onCancel={() => setAdding('')}
+            onCreated={(p) => void run(async () => {
+              onPlace(p);
+              setAdding('');
+              onLink(await linkFor(c, { id: `pl-${p.id}`, network: p.network, place: p.place, source: p.source, medium: p.medium, content: p.content, imageUrl: p.imageUrl || undefined }));
+            })}
+          />
+        ) : (
           <div className="tr-row">
             <CustomSelect className="select" value={adding} onChange={(e) => setAdding(e.target.value)} aria-label="Outro lugar de publicação">
               <option value="">Outro lugar…</option>
               {missing.map((ch) => <option key={ch.id} value={ch.id}>{ch.network} · {ch.place}</option>)}
+              <option value={NEW_PLACE}>+ Cadastrar novo lugar</option>
             </CustomSelect>
             <button type="button" className="btn" disabled={!adding || busy} onClick={() => void run(async () => { onLink(await linkFor(c, missing.find((m) => m.id === adding)!)); setAdding(''); })}>Gerar link</button>
           </div>
@@ -325,5 +357,84 @@ function CreativePanel({ creative: c, links, leads, onClose, onLink, onPosts, on
         </button>
       </div>
     </SidePanel>
+  );
+}
+
+const NEW_PLACE = '__novo';
+
+/** Cadastro de um lugar de divulgação: rede (uma da lista ou nova), nome do lugar e tipo. Foto só para rede que ainda
+ *  não tem logo (rede nova, ou cadastrada antes sem foto): ela vira o ícone da rede nos links e no Geral. Redes com
+ *  marca (Instagram, LinkedIn…) ou com foto já cadastrada usam o que já existe. */
+function NewPlaceForm({ channels, onCancel, onCreated }: { channels: ChannelPreset[]; onCancel: () => void; onCreated: (p: OrganicPlace) => void }) {
+  const networks = networksOf(channels);
+  const [network, setNetwork] = useState(networks[0]?.source ?? NEW_PLACE);
+  const [networkName, setNetworkName] = useState('');
+  const [place, setPlace] = useState('');
+  const [medium, setMedium] = useState(channels.find((c) => c.source === network)?.medium ?? 'social');
+  const [imageUrl, setImageUrl] = useState('');
+  const [busy, setBusy] = useState<'' | 'upload' | 'save'>('');
+  const [error, setError] = useState<string | null>(null);
+
+  const isNew = network === NEW_PLACE;
+  const net = isNew ? { name: networkName } : networks.find((n) => n.source === network)!;
+  const taken = !isNew && channels.some((c) => c.source === network && c.content === placeSlug(place));
+  const logo = isNew ? undefined : providerOfSource(network) ? 'marca' : networkImage(channels, network);
+  const needsPhoto = !logo;
+  const ready = !!net.name.trim() && !!placeSlug(isNew ? networkName : net.name) && !!placeSlug(place) && !taken;
+
+  const pickNetwork = (v: string) => {
+    setNetwork(v);
+    setMedium(channels.find((c) => c.source === v)?.medium ?? 'social');
+  };
+  const upload = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy('upload');
+    setError(null);
+    try { setImageUrl(await uploadImage(file)); } catch (e) { setError(`A foto não subiu: ${errorText(e)}`); } finally { setBusy(''); }
+  };
+  const save = async () => {
+    setBusy('save');
+    setError(null);
+    try { onCreated(await createPlace(placeInput(net, place, medium, needsPhoto ? imageUrl : ''))); } catch (e) { setError(errorText(e)); setBusy(''); }
+  };
+
+  return (
+    <div className="tr-newplace" role="group" aria-label="Novo lugar de divulgação">
+      <h4>Novo lugar</h4>
+      {error && <ErrorBanner title="Não deu certo">{error}</ErrorBanner>}
+      <Field label="Rede">
+        <CustomSelect className="select" value={network} onChange={(e) => pickNetwork(e.target.value)} aria-label="Rede">
+          {networks.map((n) => <option key={n.source} value={n.source}>{n.name}</option>)}
+          <option value={NEW_PLACE}>Outra rede…</option>
+        </CustomSelect>
+        {!needsPhoto && <span className="tr-hint tr-net-logo">{logoOf(channels, network, net.name, 18)} Usa o logo de {net.name}.</span>}
+      </Field>
+      {isNew && (
+        <Field label="Nome da rede" hint={networkName && placeSlug(networkName) ? `Vai como utm_source: ${placeSlug(networkName)}` : 'Ex.: Telegram, Parceiro X, Discord'}>
+          <input className="input" value={networkName} maxLength={60} onChange={(e) => setNetworkName(e.target.value)} />
+        </Field>
+      )}
+      <Field label="Nome do lugar" hint={taken ? 'Esse lugar já existe nesta rede.' : place && placeSlug(place) ? `Vai como utm_content: ${placeSlug(place)}_<ID da peça>` : 'Ex.: Grupo VIP, Close friends, Newsletter do parceiro'}>
+        <input className="input" value={place} maxLength={80} onChange={(e) => setPlace(e.target.value)} />
+      </Field>
+      <Field label="Tipo">
+        <CustomSelect className="select" value={medium} onChange={(e) => setMedium(e.target.value)} aria-label="Tipo">
+          {PLACE_MEDIUMS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+        </CustomSelect>
+      </Field>
+      {needsPhoto && (
+        <Field label="Foto da rede" hint="Vira o ícone da rede nos links e no Geral. JPG, PNG ou WebP até 8 MB.">
+          <span className="tr-upload">
+            {imageUrl && <ProviderLogo name={net.name || 'Rede'} logoUri={imageUrl} size={36} />}
+            <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" disabled={busy !== ''} onChange={(e) => void upload(e.target.files?.[0])} />
+            {busy === 'upload' && <span><ImageUp size={14} /> Enviando…</span>}
+          </span>
+        </Field>
+      )}
+      <div className="tr-actions">
+        <button type="button" className="btn btn-solid" disabled={!ready || busy !== ''} onClick={() => void save()}>{busy === 'save' ? 'Cadastrando…' : 'Cadastrar lugar'}</button>
+        <button type="button" className="btn" disabled={busy === 'save'} onClick={onCancel}>Cancelar</button>
+      </div>
+    </div>
   );
 }

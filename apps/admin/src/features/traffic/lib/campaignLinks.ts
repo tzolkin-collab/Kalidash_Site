@@ -24,7 +24,7 @@ export type CampaignLink = {
 export type LinkInput = Pick<CampaignLink, 'destination' | 'utm_source' | 'utm_medium' | 'utm_campaign' | 'utm_content' | 'label'>;
 
 /** Um lugar onde o link é colado. source/medium/content seguem a tabela de convenção de docs/tracking.md. */
-export type ChannelPreset = { id: string; network: string; place: string; source: string; medium: string; content: string; tip?: string };
+export type ChannelPreset = { id: string; network: string; place: string; source: string; medium: string; content: string; tip?: string; imageUrl?: string };
 
 export const CHANNELS: ChannelPreset[] = [
   { id: 'ig-bio', network: 'Instagram', place: 'Link da bio', source: 'instagram', medium: 'social', content: 'bio' },
@@ -94,6 +94,26 @@ async function errorOf(res: Response): Promise<string> {
 
 export async function listLinks(): Promise<CampaignLink[]> {
   const res = await fetch(`${API_URL}/api/blog/links`, { credentials: 'include' });
+  if (!res.ok) throw new Error(await errorOf(res));
+  return res.json();
+}
+
+// Cliques e leads por período (GET /api/blog/links/stats): o período escolhido e o anterior, do mesmo tamanho.
+export type LinkCount = { clicks: number; leads: number };
+export type LinkStats = {
+  days: number;
+  from: string;
+  to: string;
+  prevFrom: string;
+  clicksSince?: string; // primeiro dia com clique contado por dia; antes disso só existe o total
+  current: Record<string, LinkCount>;
+  previous: Record<string, LinkCount>;
+  daily: { day: string; clicks: number; leads: number }[]; // de prevFrom até to: a 1ª metade é o período anterior
+};
+
+/** Cliques e leads no período (datas AAAA-MM-DD, `to` entra) e no anterior, do mesmo tamanho. */
+export async function loadLinkStats(period: { from: string; to: string }): Promise<LinkStats> {
+  const res = await fetch(`${API_URL}/api/blog/links/stats?from=${period.from}&to=${period.to}`, { credentials: 'include' });
   if (!res.ok) throw new Error(await errorOf(res));
   return res.json();
 }

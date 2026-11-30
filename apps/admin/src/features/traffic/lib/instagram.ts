@@ -20,11 +20,11 @@ export type IgMedia = {
   interactions?: number;
 };
 
-export type IgSummary = { from: string; to: string; reach?: number; views?: number; engaged?: number; interactions?: number; profileViews?: number; followersGain?: number };
+export type IgSummary = { from: string; to: string; reach?: number; views?: number; engaged?: number; interactions?: number; profileViews?: number; followersGain?: number; daily?: { day: string; reach: number }[] };
 
 export type IgAccountRef = { id: string; username: string };
 
-export type IgReport = { configured: boolean; account?: IgAccount; accounts: IgAccountRef[]; summary?: IgSummary; media: IgMedia[]; warning?: string; error?: string; fetchedAt: string };
+export type IgReport = { configured: boolean; account?: IgAccount; accounts: IgAccountRef[]; summary?: IgSummary; previous?: IgSummary; media: IgMedia[]; warning?: string; error?: string; fetchedAt: string };
 
 export type IgComment = { id: string; username: string; text: string; timestamp: string; likes: number; replies: number };
 

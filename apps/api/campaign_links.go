@@ -27,6 +27,7 @@ import (
 // Rotas:
 //   GET    /api/blog/links           lista com cliques e leads (blog:read)
 //   POST   /api/blog/links           cria; o mesmo destino com as mesmas UTMs devolve o link que já existe (blog:write)
+//   GET    /api/blog/links/stats     cliques e leads do período e do anterior (campaign_link_stats.go)
 //   DELETE /api/blog/links/{id}      arquiva: o link curto passa a levar para a home, sem UTMs (blog:write)
 //   GET    /api/public/links/{code}  pública, chamada pelo site: destino + UTMs, e conta um clique
 //
@@ -94,6 +95,11 @@ type linkStore interface {
 	Resolve(code string, count bool) (CampaignLink, error) // só ativos; count soma o clique
 	Archive(id string) error
 	LeadCounts() (map[utmKey]int, error)
+	// por período (campaign_link_stats.go)
+	CountClickDay(id string, at time.Time) error
+	ClickDays(from, to time.Time) ([]clickDay, error)
+	FirstClickDay() (time.Time, bool, error)
+	LeadDays(from, to time.Time) ([]leadDay, error)
 }
 
 var campaignLinks linkStore = sqlLinkStore{}
@@ -209,6 +215,7 @@ func (in linkInput) toLink() (CampaignLink, error) {
 
 func registerCampaignLinkRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/blog/links", enableCORS(handleCampaignLinks))
+	mux.HandleFunc("/api/blog/links/stats", enableCORS(handleCampaignLinkStats)) // cliques e leads por período
 	mux.HandleFunc("/api/blog/links/{id}", enableCORS(handleCampaignLinkByID))
 	mux.HandleFunc("/api/public/links/{code}", handlePublicLink) // servidor a servidor (site), sem CORS
 }
@@ -434,8 +441,12 @@ func (sqlLinkStore) Resolve(code string, count bool) (CampaignLink, error) {
 	if err != nil || !count {
 		return l, err
 	}
-	if _, err := db.Exec(`UPDATE CampaignLink SET clicks = clicks + 1, lastClickAt = ? WHERE id = ?`, time.Now(), l.ID); err != nil {
+	now := time.Now()
+	if _, err := db.Exec(`UPDATE CampaignLink SET clicks = clicks + 1, lastClickAt = ? WHERE id = ?`, now, l.ID); err != nil {
 		log.Println("⚠️ link curto (clique):", err)
+	}
+	if err := (sqlLinkStore{}).CountClickDay(l.ID, now); err != nil {
+		log.Println("⚠️ link curto (clique do dia):", err)
 	}
 	return l, nil
 }
@@ -452,6 +463,7 @@ func (sqlLinkStore) Archive(id string) error {
 }
 
 // LeadCounts: leads por UTMs do último toque (Lead.customData.attribution), para a coluna "Leads" da lista.
+// Arquivados ficam fora, como na contagem por peça do admin (creativeLeads).
 func (sqlLinkStore) LeadCounts() (map[utmKey]int, error) {
 	rows, err := db.Query(`SELECT
 		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.attribution.utm_source')), ''),
@@ -459,7 +471,7 @@ func (sqlLinkStore) LeadCounts() (map[utmKey]int, error) {
 		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.attribution.utm_campaign')), ''),
 		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.attribution.utm_content')), ''),
 		COUNT(*)
-		FROM Lead WHERE JSON_EXTRACT(customData, '$.attribution.utm_campaign') IS NOT NULL
+		FROM Lead WHERE archivedAt IS NULL AND JSON_EXTRACT(customData, '$.attribution.utm_campaign') IS NOT NULL
 		GROUP BY 1, 2, 3, 4`)
 	if err != nil {
 		return nil, err

@@ -20,9 +20,10 @@ const query = (params: Record<string, string | undefined>) => {
   return q ? `?${q}` : '';
 };
 
-/** `account` vazio = a conta padrão da API (META_INSTAGRAM_USER_ID ou a primeira que o token alcança). */
-export const loadInstagram = (account = '', fresh = false) =>
-  getJSON<IgReport>(`/api/analytics/instagram${query({ account, fresh: fresh ? '1' : undefined })}`, 75_000);
+/** `account` vazio = a conta padrão da API (META_INSTAGRAM_USER_ID ou a primeira que o token alcança). `period` é o
+ *  período do resumo da conta (datas AAAA-MM-DD, `to` entra; sem ele, 28 dias). A API devolve também o anterior. */
+export const loadInstagram = (account = '', fresh = false, period?: { from: string; to: string }) =>
+  getJSON<IgReport>(`/api/analytics/instagram${query({ account, fresh: fresh ? '1' : undefined, from: period?.from, to: period?.to })}`, 75_000);
 
 export const loadInstagramComments = (mediaId: string, account = '') =>
   getJSON<{ comments: IgComment[] }>(`/api/analytics/instagram/comments${query({ media: mediaId, account })}`, 25_000).then((r) => r.comments);

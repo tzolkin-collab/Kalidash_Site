@@ -35,6 +35,7 @@ import { useCan } from './features/access/lib/permissions';
 import { initials } from './features/crm/lib/people';
 import { localUserStore } from './features/access/mocks/team';
 import { useStore } from './shared/lib/store';
+import { LoadingState } from './shared/components/LoadingState';
 
 // O editor de e-mail é pesado: só é baixado quando a página de E-mails é aberta.
 const Emails = lazy(() => import('./features/email/Emails'));
@@ -58,7 +59,7 @@ function NotFound({ path }: { path: string }) {
 const ROLE_NAME = { ADMIN: 'Admin', MANAGER: 'Gerente', SELLER: 'Vendedor' } as const;
 
 function Loading() {
-  return <div className="page-loading">Carregando…</div>;
+  return <LoadingState items={['a página']} />;
 }
 
 function Redirect({ to }: { to: string }) {

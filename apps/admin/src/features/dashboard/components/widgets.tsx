@@ -15,6 +15,7 @@ import type { Span, WidgetSpec } from '../lib/dashboardLayout';
 import { CustomSelect, EmptyState, StatCard } from '../../../shared/components/ui';
 import { FunnelShape } from './FunnelShape';
 import { SampleBadge, StageBadge } from '../../../shared/components/badges';
+import { LoadingState } from '../../../shared/components/LoadingState';
 
 // Catálogo de widgets da Dashboard. Cada widget sabe se desenhar a partir dos mesmos números de sempre
 // (DashData, calculado em pages/Dashboard.tsx); o layout (ordem, largura, quem aparece) é de cada pessoa
@@ -281,7 +282,7 @@ function SiteGate({ d, children, compact = false }: { d: DashData; children: (m:
   if (s.status === 'ok') return <>{children(s.data)}</>;
   // Nos blocos menores o aviso é curto: a explicação completa fica no resumo do site.
   if (compact && s.status !== 'loading') return <p className="text-xs text-muted" style={{ margin: 0 }}>{s.status === 'unconfigured' ? 'Aparece quando o Google Analytics estiver conectado.' : s.status === 'forbidden' ? 'Sem permissão para ver as métricas do site.' : s.status === 'offline' ? 'Aparece com o servidor conectado.' : 'O Google Analytics não respondeu.'}</p>;
-  if (s.status === 'loading') return <div className="page-loading" role="status">Carregando o Google Analytics…</div>;
+  if (s.status === 'loading') return <LoadingState items={['o Google Analytics', 'as visitas', 'as páginas mais vistas']} />;
   if (s.status === 'forbidden') return <EmptyState title="Sem permissão">Peça a permissão Ver métricas do site a um Admin.</EmptyState>;
   if (s.status === 'offline') return <EmptyState title="Servidor desconectado">As métricas do site vêm do Google Analytics pela API do Kalidash.</EmptyState>;
   if (s.status === 'unconfigured') return (

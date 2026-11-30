@@ -16,9 +16,18 @@ type memLinks struct {
 	links []*CampaignLink
 	gone  map[string]bool
 	leads map[utmKey]int
+	days  map[string]map[string]int // linkId → dia → cliques
+	dated []datedLead                // leads com data, para LeadDays
 }
 
-func newMemLinks() *memLinks { return &memLinks{gone: map[string]bool{}, leads: map[utmKey]int{}} }
+type datedLead struct {
+	key utmKey
+	at  time.Time
+}
+
+func newMemLinks() *memLinks {
+	return &memLinks{gone: map[string]bool{}, leads: map[utmKey]int{}, days: map[string]map[string]int{}}
+}
 
 func (s *memLinks) List() ([]CampaignLink, error) {
 	s.mu.Lock()
@@ -56,6 +65,7 @@ func (s *memLinks) Resolve(code string, count bool) (CampaignLink, error) {
 		if l.Code == code && !s.gone[l.ID] {
 			if count {
 				l.Clicks++
+				s.countDay(l.ID, time.Now())
 			}
 			return *l, nil
 		}
@@ -69,6 +79,61 @@ func (s *memLinks) Archive(id string) error {
 	return nil
 }
 func (s *memLinks) LeadCounts() (map[utmKey]int, error) { return s.leads, nil }
+
+func (s *memLinks) countDay(id string, at time.Time) {
+	if s.days[id] == nil {
+		s.days[id] = map[string]int{}
+	}
+	s.days[id][brDay(at).Format(dateLayout)]++
+}
+func (s *memLinks) CountClickDay(id string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.countDay(id, at)
+	return nil
+}
+func (s *memLinks) ClickDays(from, to time.Time) ([]clickDay, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []clickDay{}
+	f, t := from.Format(dateLayout), to.Format(dateLayout)
+	for id, byDay := range s.days {
+		for d, n := range byDay {
+			if d >= f && d < t {
+				out = append(out, clickDay{id, d, n})
+			}
+		}
+	}
+	return out, nil
+}
+func (s *memLinks) FirstClickDay() (time.Time, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	first := ""
+	for _, byDay := range s.days {
+		for d := range byDay {
+			if first == "" || d < first {
+				first = d
+			}
+		}
+	}
+	if first == "" {
+		return time.Time{}, false, nil
+	}
+	t, err := time.ParseInLocation(dateLayout, first, brt)
+	return t, true, err
+}
+func (s *memLinks) LeadDays(from, to time.Time) ([]leadDay, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []leadDay{}
+	for _, l := range s.dated {
+		if !l.at.Before(from) && l.at.Before(to) {
+			out = append(out, leadDay{l.key, brDay(l.at).Format(dateLayout), 1})
+		}
+	}
+	return out, nil
+}
 
 func useMemLinks(t *testing.T) *memLinks {
 	old := campaignLinks

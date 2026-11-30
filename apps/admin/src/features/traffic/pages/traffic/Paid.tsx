@@ -17,6 +17,7 @@ import { pipelinesStore } from '../../../workflow/mocks/pipelines';
 import PaidCampaigns from './PaidCampaigns';
 import PaidCreatives from './PaidCreatives';
 import { show } from './paidFormat';
+import { LoadingState } from '../../../../shared/components/LoadingState';
 
 // Tráfego pago. Os anúncios nascem no gerenciador do Meta e são LIDOS aqui (nada é alterado lá). Leads, vendas e
 // faturamento vêm do CRM. Sem conta conectada, as duas abas mostram exemplos fixos e identificados.
@@ -79,7 +80,7 @@ export default function Paid({ view }: { view?: string }) {
         </CustomSelect>
       </div>
       {failure && <ErrorBanner title="Não consegui ler os anúncios" onRetry={() => setAttempt((n) => n + 1)}>{failure}</ErrorBanner>}
-      {!current_ && <p className="an-empty" role="status">Lendo os anúncios na Meta. A primeira leitura do período pode levar alguns segundos.</p>}
+      {!current_ && <LoadingState prefix="Lendo" items={['as campanhas', 'os anúncios', 'o investimento do período', 'os leads de cada anúncio']} hint="A primeira leitura do período na Meta pode levar alguns segundos." />}
       {report?.currency && report.currency !== 'BRL' && <ErrorBanner title="Moeda da conta">{`A conta usa ${report.currency}: os valores de gasto não são reais.`}</ErrorBanner>}
       {joined && joined.unmatched > 0 && <p className="tr-hint">{joined.unmatched} {joined.unmatched === 1 ? 'lead de Meta Ads não foi ligado' : 'leads de Meta Ads não foram ligados'} a um anúncio (UTM fora do padrão ou anúncio sem entrega no período).</p>}
       {current_ && !failure && <><dl className="tr-summary">

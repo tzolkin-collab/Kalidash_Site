@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -17,7 +18,7 @@ import (
 // Instagram orgânico para o admin > Tráfego > Instagram. SOMENTE LEITURA (só GET), cache de 15 minutos em memória,
 // nada gravado no banco.
 //
-//   GET /api/analytics/instagram                       perfil, resumo dos últimos 28 dias e os posts recentes
+//   GET /api/analytics/instagram?from=&to=|days=7|14|28  perfil, resumo do período (e do anterior) e os posts recentes
 //   GET /api/analytics/instagram/comments?media=<id>   comentários de um post da conta
 //
 // Usa o token da Meta (META_ADS_ACCESS_TOKEN, ou META_INSTAGRAM_ACCESS_TOKEN se for outro) com instagram_basic,
@@ -70,12 +71,19 @@ type igSummary struct {
 	Interactions  *int64 `json:"interactions,omitempty"`
 	ProfileViews  *int64 `json:"profileViews,omitempty"`
 	FollowersGain *int64 `json:"followersGain,omitempty"`
+	Daily         []igDay `json:"daily,omitempty"` // alcance de cada dia do período (para o gráfico)
+}
+
+type igDay struct {
+	Day   string `json:"day"`
+	Reach int64  `json:"reach"`
 }
 
 type igReport struct {
 	Configured bool           `json:"configured"`
 	Account    *igAccount     `json:"account,omitempty"`
 	Summary    *igSummary     `json:"summary,omitempty"`
+	Previous   *igSummary     `json:"previous,omitempty"` // o período anterior, do mesmo tamanho, para a variação
 	Media      []igMedia      `json:"media"`
 	Accounts   []igAccountRef `json:"accounts"`          // contas que o token alcança, para escolher na tela
 	Warning    string         `json:"warning,omitempty"` // leu, mas faltou parte (ex.: insights da conta)
@@ -92,7 +100,22 @@ type igComment struct {
 	Replies   int64  `json:"replies"`
 }
 
-type igConfig struct{ Token, UserID, Version string }
+type igConfig struct {
+	Token, UserID, Version string
+	Days                   int // período do resumo da conta; 0 = igInsightDays
+	// From e To (fim exclusivo, meia-noite UTC do dia) trocam Days por um período escolhido no calendário.
+	From, To time.Time
+}
+
+// igMaxSpan: a Meta aceita no máximo 30 dias por pedido de insights da conta; períodos maiores vão em partes.
+const igMaxSpan = 30
+
+func (c igConfig) days() int {
+	if c.Days == 7 || c.Days == 14 || c.Days == 28 {
+		return c.Days
+	}
+	return igInsightDays
+}
 
 func loadIGConfig() igConfig {
 	c := igConfig{Token: envStr("META_INSTAGRAM_ACCESS_TOKEN"), UserID: digits(envStr("META_INSTAGRAM_USER_ID")), Version: loadSpendConfig().MetaVersion}
@@ -280,7 +303,8 @@ func igReadMedia(ctx context.Context, c igConfig, id string) ([]igMedia, error) 
 type igInsight struct {
 	Name   string `json:"name"`
 	Values []struct {
-		Value any `json:"value"`
+		Value   any    `json:"value"`
+		EndTime string `json:"end_time"`
 	} `json:"values"`
 	Total *struct {
 		Value any `json:"value"`
@@ -356,9 +380,66 @@ func igMediaInsights(ctx context.Context, c igConfig, media []igMedia) {
 	wg.Wait()
 }
 
-func igAccountSummary(ctx context.Context, c igConfig, id string, now time.Time) (*igSummary, bool) {
-	until := now.UTC().Truncate(24 * time.Hour)
-	since := until.AddDate(0, 0, -igInsightDays)
+// igDailyReach: alcance de cada dia em [since, until). A Meta marca cada valor com o fim do dia (end_time do dia
+// seguinte, meia-noite no fuso da conta); o dia do valor é o anterior.
+func igDailyReach(ctx context.Context, c igConfig, id string, since, until time.Time) []igDay {
+	q := url.Values{"metric": {"reach"}, "period": {"day"}, "since": {fmt.Sprint(since.Unix())}, "until": {fmt.Sprint(until.Unix())}}
+	var body struct {
+		Data []igInsight `json:"data"`
+	}
+	if err := igGet(ctx, c, id+"/insights", q, &body); err != nil || len(body.Data) == 0 {
+		return nil
+	}
+	out := []igDay{}
+	for _, v := range body.Data[0].Values {
+		n, ok := igNum(v.Value)
+		end, err := time.Parse("2006-01-02T15:04:05-0700", v.EndTime)
+		if !ok || err != nil {
+			continue
+		}
+		out = append(out, igDay{Day: end.Add(-12 * time.Hour).Format(dateLayout), Reach: n})
+	}
+	return out
+}
+
+// igAccountSummary soma os insights da conta em [since, until) (meia-noite UTC). Acima de 30 dias lê em partes e soma
+// o que é soma (visualizações, interações, visitas, seguidores); alcance e contas engajadas são pessoas únicas, não se
+// somam entre partes, e ficam vazios. O alcance de cada dia (gráfico) vem inteiro.
+func igAccountSummary(ctx context.Context, c igConfig, id string, since, until time.Time) (*igSummary, bool) {
+	if until.Sub(since) <= igMaxSpan*24*time.Hour {
+		return igSummarySpan(ctx, c, id, since, until)
+	}
+	s := &igSummary{From: since.Format(dateLayout), To: until.AddDate(0, 0, -1).Format(dateLayout)}
+	ok := false
+	add := func(dst **int64, v *int64) {
+		if v == nil {
+			return
+		}
+		if *dst == nil {
+			n := *v
+			*dst = &n
+			return
+		}
+		**dst += *v
+	}
+	for a := since; a.Before(until); a = a.AddDate(0, 0, igMaxSpan) {
+		b := a.AddDate(0, 0, igMaxSpan)
+		if b.After(until) {
+			b = until
+		}
+		part, got := igSummarySpan(ctx, c, id, a, b)
+		ok = ok || got
+		s.Daily = append(s.Daily, part.Daily...)
+		add(&s.Views, part.Views)
+		add(&s.Interactions, part.Interactions)
+		add(&s.ProfileViews, part.ProfileViews)
+		add(&s.FollowersGain, part.FollowersGain)
+	}
+	return s, ok
+}
+
+// igSummarySpan: um pedido só (até 30 dias).
+func igSummarySpan(ctx context.Context, c igConfig, id string, since, until time.Time) (*igSummary, bool) {
 	span := url.Values{"period": {"day"}, "since": {fmt.Sprint(since.Unix())}, "until": {fmt.Sprint(until.Unix())}}
 	total := url.Values{"metric_type": {"total_value"}}
 	for k, v := range span {
@@ -366,7 +447,8 @@ func igAccountSummary(ctx context.Context, c igConfig, id string, now time.Time)
 	}
 	got := igMetrics(ctx, c, id+"/insights", total, "reach,views,accounts_engaged,total_interactions,profile_views", "reach,accounts_engaged,total_interactions", "reach")
 	gain := igMetrics(ctx, c, id+"/insights", span, "follower_count")
-	s := &igSummary{From: since.Format(dateLayout), To: until.AddDate(0, 0, -1).Format(dateLayout), Reach: ptr(got, "reach"), Views: ptr(got, "views"), Engaged: ptr(got, "accounts_engaged"), Interactions: ptr(got, "total_interactions"), ProfileViews: ptr(got, "profile_views"), FollowersGain: ptr(gain, "follower_count")}
+	daily := igDailyReach(ctx, c, id, since, until)
+	s := &igSummary{Daily: daily, From: since.Format(dateLayout), To: until.AddDate(0, 0, -1).Format(dateLayout), Reach: ptr(got, "reach"), Views: ptr(got, "views"), Engaged: ptr(got, "accounts_engaged"), Interactions: ptr(got, "total_interactions"), ProfileViews: ptr(got, "profile_views"), FollowersGain: ptr(gain, "follower_count")}
 	return s, got != nil
 }
 
@@ -388,8 +470,29 @@ var igRead = func(ctx context.Context, c igConfig, now time.Time) igReport {
 	igMediaInsights(ctx, c, media)
 	sort.SliceStable(media, func(i, j int) bool { return media[i].Timestamp > media[j].Timestamp })
 	rep.Media = media
-	sum, ok := igAccountSummary(ctx, c, id, now)
-	rep.Summary = sum
+	// Período até ontem (a Meta fecha o dia depois) e o anterior, do mesmo tamanho, em paralelo.
+	until := now.UTC().Truncate(24 * time.Hour)
+	since := until.AddDate(0, 0, -c.days())
+	if !c.From.IsZero() {
+		since = c.From
+		if c.To.Before(until) {
+			until = c.To
+		}
+	}
+	if !since.Before(until) {
+		rep.Warning = "A Meta ainda não fechou os números deste período: o dia de hoje aparece amanhã."
+		return rep
+	}
+	days := int(until.Sub(since).Hours()/24 + 0.5)
+	var prev *igSummary
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		prev, _ = igAccountSummary(ctx, c, id, since.AddDate(0, 0, -days), since)
+	}()
+	sum, ok := igAccountSummary(ctx, c, id, since, until)
+	<-done
+	rep.Summary, rep.Previous = sum, prev
 	if !ok {
 		rep.Warning = "A Meta não entregou os números da conta (alcance, visitas ao perfil). Confira se o token tem instagram_manage_insights."
 	}
@@ -460,7 +563,7 @@ func pickAccount(c igConfig, list []igAccountRef, asked string) string {
 
 // cachedInstagram devolve o relatório da conta (15 minutos; erro só 1 minuto) ou lê de novo. fresh=true força a leitura.
 func cachedInstagram(c igConfig, fresh bool) igReport {
-	key := c.UserID
+	key := fmt.Sprintf("%s|%d|%s|%s", c.UserID, c.days(), c.From.Format(dateLayout), c.To.Format(dateLayout))
 	igMu.Lock()
 	cached, ok := igCache[key]
 	igMu.Unlock()
@@ -512,6 +615,18 @@ func handleInstagram(w http.ResponseWriter, r *http.Request) {
 	if !c.on() {
 		writeJSON(w, http.StatusOK, igReport{Configured: false, Media: []igMedia{}, Accounts: []igAccountRef{}, FetchedAt: time.Now()})
 		return
+	}
+	q := r.URL.Query()
+	c.Days, _ = strconv.Atoi(q.Get("days"))
+	if q.Get("from") != "" || q.Get("to") != "" {
+		from, to, err := parseStatsPeriod(q, time.Now())
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		// a Meta conta o dia pela meia-noite UTC: o mesmo dia do calendário, em UTC
+		utc := func(t time.Time) time.Time { y, m, d := t.Date(); return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
+		c.From, c.To = utc(from), utc(to)
 	}
 	writeJSON(w, http.StatusOK, reportFor(c, digits(r.URL.Query().Get("account")), r.URL.Query().Get("fresh") == "1"))
 }
