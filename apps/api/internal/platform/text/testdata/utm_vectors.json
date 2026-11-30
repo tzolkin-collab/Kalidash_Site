@@ -1,0 +1,22 @@
+{
+  "_doc": "Casos da convenção de UTMs (docs/tracking.md). Lidos por text_test.go (API), apps/admin/tests/utm.test.ts (admin e site). utm = NormalizeUTM (gravação); key = CampaignKey (comparar nomes de campanha).",
+  "cases": [
+    { "in": "Guia de IA", "utm": "guia_de_ia", "key": "guia_de_ia" },
+    { "in": "  Instagram ", "utm": "instagram", "key": "instagram" },
+    { "in": "Promoção!", "utm": "promocao", "key": "promocao" },
+    { "in": "Black-Friday", "utm": "black-friday", "key": "black_friday" },
+    { "in": "black friday", "utm": "black_friday", "key": "black_friday" },
+    { "in": "black+friday", "utm": "black_friday", "key": "black_friday" },
+    { "in": "TESTE_1", "utm": "teste_1", "key": "teste_1" },
+    { "in": "teste-1", "utm": "teste-1", "key": "teste_1" },
+    { "in": "São Paulo 2026", "utm": "sao_paulo_2026", "key": "sao_paulo_2026" },
+    { "in": "Educação & Cultura", "utm": "educacao__cultura", "key": "educacao_cultura" },
+    { "in": "_teste_", "utm": "_teste_", "key": "teste" },
+    { "in": "--a--b--", "utm": "--a--b--", "key": "a_b" },
+    { "in": "Ñandú Straße", "utm": "nandu_strasse", "key": "nandu_strasse" },
+    { "in": "🎉 Lançamento", "utm": "_lancamento", "key": "lancamento" },
+    { "in": "ÁÉÍÓÚ àèìòù âêîôû ãõ ç", "utm": "aeiou_aeiou_aeiou_ao_c", "key": "aeiou_aeiou_aeiou_ao_c" },
+    { "in": "stories_cr12ab", "utm": "stories_cr12ab", "key": "stories_cr12ab" },
+    { "in": "", "utm": "", "key": "" }
+  ]
+}

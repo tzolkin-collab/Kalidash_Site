@@ -1,0 +1,17 @@
+{
+  "_doc": "Leitura da origem dos formulários da newsletter (formSource). Lidos por signup_test.go (API) e apps/admin/tests/signup.test.ts. kind = content_category da conversão.",
+  "cases": [
+    { "in": "blog-newsletter", "newsletter": true, "placement": "", "material": "", "kind": "newsletter" },
+    { "in": "blog-newsletter-topo", "newsletter": true, "placement": "topo", "material": "", "kind": "newsletter" },
+    { "in": "blog-newsletter-artigo", "newsletter": true, "placement": "artigo", "material": "", "kind": "newsletter" },
+    { "in": "blog-newsletter-blog", "newsletter": true, "placement": "blog", "material": "", "kind": "newsletter" },
+    { "in": "blog-newsletter-material", "newsletter": true, "placement": "material", "material": "", "kind": "material" },
+    { "in": "blog-newsletter-material-agentes-de-ia", "newsletter": true, "placement": "material", "material": "agentes-de-ia", "kind": "material" },
+    { "in": "  blog-newsletter-material-guia-crm ", "newsletter": true, "placement": "material", "material": "guia-crm", "kind": "material" },
+    { "in": "blog-newsletter-rodape", "newsletter": true, "placement": "outro", "material": "", "kind": "newsletter" },
+    { "in": "blog-newsletterx", "newsletter": false, "placement": "", "material": "", "kind": "" },
+    { "in": "home-diagnostico", "newsletter": false, "placement": "", "material": "", "kind": "" },
+    { "in": "site", "newsletter": false, "placement": "", "material": "", "kind": "" },
+    { "in": "", "newsletter": false, "placement": "", "material": "", "kind": "" }
+  ]
+}

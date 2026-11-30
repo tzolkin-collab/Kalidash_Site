@@ -402,8 +402,8 @@ func (mod *Module) handleNewsletterEditionTest(w http.ResponseWriter, r *http.Re
 		return
 	}
 	vars := map[string]string{"nome": name, "email": email}
-	if parts := strings.Fields(name); len(parts) > 0 {
-		vars["primeiro_nome"] = parts[0]
+	if first, _ := text.SplitName(name); first != "" {
+		vars["primeiro_nome"] = first
 	}
 	subject := "[Teste] " + text.Render(e.Subject, vars, false)
 	key := fmt.Sprintf("newsletter-test:%s:%d", e.ID, time.Now().UnixNano())

@@ -2,12 +2,13 @@ package main
 
 import (
 	"database/sql"
-	"kalidash-logs/internal/platform/text"
 	"log"
 	"strings"
 	"time"
 
 	"kalidash-logs/internal/hubspot"
+	"kalidash-logs/internal/newsletter"
+	"kalidash-logs/internal/platform/text"
 )
 
 // Lado do CRM na integração com o HubSpot: o que sai de leads e oportunidades e vira propriedade do contato lá. A
@@ -17,7 +18,7 @@ import (
 // o que já está no HubSpot).
 func leadHubspotProps(in inboundLead, leadID, funnel, stage string, now time.Time) map[string]string {
 	p := map[string]string{"kalidash_lead_id": leadID}
-	first, last := hubspot.SplitName(in.Name)
+	first, last := text.SplitName(in.Name)
 	put := func(k, v string) {
 		if v = strings.TrimSpace(v); v != "" {
 			p[k] = text.Trunc(v, 255)
@@ -30,11 +31,8 @@ func leadHubspotProps(in inboundLead, leadID, funnel, stage string, now time.Tim
 	put("kalidash_etapa", stage)
 	if form, _ := in.Custom["formSource"].(string); form != "" {
 		put("kalidash_origem", form)
-		if strings.HasPrefix(form, newsletterSource+"-material") {
-			put("kalidash_material", strings.TrimPrefix(strings.TrimPrefix(form, newsletterSource+"-material"), "-"))
-			if p["kalidash_material"] == "" {
-				p["kalidash_material"] = "sim"
-			}
+		if s := newsletter.ParseSource(form); s.IsMaterial() {
+			put("kalidash_material", text.FirstNonEmpty(s.Material, "sim"))
 		}
 	} else {
 		put("kalidash_origem", firstNonEmpty(in.Project.SourceName, in.Project.Name))
@@ -128,7 +126,7 @@ func backfillHubspot(now time.Time) (int, error) {
 		if x.form != "" {
 			in.Custom["formSource"] = x.form
 		}
-		news := isNewsletter(x.form)
+		news := newsletter.ParseSource(x.form).Newsletter
 		if news {
 			in.EmailEvent = "newsletter.inscrito"
 		}

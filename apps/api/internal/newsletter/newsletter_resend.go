@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"kalidash-logs/internal/platform/mail/resend"
+	"kalidash-logs/internal/platform/text"
 	"log"
 	"net/http"
 	"net/url"
@@ -38,10 +39,8 @@ func newsletterContactFor(in Subscriber) (newsletterContact, bool) {
 		return newsletterContact{}, false
 	}
 	c := newsletterContact{Email: in.Email, Segments: []string{seg}}
-	if parts := strings.Fields(in.Name); len(parts) > 0 {
-		c.First, c.Last = parts[0], strings.Join(parts[1:], " ")
-	}
-	if mat := strings.TrimSpace(os.Getenv("RESEND_MATERIAL_SEGMENT_ID")); mat != "" && strings.HasPrefix(in.Source, Source+"-material") {
+	c.First, c.Last = text.SplitName(in.Name)
+	if mat := strings.TrimSpace(os.Getenv("RESEND_MATERIAL_SEGMENT_ID")); mat != "" && ParseSource(in.Source).IsMaterial() {
 		c.Segments = append(c.Segments, mat)
 	}
 	return c, true

@@ -1,12 +1,16 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"kalidash-logs/internal/newsletter"
+)
 
 func TestEventoDaCapturaPelaOrigem(t *testing.T) {
-	if got := emailEventForSource(newsletterSource); got != "newsletter.inscrito" {
+	if got := emailEventFor(newsletter.ParseSource(newsletter.Source)); got != "newsletter.inscrito" {
 		t.Errorf("newsletter: %s", got)
 	}
-	if got := emailEventForSource("home-diagnostico"); got != "lead.criado" {
+	if got := emailEventFor(newsletter.ParseSource("home-diagnostico")); got != "lead.criado" {
 		t.Errorf("formulário: %s", got)
 	}
 }

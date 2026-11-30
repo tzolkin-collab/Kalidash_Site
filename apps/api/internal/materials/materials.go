@@ -126,26 +126,12 @@ func (mod *Module) registerMaterialRoutes(mux *http.ServeMux) {
 
 // ---- códigos ----
 
-// normalizeCode tira espaços, hífens soltos e acentos e põe em minúsculas: "138 DR" == "138dr".
+// normalizeCode tira espaços e acentos e põe em minúsculas (text.Fold, a mesma regra do slug e das UTMs):
+// "138 DR" == "138dr", "Ação" == "acao".
 func normalizeCode(s string) string {
 	var b strings.Builder
-	for _, r := range strings.ToLower(strings.TrimSpace(s)) {
-		switch {
-		case unicode.IsSpace(r):
-			continue
-		case strings.ContainsRune("áàâãä", r):
-			b.WriteRune('a')
-		case strings.ContainsRune("éèêë", r):
-			b.WriteRune('e')
-		case strings.ContainsRune("íìîï", r):
-			b.WriteRune('i')
-		case strings.ContainsRune("óòôõö", r):
-			b.WriteRune('o')
-		case strings.ContainsRune("úùûü", r):
-			b.WriteRune('u')
-		case r == 'ç':
-			b.WriteRune('c')
-		default:
+	for _, r := range text.Fold(strings.TrimSpace(s)) {
+		if !unicode.IsSpace(r) {
 			b.WriteRune(r)
 		}
 	}

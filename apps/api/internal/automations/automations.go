@@ -172,8 +172,8 @@ func Enqueue(x dbx.Execer, ev Event, now time.Time) (int, error) {
 		vars[k] = v
 	}
 	if _, ok := vars["primeiro_nome"]; !ok {
-		if parts := strings.Fields(vars["nome"]); len(parts) > 0 {
-			vars["primeiro_nome"] = parts[0]
+		if first, _ := text.SplitName(vars["nome"]); first != "" {
+			vars["primeiro_nome"] = first
 		}
 	}
 	rawVars, _ := json.Marshal(vars)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"kalidash-logs/internal/platform/httpx"
 	"kalidash-logs/internal/platform/mail"
+	"kalidash-logs/internal/platform/text"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -13,7 +14,7 @@ import (
 	"time"
 )
 
-// Envio de e-mail pelo HubSpot a mando do Kalidash. Os fluxos prontos de Automações (email_automations.go)
+// Envio de e-mail pelo HubSpot a mando do Kalidash. Os fluxos prontos de Automações (internal/automations)
 // escolhem como modelo um e-mail criado no HubSpot, gravado como "hs:<id>" no templateId. Na hora do envio, o
 // worker da fila pede ao HubSpot que entregue esse e-mail ao destinatário (API de e-mail transacional), passando as
 // variáveis do Kalidash como propriedades personalizadas: no editor do HubSpot elas aparecem como
@@ -52,7 +53,7 @@ var SendJob = func(emailID, to string, vars map[string]string) (string, error) {
 		}
 	}
 	contact := map[string]string{}
-	if first, last := SplitName(vars["nome"]); first != "" {
+	if first, last := text.SplitName(vars["nome"]); first != "" {
 		contact["firstname"] = first
 		if last != "" {
 			contact["lastname"] = last

@@ -5,6 +5,7 @@ import { formatDate } from '../../../shared/lib/format';
 import { useStore } from '../../../shared/lib/store';
 import { useCrmMode } from '../../../shared/lib/crmMode';
 import { usePaged } from '../../../shared/lib/usePaged';
+import { signupOf } from '../../../shared/lib/signup';
 import { useShell } from '../../../shared/lib/shell';
 import { leadsStore } from '../../crm/mocks/leads';
 import LeadSheet from '../../crm/components/LeadSheet';
@@ -23,9 +24,8 @@ import { LabelBadge, LeadStatusBadge } from '../../../shared/components/badges';
  *   blog-newsletter-topo               quadro no topo do artigo
  *   blog-newsletter-artigo             faixa no fim do artigo
  *   blog-newsletter-blog               faixa na página do blog
- *   blog-newsletter-material-<slug>    bloco "Material gratuito" dos guias longos (a equipe manda o material) */
-
-const PREFIX = 'blog-newsletter';
+ *   blog-newsletter-material-<slug>    bloco "Material gratuito" dos guias longos (a equipe manda o material)
+ * A leitura dessa origem é a de shared/lib/signup.ts (a mesma da API). */
 
 type Lugar = 'topo' | 'artigo' | 'blog' | 'material' | 'outro';
 const LUGAR: Record<Lugar, string> = {
@@ -50,30 +50,13 @@ type Inscrito = {
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
-/** A origem do formulário: customData.formSource (gravado pela API) ou, se faltar, o nome da fonte "Site — …". */
-function formSource(l: Lead): string {
-  const fs = str(l.customData?.formSource);
-  if (fs) return fs;
-  const m = l.sourceName.match(/blog-newsletter[\w-]*/);
-  return m ? m[0] : '';
-}
-
-function isNewsletterLead(l: Lead): boolean {
-  return formSource(l).startsWith(PREFIX) || l.tags.includes('Newsletter');
-}
-
 function lerInscricao(l: Lead): Inscricao {
-  const resto = formSource(l).slice(PREFIX.length).replace(/^-/, '');
+  const s = signupOf(l);
   const attr = (l.customData?.attribution ?? {}) as Record<string, unknown>;
   const pagina = str(attr.page_url) || str(attr.landing_page);
   const utm = str(attr.utm_source) || str(attr.first_utm_source);
-  let lugar: Lugar = 'outro';
-  let material: string | undefined;
-  if (resto.startsWith('material')) {
-    lugar = 'material';
-    material = resto.slice('material'.length).replace(/^-/, '') || undefined;
-  } else if (resto === 'topo' || resto === 'artigo' || resto === 'blog') lugar = resto;
-  return { lead: l, lugar, material, pagina: caminho(pagina), utm: utm || undefined };
+  const lugar: Lugar = s.placement === '' ? 'outro' : s.placement;
+  return { lead: l, lugar, material: s.material || undefined, pagina: caminho(pagina), utm: utm || undefined };
 }
 
 /** "https://kalidash.com.br/blog/agentes-de-ia?utm=…" → "/blog/agentes-de-ia" */
@@ -119,7 +102,7 @@ export default function Newsletter() {
   const inscritos = useMemo(() => {
     const porEmail = new Map<string, Inscrito>();
     for (const l of leads) {
-      if (l.archivedAt || !isNewsletterLead(l)) continue;
+      if (l.archivedAt || !signupOf(l).newsletter) continue;
       const i = lerInscricao(l);
       const chave = l.email.trim().toLowerCase();
       const atual = porEmail.get(chave);

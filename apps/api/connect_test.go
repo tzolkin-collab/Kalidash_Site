@@ -578,7 +578,7 @@ func TestEntradaConversaoEEnvioUnico(t *testing.T) {
 }
 
 func TestNormalizeUTM(t *testing.T) {
-	for in, want := range map[string]string{" Instagram ": "instagram", "Material IA": "material_ia", "black+friday": "black_friday", "ok": "ok"} {
+	for in, want := range map[string]string{" Instagram ": "instagram", "Material IA": "material_ia", "black+friday": "black_friday", "ok": "ok", "Promoção": "promocao", "Gestão de IA": "gestao_de_ia"} {
 		if got := normalizeUTM(in); got != want {
 			t.Errorf("normalizeUTM(%q) = %q, queria %q", in, got, want)
 		}

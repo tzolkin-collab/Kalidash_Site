@@ -3,6 +3,7 @@ import type { Opportunity } from '../../../shared/types.ts';
 import { attributionOf, campaignOf, channelOf, landingOf, UNTRACKED_KEY } from './channels.ts';
 import type { Channel, Touch } from './channels.ts';
 import { stageInfo, toCents } from '../../dashboard/lib/salesMetrics.ts';
+import { formSourceOf, parseSource, signupKind } from '../../../shared/lib/signup.ts';
 
 // Métricas de aquisição (página Analytics). Coorte: os leads CRIADOS no período, e tudo o que eles geraram depois
 // (oportunidade, venda), mesmo que a venda tenha fechado fora do período. É a leitura certa para comparar canais num
@@ -153,15 +154,16 @@ export const byLanding = (rows: Outcome[]): GroupRow[] =>
 
 export type SignupRow = { page: string; newsletter: number; material: number };
 
-/** Inscrições de newsletter e material por artigo (fonte blog-newsletter-<lugar>[-<slug>]). */
+/** Inscrições de newsletter e material por artigo (origem lida por shared/lib/signup, a mesma regra da API e da
+ *  tela Newsletter). Só formulários do site: a etiqueta Newsletter posta à mão não tem página. */
 export function signupsByPage(leads: Lead[]): SignupRow[] {
   const map = new Map<string, SignupRow>();
   for (const l of leads) {
-    const src = String(l.customData?.formSource ?? l.customData?.source ?? '');
-    if (!src.startsWith('blog-newsletter')) continue;
+    const s = parseSource(formSourceOf(l));
+    if (!s.newsletter) continue;
     const page = landingOf(l) || '(sem página)';
     const row = map.get(page) ?? { page, newsletter: 0, material: 0 };
-    if (src.startsWith('blog-newsletter-material')) row.material++;
+    if (signupKind(s) === 'material') row.material++;
     else row.newsletter++;
     map.set(page, row);
   }

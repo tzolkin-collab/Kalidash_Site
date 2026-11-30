@@ -1,6 +1,10 @@
 package text
 
-import "testing"
+import (
+	"encoding/json"
+	"os"
+	"testing"
+)
 
 func TestSlugify(t *testing.T) {
 	for in, want := range map[string]string{"Éxito na Operação": "exito-na-operacao", "  Öffnung!! ": "offnung", "O dia que o Claude": "o-dia-que-o-claude"} {
@@ -32,5 +36,39 @@ func TestRender(t *testing.T) {
 	}
 	if got := Render("{{linha}} {{", vars, false); got != "a b {{" {
 		t.Errorf("texto: %q", got)
+	}
+}
+
+// Os mesmos casos rodam no admin e no site (apps/admin/tests/utm.test.ts): as três camadas gravam e comparam
+// UTMs igual.
+func TestUTMVectors(t *testing.T) {
+	raw, err := os.ReadFile("testdata/utm_vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Cases []struct{ In, UTM, Key string }
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Cases) < 10 {
+		t.Fatalf("poucos casos: %d", len(v.Cases))
+	}
+	for _, c := range v.Cases {
+		if got := NormalizeUTM(c.In); got != c.UTM {
+			t.Errorf("NormalizeUTM(%q) = %q, quero %q", c.In, got, c.UTM)
+		}
+		if got := CampaignKey(c.In); got != c.Key {
+			t.Errorf("CampaignKey(%q) = %q, quero %q", c.In, got, c.Key)
+		}
+	}
+}
+
+func TestSplitName(t *testing.T) {
+	for in, want := range map[string][2]string{"Ana Maria Souza": {"Ana", "Maria Souza"}, "  Bia ": {"Bia", ""}, "": {"", ""}} {
+		if f, r := SplitName(in); f != want[0] || r != want[1] {
+			t.Errorf("SplitName(%q) = %q, %q", in, f, r)
+		}
 	}
 }

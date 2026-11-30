@@ -131,7 +131,7 @@ func (sqlTrackingStore) Claim(eventID, name, source string) (claimResult, error)
 	}
 	now := time.Now().UTC()
 	res, err := db.Exec(`INSERT IGNORE INTO TrackingEvent (eventId, name, source, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)`,
-		eventID, name, source, now, now)
+		eventID, name, clean(source, 60), now, now) // source VARCHAR(60); a origem completa fica no lead
 	if err != nil {
 		return claimNew, err
 	}
@@ -217,15 +217,6 @@ func buildConversion(in leadInput, eventID, ip, ua string) conversionEvent {
 	}
 }
 
-// signupKind: "material" para quem pediu um material gratuito dos guias (blog-newsletter-material…), "newsletter"
-// para as demais inscrições do blog.
-func signupKind(source string) string {
-	if strings.HasPrefix(source, newsletterSource+"-material") {
-		return "material"
-	}
-	return "newsletter"
-}
-
 // buildSignupConversion: inscrição na newsletter ou pedido de material. Sai como CompleteRegistration na Meta e
 // sign_up no GA4, NÃO como Lead/generate_lead: o Lead fica só para quem pede diagnóstico ou contato, e as campanhas
 // que otimizam por ele não se misturam com inscrição. content_category (newsletter | material) separa os dois; na
@@ -233,8 +224,8 @@ func signupKind(source string) string {
 // O navegador dispara o mesmo evento com o mesmo event_id (lib/tracking.ts, trackSignup).
 func buildSignupConversion(in leadInput, eventID, ip, ua string) conversionEvent {
 	ev := buildConversion(in, eventID, ip, ua)
-	kind := signupKind(in.Source)
-	ev.Name, ev.GA4Name = "CompleteRegistration", "sign_up"
+	kind := in.Signup.Kind() // "material" ou "newsletter" (newsletter.ParseSource)
+	ev.Name, ev.GA4Name = conversionName(in), "sign_up"
 	ev.Extra = map[string]string{"content_category": kind, "content_name": in.Source, "method": kind}
 	return ev
 }

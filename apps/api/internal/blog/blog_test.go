@@ -138,7 +138,7 @@ func TestApplyGalleryHybridOrderEmpty(t *testing.T) {
 }
 
 func TestSlugifyLetrasExtras(t *testing.T) {
-	for in, want := range map[string]string{"Łódź": "lod", "Đà Nang": "da-nang", "Þór": "thor"} {
+	for in, want := range map[string]string{"Łódź": "lodz", "Đà Nang": "da-nang", "Þór": "thor"} {
 		if got := text.Slugify(in); got != want {
 			t.Errorf("text.Slugify(%q) = %q, esperado %q", in, got, want)
 		}

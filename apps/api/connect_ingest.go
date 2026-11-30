@@ -1,15 +1,16 @@
 package main
 
 import (
-	"kalidash-logs/internal/platform/env"
 	_ "embed"
 	"encoding/json"
 	"log"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"kalidash-logs/internal/platform/env"
+	"kalidash-logs/internal/platform/text"
 )
 
 // Entrada do connect.js e da API direta (WP2). Um endpoint só, que cria um LEAD v2 (tabela Lead) na
@@ -215,14 +216,10 @@ var utmKeys = map[string]bool{
 	"first_utm_source": true, "first_utm_medium": true, "first_utm_campaign": true,
 }
 
-var utmSpaces = regexp.MustCompile(`[\s+]+`)
-
-// normalizeUTM aplica a convenção de UTMs na gravação: minúsculas, sem espaços nas pontas e espaço (ou "+") virando
-// "_". Assim "Instagram", "instagram " e "instagram" contam como a mesma origem no CRM e nos relatórios.
-// O GA4 lê a URL como veio: a convenção vale na criação dos links (docs/tracking.md).
-func normalizeUTM(v string) string {
-	return utmSpaces.ReplaceAllString(strings.ToLower(strings.TrimSpace(v)), "_")
-}
+// normalizeUTM é a convenção de UTMs na gravação (text.NormalizeUTM: minúsculas, sem acento, espaço ou "+" virando
+// "_"). Assim "Instagram", "instagram " e "Promoção" contam igual no CRM, nos links e nos relatórios. O GA4 lê a URL
+// como veio: a convenção vale na criação dos links (docs/tracking.md).
+var normalizeUTM = text.NormalizeUTM
 
 // cleanAttribution: só as chaves conhecidas, como texto limpo, com as UTMs na convenção. withInterest mantém o
 // "interest" do formulário de diagnóstico do site.

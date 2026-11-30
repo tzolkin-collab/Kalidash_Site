@@ -45,6 +45,8 @@ type leadInput struct {
 	// UserAgent do navegador de quem enviou (cabeçalho, nunca o corpo). Fica no lead (customData.match) para as
 	// conversões offline das etapas do CRM saírem com os mesmos dados de correspondência do envio.
 	UserAgent string `json:"-"`
+	// Signup é a leitura de Source (newsletter.ParseSource), feita uma vez em validateLead.
+	Signup newsletter.Signup `json:"-"`
 }
 
 // clean tira caracteres de controle e espaços das pontas e corta no limite (em runes).
@@ -75,13 +77,14 @@ func digits(s string) string {
 	return b.String()
 }
 
-// newsletterSource: inscrição para receber os conteúdos do blog por e-mail (CTA do blog, jornada J3). Pede só
-// nome e e-mail, então o WhatsApp é opcional; entra no CRM como lead, mas não dispara a conversão Lead da mídia
-// paga (Meta e GA4), que fica para quem pede diagnóstico ou contato. A inscrição tem conversão própria:
-// CompleteRegistration na Meta e sign_up no GA4 (buildSignupConversion em tracking.go).
-const newsletterSource = newsletter.Source
+// Inscrição na newsletter (CTA do blog, jornada J3) ou pedido de material: origem "blog-newsletter…", lida só por
+// newsletter.ParseSource. Pede só nome e e-mail, então o WhatsApp é opcional; entra no CRM como lead, mas não
+// dispara a conversão Lead da mídia paga (Meta e GA4), que fica para quem pede diagnóstico ou contato. A inscrição
+// tem conversão própria: CompleteRegistration na Meta e sign_up no GA4 (buildSignupConversion em tracking.go).
 
-func isNewsletter(source string) bool { return strings.HasPrefix(source, newsletterSource) }
+// leadMaxSource: a origem do material leva o slug do artigo ("blog-newsletter-material-<slug>"); com 60 o slug
+// de guia longo era cortado e o material pedido se perdia. Só a coluna TrackingEvent.source (60) corta, lá.
+const leadMaxSource = 200
 
 // validateLead normaliza a entrada e devolve o 1º erro de validação (mensagem segura pro cliente).
 func validateLead(in leadInput) (leadInput, string) {
@@ -89,13 +92,14 @@ func validateLead(in leadInput) (leadInput, string) {
 	in.Email = strings.ToLower(clean(in.Email, leadMaxFieldLen))
 	in.Phone = clean(in.Phone, 40)
 	in.Challenge = clean(in.Challenge, leadMaxMessage)
-	in.Source = clean(in.Source, 60)
+	in.Source = clean(in.Source, leadMaxSource)
+	in.Signup = newsletter.ParseSource(in.Source)
 	switch {
 	case len(strings.Fields(in.Name)) < 2:
 		return in, "Informe nome e sobrenome."
 	case !emailRe.MatchString(in.Email):
 		return in, "Informe um email válido."
-	case in.Phone == "" && isNewsletter(in.Source):
+	case in.Phone == "" && in.Signup.Newsletter:
 		// newsletter: sem WhatsApp vale
 	case len(digits(in.Phone)) < 10 || len(digits(in.Phone)) > 15:
 		return in, "Informe o WhatsApp com DDD."
@@ -246,7 +250,7 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer releaseEvent(eventID)
-	claim, err := tracking.Claim(eventID, "Lead", in.Source)
+	claim, err := tracking.Claim(eventID, conversionName(in), in.Source)
 	if err != nil {
 		// Sem a tabela de eventos o lead ainda entra (perder o lead é pior); só a idempotência fica de fora.
 		log.Println("⚠️ TrackingEvent:", err)
@@ -272,7 +276,7 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 	if err := tracking.MarkLeadSaved(eventID); err != nil {
 		log.Println("⚠️ TrackingEvent:", err)
 	}
-	if isNewsletter(in.Source) {
+	if in.Signup.Newsletter {
 		dispatchNewsletter(in) // contato no Resend, segmento da newsletter (newsletter_resend.go)
 		dispatchConversion(buildSignupConversion(in, eventID, ip, ua))
 	} else {
@@ -326,7 +330,7 @@ func saveLeadV2(in leadInput, ip string) error {
 		message += "\n\nDesafio informado:\n" + in.Challenge
 	}
 	tags := []string{"Inbound", "Site"}
-	if isNewsletter(in.Source) {
+	if in.Signup.Newsletter {
 		message, tags = "Inscrição na newsletter do blog.", append(tags, "Newsletter")
 		if in.Phone != "" {
 			message += "\nWhatsApp: " + in.Phone
@@ -345,7 +349,7 @@ func saveLeadV2(in leadInput, ip string) error {
 		Tags:   tags,
 		Custom: custom,
 		Actor:  "Site", ClientIP: ip,
-		EmailEvent: emailEventForSource(in.Source),
+		EmailEvent: emailEventFor(in.Signup),
 	})
 	return err
 }
@@ -408,10 +412,20 @@ func saveLead(in leadInput) error {
 	return tx.Commit()
 }
 
-// emailEventForSource: a inscrição da newsletter dispara o fluxo da newsletter, não o de boas-vindas ao lead.
-func emailEventForSource(source string) string {
-	if isNewsletter(source) {
+// emailEventFor: a inscrição da newsletter dispara o fluxo da newsletter, não o de boas-vindas ao lead.
+func emailEventFor(s newsletter.Signup) string {
+	if s.Newsletter {
 		return "newsletter.inscrito"
 	}
 	return "lead.criado"
+}
+
+// conversionName é o nome do evento que sai para a Meta (e fica em TrackingEvent.name, que a saúde do rastreio
+// agrupa): inscrição e material são CompleteRegistration; o resto é Lead. Antes a idempotência gravava "Lead" para
+// tudo e o painel de saúde contava inscrição como Lead.
+func conversionName(in leadInput) string {
+	if in.Signup.Newsletter {
+		return "CompleteRegistration"
+	}
+	return "Lead"
 }

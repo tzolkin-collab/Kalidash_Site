@@ -25,7 +25,7 @@ func (m *memTrackingStore) Claim(id, name, source string) (claimResult, error) {
 	defer m.mu.Unlock()
 	row, ok := m.rows[id]
 	if !ok {
-		m.rows[id] = map[string]any{"leadSaved": false}
+		m.rows[id] = map[string]any{"leadSaved": false, "name": name, "source": source}
 		return claimNew, nil
 	}
 	if row["leadSaved"].(bool) {
@@ -151,6 +151,10 @@ func TestPublicLeadNewsletter(t *testing.T) {
 		}
 		if ev.IP != "8.0.0.9" || ev.UserAgent != "Mozilla/5.0 Teste" {
 			t.Errorf("%s: ip/ua %q %q", c.kind, ev.IP, ev.UserAgent)
+		}
+		// A idempotência grava o nome do evento que saiu (a saúde do rastreio agrupa por ele), não "Lead".
+		if row := tracking.(*memTrackingStore).rows[c.eventID]; row["name"] != "CompleteRegistration" {
+			t.Errorf("%s: TrackingEvent.name = %v", c.kind, row["name"])
 		}
 		if ss, _ := out["serverSide"].(map[string]any); ss["meta"] != true {
 			t.Errorf("%s: serverSide deveria avisar a Meta pelo servidor: %v", c.kind, ss)
