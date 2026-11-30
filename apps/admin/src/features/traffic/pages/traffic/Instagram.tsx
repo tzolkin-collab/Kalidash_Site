@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, ExternalLink, Image, Images, MessageCircle, RefreshCw, Video } from 'lucide-react';
-import { EmptyState, ErrorBanner, SidePanel } from '../../../../shared/components/ui';
+import { CustomSelect, EmptyState, ErrorBanner, SidePanel } from '../../../../shared/components/ui';
 import { BrandLogo } from '../../../analytics/components/SourceLogo';
 import { Segmented } from '../../../analytics/components/parts';
 import { FORMAT_LABEL, averages, engagementRate, formatKey, interactions, sortMedia } from '../../lib/instagram';
 import type { IgComment, IgFormat, IgMedia, IgReport, IgSortKey } from '../../lib/instagram';
-import { loadInstagram, loadInstagramComments } from '../../lib/instagramApi';
+import { loadInstagram, loadInstagramComments, saveIgAccount, savedIgAccount } from '../../lib/instagramApi';
 
 // Instagram orgânico: perfil, resumo dos últimos 28 dias e os posts recentes com alcance e engajamento, lidos da Meta
 // (nada é alterado lá). Sem conta conectada mostra como conectar; número que a Meta não entrega aparece como "—".
@@ -29,20 +29,29 @@ const COLUMNS: { id: IgSortKey; label: string; hint: string; value: (m: IgMedia)
 
 export default function Instagram() {
   const [attempt, setAttempt] = useState(0);
-  const [loaded, setLoaded] = useState<{ attempt: number; report?: IgReport; error?: string } | null>(null);
+  const [account, setAccount] = useState(savedIgAccount);
+  const [loaded, setLoaded] = useState<{ key: string; report?: IgReport; error?: string } | null>(null);
+  const requestKey = `${account}|${attempt}`;
   const [order, setOrder] = useState<{ id: IgSortKey; desc: boolean }>({ id: 'timestamp', desc: true });
   const [format, setFormat] = useState<IgFormat>('');
   const [open, setOpen] = useState('');
 
   useEffect(() => {
     let live = true;
-    loadInstagram(attempt > 0)
-      .then((report) => { if (live) setLoaded({ attempt, report }); })
-      .catch((e: unknown) => { if (live) setLoaded({ attempt, error: e instanceof Error ? e.message : 'erro' }); });
+    loadInstagram(account, attempt > 0)
+      .then((report) => { if (live) setLoaded({ key: requestKey, report }); })
+      .catch((e: unknown) => { if (live) setLoaded({ key: requestKey, error: e instanceof Error ? e.message : 'erro' }); });
     return () => { live = false; };
-  }, [attempt]);
+  }, [account, attempt, requestKey]);
 
-  const current = loaded?.attempt === attempt ? loaded : null;
+  const current = loaded?.key === requestKey ? loaded : null;
+  // Mantém o seletor enquanto a próxima conta carrega.
+  const accounts = (current?.report ?? loaded?.report)?.accounts ?? [];
+  const choose = (id: string) => {
+    saveIgAccount(id);
+    setOpen('');
+    setAccount(id);
+  };
   const report = current?.report;
   const failure = current?.error ?? report?.error;
   const media = useMemo(() => report?.media ?? [], [report]);
@@ -72,6 +81,11 @@ export default function Instagram() {
             </span>
           </div>
         ) : <span className="tr-source" />}
+        {accounts.length > 1 && (
+          <CustomSelect className="select" value={report?.account?.id ?? account} onChange={(e) => choose(e.target.value)} aria-label="Conta do Instagram">
+            {accounts.map((a) => <option key={a.id} value={a.id}>@{a.username}</option>)}
+          </CustomSelect>
+        )}
         {report?.account && <span className="tr-source" title="Lido da Meta, sem alterar nada. Atualiza a cada 15 minutos."><BrandLogo provider="instagram" name="Instagram" size={16} /> lido às {new Date(report.fetchedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>}
         <button type="button" className="btn btn-sm" disabled={!current} onClick={() => setAttempt((n) => n + 1)}><RefreshCw size={13} aria-hidden /> Ler de novo</button>
       </div>
@@ -146,21 +160,21 @@ export default function Instagram() {
           </div>
         </>
       )}
-      {selected && <PostPanel post={selected} onClose={() => setOpen('')} />}
+      {selected && <PostPanel post={selected} account={report?.account?.id ?? ''} onClose={() => setOpen('')} />}
     </>
   );
 }
 
-function PostPanel({ post: m, onClose }: { post: IgMedia; onClose: () => void }) {
+function PostPanel({ post: m, account, onClose }: { post: IgMedia; account: string; onClose: () => void }) {
   const [comments, setComments] = useState<{ id: string; list?: IgComment[]; error?: string } | null>(null);
   useEffect(() => {
     let live = true;
     if (m.comments === 0) return;
-    loadInstagramComments(m.id)
+    loadInstagramComments(m.id, account)
       .then((list) => { if (live) setComments({ id: m.id, list }); })
       .catch((e: unknown) => { if (live) setComments({ id: m.id, error: e instanceof Error ? e.message : 'erro' }); });
     return () => { live = false; };
-  }, [m.id, m.comments]);
+  }, [m.id, m.comments, account]);
   const mine = comments?.id === m.id ? comments : null;
 
   return (

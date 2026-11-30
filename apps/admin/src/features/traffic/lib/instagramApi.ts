@@ -15,7 +15,19 @@ async function getJSON<T>(path: string, timeoutMs: number): Promise<T> {
   return res.json();
 }
 
-export const loadInstagram = (fresh = false) => getJSON<IgReport>(`/api/analytics/instagram${fresh ? '?fresh=1' : ''}`, 75_000);
+const query = (params: Record<string, string | undefined>) => {
+  const q = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1])).toString();
+  return q ? `?${q}` : '';
+};
 
-export const loadInstagramComments = (mediaId: string) =>
-  getJSON<{ comments: IgComment[] }>(`/api/analytics/instagram/comments?media=${encodeURIComponent(mediaId)}`, 25_000).then((r) => r.comments);
+/** `account` vazio = a conta padrão da API (META_INSTAGRAM_USER_ID ou a primeira que o token alcança). */
+export const loadInstagram = (account = '', fresh = false) =>
+  getJSON<IgReport>(`/api/analytics/instagram${query({ account, fresh: fresh ? '1' : undefined })}`, 75_000);
+
+export const loadInstagramComments = (mediaId: string, account = '') =>
+  getJSON<{ comments: IgComment[] }>(`/api/analytics/instagram/comments${query({ media: mediaId, account })}`, 25_000).then((r) => r.comments);
+
+// Conta escolhida na tela, lembrada neste navegador (Orgânico > Instagram e Geral). Vazia = a padrão da API.
+const ACCOUNT_KEY = 'kalidash.instagram.account';
+export const savedIgAccount = (): string => { try { return localStorage.getItem(ACCOUNT_KEY) ?? ''; } catch { return ''; } };
+export const saveIgAccount = (id: string): void => { try { localStorage.setItem(ACCOUNT_KEY, id); } catch { /* navegador sem armazenamento */ } };

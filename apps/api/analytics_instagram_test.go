@@ -22,12 +22,16 @@ func fakeInstagramMeta(t *testing.T) *httptest.Server {
 		}
 		p, metric := r.URL.Path, r.URL.Query().Get("metric")
 		switch {
+		case strings.HasSuffix(p, "/act_9/connected_instagram_accounts"):
+			w.Write([]byte(`{"data":[{"id":"ig1"}]}`))
 		case strings.HasSuffix(p, "/me/accounts"):
 			w.Write([]byte(`{"data":[]}`))
 		case strings.HasSuffix(p, "/me/businesses"):
 			w.Write([]byte(`{"data":[{"id":"b1"}]}`))
 		case strings.HasSuffix(p, "/b1/instagram_business_accounts"):
 			w.Write([]byte(`{"data":[{"id":"ig1"}]}`))
+		case strings.Contains(p, "/b1/"):
+			w.Write([]byte(`{"data":[]}`))
 		case strings.HasSuffix(p, "/ig1"):
 			w.Write([]byte(`{"id":"ig1","username":"kalidash.ai","followers_count":1200,"follows_count":80,"media_count":45}`))
 		case strings.HasSuffix(p, "/ig1/media"):
@@ -64,7 +68,7 @@ func TestInstagramRead(t *testing.T) {
 	metaGraphBase = srv.URL
 	defer func() { metaGraphBase = old }()
 
-	rep := igRead(context.Background(), igConfig{Token: "segredo", Version: "v26.0"}, time.Date(2026, 11, 30, 15, 0, 0, 0, time.UTC))
+	rep := igRead(context.Background(), igConfig{Token: "segredo", Version: "v26.0", UserID: "ig1"}, time.Date(2026, 11, 30, 15, 0, 0, 0, time.UTC))
 	if rep.Error != "" || rep.Account == nil || rep.Account.Username != "kalidash.ai" || rep.Account.Followers != 1200 {
 		t.Fatalf("conta: %+v", rep)
 	}
@@ -84,6 +88,45 @@ func TestInstagramRead(t *testing.T) {
 	}
 }
 
+// Junta as contas da conta de anúncios e dos portfólios sem repetir, só as que abrem o perfil.
+func TestListIGUsers(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch p := r.URL.Path; {
+		case strings.HasSuffix(p, "/act_9/connected_instagram_accounts"):
+			w.Write([]byte(`{"data":[{"id":"ig2"},{"id":"ig1"}]}`))
+		case strings.HasSuffix(p, "/act_9/instagram_accounts"):
+			w.Write([]byte(`{"data":[{"id":"morto"}]}`))
+		case strings.HasSuffix(p, "/me/businesses"):
+			w.Write([]byte(`{"data":[{"id":"b1"}]}`))
+		case strings.HasSuffix(p, "/b1/instagram_business_accounts"):
+			w.Write([]byte(`{"data":[{"id":"ig1"}]}`))
+		case strings.HasSuffix(p, "/ig1"):
+			w.Write([]byte(`{"id":"ig1","username":"kalidash.ai"}`))
+		case strings.HasSuffix(p, "/ig2"):
+			w.Write([]byte(`{"id":"ig2","username":"eu.iagobraz"}`))
+		case strings.HasSuffix(p, "/morto"):
+			w.WriteHeader(400)
+			w.Write([]byte(`{"error":{"message":"no permission","code":10}}`))
+		default:
+			w.Write([]byte(`{"data":[]}`))
+		}
+	}))
+	defer srv.Close()
+	old := metaGraphBase
+	metaGraphBase = srv.URL
+	defer func() { metaGraphBase = old }()
+	t.Setenv("META_AD_ACCOUNT_ID", "act_9")
+
+	list, err := listIGUsers(context.Background(), igConfig{Token: "segredo", Version: "v26.0"})
+	if err != nil || len(list) != 2 || list[0].Username != "eu.iagobraz" || list[1].Username != "kalidash.ai" {
+		t.Fatalf("contas: %+v %v", list, err)
+	}
+	c := igConfig{}
+	if pickAccount(c, list, "ig1") != "ig1" || pickAccount(c, list, "outra") != "ig2" || pickAccount(igConfig{UserID: "ig1"}, list, "") != "ig1" || pickAccount(c, nil, "") != "" {
+		t.Errorf("escolha da conta")
+	}
+}
+
 func TestInstagramRoutes(t *testing.T) {
 	t.Setenv("META_ADS_ACCESS_TOKEN", "")
 	t.Setenv("META_INSTAGRAM_ACCESS_TOKEN", "")
@@ -99,8 +142,9 @@ func TestInstagramRoutes(t *testing.T) {
 	metaGraphBase = srv.URL
 	defer func() { metaGraphBase = old }()
 	t.Setenv("META_ADS_ACCESS_TOKEN", "segredo")
+	t.Setenv("META_AD_ACCOUNT_ID", "")
 	igMu.Lock()
-	igCache = map[string]igReport{}
+	igCache, igAccounts, igAccErr, igAccountAt = map[string]igReport{}, nil, "", time.Time{}
 	igMu.Unlock()
 
 	get := func(q string) (int, string) {

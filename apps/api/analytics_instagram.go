@@ -73,13 +73,14 @@ type igSummary struct {
 }
 
 type igReport struct {
-	Configured bool       `json:"configured"`
-	Account    *igAccount `json:"account,omitempty"`
-	Summary    *igSummary `json:"summary,omitempty"`
-	Media      []igMedia  `json:"media"`
-	Warning    string     `json:"warning,omitempty"` // leu, mas faltou parte (ex.: insights da conta)
-	Error      string     `json:"error,omitempty"`
-	FetchedAt  time.Time  `json:"fetchedAt"`
+	Configured bool           `json:"configured"`
+	Account    *igAccount     `json:"account,omitempty"`
+	Summary    *igSummary     `json:"summary,omitempty"`
+	Media      []igMedia      `json:"media"`
+	Accounts   []igAccountRef `json:"accounts"`          // contas que o token alcança, para escolher na tela
+	Warning    string         `json:"warning,omitempty"` // leu, mas faltou parte (ex.: insights da conta)
+	Error      string         `json:"error,omitempty"`
+	FetchedAt  time.Time      `json:"fetchedAt"`
 }
 
 type igComment struct {
@@ -137,9 +138,47 @@ func igGet(ctx context.Context, c igConfig, path string, q url.Values, out any) 
 	return nil
 }
 
-// findIGUser procura a conta profissional do Instagram que o token alcança: pelas páginas e, sem página, pelos
-// portfólios do usuário do sistema.
-func findIGUser(ctx context.Context, c igConfig) (string, error) {
+// igAccountRef: uma conta do Instagram que o token alcança, para a escolha na tela.
+type igAccountRef struct {
+	ID       string `json:"id"`
+	Username string `json:"username"`
+}
+
+// listIGUsers junta todas as contas profissionais do Instagram que o token alcança, sem repetir: as ligadas à conta
+// de anúncios (o token dos anúncios sempre a enxerga), as das páginas e as dos portfólios. Só entra conta cujo perfil
+// abre de fato com o token.
+func listIGUsers(ctx context.Context, c igConfig) ([]igAccountRef, error) {
+	var out []igAccountRef
+	seen := map[string]bool{}
+	var tried []string
+	add := func(id string) {
+		if id == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		var p igAccountRef
+		if igGet(ctx, c, id, url.Values{"fields": {"id,username"}}, &p) == nil && p.Username != "" && !seen["u:"+p.ID] {
+			seen["u:"+p.ID] = true
+			out = append(out, p)
+		}
+	}
+	type idList struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if ad := loadSpendConfig().MetaAccount; ad != "" {
+		for _, edge := range []string{"connected_instagram_accounts", "instagram_accounts"} {
+			var l idList
+			if err := igGet(ctx, c, "act_"+ad+"/"+edge, url.Values{"fields": {"id"}, "limit": {"100"}}, &l); err != nil {
+				tried = append(tried, "conta de anúncios ("+edge+"): "+err.Error())
+				continue
+			}
+			for _, a := range l.Data {
+				add(a.ID)
+			}
+		}
+	}
 	var pages struct {
 		Data []struct {
 			IG *struct {
@@ -147,52 +186,41 @@ func findIGUser(ctx context.Context, c igConfig) (string, error) {
 			} `json:"instagram_business_account"`
 		} `json:"data"`
 	}
-	var tried []string
 	if err := igGet(ctx, c, "me/accounts", url.Values{"fields": {"instagram_business_account"}, "limit": {"100"}}, &pages); err != nil {
 		tried = append(tried, "páginas: "+err.Error())
 	} else {
 		for _, p := range pages.Data {
-			if p.IG != nil && p.IG.ID != "" {
-				return p.IG.ID, nil
+			if p.IG != nil {
+				add(p.IG.ID)
 			}
 		}
-		tried = append(tried, fmt.Sprintf("páginas: %d, nenhuma com Instagram", len(pages.Data)))
+		tried = append(tried, fmt.Sprintf("páginas: %d", len(pages.Data)))
 	}
 	var biz struct {
 		Data []struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
+			ID string `json:"id"`
 		} `json:"data"`
 	}
-	if err := igGet(ctx, c, "me/businesses", url.Values{"fields": {"id,name"}, "limit": {"50"}}, &biz); err != nil {
+	if err := igGet(ctx, c, "me/businesses", url.Values{"fields": {"id"}, "limit": {"50"}}, &biz); err != nil {
 		tried = append(tried, "portfólios: "+err.Error())
+	} else {
+		tried = append(tried, fmt.Sprintf("portfólios: %d", len(biz.Data)))
 	}
-	// A conta profissional pode estar em qualquer uma destas listas do portfólio; a primeira que abrir o perfil vale.
 	for _, b := range biz.Data {
 		for _, edge := range []string{"instagram_business_accounts", "owned_instagram_accounts", "instagram_accounts", "client_instagram_assets"} {
-			var accts struct {
-				Data []struct {
-					ID string `json:"id"`
-				} `json:"data"`
-			}
-			if err := igGet(ctx, c, b.ID+"/"+edge, url.Values{"fields": {"id"}}, &accts); err != nil {
-				continue
-			}
-			for _, a := range accts.Data {
-				var p struct {
-					ID string `json:"id"`
-				}
-				if igGet(ctx, c, a.ID, url.Values{"fields": {"id,username"}}, &p) == nil && p.ID != "" {
-					return p.ID, nil
+			var l idList
+			if igGet(ctx, c, b.ID+"/"+edge, url.Values{"fields": {"id"}, "limit": {"100"}}, &l) == nil {
+				for _, a := range l.Data {
+					add(a.ID)
 				}
 			}
 		}
-		tried = append(tried, "portfólio "+b.Name+": nenhuma conta do Instagram")
 	}
-	if len(biz.Data) == 0 && len(tried) < 2 {
-		tried = append(tried, "portfólios: nenhum")
+	if len(out) == 0 {
+		return nil, fmt.Errorf("o token da Meta não alcança nenhuma conta profissional do Instagram (%s). Ligue a conta do Instagram à conta de anúncios ou atribua ao usuário do sistema (Gerenciador de Negócios > Usuários do sistema > Atribuir ativos)", strings.Join(tried, "; "))
 	}
-	return "", fmt.Errorf("o token da Meta não alcança nenhuma conta profissional do Instagram (%s). Atribua a conta do Instagram ao usuário do sistema (Gerenciador de Negócios > Usuários do sistema > Atribuir ativos) ou informe META_INSTAGRAM_USER_ID", strings.Join(tried, "; "))
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Username < out[j].Username })
+	return out, nil
 }
 
 // igTime converte "2026-11-20T12:00:00+0000" (formato da Meta) em RFC 3339, que todo navegador entende.
@@ -342,18 +370,10 @@ func igAccountSummary(ctx context.Context, c igConfig, id string, now time.Time)
 	return s, got != nil
 }
 
-// igRead monta o relatório inteiro. Trocável nos testes.
+// igRead monta o relatório de uma conta (c.UserID). Trocável nos testes.
 var igRead = func(ctx context.Context, c igConfig, now time.Time) igReport {
 	rep := igReport{Configured: true, Media: []igMedia{}, FetchedAt: now}
 	id := c.UserID
-	if id == "" {
-		found, err := findIGUser(ctx, c)
-		if err != nil {
-			rep.Error = err.Error()
-			return rep
-		}
-		id = found
-	}
 	acc, err := igReadAccount(ctx, c, id)
 	if err != nil {
 		rep.Error = err.Error()
@@ -376,9 +396,15 @@ var igRead = func(ctx context.Context, c igConfig, now time.Time) igReport {
 	return rep
 }
 
+// listAccounts é trocável nos testes.
+var listAccounts = listIGUsers
+
 var (
-	igMu    sync.Mutex
-	igCache = map[string]igReport{}
+	igMu        sync.Mutex
+	igCache     = map[string]igReport{}
+	igAccounts  []igAccountRef
+	igAccErr    string
+	igAccountAt time.Time
 )
 
 func registerInstagramRoutes(mux *http.ServeMux) {
@@ -386,7 +412,53 @@ func registerInstagramRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/analytics/instagram/comments", enableCORS(handleInstagramComments))
 }
 
-// cachedInstagram devolve o relatório do cache (15 minutos; erro só 1 minuto) ou lê de novo. fresh=true força a leitura.
+// cachedAccounts lista as contas que o token alcança (15 minutos de cache; erro só 1 minuto).
+func cachedAccounts(c igConfig, fresh bool) ([]igAccountRef, string) {
+	igMu.Lock()
+	list, errMsg, at := igAccounts, igAccErr, igAccountAt
+	igMu.Unlock()
+	ttl := spendTTL
+	if errMsg != "" {
+		ttl = time.Minute
+	}
+	if !fresh && !at.IsZero() && time.Since(at) < ttl {
+		return list, errMsg
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	list, err := listAccounts(ctx, c)
+	errMsg = ""
+	if err != nil {
+		errMsg = err.Error()
+		log.Printf("❌ analytics (Instagram, contas): %s", errMsg)
+	}
+	igMu.Lock()
+	igAccounts, igAccErr, igAccountAt = list, errMsg, time.Now()
+	igMu.Unlock()
+	return list, errMsg
+}
+
+// pickAccount escolhe a conta do pedido: a pedida (se o token a alcança), senão META_INSTAGRAM_USER_ID, senão a
+// primeira da lista. Devolve "" quando não há nenhuma.
+func pickAccount(c igConfig, list []igAccountRef, asked string) string {
+	for _, a := range list {
+		if asked != "" && a.ID == asked {
+			return a.ID
+		}
+	}
+	if asked != "" && asked == c.UserID {
+		return asked
+	}
+	if c.UserID != "" {
+		return c.UserID
+	}
+	if len(list) > 0 {
+		return list[0].ID
+	}
+	return ""
+}
+
+// cachedInstagram devolve o relatório da conta (15 minutos; erro só 1 minuto) ou lê de novo. fresh=true força a leitura.
 func cachedInstagram(c igConfig, fresh bool) igReport {
 	key := c.UserID
 	igMu.Lock()
@@ -407,8 +479,27 @@ func cachedInstagram(c igConfig, fresh bool) igReport {
 		log.Printf("❌ analytics (Instagram): %s", rep.Error)
 	}
 	igMu.Lock()
-	igCache = map[string]igReport{key: rep}
+	if len(igCache) > 20 {
+		igCache = map[string]igReport{}
+	}
+	igCache[key] = rep
 	igMu.Unlock()
+	return rep
+}
+
+// reportFor resolve a conta do pedido e devolve o relatório dela, com a lista de contas para a escolha na tela.
+func reportFor(c igConfig, asked string, fresh bool) igReport {
+	list, listErr := cachedAccounts(c, fresh)
+	id := pickAccount(c, list, asked)
+	if id == "" {
+		return igReport{Configured: true, Media: []igMedia{}, Accounts: []igAccountRef{}, Error: listErr, FetchedAt: time.Now()}
+	}
+	c.UserID = id
+	rep := cachedInstagram(c, fresh)
+	rep.Accounts = list
+	if rep.Accounts == nil {
+		rep.Accounts = []igAccountRef{}
+	}
 	return rep
 }
 
@@ -419,10 +510,10 @@ func handleInstagram(w http.ResponseWriter, r *http.Request) {
 	}
 	c := loadIGConfig()
 	if !c.on() {
-		writeJSON(w, http.StatusOK, igReport{Configured: false, Media: []igMedia{}, FetchedAt: time.Now()})
+		writeJSON(w, http.StatusOK, igReport{Configured: false, Media: []igMedia{}, Accounts: []igAccountRef{}, FetchedAt: time.Now()})
 		return
 	}
-	writeJSON(w, http.StatusOK, cachedInstagram(c, r.URL.Query().Get("fresh") == "1"))
+	writeJSON(w, http.StatusOK, reportFor(c, digits(r.URL.Query().Get("account")), r.URL.Query().Get("fresh") == "1"))
 }
 
 // handleInstagramComments lê os comentários de um post. Só posts da conta (os que estão no relatório) são aceitos:
@@ -438,7 +529,7 @@ func handleInstagramComments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	media := r.URL.Query().Get("media")
-	rep := cachedInstagram(c, false)
+	rep := reportFor(c, digits(r.URL.Query().Get("account")), false)
 	known := false
 	for _, m := range rep.Media {
 		if m.ID == media {
