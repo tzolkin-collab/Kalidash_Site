@@ -14,6 +14,7 @@ import (
 	"kalidash-logs/internal/platform/outbox"
 	"kalidash-logs/internal/platform/text"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -78,7 +79,8 @@ CREATE TABLE IF NOT EXISTS HubspotJob (
 	createdAt DATETIME NOT NULL,
 	sentAt DATETIME NULL,
 	INDEX idx_hubspotjob_due (status, runAt),
-	INDEX idx_hubspotjob_created (createdAt)
+	INDEX idx_hubspotjob_created (createdAt),
+	INDEX idx_hubspotjob_email (email, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 `
 
@@ -139,11 +141,28 @@ var hubspotDo = func(method, path string, body any) (int, []byte, error) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
 	if err != nil {
-		return 0, nil, errors.New("sem conexão com o HubSpot")
+		return 0, nil, &transportError{mayHaveArrived: !isDialError(err)}
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
 	return resp.StatusCode, raw, nil
+}
+
+// transportError: o pedido ao HubSpot não teve resposta. mayHaveArrived diz se ele pode ter chegado lá (a conexão
+// abriu e a resposta não veio, como num timeout). Se a falha foi ao abrir a conexão (DNS, recusa), nada saiu.
+type transportError struct{ mayHaveArrived bool }
+
+func (e *transportError) Error() string {
+	if e.mayHaveArrived {
+		return "o HubSpot não respondeu a tempo"
+	}
+	return "sem conexão com o HubSpot"
+}
+
+// isDialError: a falha foi ao abrir a conexão, antes de o pedido sair.
+func isDialError(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
 }
 
 // hubspotErr traduz a resposta de erro do HubSpot. retryable: rede, 429 e 5xx.
@@ -270,7 +289,9 @@ type hubspotJob struct {
 }
 
 func (mod *Module) claimHubspotJobs(now time.Time, limit int) ([]hubspotJob, error) {
-	ids, err := outbox.Queue{DB: mod.db, Table: "HubspotJob", OrderBy: "createdAt"}.Claim(now, limit)
+	// createdAt tem só segundos (o backfill grava tudo com o mesmo now); o id (dbx.NewID, com nanossegundos)
+	// desempata na ordem em que os jobs entraram.
+	ids, err := outbox.Queue{DB: mod.db, Table: "HubspotJob", OrderBy: "createdAt, id"}.Claim(now, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -375,7 +396,12 @@ func (mod *Module) processHubspotJob(j hubspotJob, now time.Time) {
 		fail(err)
 		return
 	}
-	id, err := upsertHubspotContact(j.Email, j.Props)
+	newer, err := mod.newerSentProps(j.ID)
+	if err != nil {
+		fail(err)
+		return
+	}
+	id, err := upsertHubspotContact(j.Email, withoutNewerKeys(j.Props, newer))
 	if err != nil {
 		fail(err)
 		return
@@ -387,6 +413,45 @@ func (mod *Module) processHubspotJob(j hubspotJob, now time.Time) {
 		}
 	}
 	finish("SENT", id, "", nil)
+}
+
+// newerSentProps devolve as propriedades dos jobs mais novos da mesma pessoa que já chegaram ao HubSpot. Um job
+// que falhou e voltou à fila (ou foi reenviado pela tela) roda depois deles e não pode trazer de volta um valor
+// antigo, como a etapa de antes da oportunidade ganha.
+func (mod *Module) newerSentProps(jobID string) ([]map[string]string, error) {
+	rows, err := mod.db.Query(`SELECT o.props FROM HubspotJob o JOIN HubspotJob j ON j.id = ?
+		WHERE o.email = j.email AND o.id <> j.id AND o.status = 'SENT'
+		  AND (o.createdAt > j.createdAt OR (o.createdAt = j.createdAt AND o.id > j.id))`, jobID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []map[string]string
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		out = append(out, dbx.DecodeJSON(raw, map[string]string{}))
+	}
+	return out, rows.Err()
+}
+
+// withoutNewerKeys tira de props o que um job mais novo já gravou; o resto (origem, UTMs...) continua indo.
+func withoutNewerKeys(props map[string]string, newer []map[string]string) map[string]string {
+	if len(newer) == 0 {
+		return props
+	}
+	out := make(map[string]string, len(props))
+	for k, v := range props {
+		out[k] = v
+	}
+	for _, n := range newer {
+		for k := range n {
+			delete(out, k)
+		}
+	}
+	return out
 }
 
 func (mod *Module) runHubspotWorkerOnce(now time.Time) int {

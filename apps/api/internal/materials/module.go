@@ -3,6 +3,7 @@ package materials
 import (
 	"database/sql"
 	"net/http"
+	"time"
 
 	"kalidash-logs/internal/platform/storage"
 )
@@ -25,6 +26,9 @@ type Deps struct {
 type Module struct {
 	db   *sql.DB
 	deps Deps
+	// unlockFails: códigos errados no último minuto, no site inteiro (materials.go, unlockFailuresPerMinute).
+	unlockFails *failureWindow
+	now         func() time.Time
 }
 
 // New monta o módulo. Dependências não informadas viram versões que não fazem nada.
@@ -44,7 +48,7 @@ func New(db *sql.DB, deps Deps) *Module {
 	if deps.Uploader == nil {
 		deps.Uploader = func() storage.Uploader { return nil }
 	}
-	return &Module{db: db, deps: deps}
+	return &Module{db: db, deps: deps, unlockFails: &failureWindow{}, now: time.Now}
 }
 
 // EnsureSchema cria as tabelas Material e MaterialSettings se não existirem.

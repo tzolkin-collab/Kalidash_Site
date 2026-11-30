@@ -1,10 +1,14 @@
 package hubspot
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"kalidash-logs/internal/platform/mail"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -179,5 +183,48 @@ func TestHubspotEmailsLista(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
 	if rec.Code != 200 || len(out) != 1 || out[0].ID != "55" || out[0].Type != "transactional" || !out[0].Published {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestHubspotSendJobSemRespostaNaoRepete(t *testing.T) {
+	t.Setenv("HUBSPOT_TOKEN", "pat-teste")
+	old := hubspotDo
+	t.Cleanup(func() { hubspotDo = old })
+	for _, tc := range []struct {
+		name      string
+		err       error
+		retryable bool
+	}{
+		{"timeout depois de o pedido sair", &transportError{mayHaveArrived: true}, false},
+		{"conexão nem abriu", &transportError{mayHaveArrived: false}, true},
+	} {
+		hubspotDo = func(string, string, any) (int, []byte, error) { return 0, nil, tc.err }
+		_, err := SendJob("777", "ana@ex.com", nil)
+		if mail.Retryable(err) != tc.retryable {
+			t.Errorf("%s: retryable=%v, quero %v (%v)", tc.name, mail.Retryable(err), tc.retryable, err)
+		}
+	}
+}
+
+func TestIsDialError(t *testing.T) {
+	dial := &url.Error{Op: "Post", URL: "https://api.hubapi.com", Err: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}}
+	read := &url.Error{Op: "Post", URL: "https://api.hubapi.com", Err: &net.OpError{Op: "read", Net: "tcp", Err: errors.New("i/o timeout")}}
+	if !isDialError(dial) || isDialError(read) || isDialError(context.DeadlineExceeded) {
+		t.Fatalf("dial=%v read=%v deadline=%v", isDialError(dial), isDialError(read), isDialError(context.DeadlineExceeded))
+	}
+}
+
+func TestWithoutNewerKeys(t *testing.T) {
+	props := map[string]string{"kalidash_etapa": "Novo", "kalidash_funil": "Vendas", "kalidash_origem": "site"}
+	newer := []map[string]string{{"kalidash_etapa": "Ganho", "lifecyclestage": "customer"}, {"kalidash_funil": "Vendas"}}
+	got := withoutNewerKeys(props, newer)
+	if len(got) != 1 || got["kalidash_origem"] != "site" {
+		t.Fatalf("%v", got)
+	}
+	if props["kalidash_etapa"] != "Novo" {
+		t.Fatal("não pode mexer no mapa original")
+	}
+	if same := withoutNewerKeys(props, nil); len(same) != 3 {
+		t.Fatalf("sem jobs mais novos: %v", same)
 	}
 }

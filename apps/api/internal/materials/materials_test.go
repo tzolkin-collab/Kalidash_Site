@@ -1,8 +1,12 @@
 package materials
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNormalizeCode(t *testing.T) {
@@ -34,6 +38,7 @@ func TestValidateMaterial(t *testing.T) {
 		{Title: "X", Access: "CODE"},
 		{Title: "X", Access: "VIP"},
 		{Title: "X", Codes: []string{"a"}},
+		{Title: "X", Codes: []string{"abc"}}, // menos de minCodeLen
 		{Title: "X", Codes: []string{"tem/barra"}},
 		{Title: "X", Files: []MaterialFile{{URL: "javascript:alert(1)"}}},
 		{Title: "X", Links: []MaterialLink{{URL: "ftp://x"}}},
@@ -86,5 +91,53 @@ func TestMaterialSlugFromTitle(t *testing.T) {
 	in := materialInput{Title: "Guia de Agentes 2026", Slug: "outro-endereco", Access: "FREE"}
 	if msg := validateMaterial(&in); msg != "" || in.Slug != "guia-de-agentes-2026" {
 		t.Fatalf("endereço deveria vir do título: %q, %q", in.Slug, msg)
+	}
+}
+
+func TestFirstPublishedAtNaoVoltaAVazio(t *testing.T) {
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	first := now.Add(-48 * time.Hour)
+	if got := firstPublishedAt(nil, false, now); got != nil {
+		t.Errorf("rascunho novo: %v", got)
+	}
+	if got := firstPublishedAt(nil, true, now); got != now {
+		t.Errorf("primeira publicação: %v", got)
+	}
+	if got := firstPublishedAt(&Material{}, true, now); got != now {
+		t.Errorf("rascunho publicado agora: %v", got)
+	}
+	published := &Material{PublishedAt: &first}
+	// Despublicar não apaga a data: é ela que trava o endereço.
+	if got := firstPublishedAt(published, false, now); got != first {
+		t.Errorf("despublicado: %v", got)
+	}
+	if got := firstPublishedAt(published, true, now); got != first {
+		t.Errorf("republicado: %v", got)
+	}
+}
+
+func TestUnlockTetoDeErrosNaoDependeDoIP(t *testing.T) {
+	mod := New(nil, Deps{}) // Allow libera tudo: só o teto global segura
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	mod.now = func() time.Time { return now }
+	try := func(ip, code string) int {
+		r := httptest.NewRequest(http.MethodPost, "/api/public/materials/unlock", strings.NewReader(`{"code":"`+code+`"}`))
+		r.Header.Set("X-Forwarded-For", ip)
+		w := httptest.NewRecorder()
+		mod.handleMaterialUnlock(w, r)
+		return w.Code
+	}
+	// Código curto demais é erro sem ir ao banco, e conta no teto.
+	for i := 0; i < unlockFailuresPerMinute; i++ {
+		if c := try(fmt.Sprintf("10.0.0.%d", i), "ab"); c != http.StatusNotFound {
+			t.Fatalf("tentativa %d: %d", i, c)
+		}
+	}
+	if c := try("10.9.9.9", "ab"); c != http.StatusTooManyRequests {
+		t.Fatalf("passado o teto, outro IP deveria levar 429, levou %d", c)
+	}
+	now = now.Add(61 * time.Second)
+	if c := try("10.9.9.9", "ab"); c != http.StatusNotFound {
+		t.Fatalf("depois de um minuto a conferência volta, deu %d", c)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 )
@@ -151,7 +152,11 @@ func normalizeCode(s string) string {
 	return b.String()
 }
 
-var materialCodeRe = regexp.MustCompile(`^[a-z0-9_-]{2,40}$`)
+// Mínimo de 4 caracteres: com o teto de erros por minuto (unlockFailuresPerMinute), um código de 4 leva dias para
+// ser adivinhado; um de 2 cairia em minutos.
+const minCodeLen = 4
+
+var materialCodeRe = regexp.MustCompile(fmt.Sprintf(`^[a-z0-9_-]{%d,40}$`, minCodeLen))
 
 // ---- leitura ----
 
@@ -264,7 +269,7 @@ func validateMaterial(in *materialInput) string {
 			continue
 		}
 		if !materialCodeRe.MatchString(n) {
-			return fmt.Sprintf("o código %q não serve: use de 2 a 40 letras, números, hífen ou sublinhado", c)
+			return fmt.Sprintf("o código %q não serve: use de %d a 40 letras, números, hífen ou sublinhado", c, minCodeLen)
 		}
 		seen[n] = true
 		codes = append(codes, n)
@@ -496,13 +501,7 @@ func (mod *Module) saveMaterial(w http.ResponseWriter, r *http.Request, id strin
 	if in.CoverImagePos != nil {
 		pos = max(0, min(100, *in.CoverImagePos))
 	}
-	var publishedAt any
-	if in.Published {
-		publishedAt = now
-		if prev != nil && prev.PublishedAt != nil {
-			publishedAt = *prev.PublishedAt
-		}
-	}
+	publishedAt := firstPublishedAt(prev, in.Published, now)
 	actor := mod.deps.Actor(r)
 	args := []any{in.Title, in.Slug, in.Excerpt, in.Body, in.BodyJSON, dbx.NullStr(in.CoverImageURL), pos, in.Published, in.Access,
 		dbx.JSONOrNull(in.Codes), dbx.JSONOrNull(in.Files), dbx.JSONOrNull(in.Links), in.GateTitle, in.GateText, in.ButtonLabel,
@@ -543,6 +542,19 @@ func (mod *Module) saveMaterial(w http.ResponseWriter, r *http.Request, id strin
 	httpx.JSON(w, status, m)
 }
 
+// firstPublishedAt: a data da primeira publicação, que nunca volta a ser vazia. Despublicar não a apaga: é ela que
+// trava o endereço (saveMaterial), e um material despublicado e republicado com outro título continuaria no
+// endereço do link já compartilhado. nil = nunca foi publicado.
+func firstPublishedAt(prev *Material, published bool, now time.Time) any {
+	if prev != nil && prev.PublishedAt != nil {
+		return *prev.PublishedAt
+	}
+	if published {
+		return now
+	}
+	return nil
+}
+
 // ---- público ----
 
 func (mod *Module) handlePublicMaterial(w http.ResponseWriter, r *http.Request) {
@@ -565,6 +577,45 @@ func (mod *Module) handlePublicMaterial(w http.ResponseWriter, r *http.Request) 
 // unlocksPerMinute limita tentativas de código por IP (evita adivinhar código na força bruta).
 const unlocksPerMinute = 20
 
+// unlockFailuresPerMinute: teto de códigos errados por minuto no site inteiro. O limite por IP sozinho não basta:
+// o IP vem do X-Forwarded-For, que quem chama a API direto pode inventar a cada pedido. Este teto não depende de IP
+// e só conta erros (a página de um material confere o código salvo a cada visita, e isso não pode gastar a cota).
+// Passado o teto, a conferência para por até um minuto para todos; com códigos de 4+ caracteres
+// (minCodeLen), adivinhar um leva dias.
+const unlockFailuresPerMinute = 60
+
+// failureWindow conta erros numa janela deslizante de 1 minuto.
+type failureWindow struct {
+	mu   sync.Mutex
+	hits []time.Time
+}
+
+func (f *failureWindow) prune(now time.Time) {
+	cutoff := now.Add(-time.Minute)
+	kept := f.hits[:0]
+	for _, t := range f.hits {
+		if t.After(cutoff) {
+			kept = append(kept, t)
+		}
+	}
+	f.hits = kept
+}
+
+// full diz se a janela já tem `limit` erros.
+func (f *failureWindow) full(now time.Time, limit int) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.prune(now)
+	return len(f.hits) >= limit
+}
+
+func (f *failureWindow) add(now time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.prune(now)
+	f.hits = append(f.hits, now)
+}
+
 // mod.handleMaterialUnlock confere o código. Com slug, o código precisa ser daquele material; sem slug (a tela geral
 // /materiais), o código leva ao material dono dele. Devolve o material inteiro.
 func (mod *Module) handleMaterialUnlock(w http.ResponseWriter, r *http.Request) {
@@ -586,11 +637,18 @@ func (mod *Module) handleMaterialUnlock(w http.ResponseWriter, r *http.Request) 
 		httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "corpo inválido"})
 		return
 	}
+	now := mod.now()
+	if mod.unlockFails.full(now, unlockFailuresPerMinute) {
+		w.Header().Set("Retry-After", "60")
+		httpx.JSON(w, http.StatusTooManyRequests, map[string]string{"error": "Muitas tentativas de código no site agora. Espere um minuto e tente de novo."})
+		return
+	}
 	code := normalizeCode(in.Code)
 	wrong := func() {
+		mod.unlockFails.add(now)
 		httpx.JSON(w, http.StatusNotFound, map[string]string{"error": "Código não encontrado. Confira e tente de novo."})
 	}
-	if code == "" {
+	if !materialCodeRe.MatchString(code) { // vazio, curto demais ou com caractere que nenhum código tem
 		wrong()
 		return
 	}

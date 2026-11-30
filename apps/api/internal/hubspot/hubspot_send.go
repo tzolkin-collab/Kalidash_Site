@@ -2,6 +2,7 @@ package hubspot
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"kalidash-logs/internal/platform/httpx"
 	"kalidash-logs/internal/platform/mail"
@@ -63,6 +64,12 @@ var SendJob = func(emailID, to string, vars map[string]string) (string, error) {
 	}
 	status, raw, err := hubspotDo(http.MethodPost, "/marketing/v3/transactional/single-email/send", body)
 	if err != nil {
+		// Sem resposta depois de o pedido sair (timeout): o e-mail pode ter sido entregue, e esse envio não tem chave
+		// de idempotência. Tentar de novo sozinho mandaria duas vezes; fica FAILED para alguém conferir e reenviar.
+		var te *transportError
+		if errors.As(err, &te) && te.mayHaveArrived {
+			return "", &mail.SendError{Msg: err.Error() + ": o e-mail pode ter saído. Confira no HubSpot antes de reenviar pela tela."}
+		}
 		return "", &mail.SendError{Msg: err.Error(), Retryable: true}
 	}
 	if status >= 300 {
