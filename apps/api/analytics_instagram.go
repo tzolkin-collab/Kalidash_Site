@@ -229,6 +229,23 @@ func listIGUsers(ctx context.Context, c igConfig) ([]igAccountRef, error) {
 	} else {
 		tried = append(tried, fmt.Sprintf("portfólios: %d", len(biz.Data)))
 	}
+	// Usuário do sistema não aparece em me/businesses nem vê páginas sem tarefa atribuída; o portfólio dono da conta
+	// de anúncios lista todas as contas do Instagram dele (owned_instagram_accounts), inclusive as que não estão
+	// ligadas à conta de anúncios.
+	if ad := loadSpendConfig().MetaAccount; ad != "" {
+		var act struct {
+			Business *struct {
+				ID string `json:"id"`
+			} `json:"business"`
+		}
+		if err := igGet(ctx, c, "act_"+ad, url.Values{"fields": {"business{id}"}}, &act); err != nil {
+			tried = append(tried, "portfólio da conta de anúncios: "+err.Error())
+		} else if act.Business != nil && act.Business.ID != "" {
+			biz.Data = append(biz.Data, struct {
+				ID string `json:"id"`
+			}{ID: act.Business.ID})
+		}
+	}
 	for _, b := range biz.Data {
 		for _, edge := range []string{"instagram_business_accounts", "owned_instagram_accounts", "instagram_accounts", "client_instagram_assets"} {
 			var l idList
