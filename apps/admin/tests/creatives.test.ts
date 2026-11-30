@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { belongsTo, captionWithLink, creativeLeads, placementTip } from '../src/lib/creativeRules.ts';
+import { belongsTo, captionWithLink, creativeLeads, placementTip } from '../src/features/traffic/lib/creativeRules.ts';
 
 test('o ID do criativo fecha o utm_content, sem pegar outro parecido', () => {
   assert.ok(belongsTo('stories_cr7k2m9q', 'cr7k2m9q'));

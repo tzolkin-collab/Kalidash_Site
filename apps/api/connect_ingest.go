@@ -1,11 +1,11 @@
 package main
 
 import (
+	"kalidash-logs/internal/platform/env"
 	_ "embed"
 	"encoding/json"
 	"log"
 	"net/http"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -34,12 +34,7 @@ var (
 	connectRateCfg   = envInt("CONNECT_RATE_CONFIG", 60) // leituras de configuração por minuto por IP
 )
 
-func envInt(name string, def int) int {
-	if n, err := strconv.Atoi(os.Getenv(name)); err == nil && n > 0 {
-		return n
-	}
-	return def
-}
+func envInt(name string, def int) int { return env.Int(name, def) }
 
 const connectBodyLimit = 16 << 10
 

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"kalidash-logs/internal/platform/text"
+	"kalidash-logs/internal/platform/dbx"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hmac"
@@ -8,14 +10,11 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"regexp"
 	"strings"
-	"time"
 )
 
 // Utilidades do CRM (pessoas, empresas e leads): datas flexíveis, documentos (CPF/CNPJ) com
@@ -23,40 +22,16 @@ import (
 
 // ---- datas ----
 
-// FlexTime lê RFC3339 ou só a data (2026-10-05) e escreve sempre RFC3339 em UTC.
-type FlexTime struct{ time.Time }
+type FlexTime = dbx.FlexTime
 
-func (t *FlexTime) UnmarshalJSON(b []byte) error {
-	s := strings.Trim(string(b), `"`)
-	if s == "" || s == "null" {
-		t.Time = time.Time{}
-		return nil
-	}
-	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05", "2006-01-02"} {
-		if v, err := time.Parse(layout, s); err == nil {
-			t.Time = v
-			return nil
-		}
-	}
-	return fmt.Errorf("data inválida: %q", s)
-}
-
-func (t FlexTime) MarshalJSON() ([]byte, error) { return json.Marshal(t.UTC().Format(time.RFC3339)) }
-
-// ptrTime devolve nil para a data zero (vira NULL no banco e some do JSON).
-func ptrTime(t *FlexTime) any {
-	if t == nil || t.IsZero() {
-		return nil
-	}
-	return t.Time
-}
+func ptrTime(t *FlexTime) any { return dbx.PtrTime(t) }
 
 func flexFrom(s string) *FlexTime {
 	if s == "" {
 		return nil
 	}
 	if t := parseDT(s); !t.IsZero() {
-		return &FlexTime{t}
+		return &FlexTime{Time: t}
 	}
 	return nil
 }
@@ -226,24 +201,9 @@ type ContactPoint struct {
 }
 
 // jsonOrNull guarda nil/vazio como NULL e o resto como JSON.
-func jsonOrNull(v any) any {
-	b, err := json.Marshal(v)
-	if err != nil || string(b) == "null" || string(b) == "[]" || string(b) == "{}" {
-		return nil
-	}
-	return b
-}
+func jsonOrNull(v any) any { return dbx.JSONOrNull(v) }
 
-func decodeJSON[T any](raw []byte, def T) T {
-	if len(raw) == 0 {
-		return def
-	}
-	var out T
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return def
-	}
-	return out
-}
+func decodeJSON[T any](raw []byte, def T) T { return dbx.DecodeJSON(raw, def) }
 
 func cleanStrings(in []string, max int) []string {
 	out := []string{}
@@ -275,19 +235,4 @@ func readPage(r *http.Request) page {
 	return p
 }
 
-func atoiOr(s string, def int) int {
-	n := 0
-	if s == "" {
-		return def
-	}
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return def
-		}
-		n = n*10 + int(r-'0')
-		if n > 1<<30 {
-			return def
-		}
-	}
-	return n
-}
+func atoiOr(s string, def int) int { return text.Atoi(s, def) }

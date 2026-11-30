@@ -1,6 +1,7 @@
 package main
 
 import (
+	"kalidash-logs/internal/platform/text"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -431,14 +432,7 @@ func qualifyTx(r *http.Request, lead LeadDTO, stageID string) (oppID string, mov
 	return oppID, moved, nil
 }
 
-func firstNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
-}
+func firstNonEmpty(vals ...string) string { return text.FirstNonEmpty(vals...) }
 
 // lostReasonForMove devolve o trecho do UPDATE (e os argumentos) que acerta o motivo de perda ao mover a
 // oportunidade: entrar em etapa Perdida exige motivo da lista do funil; sair de uma Perdida limpa o motivo;

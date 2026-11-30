@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ago, funnel, recentBuckets, series, unitFor } from '../src/lib/analyticsSeries.ts';
-import type { Outcome } from '../src/lib/acquisitionMetrics.ts';
+import { ago, funnel, recentBuckets, series, unitFor } from '../src/features/analytics/lib/analyticsSeries.ts';
+import type { Outcome } from '../src/features/analytics/lib/acquisitionMetrics.ts';
 
 const DAY = 86_400_000;
 const NOW = Date.parse('2026-11-27T12:00:00Z');

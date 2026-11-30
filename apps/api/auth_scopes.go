@@ -1,6 +1,7 @@
 package main
 
 import (
+	"kalidash-logs/internal/platform/identity"
 	"net/http"
 	"sort"
 	"strings"
@@ -30,7 +31,7 @@ type scopeDef struct {
 }
 
 // scopeGroups mantém a ordem de exibição das áreas.
-var scopeGroups = []string{"CRM", "Funis e tarefas", "Conteúdo", "Automação", "Conexão de LPs", "Administração"}
+var scopeGroups = []string{"CRM", "Funis e tarefas", "Conteúdo", "Relatórios", "Automação", "Conexão de LPs", "Administração"}
 
 var scopeCatalog = []scopeDef{
 	{ID: "leads:read", Group: "CRM", Label: "Ver leads e oportunidades", Desc: "Lista e abre leads, oportunidades e notas."},
@@ -52,6 +53,7 @@ var scopeCatalog = []scopeDef{
 	{ID: "emails:send", Group: "Conteúdo", Label: "Enviar e-mails", Desc: "Dispara e-mails pela conta de envio."},
 	{ID: "automations:manage", Group: "Automação", Label: "Gerenciar automações", Desc: "Liga e desliga automações e edita os modelos de e-mail que elas enviam."},
 	{ID: "mcp:use", Group: "Automação", Label: "Conectar agentes (MCP)", Desc: "Usa o servidor MCP (/api/mcp). Cada ferramenta ainda exige o escopo da área dela (ex.: Ver leads)."},
+	{ID: "analytics:read", Group: "Relatórios", Label: "Ver métricas do site", Desc: "Lê visitas, páginas e origem do tráfego do site (Google Analytics) na Dashboard."},
 	{ID: "forms:write", Group: "Conexão de LPs", Label: "Enviar formulários (connect.js)", Desc: "Cria leads vindos de um projeto conectado. Pode ir no HTML da página.", Publishable: true},
 	{ID: "analytics:write", Group: "Conexão de LPs", Label: "Enviar eventos (analytics)", Desc: "Pageview e origem de um projeto conectado. Pode ir no HTML.", Publishable: true, Reserved: true},
 	{ID: "ads:read", Group: "Conexão de LPs", Label: "Ler mídia paga", Desc: "Sincroniza custo e CPL das contas de anúncios. Nunca no HTML.", Reserved: true},
@@ -87,7 +89,7 @@ var sellerScopes = []string{
 }
 
 var managerScopes = append(append([]string{}, sellerScopes...),
-	"leads:read", "leads:write", "leads:origin", "people:document", "pipelines:manage", "blog:read", "blog:write", "automations:manage", "mcp:use", "keys:manage",
+	"leads:read", "leads:write", "leads:origin", "people:document", "pipelines:manage", "blog:read", "blog:write", "automations:manage", "mcp:use", "keys:manage", "analytics:read",
 	"forms:write", "analytics:write", "ads:read")
 
 func presetScopes(role string) []string {
@@ -159,14 +161,7 @@ func computeScopes(m *Member) {
 	m.Scopes = effectiveScopes(m.Role, m.Extra, m.Denied, m.Root)
 }
 
-func hasScope(have []string, want string) bool {
-	for _, s := range have {
-		if s == want {
-			return true
-		}
-	}
-	return false
-}
+func hasScope(have []string, want string) bool { return identity.HasScope(have, want) }
 
 // ---- escopo exigido por rota ----
 
@@ -206,6 +201,11 @@ func routeScope(r *http.Request) (scope string, public bool) {
 	case read && (p == "/api/blog/article" || p == "/api/blog/settings" || p == "/api/blog/categories"):
 		// O site (Next) lê o artigo publicado por slug, as categorias e os textos da galeria sem login.
 		return "", true
+	case strings.HasPrefix(p, "/api/public/materials/"):
+		// Materiais publicados (o site lê sem login) e a conferência do código, com limite por IP (materials.go).
+		return "", true
+	case strings.HasPrefix(p, "/api/materials"):
+		return pick("blog:read", "blog:write"), false // Materiais: mesmos escopos do blog (conteúdo do site)
 	case read && p == "/api/blog/articles" && r.URL.Query().Get("published") == "true":
 		// Lista do site: só publicados. Sem ?published=true entram rascunhos e exige login.
 		return "", true
@@ -215,6 +215,8 @@ func routeScope(r *http.Request) (scope string, public bool) {
 		return "keys:manage", false
 	case p == "/api/oauth/consent":
 		return "", false // consentimento do OAuth do MCP: só a pessoa logada (token nunca), mcp_oauth.go
+	case p == "/api/site-metrics":
+		return "analytics:read", false // relatórios do GA4 (site_metrics.go)
 	case p == "/api/mcp" || strings.HasPrefix(p, "/api/mcp/"):
 		return "mcp:use", false // servidor MCP, info e conexões; cada ferramenta confere o escopo da própria rota (mcp.go)
 	case p == "/api/access/catalog":
@@ -239,6 +241,9 @@ func routeScope(r *http.Request) (scope string, public bool) {
 		return pick("leads:read", "leads:write"), false
 	case p == "/api/emails/send":
 		return "emails:send", false
+	case strings.HasPrefix(p, "/api/hubspot/"):
+		// Integração com o HubSpot (hubspot.go): ver o status como quem vê as automações; sincronizar: Admin/Gerente.
+		return pick("emails:send", "automations:manage"), false
 	case strings.HasPrefix(p, "/api/email/"):
 		// Modelos, fluxos prontos e fila de e-mail (email_automations.go). Ler: quem envia e-mails; ligar fluxo,
 		// editar modelo e reenviar: Admin/Gerente (D35).

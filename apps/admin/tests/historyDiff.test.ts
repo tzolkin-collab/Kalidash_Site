@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { byRecent, chunk, mergeHistory, pendingEntries } from '../src/lib/historyDiff.ts';
-import { auditRowOf, describeChange } from '../src/lib/historyText.ts';
+import { byRecent, chunk, mergeHistory, pendingEntries } from '../src/features/crm/lib/historyDiff.ts';
+import { auditRowOf, describeChange } from '../src/features/crm/lib/historyText.ts';
 
 const e = (id: string, at: string, over: object = {}) => ({ id, at, actor: 'Carol', entity: 'person', entityId: 'p1', entityName: 'Ana', kind: 'edit', field: 'Cargo', from: 'A', to: 'B', ...over }) as never;
 

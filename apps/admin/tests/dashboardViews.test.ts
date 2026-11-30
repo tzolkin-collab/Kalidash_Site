@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_NAME, MAX_VIEWS, addView, normalizeViews, removeView } from '../src/lib/dashboardViews.ts';
-import type { WidgetSpec } from '../src/lib/dashboardLayout.ts';
+import { MAX_NAME, MAX_VIEWS, addView, normalizeViews, removeView } from '../src/features/dashboard/lib/dashboardViews.ts';
+import type { WidgetSpec } from '../src/features/dashboard/lib/dashboardLayout.ts';
 
 const CATALOG: WidgetSpec[] = [
   { id: 'a', defaultSpan: 6, spans: [6, 12], inDefault: true },

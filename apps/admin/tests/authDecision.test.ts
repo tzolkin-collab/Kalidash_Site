@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { classifyMe, decideAuth } from '../src/lib/authDecision.ts';
+import { classifyMe, decideAuth } from '../src/features/access/lib/authDecision.ts';
 
 test('classifyMe', () => {
   assert.equal(classifyMe(200), 'ok');

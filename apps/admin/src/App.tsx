@@ -1,49 +1,51 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { LogOut, Moon, Settings, Sun } from 'lucide-react';
-import PipelineBuilder from './PipelineBuilder';
-import Dashboard from './pages/Dashboard';
-import DashboardDemo from './pages/DashboardDemo';
-import Automations from './pages/Automations';
-import Clients from './pages/Clients';
-import Leads from './pages/Leads';
-import Newsletter from './pages/Newsletter';
-import Traffic from './pages/Traffic';
-import Opportunities from './pages/Opportunities';
-import PeopleCompanies from './pages/PeopleCompanies';
-import PipelineSettings from './pages/PipelineSettings';
-import Projects from './pages/Projects';
-import Login from './pages/Login';
-import AuthorizeAgent, { OAUTH_PENDING_KEY } from './pages/AuthorizeAgent';
-import Unreachable from './pages/Unreachable';
-import SettingsPage from './pages/Settings';
-import Tasks from './pages/Tasks';
+import PipelineBuilder from './features/workflow/PipelineBuilder';
+import Dashboard from './features/dashboard/pages/Dashboard';
+import DashboardDemo from './features/dashboard/pages/DashboardDemo';
+import Automations from './features/email/pages/Automations';
+import Clients from './features/crm/pages/Clients';
+import Leads from './features/crm/pages/Leads';
+import Newsletter from './features/email/pages/Newsletter';
+import Traffic from './features/traffic/pages/Traffic';
+import Opportunities from './features/crm/pages/Opportunities';
+import PeopleCompanies from './features/crm/pages/PeopleCompanies';
+import PipelineSettings from './features/workflow/pages/PipelineSettings';
+import Projects from './features/projects/pages/Projects';
+import Login from './features/access/pages/Login';
+import AuthorizeAgent, { OAUTH_PENDING_KEY } from './features/access/pages/AuthorizeAgent';
+import Unreachable from './features/access/pages/Unreachable';
+import SettingsPage from './features/settings/pages/Settings';
+import Tasks from './features/workflow/pages/Tasks';
 import { NAV_GROUPS, isActive } from './nav';
-import { useHashRoute } from './lib/router';
-import { ShellContext, useShell } from './lib/shell';
-import { EmptyState, Page, PageHeader } from './components/ui';
-import ToastHost from './components/Toasts';
-import { TagManagerHost } from './components/TagsAdmin';
-import NotificationBell from './components/NotificationBell';
-import { initWorkflowSync } from './lib/workflowSync';
-import { initCrmSync } from './lib/crmSync';
-import { startProjectSources } from './lib/projectSources';
-import { startTaskNotifications } from './lib/taskNotify';
-import { initAuth, logout, useAuth } from './lib/auth';
-import { loadTeam } from './lib/teamSync';
-import { useCan } from './lib/permissions';
-import { initials } from './lib/people';
-import { localUserStore } from './mocks/team';
-import { useStore } from './lib/store';
+import { useHashRoute } from './shared/lib/router';
+import { ShellContext, useShell } from './shared/lib/shell';
+import { EmptyState, Page, PageHeader } from './shared/components/ui';
+import ToastHost from './shared/components/Toasts';
+import { TagManagerHost } from './features/tags/components/TagsAdmin';
+import NotificationBell from './shared/components/NotificationBell';
+import { initWorkflowSync } from './features/workflow/lib/workflowSync';
+import { initCrmSync } from './features/crm/lib/crmSync';
+import { startProjectSources } from './features/projects/lib/projectSources';
+import { startTaskNotifications } from './features/workflow/lib/taskNotify';
+import { initAuth, logout, useAuth } from './features/access/lib/auth';
+import { loadTeam } from './features/access/lib/teamSync';
+import { useCan } from './features/access/lib/permissions';
+import { initials } from './features/crm/lib/people';
+import { localUserStore } from './features/access/mocks/team';
+import { useStore } from './shared/lib/store';
 
 // O editor de e-mail é pesado: só é baixado quando a página de E-mails é aberta.
-const Emails = lazy(() => import('./Emails'));
+const Emails = lazy(() => import('./features/email/Emails'));
 // React Flow (workflow das tarefas) também só carrega quando preciso.
-const TaskWorkflow = lazy(() => import('./pages/TaskWorkflow'));
+const TaskWorkflow = lazy(() => import('./features/workflow/pages/TaskWorkflow'));
 // O editor de texto do Blog (TipTap) também.
-const Blog = lazy(() => import('./pages/Blog'));
+const Blog = lazy(() => import('./features/blog/pages/Blog'));
+// Materiais usam o mesmo editor do blog.
+const Materials = lazy(() => import('./features/materials/pages/Materials'));
 // Analytics usa recharts e as métricas de aquisição: só carrega quando a página abre.
-const Analytics = lazy(() => import('./pages/Analytics'));
+const Analytics = lazy(() => import('./features/analytics/pages/Analytics'));
 function NotFound({ path }: { path: string }) {
   return (
     <Page>
@@ -163,6 +165,9 @@ export default function App() {
     case 'blog':
       page = can.manageBlog ? <Blog postId={second} /> : <NotFound path={`${path} (sem permissão)`} />;
       break;
+    case 'materiais':
+      page = can.manageBlog ? <Materials materialId={second} /> : <NotFound path={`${path} (sem permissão)`} />;
+      break;
     case 'newsletter':
       page = <Newsletter />;
       break;
@@ -214,7 +219,7 @@ export default function App() {
               {NAV_GROUPS.map((group, i) => (
                 <div key={group.title ?? i}>
                   {group.title && <div className="nav-group-title">{group.title}</div>}
-                  {group.items.filter((it) => (it.path !== '/blog' && it.path !== '/trafego') || can.manageBlog).map(({ path: to, label, Icon }) => {
+                  {group.items.filter((it) => (it.path !== '/blog' && it.path !== '/trafego' && it.path !== '/materiais') || can.manageBlog).map(({ path: to, label, Icon }) => {
                     const active = isActive(path === '/' ? '/dashboard' : path, to);
                     return (
                       <a key={to} href={`#${to}`} className={`nav-link ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined} onClick={() => setIsMobileMenuOpen(false)}>

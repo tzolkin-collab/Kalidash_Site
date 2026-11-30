@@ -1,17 +1,16 @@
 package main
 
 import (
+	"kalidash-logs/internal/platform/dbx"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"kalidash-logs/internal/platform/httpx"
 	"net/http"
 	"regexp"
 	"strings"
 	"time"
-
-	"github.com/go-sql-driver/mysql"
 )
 
 // ---- tipos (o JSON espelha apps/admin/src/domain.ts: Pipeline, Stage, Requirement) ----
@@ -57,31 +56,31 @@ type pipelineConfig struct {
 }
 
 type PipelineDTO struct {
-	ID           string             `json:"id"`
-	Name         string             `json:"name"`
-	Offer        string             `json:"offer"`
-	Position     int                `json:"position"`
-	ArchivedAt   *time.Time         `json:"archivedAt,omitempty"`
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	Offer      string     `json:"offer"`
+	Position   int        `json:"position"`
+	ArchivedAt *time.Time `json:"archivedAt,omitempty"`
 	// UpdatedAt é a versão do funil (só leitura): mande-a de volta em If-Match ou expectedUpdatedAt no PUT para
 	// detectar edição concorrente. Precisão de segundo; toda gravação a muda.
 	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 	// ExpectedUpdatedAt (só entrada): a versão que quem edita carregou. Diferente da atual → 409 "conflict".
-	ExpectedUpdatedAt *time.Time `json:"expectedUpdatedAt,omitempty"`
-	Stages       []PStage           `json:"stages"`
-	Requirements []PRequirement     `json:"requirements"`
+	ExpectedUpdatedAt *time.Time     `json:"expectedUpdatedAt,omitempty"`
+	Stages            []PStage       `json:"stages"`
+	Requirements      []PRequirement `json:"requirements"`
 	// Stats são os números do card, calculados no servidor pelo funil de cada registro (Opportunity.pipelineId, com o
 	// legado resolvido como o admin faz): registros, tarefas abertas, atrasadas (inclui as manuais) e registros
 	// bloqueados (um registro conta uma vez, por mais requisitos que o travem).
-	Stats        PipelineStats      `json:"stats"`
-	Counts       map[string]int     `json:"counts"`
-	Values       map[string]float64 `json:"values"`
+	Stats  PipelineStats      `json:"stats"`
+	Counts map[string]int     `json:"counts"`
+	Values map[string]float64 `json:"values"`
 	pipelineConfig
 }
 
 // ---- validação (pura, testável) ----
 
 var (
-	idRe       = regexp.MustCompile(`^[A-Za-z0-9:_.-]{1,128}$`)
+	idRe       = dbx.IDRe
 	stageKinds = map[string]bool{"LEAD": true, "OPEN": true, "WON": true, "LOST": true}
 	reqKinds   = map[string]bool{"FIELD": true, "ACTION": true}
 	gates      = map[string]bool{"NONE": true, "ENTER": true, "EXIT": true}
@@ -519,9 +518,12 @@ func writePipeline(p *PipelineDTO, replace bool, expected *time.Time) error {
 	return tx.Commit()
 }
 
+// isDuplicateKey: erro 1062 do MySQL/MariaDB.
+func isDuplicateKey(err error) bool { return httpx.IsDuplicateKey(err) }
+
 var (
-	errNotFound = errors.New("não encontrado")
-	errConflict = errors.New("conflito")
+	errNotFound = httpx.ErrNotFound
+	errConflict = httpx.ErrConflict
 )
 
 func readPipelineBody(w http.ResponseWriter, r *http.Request) (*PipelineDTO, bool) {
@@ -534,20 +536,7 @@ func readPipelineBody(w http.ResponseWriter, r *http.Request) (*PipelineDTO, boo
 	return &p, true
 }
 
-func writeErr(w http.ResponseWriter, err error) {
-	var my *mysql.MySQLError
-	switch {
-	case errors.As(err, &my) && my.Number == 1062: // chave duplicada (ex.: id de funil que já existe)
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "já existe um registro com este id"})
-	case errors.Is(err, errNotFound):
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "não encontrado"})
-	case errors.Is(err, errConflict):
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
-	default:
-		log.Println("❌ workflow:", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "erro interno"})
-	}
-}
+func writeErr(w http.ResponseWriter, err error) { httpx.Err(w, err) }
 
 // GET lista, POST cria.
 func handlePipelines(w http.ResponseWriter, r *http.Request) {

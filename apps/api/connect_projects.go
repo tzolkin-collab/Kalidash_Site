@@ -1,10 +1,12 @@
 package main
 
 import (
+	"kalidash-logs/internal/hubspot"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
+	"kalidash-logs/internal/platform/httpx"
 	"log"
 	"net/http"
 	"net/url"
@@ -503,6 +505,14 @@ func (sqlConnectStore) IngestLead(in inboundLead) (LeadDTO, error) {
 			Vars: map[string]string{"nome": in.Name}}, now); err != nil {
 			return LeadDTO{}, err
 		}
+		// HubSpot (outbox): o contato é criado/atualizado lá, e os fluxos de e-mail do HubSpot disparam (hubspot.go).
+		if hubspotEnabled() {
+			funnel, stage := funnelAndStage(tx, string(in.Project.StageID))
+			ev := firstNonEmpty(in.EmailEvent, "lead.criado")
+			if err := hubspot.Enqueue(tx, ev, in.Email, leadHubspotProps(in, id, funnel, stage, now), ev == "newsletter.inscrito", now); err != nil {
+				return LeadDTO{}, err
+			}
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return LeadDTO{}, err
@@ -536,9 +546,7 @@ func projectView(p Project) (ProjectView, error) {
 	return ProjectView{Project: p, Forms: forms}, err
 }
 
-func methodNotAllowed(w http.ResponseWriter) {
-	writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "método não permitido"})
-}
+func methodNotAllowed(w http.ResponseWriter) { httpx.MethodNotAllowed(w) }
 
 func actorName(r *http.Request) string {
 	if m, ok := principalOf(r); ok {

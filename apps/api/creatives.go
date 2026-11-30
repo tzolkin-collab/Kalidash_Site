@@ -189,7 +189,7 @@ func handleCreatives(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, err)
 			return
 		}
-		created := FlexTime{now}
+		created := FlexTime{Time: now}
 		c.CreatedAt = &created
 		writeJSON(w, http.StatusCreated, c)
 	default:

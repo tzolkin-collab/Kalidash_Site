@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_LOST_REASONS, lostReasonLabel, lostReasonProblem, lostReasonsFor } from '../src/lib/lostReasons.ts';
+import { DEFAULT_LOST_REASONS, lostReasonLabel, lostReasonProblem, lostReasonsFor } from '../src/features/crm/lib/lostReasons.ts';
 
 test('funil sem lista própria usa a padrão (a mesma da API)', () => {
   assert.deepEqual(lostReasonsFor(undefined), DEFAULT_LOST_REASONS);

@@ -1,11 +1,13 @@
 package main
 
 import (
-	"bytes"
+	"kalidash-logs/internal/newsletter"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"kalidash-logs/internal/platform/mail/resend"
+	"kalidash-logs/internal/sitemetrics"
 	"log"
 	"net/http"
 	"os"
@@ -93,16 +95,20 @@ func initDB() {
 		ensureAuthSchema()
 	}
 	if emailAutomationsEnabled() {
-		ensureEmailSchema()
+		automationsModule().EnsureSchema(newsletter.Schema)
+	}
+	if hubspotEnabled() {
+		hubspotModule().EnsureSchema()
 	}
 	if connectEnabled() {
 		ensureConnectSchema()
 	}
-	ensureBlogSchema()
-	ensureCampaignLinkSchema() // tabela nova CampaignLink (links de divulgação, campaign_links.go)
-	ensureCreativeSchema()     // tabela nova Creative (criativos orgânicos, creatives.go)
-	ensureTrackingSchema()     // tabela nova TrackingEvent (idempotência da captura de lead); não altera nada existente
-	alignCollations()          // tabelas da API na mesma collation das do Prisma (collation.go)
+	blogModule().EnsureSchema()      // Blog (internal/blog)
+	materialsModule().EnsureSchema() // Materiais (internal/materials)
+	ensureCampaignLinkSchema()       // tabela nova CampaignLink (links de divulgação, campaign_links.go)
+	ensureCreativeSchema()           // tabela nova Creative (criativos orgânicos, creatives.go)
+	ensureTrackingSchema()           // tabela nova TrackingEvent (idempotência da captura de lead); não altera nada existente
+	alignCollations()                // tabelas da API na mesma collation das do Prisma (collation.go)
 	initStorage()
 }
 
@@ -238,10 +244,12 @@ func handleMoveOpportunity(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if movedToWon(payload.Stage, won) {
+	wonNow := movedToWon(payload.Stage, won)
+	if wonNow {
 		emitOpportunityWon(payload.ID)           // e-mail automático "Boas-vindas ao cliente", se ligado (um por oportunidade)
 		emitOpportunityWonConversion(payload.ID) // Purchase na Meta e close_convert_lead no GA4 (offline_conversions.go)
 	}
+	emitHubspotOpportunityStage(payload.ID, wonNow) // etapa (e "cliente desde") no contato do HubSpot (crm_hubspot.go)
 
 	// 0 linhas afetadas também é "nada mudou" (mover para a etapa em que já está: o MySQL sem clientFoundRows
 	// não conta linha igual). Só é 404 se a oportunidade de fato não existe.
@@ -365,8 +373,7 @@ func handleSendEmail(w http.ResponseWriter, r *http.Request) {
 	if !canTouchOpportunity(w, r, req.OpportunityID, true) { // opportunities:own (WP3b, D4)
 		return
 	}
-	resendKey := os.Getenv("RESEND_API_KEY")
-	if resendKey == "" {
+	if !resend.FromEnv().Configured() {
 		http.Error(w, "API Key do Resend não configurada na VPS", http.StatusInternalServerError)
 		return
 	}
@@ -393,33 +400,8 @@ func handleSendEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Enviar via Resend
-	fromEmail := os.Getenv("RESEND_FROM_EMAIL")
-	if fromEmail == "" {
-		fromEmail = "Kalidash CRM <onboarding@resend.dev>"
-	}
-	resendPayload := map[string]interface{}{
-		"from":    fromEmail,
-		"to":      []string{toEmail.String},
-		"subject": req.Subject,
-		"html":    req.Body,
-	}
-
-	payloadBytes, _ := json.Marshal(resendPayload)
-	httpReq, _ := http.NewRequest("POST", "https://api.resend.com/emails", bytes.NewBuffer(payloadBytes))
-	httpReq.Header.Set("Authorization", "Bearer "+resendKey)
-	httpReq.Header.Set("Content-Type", "application/json")
-
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(httpReq)
-	if err != nil {
-		http.Error(w, "Erro ao conectar com Resend: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode >= 400 {
-		http.Error(w, "Erro na API do Resend", resp.StatusCode)
+	if err := resendSend(toEmail.String, req.Subject, req.Body); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 
@@ -442,13 +424,10 @@ func main() {
 	mux.HandleFunc("/api/leads/notes", enableCORS(handleNotes))
 	mux.HandleFunc("/api/emails/send", enableCORS(handleSendEmail))
 	mux.HandleFunc("/api/emails/test", enableCORS(handleTestEmail)) // só para o e-mail de quem está logado (emails.go)
-	mux.HandleFunc("/api/blog/articles", enableCORS(handleBlogArticles))
-	mux.HandleFunc("/api/blog/article", enableCORS(handleBlogArticleBySlug))
-	mux.HandleFunc("/api/blog/slug-available", enableCORS(handleBlogSlugAvailable))
-	mux.HandleFunc("/api/blog/upload", enableCORS(handleBlogUpload))
-	mux.HandleFunc("/api/blog/settings", enableCORS(handleBlogSettings))
-	mux.HandleFunc("/api/blog/categories", enableCORS(handleBlogCategories))
+	blogModule().Register(mux)                            // Blog: artigos, categorias, textos do topo e upload (internal/blog)
+	materialsModule().Register(mux)                       // Materiais: páginas de entrega no site (internal/materials)
 	mux.HandleFunc("/api/public/leads", handlePublicLead) // pública: CORS e limites próprios (public_leads.go)
+	sitemetrics.Register(mux, enableCORS)                 // relatórios do GA4 na Dashboard (internal/sitemetrics)
 	registerAnalyticsRoutes(mux)                          // página Analytics do admin, só leitura (analytics.go)
 	registerAnalyticsSpendRoutes(mux)                     // investimento em mídia da Meta e do Google Ads (analytics_spend.go)
 	registerCampaignLinkRoutes(mux)                       // links de divulgação e links curtos /l/ (campaign_links.go)
@@ -470,8 +449,15 @@ func main() {
 		registerConnectRoutes(mux)
 	}
 	if emailAutomationsEnabled() {
-		registerEmailRoutes(mux) // modelos, fluxos prontos e fila de e-mail (email_automations.go)
-		startEmailWorker()
+		automationsModule().Register(mux) // modelos, fluxos prontos e fila de e-mail (internal/automations)
+		newsletterModule().Register(mux)    // internal/newsletter
+		automationsModule().StartWorker()
+	}
+	if hubspotEnabled() {
+		hubspotModule().Register(mux) // contatos e eventos no HubSpot, que dispara os e-mails (internal/hubspot)
+		hubspotModule().StartWorker()
+	} else {
+		hubspotModule().RegisterStatus(mux) // responde {configured:false}
 	}
 	var handler http.Handler = mux
 	if authEnabled() {

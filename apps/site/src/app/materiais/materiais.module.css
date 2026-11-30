@@ -1,0 +1,98 @@
+/* Materiais Kalidash (/materiais e /materiais/[slug]). Usa as variáveis de .page do article.module.css. */
+
+.crumbs { margin: 0 0 18px; color: var(--gold-light, #c4a673); font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; }
+
+.loading { padding: clamp(64px, 10vw, 120px) 0; text-align: center; font-size: 16px; color: var(--text-muted); }
+
+/* Tela de código (/materiais): página própria, escura, com o formulário no centro. */
+.codePage { min-height: 100vh; background: var(--imperial, #28183b); }
+.codeScreen {
+  min-height: calc(100vh - 80px);
+  display: grid;
+  place-items: center;
+  padding: clamp(32px, 6vw, 80px) 24px clamp(48px, 8vw, 96px);
+  background: var(--imperial, #28183b);
+}
+.codeCard { width: 100%; max-width: 520px; display: grid; gap: 0; color: #f8f9fa; text-align: center; }
+.codeEyebrow { margin: 0 0 16px; font-size: 12px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold-light, #c4a673); }
+.codeTitle {
+  margin: 0 0 14px;
+  font-family: var(--font-title);
+  font-weight: 400;
+  font-size: clamp(32px, 4.4vw, 48px);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  color: #f8f9fa;
+  text-wrap: balance;
+}
+.codeText { margin: 0 auto 32px; max-width: 42ch; font-size: 17px; line-height: 1.6; color: rgba(248, 249, 250, 0.74); text-wrap: pretty; }
+.codeInput {
+  width: 100%;
+  min-height: 56px;
+  padding: 0 18px;
+  font: inherit;
+  font-size: 20px;
+  letter-spacing: 0.06em;
+  text-align: center;
+  color: #f8f9fa;
+  background: rgba(248, 249, 250, 0.06);
+  border: 1px solid rgba(196, 166, 115, 0.45);
+  border-radius: 6px;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+.codeInput::placeholder { color: rgba(248, 249, 250, 0.4); letter-spacing: 0; }
+.codeInput:focus-visible { outline: none; border-color: var(--gold-light, #c4a673); background: rgba(248, 249, 250, 0.1); box-shadow: 0 0 0 3px rgba(196, 166, 115, 0.25); }
+.codeInput[aria-invalid="true"] { border-color: #e8a58f; }
+.codeButton {
+  margin-top: 12px;
+  min-height: 56px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--gold, #a88a58);
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 160ms ease, transform 120ms ease;
+}
+.codeButton:hover:not(:disabled) { background: #8a6f45; }
+.codeButton:active:not(:disabled) { transform: scale(0.98); }
+.codeButton:disabled { opacity: 0.5; cursor: default; }
+.codeError { margin: 14px 0 0; font-size: 15px; color: #f2b8a6; }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Arquivos e links */
+.downloads {
+  max-width: 860px;
+  margin: clamp(32px, 4vw, 56px) 0;
+  border-top: 2px solid var(--gold, #a88a58);
+}
+.download {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto auto;
+  gap: 16px;
+  align-items: center;
+  padding: 18px 4px;
+  border-bottom: 1px solid var(--rule, #dcdcdc);
+  color: var(--ink);
+  text-decoration: none;
+  transition: background-color 160ms ease;
+}
+.download:hover { background: rgba(168, 138, 88, 0.08); }
+.fileType { font-size: 12px; font-weight: 600; letter-spacing: 0.1em; color: var(--gold-text, #8a6f45); }
+.fileName { font-family: var(--font-title); font-size: 20px; line-height: 1.3; overflow-wrap: anywhere; }
+.fileMeta { font-size: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.fileAction { font-size: 15px; font-weight: 600; color: var(--brand-text, #a4533c); white-space: nowrap; }
+
+@media (max-width: 640px) {
+  .download { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
+  .fileType { grid-column: 1 / -1; }
+  .fileMeta { grid-column: 1; grid-row: 3; }
+  .fileAction { grid-column: 2; grid-row: 2 / 4; }
+}
+
+/* Mesmo recuo do título e do texto do artigo no desktop (article.module.css, min-width 1024px). */
+@media (min-width: 1024px) {
+  .crumbs, .downloads { margin-left: min(16.66%, 213px); }
+}

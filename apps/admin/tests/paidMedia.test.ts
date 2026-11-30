@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { METRICS, byLevel, creativeGroups, creativeName, csvCell, inPeriod, mergeAds, periodDays, sum } from '../src/lib/paidMedia.ts';
-import { paidSample } from '../src/lib/paidSample.ts';
+import { METRICS, byLevel, creativeGroups, creativeName, csvCell, inPeriod, mergeAds, periodDays, sum } from '../src/features/traffic/lib/paidMedia.ts';
+import { paidSample } from '../src/features/traffic/lib/paidSample.ts';
 
 const NOW = new Date(2026, 10, 27, 12);
 const PAID_SAMPLE = paidSample(NOW);

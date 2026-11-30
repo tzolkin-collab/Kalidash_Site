@@ -50,7 +50,7 @@ func (s *memConnect) SaveProject(p *Project, replace bool) error {
 		return errNotFound
 	}
 	c := *p
-	c.CreatedAt = &FlexTime{time.Now()}
+	c.CreatedAt = &FlexTime{Time: time.Now()}
 	s.projects[p.ID] = &c
 	return nil
 }
@@ -61,7 +61,7 @@ func (s *memConnect) ArchiveProject(id string) error {
 	if !ok || p.ArchivedAt != nil {
 		return errNotFound
 	}
-	p.ArchivedAt = &FlexTime{time.Now()}
+	p.ArchivedAt = &FlexTime{Time: time.Now()}
 	return nil
 }
 func (s *memConnect) FormsOf(projectID string) ([]TrackedForm, error) {

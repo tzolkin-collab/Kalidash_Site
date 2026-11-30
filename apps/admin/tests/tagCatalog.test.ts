@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CATEGORY_ORDER, categoryOf, findTag, groupTags, knownTags, searchTags, suggestCategory, tagKey, withAuto } from '../src/lib/tagCatalog.ts';
-import type { CatalogTag } from '../src/lib/tagCatalog.ts';
+import { CATEGORY_ORDER, categoryOf, findTag, groupTags, knownTags, searchTags, suggestCategory, tagKey, withAuto } from '../src/features/tags/lib/tagCatalog.ts';
+import type { CatalogTag } from '../src/features/tags/lib/tagCatalog.ts';
 
 const cat = (name: string, category: CatalogTag['category']): CatalogTag => ({ id: name, name, category });
 

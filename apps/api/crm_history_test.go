@@ -38,7 +38,7 @@ func TestValidateChange(t *testing.T) {
 
 func TestRelogioDaEntrada(t *testing.T) {
 	now := time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
-	at := func(d time.Duration) *FlexTime { return &FlexTime{now.Add(d)} }
+	at := func(d time.Duration) *FlexTime { return &FlexTime{Time: now.Add(d)} }
 	cases := map[string]struct {
 		in   *FlexTime
 		keep bool

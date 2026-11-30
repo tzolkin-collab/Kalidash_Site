@@ -1,13 +1,11 @@
 package main
 
 import (
+	"kalidash-logs/internal/platform/dbx"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
-	"strings"
-	"sync/atomic"
-	"time"
 )
 
 // Funis, etapas, requisitos de etapa e tarefas (docs/plano-schema.md §2 e §6, recorte do que o
@@ -93,7 +91,7 @@ func ensureWorkflowSchema() {
 		}
 	}
 	ensureWorkflowColumns()
-	ensureTagSchema()
+	tagsModule().EnsureSchema()
 	log.Println("✅ Tabelas de funil, requisitos e tarefas prontas (WORKFLOW_API=1)")
 }
 
@@ -159,22 +157,9 @@ func backfillOpportunityPipelines() error {
 }
 
 // splitStatements separa o script em instruções (cada CREATE termina em ";" no fim da linha).
-func splitStatements(sqlText string) []string {
-	var out []string
-	for _, s := range strings.Split(sqlText, ";\n") {
-		if s = strings.TrimSpace(s); s != "" {
-			out = append(out, s)
-		}
-	}
-	return out
-}
+func splitStatements(sqlText string) []string { return dbx.SplitStatements(sqlText) }
 
-var idCounter atomic.Uint64
-
-// wfID gera ids únicos mesmo em laços rápidos (nanossegundo + contador).
-func wfID(prefix string) string {
-	return fmt.Sprintf("%s-%d%d", prefix, time.Now().UnixNano(), idCounter.Add(1)%1000)
-}
+func wfID(prefix string) string { return dbx.NewID(prefix) }
 
 // registerWorkflowRoutes só é chamada com WORKFLOW_API=1.
 func registerWorkflowRoutes(mux *http.ServeMux) {
@@ -183,5 +168,5 @@ func registerWorkflowRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/tasks", enableCORS(handleTasks))
 	mux.HandleFunc("/api/tasks/{id}", enableCORS(handleTaskByID))
 	mux.HandleFunc("/api/gate/check", enableCORS(handleGateCheck))
-	registerTagRoutes(mux)
+	tagsModule().Register(mux)
 }

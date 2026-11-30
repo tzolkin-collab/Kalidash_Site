@@ -415,7 +415,7 @@ func (sqlLinkStore) Create(l *CampaignLink) error {
 		_, err := db.Exec(`INSERT INTO CampaignLink (id, code, fingerprint, destination, utmSource, utmMedium, utmCampaign, utmContent, utmTerm, label, createdBy, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			l.ID, l.Code, l.fingerprint, l.Destination, l.UTMSource, l.UTMMedium, l.UTMCampaign, l.UTMContent, l.UTMTerm, l.Label, l.CreatedBy, now, now)
 		if err == nil {
-			l.CreatedAt = &FlexTime{now}
+			l.CreatedAt = &FlexTime{Time: now}
 			return nil
 		}
 		if !isDuplicateKey(err) {

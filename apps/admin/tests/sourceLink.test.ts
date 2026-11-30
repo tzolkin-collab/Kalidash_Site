@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { connectBody, currentPipelineOf, disconnectBody, disconnectWarning, firstLeadStage, projectSourcesOf, withProjectSources, writableSources } from '../src/lib/sourceLink.ts';
-import { normalizePipeline, pipelineProjection } from '../src/lib/workflowDiff.ts';
+import { connectBody, currentPipelineOf, disconnectBody, disconnectWarning, firstLeadStage, projectSourcesOf, withProjectSources, writableSources } from '../src/features/crm/lib/sourceLink.ts';
+import { normalizePipeline, pipelineProjection } from '../src/features/workflow/lib/workflowDiff.ts';
 
 const pipe = (id: string, over: object = {}) => normalizePipeline({
   id, name: `Funil ${id}`, offer: '',

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"kalidash-logs/internal/platform/identity"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -215,7 +216,7 @@ func tokenPrincipal(r *http.Request, secret string) (Member, APIToken, error) {
 	return Member{ID: "token:" + t.ID, Name: tokenAuthLabel + t.Name, Active: true, Status: "ACTIVE", Scopes: scopes}, t, nil
 }
 
-func isTokenPrincipal(m Member) bool { return strings.HasPrefix(m.ID, "token:") }
+func isTokenPrincipal(m Member) bool { return identity.IsToken(m) }
 
 // ---- catálogo: GET /api/access/catalog ----
 
@@ -316,7 +317,7 @@ func createToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t := APIToken{ID: wfID("tk"), Name: name, Prefix: secret[:tokenVisibleN], Last4: secret[len(secret)-4:], Scopes: scopes,
-		CreatedBy: me.ID, CreatedAt: FlexTime{now}, ExpiresAt: exp, Env: env, ProjectID: projectID}
+		CreatedBy: me.ID, CreatedAt: FlexTime{Time: now}, ExpiresAt: exp, Env: env, ProjectID: projectID}
 	if err := tokenDB.CreateToken(t, hashAPIToken(secret)); err != nil {
 		writeErr(w, err)
 		return

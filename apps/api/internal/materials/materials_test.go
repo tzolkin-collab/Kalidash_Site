@@ -1,0 +1,143 @@
+package materials
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestNormalizeCode(t *testing.T) {
+	for in, want := range map[string]string{"138 DR": "138dr", " Ação-01 ": "acao-01", "ÉPICO_2": "epico_2", "": ""} {
+		if got := normalizeCode(in); got != want {
+			t.Errorf("%q → %q, quero %q", in, got, want)
+		}
+	}
+}
+
+func TestValidateMaterial(t *testing.T) {
+	in := materialInput{Title: "  Guia de Agentes de IA ", Access: "code", Codes: []string{"138 DR", "138dr", "Bônus"},
+		Files: []MaterialFile{{URL: "https://cdn.ex.com/materiais/a/guia.pdf"}, {URL: ""}}, Links: []MaterialLink{{URL: "https://notion.so/x"}}}
+	if msg := validateMaterial(&in); msg != "" {
+		t.Fatal(msg)
+	}
+	if in.Slug != "guia-de-agentes-de-ia" || in.Access != "CODE" {
+		t.Errorf("slug=%q access=%q", in.Slug, in.Access)
+	}
+	if strings.Join(in.Codes, ",") != "138dr,bonus" {
+		t.Errorf("códigos: %v", in.Codes)
+	}
+	if len(in.Files) != 1 || in.Files[0].Name != "guia.pdf" || in.Links[0].Label != "https://notion.so/x" {
+		t.Errorf("arquivos/links: %+v %+v", in.Files, in.Links)
+	}
+
+	bad := []materialInput{
+		{Title: ""},
+		{Title: "X", Access: "CODE"},
+		{Title: "X", Access: "VIP"},
+		{Title: "X", Codes: []string{"a"}},
+		{Title: "X", Codes: []string{"abc"}}, // menos de minCodeLen
+		{Title: "X", Codes: []string{"tem/barra"}},
+		{Title: "X", Files: []MaterialFile{{URL: "javascript:alert(1)"}}},
+		{Title: "X", Links: []MaterialLink{{URL: "ftp://x"}}},
+	}
+	for i, b := range bad {
+		if msg := validateMaterial(&b); msg == "" {
+			t.Errorf("caso %d deveria ser recusado: %+v", i, b)
+		}
+	}
+}
+
+func TestPublicViewEscondeConteudoSemCodigo(t *testing.T) {
+	j := `{"x":1}`
+	m := Material{Access: "CODE", Body: "<p>segredo</p>", BodyJSON: &j, Codes: []string{"138dr"},
+		Files: []MaterialFile{{URL: "https://x/a.pdf"}}, Links: []MaterialLink{{URL: "https://x"}}, UpdatedBy: "Ana"}
+	locked := publicView(m, false)
+	if !locked.Locked || locked.Body != "" || len(locked.Files) != 0 || len(locked.Links) != 0 || locked.Codes != nil || locked.BodyJSON != nil || locked.UpdatedBy != "" {
+		t.Fatalf("vazou conteúdo: %+v", locked)
+	}
+	open := publicView(m, true)
+	if open.Locked || open.Body == "" || len(open.Files) != 1 || open.Codes != nil {
+		t.Fatalf("liberado: %+v", open)
+	}
+	free := publicView(Material{Access: "FREE", Body: "<p>oi</p>"}, false)
+	if free.Locked || free.Body == "" {
+		t.Fatal("material livre não pode vir trancado")
+	}
+}
+
+func TestFileNameSafe(t *testing.T) {
+	for in, want := range map[string]string{"Guia Completo (v2).pdf": "guia-completo-v2", "../../etc/passwd": "passwd", "Ação!!.xlsx": "acao", "???.zip": "arquivo"} {
+		if got := fileNameSafe(in); got != want {
+			t.Errorf("%q → %q, quero %q", in, got, want)
+		}
+	}
+}
+
+func TestMaterialSettingsDefaults(t *testing.T) {
+	s := withMaterialDefaults(MaterialSettings{GateTitle: "  Seu código  "})
+	if s.GateTitle != "Seu código" || s.GateText != defaultMaterialSettings.GateText || s.ButtonLabel != defaultMaterialSettings.ButtonLabel {
+		t.Fatalf("padrões errados: %+v", s)
+	}
+	long := MaterialSettings{ButtonLabel: strings.Repeat("a", 81)}
+	if validateMaterialSettings(&long) == "" {
+		t.Fatal("botão longo deveria falhar")
+	}
+}
+
+func TestMaterialSlugFromTitle(t *testing.T) {
+	in := materialInput{Title: "Guia de Agentes 2026", Slug: "outro-endereco", Access: "FREE"}
+	if msg := validateMaterial(&in); msg != "" || in.Slug != "guia-de-agentes-2026" {
+		t.Fatalf("endereço deveria vir do título: %q, %q", in.Slug, msg)
+	}
+}
+
+func TestFirstPublishedAtNaoVoltaAVazio(t *testing.T) {
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	first := now.Add(-48 * time.Hour)
+	if got := firstPublishedAt(nil, false, now); got != nil {
+		t.Errorf("rascunho novo: %v", got)
+	}
+	if got := firstPublishedAt(nil, true, now); got != now {
+		t.Errorf("primeira publicação: %v", got)
+	}
+	if got := firstPublishedAt(&Material{}, true, now); got != now {
+		t.Errorf("rascunho publicado agora: %v", got)
+	}
+	published := &Material{PublishedAt: &first}
+	// Despublicar não apaga a data: é ela que trava o endereço.
+	if got := firstPublishedAt(published, false, now); got != first {
+		t.Errorf("despublicado: %v", got)
+	}
+	if got := firstPublishedAt(published, true, now); got != first {
+		t.Errorf("republicado: %v", got)
+	}
+}
+
+func TestUnlockTetoDeErrosNaoDependeDoIP(t *testing.T) {
+	mod := New(nil, Deps{}) // Allow libera tudo: só o teto global segura
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	mod.now = func() time.Time { return now }
+	try := func(ip, code string) int {
+		r := httptest.NewRequest(http.MethodPost, "/api/public/materials/unlock", strings.NewReader(`{"code":"`+code+`"}`))
+		r.Header.Set("X-Forwarded-For", ip)
+		w := httptest.NewRecorder()
+		mod.handleMaterialUnlock(w, r)
+		return w.Code
+	}
+	// Código curto demais é erro sem ir ao banco, e conta no teto.
+	for i := 0; i < unlockFailuresPerMinute; i++ {
+		if c := try(fmt.Sprintf("10.0.0.%d", i), "ab"); c != http.StatusNotFound {
+			t.Fatalf("tentativa %d: %d", i, c)
+		}
+	}
+	if c := try("10.9.9.9", "ab"); c != http.StatusTooManyRequests {
+		t.Fatalf("passado o teto, outro IP deveria levar 429, levou %d", c)
+	}
+	now = now.Add(61 * time.Second)
+	if c := try("10.9.9.9", "ab"); c != http.StatusNotFound {
+		t.Fatalf("depois de um minuto a conferência volta, deu %d", c)
+	}
+}
