@@ -127,6 +127,23 @@ test('janelas: mês até hoje contra o mesmo trecho do mês passado; 30d contra 
   assert.equal(new Date(periodWindows('year', now)!.prevFrom).getFullYear(), 2025);
 });
 
+test('o mês passado nunca invade o mês atual nos fins de mês longos', () => {
+  // 31/03: fevereiro tem 28 dias. Antes o trecho anterior ia até 03/03 e contava vendas de março dos dois lados.
+  const w = periodWindows('month', new Date('2026-03-31T18:00:00'))!;
+  assert.ok(w.prevTo < w.from, 'o anterior termina antes do mês atual começar');
+  assert.equal(new Date(w.prevTo).getMonth(), 1); // fevereiro
+  assert.equal(new Date(w.prevTo).getDate(), 28);
+  const opps = [opp('p:g', 100, { wonAt: '2026-03-02T10:00:00' }), opp('p:g', 40, { wonAt: '2026-02-20T10:00:00' })];
+  assert.deepEqual(wonBetween(opps, pipelines, w.prevFrom, w.prevTo), { cents: 4000, count: 1 });
+  // Dia 1º: o mesmo trecho curto do mês passado, como antes.
+  const d1 = periodWindows('month', new Date('2026-12-01T10:00:00'))!;
+  assert.equal(d1.prevTo - d1.prevFrom, d1.to - d1.from);
+  assert.equal(new Date(d1.prevFrom).getMonth(), 10); // novembro
+  // Fim de um ano bissexto contra um ano de 365 dias: o anterior para em 31/12 do ano passado.
+  const y = periodWindows('year', new Date('2028-12-31T20:00:00'))!;
+  assert.ok(y.prevTo < y.from);
+});
+
 test('ganho e leads entre duas datas, e variação percentual', () => {
   const opps = [opp('p:g', 100, { wonAt: '2026-10-05T10:00:00' }), opp('p:g', 50, { wonAt: '2026-09-05T10:00:00' }), opp('p:q', 9, {})];
   const w = periodWindows('month', now)!;

@@ -245,6 +245,10 @@ export type Windows = { from: number; to: number; prevFrom: number; prevTo: numb
 /**
  * Período escolhido e o anterior, do mesmo tamanho: o mês até hoje contra o mesmo trecho do mês passado, 30/90 dias
  * contra os 30/90 dias de antes, o ano até hoje contra o mesmo trecho do ano passado. "Tudo" não tem anterior (null).
+ *
+ * O trecho anterior do mês (e do ano) nunca passa do fim do mês (ano) passado. Antes, em 31/03 o "mês passado" ia de
+ * 01/02 até 01/02 + 30 dias = 03/03: invadia o mês atual, contava as mesmas vendas e leads dos dois lados e a variação
+ * saía errada nos fins de mês mais longos que o anterior (29 a 31). A API do site já corta igual (siteRanges).
  */
 export function periodWindows(period: Period, now = new Date()): Windows | null {
   const from = periodStart(period, now);
@@ -255,7 +259,8 @@ export function periodWindows(period: Period, now = new Date()): Windows | null 
   if (period === 'month') prevFrom = new Date(start.getFullYear(), start.getMonth() - 1, 1).getTime();
   else if (period === 'year') prevFrom = new Date(start.getFullYear() - 1, 0, 1).getTime();
   else prevFrom = from - (to - from);
-  return { from, to, prevFrom, prevTo: prevFrom + (to - from) };
+  const prevTo = period === 'month' || period === 'year' ? Math.min(prevFrom + (to - from), from - 1) : prevFrom + (to - from);
+  return { from, to, prevFrom, prevTo };
 }
 
 /** Valor e quantidade de oportunidades ganhas com `wonAt` entre `from` e `to`. */
