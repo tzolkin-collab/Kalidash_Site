@@ -6,6 +6,7 @@ import type { ChartConfig } from '../lib/chartSpec';
 import { PERIODS } from '../lib/salesMetrics';
 import { pickFunnelPipeline } from '../lib/funnelData';
 import { EmptyState } from '../../../shared/components/ui';
+import { ChartFallback } from '../../../shared/components/ChartFallback';
 
 const ChartView = lazy(() => import('./ChartView'));
 
@@ -35,7 +36,7 @@ export function ChartBody({ cfg, ctx, height }: { cfg: ChartConfig; ctx: ChartCt
     return <EmptyState title="Sem dados para este gráfico">Nada a mostrar com esta medida e este período. Escolha outra medida ou outro período.</EmptyState>;
   }
   return (
-    <Suspense fallback={<div className="page-loading" role="status">Carregando gráfico…</div>}>
+    <Suspense fallback={<ChartFallback height={height ?? 240} />}>
       <ChartView cfg={cfg} result={result} height={height} />
     </Suspense>
   );

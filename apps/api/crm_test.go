@@ -210,7 +210,7 @@ func TestSchemaListasEFlag(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, c := range crmColumns {
-		k := c.table + "." + c.col
+		k := c.Table + "." + c.Name
 		if seen[k] {
 			t.Errorf("coluna repetida: %s", k)
 		}
@@ -268,4 +268,41 @@ func TestCRMHandlersSemBanco(t *testing.T) {
 			t.Errorf("%s: %d (queria %d)", c.name, got, c.want)
 		}
 	}
+}
+
+// O PUT do admin não apaga nem inventa as chaves que só a entrada grava; os campos personalizados seguem editáveis.
+func TestKeepSystemCustomData(t *testing.T) {
+	cur := map[string]any{"attribution": map[string]any{"utm_source": "instagram"}, "test": true, "cargo": "CEO"}
+	got := keepSystemCustomData(map[string]any{"cargo": "Diretora", "match": "inventado"}, cur)
+	if got["cargo"] != "Diretora" || got["test"] != true || got["attribution"] == nil {
+		t.Errorf("campos: %v", got)
+	}
+	if _, ok := got["match"]; ok {
+		t.Errorf("match não existia no registro e não pode entrar pelo PUT: %v", got)
+	}
+	if got := keepSystemCustomData(nil, cur); got["test"] != true || got["cargo"] != nil {
+		t.Errorf("corpo sem customData mantém só o que é do sistema: %v", got)
+	}
+}
+
+// O MCP oferece ao modelo exatamente os status que o filtro de leads aceita (antes listava NEW/CONTACTED/... e o filtro
+// os ignorava em silêncio, devolvendo todos os leads).
+func TestMcpBuscarLeadsStatusBateComOFiltro(t *testing.T) {
+	for _, tool := range mcpTools {
+		if tool.Name != "buscar_leads" {
+			continue
+		}
+		props := tool.Schema["properties"].(map[string]any)
+		enum := props["status"].(map[string]any)["enum"].([]string)
+		if len(enum) != len(leadStatuses) {
+			t.Fatalf("enum %v x filtro %v", enum, leadStatuses)
+		}
+		for _, s := range enum {
+			if !leadStatuses[s] {
+				t.Errorf("status %q no MCP não é aceito pelo filtro", s)
+			}
+		}
+		return
+	}
+	t.Fatal("buscar_leads sumiu")
 }

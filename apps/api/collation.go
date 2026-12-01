@@ -29,10 +29,13 @@ var apiTables = []string{
 	"Article", "BlogSettings", "BlogCategory", "ArticleSlugHistory", // internal/blog
 	"TrackingEvent",                                                     // tracking.go
 	"EmailTemplate", "EmailAutomation", "EmailJob", "NewsletterEdition", // internal/automations, internal/newsletter
+	"NewsletterSubscriber", "NewsletterSignup", "NewsletterCtaSettings", // lista e CTAs da newsletter (internal/newsletter)
 	"McpOAuthClient", "McpOAuthCode", "McpOAuthGrant", // mcp_oauth.go
-	"Creative",                     // creatives.go
+	"Creative", "OrganicPlace", // creatives.go, organic_places.go
+	"CampaignLink", "CampaignLinkClickDay", // campaign_links.go, campaign_link_stats.go
 	"HubspotJob",                   // hubspot.go
 	"Material", "MaterialSettings", // internal/materials
+	"SiteSession",                  // site_sessions.go
 }
 
 var collationName = regexp.MustCompile(`^[a-z0-9_]+$`)

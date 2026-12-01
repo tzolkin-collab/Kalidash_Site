@@ -312,6 +312,21 @@ func (mod *Module) handleNewsletterEditionByID(w http.ResponseWriter, r *http.Re
 
 // ---- conteúdo ----
 
+// TemplateInUse diz por que o modelo não pode ser apagado: há edição que ainda vai lê-lo (rascunho, agendada, enviando
+// ou com falha). Edição enviada já guardou o HTML final (coluna html) e não depende mais do modelo. Antes, apagar o
+// modelo deixava o rascunho vazio em silêncio e a equipe só descobria ao clicar em Enviar.
+func (mod *Module) TemplateInUse(templateID string) (string, error) {
+	var n int
+	err := mod.db.QueryRow(`SELECT COUNT(*) FROM NewsletterEdition WHERE templateId = ? AND status <> 'SENT'`, templateID).Scan(&n)
+	if err != nil || n == 0 {
+		return "", err
+	}
+	if n == 1 {
+		return "este modelo está em uso por uma edição da newsletter ainda não enviada: troque o modelo dela antes de apagar", nil
+	}
+	return fmt.Sprintf("este modelo está em uso por %d edições da newsletter ainda não enviadas: troque o modelo delas antes de apagar", n), nil
+}
+
 // editionContent devolve o assunto e o HTML do modelo da edição.
 func (mod *Module) editionContent(e NewsletterEditionDTO) (string, error) {
 	if e.TemplateID == "" {
@@ -336,18 +351,20 @@ var broadcastVars = map[string]string{
 }
 
 // toResendVars troca as variáveis do Kalidash pelas do Resend (assunto, prévia e corpo). O que já está no formato
-// do Resend ({{{...}}}) fica como está.
+// do Resend ({{{...}}}) fica como está (text.Render não mexe em marcador de três chaves).
 func toResendVars(s string) string {
-	const open, closeTok = "\x00RS_OPEN\x00", "\x00RS_CLOSE\x00"
-	s = strings.NewReplacer("{{{", open, "}}}", closeTok).Replace(s)
-	s = text.Render(s, broadcastVars, false)
-	return strings.NewReplacer(open, "{{{", closeTok, "}}}").Replace(s)
+	return text.Render(s, broadcastVars, false)
 }
+
+// needsUnsubscribeFooter: o modelo não traz o próprio link de descadastro. A MESMA regra no envio e no teste, para o
+// teste mostrar exatamente o rodapé que o envio vai ter (antes o teste ganhava um segundo "Cancelar inscrição").
+func needsUnsubscribeFooter(body string) bool { return !strings.Contains(body, unsubscribeToken) }
 
 // toBroadcastHTML troca as variáveis e garante o link de descadastro (o Resend exige um em broadcast).
 func toBroadcastHTML(body string) string {
+	footer := needsUnsubscribeFooter(body)
 	body = toResendVars(body)
-	if !strings.Contains(body, unsubscribeToken) {
+	if footer {
 		body = withFooter(body, unsubscribeFooter(unsubscribeToken))
 	}
 	return body
@@ -355,9 +372,9 @@ func toBroadcastHTML(body string) string {
 
 // toTestHTML preenche as variáveis com os dados de quem testa; o descadastro vira um link inerte.
 func toTestHTML(body string, vars map[string]string) string {
-	body = strings.ReplaceAll(body, unsubscribeToken, "#")
-	body = text.Render(body, vars, true)
-	if !strings.Contains(body, `data-unsubscribe`) {
+	footer := needsUnsubscribeFooter(body)
+	body = text.Render(strings.ReplaceAll(body, unsubscribeToken, "#"), vars, true)
+	if footer {
 		body = withFooter(body, unsubscribeFooter("#"))
 	}
 	return body
@@ -402,8 +419,8 @@ func (mod *Module) handleNewsletterEditionTest(w http.ResponseWriter, r *http.Re
 		return
 	}
 	vars := map[string]string{"nome": name, "email": email}
-	if parts := strings.Fields(name); len(parts) > 0 {
-		vars["primeiro_nome"] = parts[0]
+	if first, _ := text.SplitName(name); first != "" {
+		vars["primeiro_nome"] = first
 	}
 	subject := "[Teste] " + text.Render(e.Subject, vars, false)
 	key := fmt.Sprintf("newsletter-test:%s:%d", e.ID, time.Now().UnixNano())
@@ -584,7 +601,7 @@ func (mod *Module) handleNewsletterSync(w http.ResponseWriter, r *http.Request) 
 		httpx.JSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "falta RESEND_API_KEY ou RESEND_NEWSLETTER_SEGMENT_ID na API"})
 		return
 	}
-	subs, err := mod.deps.Subscribers()
+	subs, err := mod.Subscribers()
 	if err != nil {
 		httpx.Err(w, err)
 		return

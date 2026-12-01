@@ -5,7 +5,7 @@ import { Building2, Plus, User } from 'lucide-react';
 import type { Lifecycle } from '../../../shared/domain';
 import { maskCpf } from '../lib/documents';
 import { formatDate } from '../../../shared/lib/format';
-import { initials } from '../lib/people';
+import { initials } from '../../../shared/lib/format';
 import { useStore } from '../../../shared/lib/store';
 import { useCrmMode } from '../../../shared/lib/crmMode';
 import { usePaged } from '../../../shared/lib/usePaged';

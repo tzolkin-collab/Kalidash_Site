@@ -335,6 +335,11 @@ func handleCRMLeadByID(w http.ResponseWriter, r *http.Request) {
 		if !canChangeOrigin(w, r, &l) {
 			return
 		}
+		if pr.has("customData") {
+			l.CustomData = keepSystemCustomData(l.CustomData, cur.CustomData)
+		} else {
+			l.CustomData = cur.CustomData // corpo sem customData não apaga os campos (A18)
+		}
 		// WP4-2: não qualifica pelo PUT (só por .../qualify); o descarte pede motivo da lista; restaurar limpa o motivo.
 		if err := leadLifecycleRules(&l, &cur); err != nil {
 			writeLinkErr(w, err)
@@ -381,4 +386,26 @@ func handleCRMLeadByID(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "método não permitido"})
 	}
+}
+
+// systemCustomKeys: chaves de customData que só a entrada grava (site, connect.js, API): de onde o lead veio, os
+// dados de correspondência das conversões e a marca de teste. O PUT do admin manda o lead inteiro a partir do que
+// está na tela; um retrato velho apagava a atribuição e o match, e tirar "test" mandava as conversões offline de um
+// lead de teste para o pixel de verdade. No PUT essas chaves vêm sempre do registro atual (nem apagam, nem entram).
+var systemCustomKeys = []string{"attribution", "match", "test", "projectId", "projectName", "env", "tokenId", "via",
+	"formSource", "formId", "formName", "formSelector"}
+
+func keepSystemCustomData(next, cur map[string]any) map[string]any {
+	for _, k := range systemCustomKeys {
+		v, had := cur[k]
+		switch {
+		case had && next == nil:
+			next = map[string]any{k: v}
+		case had:
+			next[k] = v
+		default:
+			delete(next, k)
+		}
+	}
+	return next
 }

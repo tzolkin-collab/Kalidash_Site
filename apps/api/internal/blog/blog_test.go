@@ -138,7 +138,7 @@ func TestApplyGalleryHybridOrderEmpty(t *testing.T) {
 }
 
 func TestSlugifyLetrasExtras(t *testing.T) {
-	for in, want := range map[string]string{"Łódź": "lod", "Đà Nang": "da-nang", "Þór": "thor"} {
+	for in, want := range map[string]string{"Łódź": "lodz", "Đà Nang": "da-nang", "Þór": "thor"} {
 		if got := text.Slugify(in); got != want {
 			t.Errorf("text.Slugify(%q) = %q, esperado %q", in, got, want)
 		}
@@ -166,6 +166,23 @@ func TestNormalizeArticleSEO(t *testing.T) {
 	}
 }
 
+func TestNormalizeArticleGateMaterial(t *testing.T) {
+	s := func(v string) *string { return &v }
+	a := Article{GateMaterial: s(" Guia-CRM-2 ")}
+	if err := normalizeArticleSEO(&a); err != nil || a.GateMaterial == nil || *a.GateMaterial != "guia-crm-2" {
+		t.Fatalf("material do banner: %v %v", a.GateMaterial, err)
+	}
+	empty := Article{GateMaterial: s("  ")}
+	if err := normalizeArticleSEO(&empty); err != nil || empty.GateMaterial != nil {
+		t.Fatalf("vazio vira sem material: %v %v", empty.GateMaterial, err)
+	}
+	for _, bad := range []string{"../x", "guia crm", "https://x.com/materiais/guia", "-guia"} {
+		if err := normalizeArticleSEO(&Article{GateMaterial: s(bad)}); err == nil {
+			t.Errorf("devia recusar %q", bad)
+		}
+	}
+}
+
 func TestContentChangedSoEmArtigoPublicado(t *testing.T) {
 	pub := Article{Published: true, Title: "T", Excerpt: "E", Body: "<p>B</p>"}
 	if contentChanged(true, "T", "E", "<p>B</p>", pub) {
@@ -176,5 +193,14 @@ func TestContentChangedSoEmArtigoPublicado(t *testing.T) {
 	}
 	if contentChanged(false, "T", "E", "<p>A</p>", pub) {
 		t.Error("primeira publicação não é atualização")
+	}
+}
+
+// Título e resumo numa linha só: quebra de linha e espaços sobrando viram um espaço.
+func TestNormalizeArticleText(t *testing.T) {
+	a := Article{Title: "  Primeira linha\nSegunda  ", Excerpt: "Colado\r\n\r\n do   Word "}
+	normalizeArticleText(&a)
+	if a.Title != "Primeira linha Segunda" || a.Excerpt != "Colado do Word" {
+		t.Fatalf("%q %q", a.Title, a.Excerpt)
 	}
 }

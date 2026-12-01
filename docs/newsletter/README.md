@@ -19,6 +19,17 @@ Com o HubSpot ligado, o envio pelo Resend fica fechado na API (`apps/api/interna
 
 As boas-vindas de quem se inscreve já existem como a automação `newsletter-boas-vindas` (Admin > Automações).
 
+### Quem está na lista (desde 30/11)
+
+- Quem se inscreve no blog (topo do artigo, fim do artigo, página do blog ou banner de material) entra na **lista da
+  newsletter**, não no funil de vendas. Admin > Newsletter mostra cada pessoa uma vez, com todos os lugares onde se
+  inscreveu.
+- **Banner "Material gratuito" do artigo:** o material é escolhido no editor do blog, no botão **Material do banner**,
+  entre os materiais do módulo Materiais. Quem se cadastra no banner recebe na hora um link que abre o material, sem
+  pedir código. Sem material escolhido, o banner avisa que a equipe manda por e-mail.
+- As inscrições antigas, que viravam Lead no CRM, foram copiadas para a lista. Os leads continuam no CRM e podem ser
+  arquivados.
+
 ## Montar uma edição no HubSpot
 
 1. Newsletter > Edições > **Copiar modelo da edição mensal**. O HTML já vem com `{{ contact.firstname }}` e `{{ unsubscribe_link }}` no lugar das variáveis do arquivo.
@@ -46,7 +57,7 @@ As boas-vindas de quem se inscreve já existem como a automação `newsletter-bo
 | Material | Opcional | Um material por edição |
 | CTA | 1 | Sempre "Agendar um diagnóstico". Nunca dois botões |
 
-**Links:** todo link para o site leva `utm_source=newsletter&utm_medium=email&utm_campaign=edicao-[N]`. O modelo já traz isso; troque só o `[N]`.
+**Links:** todo link para o site leva `utm_source=newsletter&utm_medium=email`, o **tema** em `utm_campaign` e a **edição** em `utm_content=edicao_[N]`. O tema é o slug do artigo com `_` no lugar de `-` (`agentes-de-ia` → `agentes_de_ia`), o mesmo do link orgânico do artigo: assim o artigo soma numa campanha só no Analytics, venha da newsletter ou do Instagram. No botão do diagnóstico o tema é `diagnostico`. O modelo já traz isso; troque o `[TEMA DO ARTIGO]` e o `[N]`.
 
 ### Antes de enviar
 

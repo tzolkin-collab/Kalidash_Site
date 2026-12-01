@@ -40,7 +40,7 @@ Digite direto no painel. Nunca em chat ou no repositório.
 | `PUBLIC_API_URL` | `https://systembots-apika.rzkso2.easypanel.host` | sim, para o MCP |
 | `ADMIN_URL` | `https://kalidash-site-admin.vercel.app` | conferir (o login já a usa) |
 | `META_ADS_ACCESS_TOKEN` | token **só com `ads_read`** (gerar um novo; o de teste também altera campanhas) | para Tráfego pago |
-| `META_AD_ACCOUNT_ID` | número da conta de anúncios | para Tráfego pago |
+| `META_AD_ACCOUNT_ID` | número de uma conta de anúncios. Desde 30/11 a API lê todas as contas que o token alcança; esta entra sempre, mesmo que o token não a liste | opcional |
 | `OFFLINE_CONVERSIONS` | `0` na primeira subida | recomendado, ver abaixo |
 | `META_PIXEL_ID`, `META_CAPI_ACCESS_TOKEN`, `GA4_MEASUREMENT_ID`, `GA4_API_SECRET` | conferir se já existem | para conversões pelo servidor |
 | `EMAIL_AUTOMATIONS` | `1` só quando quiser ligar e-mails e newsletter | opcional |

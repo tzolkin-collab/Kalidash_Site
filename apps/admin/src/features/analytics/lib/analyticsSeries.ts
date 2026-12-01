@@ -1,6 +1,7 @@
 import type { Pipeline } from '../../../shared/domain.ts';
 import type { Opportunity } from '../../../shared/types.ts';
 import type { Outcome, Window } from './acquisitionMetrics.ts';
+import { legacyStage } from '../../workflow/lib/stages.ts';
 
 // Séries no tempo, funil por etapa e tempo real da área Analytics. Sem React (testado em tests/analyticsSeries.test.ts).
 
@@ -79,7 +80,8 @@ export function funnel(rows: Outcome[], opps: Opportunity[], pipeline: Pipeline)
     const opp = (lead.convertedOpportunityId && byId.get(lead.convertedOpportunityId)) || byLead.get(lead.id);
     let pos: number;
     if (o.won) pos = steps.length - 1;
-    else if (o.hasOpp && opp) pos = index.get(opp.stage) ?? firstOpen;
+    // Etapa gravada; valor antigo (PROPOSAL…) pela mesma tradução do Kanban e do Dashboard; senão a 1ª de oportunidade.
+    else if (o.hasOpp && opp) pos = index.get(opp.stage) ?? index.get(legacyStage(pipeline, opp.stage)?.id ?? '') ?? firstOpen;
     else if (o.qualified) pos = firstOpen;
     else pos = index.get(lead.stageId) ?? 0;
     const dropped = o.lost || lead.status === 'DISCARDED';

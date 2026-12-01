@@ -1,21 +1,28 @@
 "use client";
 
 import { useState } from "react";
+import { trackShare } from "@/lib/tracking";
+import { shareUrl } from "@/lib/trackingCore";
 import styles from "./[slug]/article.module.css";
 
 type ShareButtonsProps = {
   title: string;
   /** URL absoluta do artigo, igual no servidor e no cliente (sem window.location no render) */
   url: string;
+  /** Slug do artigo: vira o utm_campaign do link compartilhado (o mesmo tema do link orgânico e da newsletter) */
+  slug: string;
   className?: string;
 };
 
-export default function ShareButtons({ title, url, className }: ShareButtonsProps) {
+/* Cada rede recebe o link com a UTM do compartilhamento (trackingCore.shareUrl) e o clique vira evento "share" no GA4.
+ * Antes ia a URL crua: quem chegava pelo WhatsApp (que quase nunca manda referrer) caía em "Direto / sem origem". */
+export default function ShareButtons({ title, url, slug, className }: ShareButtonsProps) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
+    trackShare("copiar", slug);
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(shareUrl(url, "copiar", slug));
       setCopied(true);
       setTimeout(() => setCopied(false), 2200);
     } catch {
@@ -24,7 +31,7 @@ export default function ShareButtons({ title, url, className }: ShareButtonsProp
     }
   };
 
-  const encodedUrl = encodeURIComponent(url);
+  const link = (method: "whatsapp" | "linkedin" | "x") => encodeURIComponent(shareUrl(url, method, slug));
   const encodedTitle = encodeURIComponent(title);
 
   return (
@@ -80,7 +87,8 @@ export default function ShareButtons({ title, url, className }: ShareButtonsProp
 
       {/* WhatsApp */}
       <a
-        href={`https://api.whatsapp.com/send?text=${encodedTitle}%20${encodedUrl}`}
+        href={`https://api.whatsapp.com/send?text=${encodedTitle}%20${link("whatsapp")}`}
+        onClick={() => trackShare("whatsapp", slug)}
         target="_blank"
         rel="noopener noreferrer"
         className={styles.shareIconBtn}
@@ -94,7 +102,8 @@ export default function ShareButtons({ title, url, className }: ShareButtonsProp
 
       {/* LinkedIn */}
       <a
-        href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodedUrl}`}
+        href={`https://www.linkedin.com/sharing/share-offsite/?url=${link("linkedin")}`}
+        onClick={() => trackShare("linkedin", slug)}
         target="_blank"
         rel="noopener noreferrer"
         className={styles.shareIconBtn}
@@ -108,7 +117,8 @@ export default function ShareButtons({ title, url, className }: ShareButtonsProp
 
       {/* X / Twitter */}
       <a
-        href={`https://twitter.com/intent/tweet?url=${encodedUrl}&text=${encodedTitle}`}
+        href={`https://twitter.com/intent/tweet?url=${link("x")}&text=${encodedTitle}`}
+        onClick={() => trackShare("x", slug)}
         target="_blank"
         rel="noopener noreferrer"
         className={styles.shareIconBtn}

@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "node --test test-unit/*.test.ts",
     "test:smoke": "playwright test"
   },
   "dependencies": {

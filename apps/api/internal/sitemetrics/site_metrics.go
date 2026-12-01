@@ -22,6 +22,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	periodpkg "kalidash-logs/internal/platform/period"
+	"kalidash-logs/internal/platform/ttlcache"
 )
 
 // Métricas do site na Dashboard, lidas do Google Analytics 4 (API de dados, runReport). O site já manda as visitas
@@ -208,10 +211,7 @@ type ga4Report struct {
 
 // siteRanges devolve o período atual e o anterior (nil em "Tudo"), em datas do fuso de Brasília, como na Dashboard.
 func siteRanges(period string, now time.Time) (cur ga4Range, prev *ga4Range) {
-	loc, err := time.LoadLocation("America/Sao_Paulo")
-	if err != nil {
-		loc = time.FixedZone("BRT", -3*3600)
-	}
+	loc := periodpkg.BRT
 	today := now.In(loc)
 	day := func(t time.Time) string { return t.Format("2006-01-02") }
 	end := day(today)
@@ -393,10 +393,9 @@ func fetchSiteMetrics(property string, acc *ga4Account, period string) (siteMetr
 	return m, nil
 }
 
-var siteCache struct {
-	sync.Mutex
-	items map[string]siteMetrics
-}
+// siteCache: o mesmo cache das outras leituras de plataforma (internal/platform/ttlcache). Erro fica 1 minuto (antes
+// não ficava: com o GA4 fora do ar, cada abertura da Dashboard chamava de novo) e pedidos iguais esperam o mesmo voo.
+var siteCache = ttlcache.New[siteMetrics](20)
 
 func validSitePeriod(p string) string {
 	switch p {
@@ -421,26 +420,18 @@ func handleSiteMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	period := validSitePeriod(r.URL.Query().Get("period"))
-	key := property + "|" + period
-	siteCache.Lock()
-	if c, ok := siteCache.items[key]; ok && time.Since(c.FetchedAt) < siteMetricsTTL && r.URL.Query().Get("fresh") != "1" {
-		siteCache.Unlock()
-		httpx.JSON(w, http.StatusOK, c)
-		return
-	}
-	siteCache.Unlock()
-	m, err := fetchSiteMetrics(property, acc, period)
+	opts := ttlcache.Opts{TTL: siteMetricsTTL, ErrTTL: time.Minute, Fresh: r.URL.Query().Get("fresh") == "1"}
+	m, err := siteCache.Get(property+"|"+period, opts, func() (siteMetrics, error) {
+		m, err := fetchSiteMetrics(property, acc, period)
+		if err != nil {
+			log.Printf("⚠️ métricas do site (GA4): %v", err)
+		}
+		return m, err
+	})
 	if err != nil {
-		log.Printf("⚠️ métricas do site (GA4): %v", err)
 		httpx.JSON(w, http.StatusBadGateway, map[string]any{"configured": true, "error": err.Error()})
 		return
 	}
-	siteCache.Lock()
-	if siteCache.items == nil {
-		siteCache.items = map[string]siteMetrics{}
-	}
-	siteCache.items[key] = m
-	siteCache.Unlock()
 	httpx.JSON(w, http.StatusOK, m)
 }
 

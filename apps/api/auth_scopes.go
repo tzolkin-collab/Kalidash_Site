@@ -53,7 +53,7 @@ var scopeCatalog = []scopeDef{
 	{ID: "emails:send", Group: "Conteúdo", Label: "Enviar e-mails", Desc: "Dispara e-mails pela conta de envio."},
 	{ID: "automations:manage", Group: "Automação", Label: "Gerenciar automações", Desc: "Liga e desliga automações e edita os modelos de e-mail que elas enviam."},
 	{ID: "mcp:use", Group: "Automação", Label: "Conectar agentes (MCP)", Desc: "Usa o servidor MCP (/api/mcp). Cada ferramenta ainda exige o escopo da área dela (ex.: Ver leads)."},
-	{ID: "analytics:read", Group: "Relatórios", Label: "Ver métricas do site", Desc: "Lê visitas, páginas e origem do tráfego do site (Google Analytics) na Dashboard."},
+	{ID: "analytics:read", Group: "Relatórios", Label: "Ver Analytics", Desc: "Abre o Analytics e as métricas do site na Dashboard: visitas e origem do tráfego (Google Analytics), investimento, anúncios, Instagram, conversões e inscrições."},
 	{ID: "forms:write", Group: "Conexão de LPs", Label: "Enviar formulários (connect.js)", Desc: "Cria leads vindos de um projeto conectado. Pode ir no HTML da página.", Publishable: true},
 	{ID: "analytics:write", Group: "Conexão de LPs", Label: "Enviar eventos (analytics)", Desc: "Pageview e origem de um projeto conectado. Pode ir no HTML.", Publishable: true, Reserved: true},
 	{ID: "ads:read", Group: "Conexão de LPs", Label: "Ler mídia paga", Desc: "Sincroniza custo e CPL das contas de anúncios. Nunca no HTML.", Reserved: true},
@@ -185,6 +185,10 @@ func routeScope(r *http.Request) (scope string, public bool) {
 	case p == "/api/public/leads":
 		// Captura de lead pelos formulários das LPs. Tem origem permitida, limite por IP e honeypot próprios.
 		return "", true
+	case p == "/api/public/track":
+		// Sessões do site (site_sessions.go): o site manda páginas vistas, CTAs e etapas de formulário, sem o que a
+		// pessoa digitou. Só grava na própria sessão, com origem permitida, limite por IP e corpo de 16 KB.
+		return "", true
 	case read && strings.HasPrefix(p, "/api/public/links/"):
 		// Link curto /l/<código>: o site pergunta o destino servidor a servidor. Só devolve caminho do site e UTMs
 		// (campaign_links.go). A gestão dos links fica em /api/blog/links (blog:read / blog:write).
@@ -195,11 +199,16 @@ func routeScope(r *http.Request) (scope string, public bool) {
 		// Não pode passar pelo CORS do admin: a página do cliente está em outro domínio.
 		return "", true
 	case strings.HasPrefix(p, "/api/analytics/"):
-		return "leads:read", false // Analytics: só leitura de envios de conversão (analytics.go)
+		// Analytics inteiro (conversões, investimento, anúncios, Instagram, inscrições) e as métricas do site
+		// (/api/site-metrics) pedem o mesmo escopo. Antes era leads:read, e o Vendedor passava pelo leads:own.
+		return "analytics:read", false
 	case strings.HasPrefix(p, "/api/projects"):
 		return "keys:manage", false // projetos conectados e formulários rastreados: Admin/Gerente
 	case read && (p == "/api/blog/article" || p == "/api/blog/settings" || p == "/api/blog/categories"):
 		// O site (Next) lê o artigo publicado por slug, as categorias e os textos da galeria sem login.
+		return "", true
+	case read && p == "/api/public/newsletter/ctas":
+		// Textos e liga/desliga dos CTAs de inscrição: o site lê sem login (internal/newsletter/ctas.go).
 		return "", true
 	case strings.HasPrefix(p, "/api/public/materials/"):
 		// Materiais publicados (o site lê sem login) e a conferência do código, com limite por IP (materials.go).
@@ -241,6 +250,13 @@ func routeScope(r *http.Request) (scope string, public bool) {
 		return pick("leads:read", "leads:write"), false
 	case p == "/api/emails/send":
 		return "emails:send", false
+	case p == "/api/email/newsletter/ctas":
+		// CTAs de inscrição do site: conteúdo do site, como o blog (ler = blog:read, gravar = blog:write).
+		return pick("blog:read", "blog:write"), false
+	case p == "/api/email/newsletter/subscribers":
+		// Lista da newsletter (internal/newsletter): nome, e-mail e WhatsApp de cada inscrito. Quem vê todos os leads,
+		// como era quando a inscrição virava lead (o Vendedor, só com os dele, não vê a lista inteira).
+		return "leads:read", false
 	case strings.HasPrefix(p, "/api/hubspot/"):
 		// Integração com o HubSpot (hubspot.go): ver o status como quem vê as automações; sincronizar: Admin/Gerente.
 		return pick("emails:send", "automations:manage"), false

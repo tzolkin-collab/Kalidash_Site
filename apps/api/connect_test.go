@@ -127,9 +127,7 @@ func setupConnect(t *testing.T) *connectEnv {
 	oi, ot, oc := connectRateIP, connectRateToken, connectRateCfg
 	connectRateIP, connectRateToken, connectRateCfg = 1000, 1000, 1000
 	t.Cleanup(func() { connectRateIP, connectRateToken, connectRateCfg = oi, ot, oc })
-	rateMu.Lock()
-	rateHits = map[string][]time.Time{}
-	rateMu.Unlock()
+	perMinute.Reset()
 
 	mux := http.NewServeMux()
 	registerAuthRoutes(mux)
@@ -374,9 +372,7 @@ func TestEntradaLimiteDeTaxa(t *testing.T) {
 	c := setupConnect(t)
 	key := c.snippetKey("test")
 	connectRateIP, connectRateToken = 3, 1000
-	rateMu.Lock()
-	rateHits = map[string][]time.Time{}
-	rateMu.Unlock()
+	perMinute.Reset()
 	var codes []int
 	for i := 0; i < 5; i++ {
 		codes = append(codes, c.post(key, testLPOrigin, okLead).Code)
@@ -389,9 +385,7 @@ func TestEntradaLimiteDeTaxa(t *testing.T) {
 	}
 	// IP diferente passa, até bater no limite da chave
 	connectRateIP, connectRateToken = 1000, 2
-	rateMu.Lock()
-	rateHits = map[string][]time.Time{}
-	rateMu.Unlock()
+	perMinute.Reset()
 	codes = nil
 	for i := 0; i < 4; i++ {
 		r := httptest.NewRequest("POST", "/api/connect/leads", strings.NewReader(okLead))
@@ -578,7 +572,7 @@ func TestEntradaConversaoEEnvioUnico(t *testing.T) {
 }
 
 func TestNormalizeUTM(t *testing.T) {
-	for in, want := range map[string]string{" Instagram ": "instagram", "Material IA": "material_ia", "black+friday": "black_friday", "ok": "ok"} {
+	for in, want := range map[string]string{" Instagram ": "instagram", "Material IA": "material_ia", "black+friday": "black_friday", "ok": "ok", "Promoção": "promocao", "Gestão de IA": "gestao_de_ia"} {
 		if got := normalizeUTM(in); got != want {
 			t.Errorf("normalizeUTM(%q) = %q, queria %q", in, got, want)
 		}
@@ -610,5 +604,29 @@ func TestProjetoMantemConversoesDeMidia(t *testing.T) {
 	}
 	if p, _ := c.cs.ProjectByID(c.project.ID); p.MediaConversions {
 		t.Error("PUT com false deveria desligar")
+	}
+}
+
+// O primeiro toque vai inteiro (peça, termo, tipo do clique e site de origem), com as UTMs na convenção; first_click
+// só aceita os tipos de clique conhecidos.
+func TestCleanAttributionFirstTouch(t *testing.T) {
+	got := cleanAttribution(map[string]any{
+		"first_utm_source": "Instagram", "first_utm_content": "Bio Perfil", "first_utm_term": "IA ",
+		"first_click": "gclid", "first_referrer": "https://www.google.com/", "nada": "x",
+	}, false)
+	want := map[string]string{
+		"first_utm_source": "instagram", "first_utm_content": "bio_perfil", "first_utm_term": "ia",
+		"first_click": "gclid", "first_referrer": "https://www.google.com/",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("chaves: %v", got)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %q, quer %q", k, got[k], v)
+		}
+	}
+	if got := cleanAttribution(map[string]any{"first_click": "<script>"}, false); len(got) != 0 {
+		t.Errorf("first_click inválido passou: %v", got)
 	}
 }

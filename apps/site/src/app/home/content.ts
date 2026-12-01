@@ -48,7 +48,8 @@ export const navCta = { label: "Diagnóstico", href: "/diagnostico" };
 
 export const hero = {
   eyebrow: "Aceleradora de eficiência operacional",
-  title: "A IA executa. Quem define onde chegar são as pessoas.",
+  /* Uma frase por linha: a segunda nunca começa no fim da primeira. */
+  title: ["A IA executa.", "As pessoas decidem aonde chegar."],
   paragraphs: [
     "Treinamos equipes, estruturamos a governança e implementamos agentes de IA e automações em empresas da economia real.",
   ],

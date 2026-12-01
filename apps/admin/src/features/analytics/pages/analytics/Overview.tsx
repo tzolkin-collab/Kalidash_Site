@@ -2,15 +2,16 @@ import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { METRICS, funnel, recentBuckets, series } from '../../lib/analyticsSeries';
 import type { MetricId } from '../../lib/analyticsSeries';
 import { byLanding, readout } from '../../lib/acquisitionMetrics';
-import { deltaPct } from '../../../dashboard/lib/commercialMetrics';
 import { PLATFORM_LABEL, byPlatform, costPer, roas } from '../../lib/spend';
 import type { SpendPlatform } from '../../lib/spend';
-import { Delta } from '../../../dashboard/components/widgets';
+import { Delta } from '../../../../shared/components/Delta';
+import { changeRatio } from '../../../../shared/lib/format';
 import { BarList, Card } from '../../components/parts';
 import { MIN_BASE } from '../../lib/acquisitionMetrics';
 import { money, moneyOrDash, pct, times } from '../../components/format';
 import { BrandLogo, ChannelLogo, SiteLogo } from '../../components/SourceLogo';
 import type { Acquisition } from './useAcquisition';
+import { ChartFallback } from '../../../../shared/components/ChartFallback';
 
 const TrendChart = lazy(() => import('../../components/TrendChart'));
 
@@ -55,11 +56,11 @@ export default function Overview({ a, go }: { a: Acquisition; go: (path: string)
             <button key={m.id} type="button" role="tab" aria-selected={metric === m.id} className="an-metric" onClick={() => setMetric(m.id)}>
               <span className="an-metric-label">{m.label}</span>
               <span className="an-metric-value">{totals[m.id][2]}</span>
-              <Delta value={totals[m.id][1] === undefined ? null : deltaPct(totals[m.id][0], totals[m.id][1]!)} hasPrevious={!!prev} />
+              <Delta value={changeRatio(totals[m.id][0], totals[m.id][1])} hasPrevious={!!prev} />
             </button>
           ))}
         </div>
-        <Suspense fallback={<div className="an-chart-wait" />}>
+        <Suspense fallback={<ChartFallback className="an-chart-wait" />}>
           <TrendChart points={chart.points} unit={chart.unit} label={meta.label} isMoney={meta.money} />
         </Suspense>
         <p className="an-note">

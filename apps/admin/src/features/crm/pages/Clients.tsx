@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Building2, Plus, User } from 'lucide-react';
 import { maskCpf } from '../lib/documents';
 import { formatCurrency, formatDate } from '../../../shared/lib/format';
-import { initials } from '../lib/people';
+import { initials } from '../../../shared/lib/format';
 import { useStore } from '../../../shared/lib/store';
 import { useCrmMode } from '../../../shared/lib/crmMode';
 import { useAllOpportunities } from '../lib/useAllOpportunities';

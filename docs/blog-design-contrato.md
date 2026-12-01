@@ -102,7 +102,7 @@ Ao salvar/excluir um artigo, a API avisa o site (`POST /api/revalidate`, com
 | site | `REVALIDATE_SECRET` | segredo do `/api/revalidate` |
 | api | `SITE_URL`, `REVALIDATE_SECRET` | para onde e com que segredo avisar |
 | admin | `VITE_SITE_URL` | URL do site para o iframe (padrão `http://localhost:3000`; **em produção é obrigatória**, ver a seção abaixo) |
-| site | `NEXT_PUBLIC_LEAD_ENDPOINT` | URL pública de `POST /api/public/leads` na API (sem isto o formulário valida e avisa que o envio não está conectado) |
+| site | `LEAD_UPSTREAM_URL` | Destino do proxy `/api/leads` do site (`POST /api/public/leads` na API); vazio usa `API_URL`. Nome antigo `NEXT_PUBLIC_LEAD_ENDPOINT` ainda aceito |
 | api | `ALLOWED_ORIGINS` | origens que podem chamar a captura pública de lead (aceita `https://*.vercel.app`); `SITE_URL` também conta |
 | site | `NEXT_PUBLIC_WHATSAPP_URL` | link do WhatsApp (botão flutuante); vazio = o botão leva ao formulário |
 

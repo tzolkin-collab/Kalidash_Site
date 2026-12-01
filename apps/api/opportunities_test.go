@@ -52,9 +52,7 @@ func stubResend(t *testing.T, err error) *[]sentMail {
 }
 
 func resetRate() {
-	rateMu.Lock()
-	rateHits = map[string][]time.Time{}
-	rateMu.Unlock()
+	perMinute.Reset()
 }
 
 func postTestEmail(m *Member, body string) *httptest.ResponseRecorder {

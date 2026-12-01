@@ -15,10 +15,19 @@ type memLinks struct {
 	mu    sync.Mutex
 	links []*CampaignLink
 	gone  map[string]bool
-	leads map[utmKey]int
+	days  map[string]map[string]int // linkId → dia → cliques
+	dated []datedLead                // leads com data, para LeadRows
 }
 
-func newMemLinks() *memLinks { return &memLinks{gone: map[string]bool{}, leads: map[utmKey]int{}} }
+type datedLead struct {
+	key  utmKey
+	at   time.Time
+	form string // customData.formSource
+}
+
+func newMemLinks() *memLinks {
+	return &memLinks{gone: map[string]bool{}, days: map[string]map[string]int{}}
+}
 
 func (s *memLinks) List() ([]CampaignLink, error) {
 	s.mu.Lock()
@@ -56,6 +65,7 @@ func (s *memLinks) Resolve(code string, count bool) (CampaignLink, error) {
 		if l.Code == code && !s.gone[l.ID] {
 			if count {
 				l.Clicks++
+				s.countDay(l.ID, time.Now())
 			}
 			return *l, nil
 		}
@@ -68,7 +78,60 @@ func (s *memLinks) Archive(id string) error {
 	s.gone[id] = true
 	return nil
 }
-func (s *memLinks) LeadCounts() (map[utmKey]int, error) { return s.leads, nil }
+func (s *memLinks) countDay(id string, at time.Time) {
+	if s.days[id] == nil {
+		s.days[id] = map[string]int{}
+	}
+	s.days[id][brDay(at).Format(dateLayout)]++
+}
+func (s *memLinks) CountClickDay(id string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.countDay(id, at)
+	return nil
+}
+func (s *memLinks) ClickDays(from, to time.Time) ([]clickDay, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []clickDay{}
+	f, t := from.Format(dateLayout), to.Format(dateLayout)
+	for id, byDay := range s.days {
+		for d, n := range byDay {
+			if d >= f && d < t {
+				out = append(out, clickDay{id, d, n})
+			}
+		}
+	}
+	return out, nil
+}
+func (s *memLinks) FirstClickDay() (time.Time, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	first := ""
+	for _, byDay := range s.days {
+		for d := range byDay {
+			if first == "" || d < first {
+				first = d
+			}
+		}
+	}
+	if first == "" {
+		return time.Time{}, false, nil
+	}
+	t, err := time.ParseInLocation(dateLayout, first, brt)
+	return t, true, err
+}
+func (s *memLinks) LeadRows(from, to time.Time) ([]leadRow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []leadRow{}
+	for _, l := range s.dated {
+		if (from.IsZero() || !l.at.Before(from)) && (to.IsZero() || l.at.Before(to)) {
+			out = append(out, leadRow{l.key, l.form, brDay(l.at).Format(dateLayout), 1})
+		}
+	}
+	return out, nil
+}
 
 func useMemLinks(t *testing.T) *memLinks {
 	old := campaignLinks
@@ -130,14 +193,50 @@ func TestCampaignLinkCreateOnce(t *testing.T) {
 		t.Errorf("sem medium/campaign: %d", rec.Code)
 	}
 
-	// Lista com leads casados pelas UTMs.
-	s.leads[utmKey{"instagram", "social", "guia_ia", "stories"}] = 3
+	// Lista com leads casados pelas UTMs; a inscrição da newsletter conta à parte.
+	k := utmKey{"instagram", "social", "guia_ia", "stories"}
+	now := time.Now()
+	s.dated = []datedLead{{k, now, "site"}, {k, now, "home-diagnostico"}, {k, now, ""}, {k, now, "blog-newsletter-material-guia-ia"}}
 	rec := httptest.NewRecorder()
 	handleCampaignLinks(rec, httptest.NewRequest("GET", "/api/blog/links", nil))
 	var list []CampaignLink
 	_ = json.Unmarshal(rec.Body.Bytes(), &list)
-	if len(list) != 1 || list[0].Leads == nil || *list[0].Leads != 3 {
+	if len(list) != 1 || list[0].Leads == nil || *list[0].Leads != 3 || list[0].Signups == nil || *list[0].Signups != 1 {
 		t.Errorf("lista: %s", rec.Body)
+	}
+	// ?counts=0: só os links (o Tempo real relê a lista a cada 15 s sem varrer os leads).
+	rec = httptest.NewRecorder()
+	handleCampaignLinks(rec, httptest.NewRequest("GET", "/api/blog/links?counts=0", nil))
+	list = nil
+	_ = json.Unmarshal(rec.Body.Bytes(), &list)
+	if len(list) != 1 || list[0].Leads != nil {
+		t.Errorf("counts=0: %s", rec.Body)
+	}
+}
+
+// Dois links ativos com as mesmas 4 UTMs (destino ou utm_term diferente): o lead conta uma vez, no mais recente.
+// Antes a lista dava o total aos dois e a Geral somava em dobro.
+func TestLinkLeadsAtribuicaoExclusiva(t *testing.T) {
+	s := useMemLinks(t)
+	old := CampaignLink{Destination: "/a", UTMSource: "instagram", UTMMedium: "social", UTMCampaign: "guia", UTMContent: "bio"}
+	novo := CampaignLink{Destination: "/b", UTMSource: "instagram", UTMMedium: "social", UTMCampaign: "guia", UTMContent: "bio"}
+	_ = s.Create(&old)
+	_ = s.Create(&novo)
+	s.links[0].CreatedAt = &FlexTime{Time: time.Now().Add(-time.Hour)}
+	s.dated = []datedLead{{old.key(), time.Now(), "site"}, {old.key(), time.Now(), "site"}}
+	rec := httptest.NewRecorder()
+	handleCampaignLinks(rec, httptest.NewRequest("GET", "/api/blog/links", nil))
+	var list []CampaignLink
+	_ = json.Unmarshal(rec.Body.Bytes(), &list)
+	total := 0
+	for _, l := range list {
+		total += *l.Leads
+		if l.ID == novo.ID && *l.Leads != 2 {
+			t.Errorf("o mais recente leva os leads: %+v", l)
+		}
+	}
+	if total != 2 {
+		t.Errorf("os 2 leads contam uma vez só, somaram %d: %s", total, rec.Body)
 	}
 }
 
@@ -196,9 +295,8 @@ func TestPublicLinkRouteScope(t *testing.T) {
 
 // Recarregar o link não infla: mesmo IP conta uma vez em 10 minutos, e cada código tem teto por minuto.
 func TestCountClickDedupeETeto(t *testing.T) {
-	clickMu.Lock()
-	clickSeen, clickMin = map[string]time.Time{}, map[string][]time.Time{}
-	clickMu.Unlock()
+	clickSeen.Reset()
+	clickCap.Reset()
 	now := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
 	if !countClick("abc123", "1.1.1.1", now) || countClick("abc123", "1.1.1.1", now.Add(time.Minute)) {
 		t.Fatal("mesmo IP devia contar uma vez")

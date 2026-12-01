@@ -1,24 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useOpportunities } from '../../../crm/lib/useOpportunities';
 import { useStore } from '../../../../shared/lib/store';
+import { dayBR } from '../../../../shared/lib/day';
+import { campaignKey } from '../../../../shared/lib/utm';
 import { leadsStore } from '../../../crm/mocks/leads';
 import { pipelinesStore } from '../../../workflow/mocks/pipelines';
 import type { Period } from '../../../dashboard/lib/salesMetrics';
 import { periodWindows } from '../../../dashboard/lib/commercialMetrics';
-import { attributionOf, campaignOf } from '../../lib/channels';
+import { attributionOf, campaignOf, channelOf } from '../../lib/channels';
 import type { Touch } from '../../lib/channels';
 import { accountDomain } from '../../lib/brandLogos';
-import { byCampaign, byChannel, cohort, outcomes, quality, summary } from '../../lib/acquisitionMetrics';
-import type { Window } from '../../lib/acquisitionMetrics';
-import { listLinks } from '../../../traffic/lib/campaignLinks';
-import type { CampaignLink } from '../../../traffic/lib/campaignLinks';
-import { loadSpend, loadTrackingHealth } from '../../lib/analyticsApi';
+import { byCampaign, byChannel, cohort, outcomes, quality, signupAsLead, summary } from '../../lib/acquisitionMetrics';
+import type { SignupFact, Window } from '../../lib/acquisitionMetrics';
+import { loadSignups, loadSpend, loadTrackingHealth } from '../../lib/analyticsApi';
 import type { TrackingHealth } from '../../lib/analyticsApi';
 import { anyConfigured, channelSpend, mergeCampaigns, paidTotals, platformOfChannel, totalSpend, withSpendChannels } from '../../lib/spend';
 import type { CampaignRow, SpendReport } from '../../lib/spend';
 
-/** Data local AAAA-MM-DD (a rota de investimento usa o dia da conta de anúncios, não UTC). */
-const ymd = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 /** Dados e filtros compartilhados pelas abas do Analytics (período, toque e canal escolhido). Só leitura. */
 export function useAcquisition() {
@@ -28,14 +26,12 @@ export function useAcquisition() {
   const [period, setPeriod] = useState<Period>('90d');
   const [touch, setTouch] = useState<Touch>('first');
   const [channel, setChannel] = useState('');
-  const [links, setLinks] = useState<CampaignLink[]>([]);
   const [health, setHealth] = useState<TrackingHealth | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [spend, setSpend] = useState<SpendReport | null>(null);
   const [spendError, setSpendError] = useState<string | null>(null);
 
   useEffect(() => {
-    listLinks().then(setLinks).catch(() => setLinks([]));
     loadTrackingHealth(30).then(setHealth).catch((e: unknown) => setHealthError(e instanceof Error ? e.message : 'erro'));
   }, []);
 
@@ -46,10 +42,10 @@ export function useAcquisition() {
   // Janela do investimento em dias locais; em "Tudo", desde o lead mais antigo (a API limita a 37 meses).
   const [today] = useState(() => Date.now());
   const spendFrom = useMemo(() => {
-    if (win) return ymd(win.from);
-    return ymd(leads.reduce((m, l) => Math.min(m, Date.parse(l.createdAt) || m), today));
+    if (win) return dayBR(win.from); // a rota de investimento recebe o dia do Brasil, o mesmo da conta de anúncios
+    return dayBR(leads.reduce((m, l) => Math.min(m, Date.parse(l.createdAt) || m), today));
   }, [win, leads, today]);
-  const spendTo = ymd(win ? Math.min(win.to, today) : today);
+  const spendTo = dayBR(win ? Math.min(win.to, today) : today);
   useEffect(() => {
     let live = true;
     loadSpend(spendFrom, spendTo)
@@ -59,6 +55,17 @@ export function useAcquisition() {
   }, [spendFrom, spendTo]);
   const spendOn = anyConfigured(spend);
 
+  // Inscrições na newsletter e pedidos de material do período (lista da newsletter: não são leads desde 30/11).
+  const [signupFacts, setSignupFacts] = useState<SignupFact[]>([]);
+  const [signupsError, setSignupsError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadSignups(spendFrom, spendTo)
+      .then((r) => { if (live) { setSignupFacts(r); setSignupsError(null); } })
+      .catch((e: unknown) => { if (live) setSignupsError(e instanceof Error ? e.message : 'erro'); });
+    return () => { live = false; };
+  }, [spendFrom, spendTo]);
+
   const all = useMemo(() => outcomes(cohort(leads, win), opportunities, pipelines, touch), [leads, win, opportunities, pipelines, touch]);
   const channels = useMemo(() => byChannel(all), [all]);
   // O outro toque só serve para não acusar "gastou sem trazer lead" em remarketing (lead que aparece só no último).
@@ -66,6 +73,11 @@ export function useAcquisition() {
   const allOther = useMemo(() => outcomes(cohort(leads, win), opportunities, pipelines, otherTouch), [leads, win, opportunities, pipelines, otherTouch]);
   const campaignsOther = useMemo(() => byCampaign(allOther, otherTouch), [allOther, otherTouch]);
   const rows = useMemo(() => (channel ? all.filter((o) => o.channel.key === channel) : all), [all, channel]);
+  // O canal escolhido vale também para as inscrições, pela mesma regra dos leads (channelOf, no toque escolhido).
+  const signups = useMemo(
+    () => (channel ? signupFacts.filter((f) => channelOf(signupAsLead(f), touch).key === channel) : signupFacts),
+    [signupFacts, channel, touch],
+  );
   const prevRows = useMemo(() => {
     if (!prevWin) return null;
     const p = outcomes(cohort(leads, prevWin), opportunities, pipelines, touch);
@@ -93,7 +105,7 @@ export function useAcquisition() {
   const campaignChannel = useMemo(() => {
     const tally = new Map<string, Map<string, number>>();
     for (const o of [...allOther, ...all]) {
-      const c = campaignOf(o.lead, touch).toLowerCase();
+      const c = campaignKey(campaignOf(o.lead, touch));
       if (!c) continue;
       const m = tally.get(c) ?? new Map<string, number>();
       m.set(o.channel.key, (m.get(o.channel.key) ?? 0) + 1);
@@ -119,7 +131,7 @@ export function useAcquisition() {
     opportunities, oppError, reload, pipelines, leads,
     period, setPeriod, touch, setTouch, channel, setChannel,
     pickedLabel: channelRows.find((c) => c.key === channel)?.label,
-    links, health, healthError,
+    health, healthError, signups, signupsError,
     spend, spendError, spendOn, spent: totalSpend(spend, channel), paid, pickedPlatform,
     spendOfChannel: spendOn ? (key: string) => channelSpend(spend, key) : undefined,
     win, prevWin, all, rows, prevRows, s, prev, q, channels, channelRows, campaigns, campaignsOther,

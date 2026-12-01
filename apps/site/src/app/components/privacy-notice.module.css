@@ -1,0 +1,78 @@
+/* Aviso de privacidade (PrivacyNotice.tsx): faixa no pé da tela, acima do botão do WhatsApp e do sumário do blog
+ * (z-index 60) e abaixo da abertura com o logo e da transição de rota (9990+). */
+.notice {
+  position: fixed;
+  z-index: 80;
+  left: 24px;
+  right: 24px;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  max-width: 880px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 16px 20px;
+  border-radius: var(--radius-md, 10px);
+  background: var(--color-imperial, #28183b);
+  color: var(--color-fg-inverse, #f8f9fa);
+  box-shadow: 0 12px 32px rgba(25, 23, 27, 0.28);
+}
+
+.text {
+  margin: 0;
+  flex: 1;
+  font-family: var(--font-source-sans), "Source Sans 3", system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--color-gold, #a88a58);
+  text-underline-offset: 3px;
+}
+
+.link:hover {
+  color: #d9c08a;
+}
+
+.button {
+  flex: none;
+  min-height: 40px;
+  padding: 0 20px;
+  border: 1px solid rgba(248, 249, 250, 0.4);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: 600 14px/1 var(--font-archivo), "Archivo", system-ui, sans-serif;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.button:hover {
+  background: rgba(248, 249, 250, 0.1);
+  border-color: rgba(248, 249, 250, 0.7);
+}
+
+.button:focus-visible,
+.link:focus-visible {
+  outline: 2px solid var(--color-gold, #a88a58);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .notice {
+    left: 16px;
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding: 16px;
+  }
+
+  .text {
+    font-size: 14px;
+  }
+}

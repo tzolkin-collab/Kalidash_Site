@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   activityByDay, activityByPerson, activityKinds, cpfReveals, discardReasons, firstContact, leadCampaigns, lostCents, lostReasons,
-  deltaPct, leadsBetween, openByPipeline, openTasksByAssignee, periodWindows, salesCycle, topRows, weeklyTrend, winRate, wonBetween, wonByOwner,
+  leadsBetween, openByPipeline, openTasksByAssignee, periodWindows, salesCycle, topRows, weeklyTrend, winRate, wonBetween, wonByOwner,
 } from '../src/features/dashboard/lib/commercialMetrics.ts';
+import { changeRatio } from '../src/shared/lib/format.ts';
 
 const pipelines = [{
   id: 'p', name: 'Vendas', stages: [
@@ -132,7 +133,7 @@ test('ganho e leads entre duas datas, e variação percentual', () => {
   assert.deepEqual(wonBetween(opps, pipelines, w.from, w.to), { cents: 10000, count: 1 });
   assert.deepEqual(wonBetween(opps, pipelines, w.prevFrom, w.prevTo), { cents: 5000, count: 1 });
   assert.equal(leadsBetween([lead({ createdAt: '2026-10-02T10:00:00' }), lead({ createdAt: '2026-09-02T10:00:00' }), lead({ archivedAt: 'x', createdAt: '2026-10-02T10:00:00' })], w.from, w.to), 1);
-  assert.equal(deltaPct(150, 100), 0.5);
-  assert.equal(deltaPct(50, 100), -0.5);
-  assert.equal(deltaPct(10, 0), null);
+  assert.equal(changeRatio(150, 100), 0.5);
+  assert.equal(changeRatio(50, 100), -0.5);
+  assert.equal(changeRatio(10, 0), null);
 });

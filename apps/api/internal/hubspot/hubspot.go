@@ -258,15 +258,6 @@ func ensureHubspotProperties() error {
 // Time: datetime do HubSpot aceita ISO 8601 em UTC.
 func Time(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
 
-// SplitName: primeiro nome e o resto.
-func SplitName(name string) (string, string) {
-	parts := strings.Fields(name)
-	if len(parts) == 0 {
-		return "", ""
-	}
-	return parts[0], strings.Join(parts[1:], " ")
-}
-
 // Enqueue grava um job na fila. Com tx, entra na mesma transação da mudança (outbox).
 func Enqueue(x dbx.Execer, event, email string, props map[string]string, subscribe bool, now time.Time) error {
 	email = strings.ToLower(strings.TrimSpace(email))

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"kalidash-logs/internal/platform/mail"
+	"runtime/debug"
 )
 
 // Status que o outbox conhece. Os módulos podem ter outros (SENT, CANCELED...).
@@ -93,15 +94,27 @@ func (q Queue) Claim(now time.Time, limit int) ([]string, error) {
 	return claimed, nil
 }
 
-// Every roda `run` agora e depois a cada `every`, em segundo plano.
+// Every roda `run` agora e depois a cada `every`, em segundo plano. Uma pane numa volta (dado inesperado num job)
+// vai para o log e o worker segue na próxima volta; antes derrubava a API inteira.
 func Every(name string, every time.Duration, run func(now time.Time) int) {
 	go func() {
 		t := time.NewTicker(every)
 		defer t.Stop()
 		for {
-			run(time.Now())
+			safeRun(name, run, time.Now())
 			<-t.C
 		}
 	}()
 	log.Printf("✅ %s ligado (a cada %s)", name, every)
+}
+
+// safeRun roda uma volta do worker e segura a pane dela.
+func safeRun(name string, run func(now time.Time) int, now time.Time) (n int) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("❌ %s: pane recuperada numa volta do worker: %v\n%s", name, r, debug.Stack())
+			n = 0
+		}
+	}()
+	return run(now)
 }

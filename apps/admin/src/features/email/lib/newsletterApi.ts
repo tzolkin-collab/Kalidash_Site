@@ -3,8 +3,9 @@ import type { Article } from '../../../shared/domain';
 import { apiFetch, request, type ApiInit } from '../../../shared/api/http';
 import { resolveAssetUrl, SITE_URL } from '../../../shared/lib/site';
 import { createStore, useStore } from '../../../shared/lib/store';
+import { campaignForSlug } from '../../../shared/lib/utm';
 
-// Edições da newsletter (apps/api/newsletter_editions.go): cada edição usa um modelo salvo em E-mails e sai pelo
+// Edições da newsletter (apps/api/internal/newsletter): cada edição usa um modelo salvo em E-mails e sai pelo
 // Resend Broadcasts, para um segmento (público). 'off' quando a API não tem EMAIL_AUTOMATIONS=1 (rota 404).
 
 export type EditionStatus = 'DRAFT' | 'SENDING' | 'SCHEDULED' | 'SENT' | 'FAILED';
@@ -169,7 +170,8 @@ function emailSafeBody(html: string): string {
 
 /** HTML do e-mail de uma edição feita a partir de um artigo: capa, título, resumo, o texto e o botão para o blog. */
 export function articleEmailHTML(a: Article, opts: { full: boolean }): string {
-  const url = `${SITE_URL}/blog/${encodeURIComponent(a.slug)}?utm_source=newsletter&utm_medium=email&utm_campaign=${encodeURIComponent(a.slug)}`;
+  // Tema = o do link orgânico do mesmo artigo (shared/lib/utm.ts), para os dois somarem numa campanha só.
+  const url = `${SITE_URL}/blog/${encodeURIComponent(a.slug)}?utm_source=newsletter&utm_medium=email&utm_campaign=${campaignForSlug(a.slug)}`;
   const cover = a.coverImageUrl ? `<img src="${esc(resolveAssetUrl(a.coverImageUrl))}" alt="" width="560" style="${INLINE.img}margin:0 0 20px;">` : '';
   const body = opts.full ? emailSafeBody(a.body) : '';
   const inner = [
@@ -185,3 +187,101 @@ export function articleEmailHTML(a: Article, opts: { full: boolean }): string {
     + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;"><tr><td style="text-align:left;">\n${inner}\n</td></tr></table>`
     + `</td></tr></table>`;
 }
+
+// ---- lista de inscritos ----
+
+/* Lista da newsletter (apps/api/internal/newsletter/subscribers.go). Desde 30/11 a inscrição do blog não vira lead:
+ * cada pessoa é um inscrito (uma linha por e-mail) com as inscrições dela (de onde, de que campanha, qual material).
+ * As inscrições de antes, que estavam como leads no CRM, foram copiadas para cá e trazem o id do lead. */
+
+export type NewsletterSignup = {
+  id: string;
+  /** Origem do formulário: blog-newsletter[-<lugar>[-<complemento>]] (shared/lib/signup.ts) ou crm-etiqueta. */
+  source: string;
+  /** topo | artigo | blog | material | outro | crm | "" */
+  placement: string;
+  /** slug do material pedido */
+  material?: string;
+  attribution?: Record<string, string>;
+  /** a inscrição veio de um lead do CRM (antes da lista própria) */
+  leadId?: string;
+  createdAt: string;
+};
+
+export type NewsletterSubscriber = {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string;
+  status: 'ACTIVE' | 'UNSUBSCRIBED';
+  subscribedAt: string;
+  lastSignupAt: string;
+  unsubscribedAt?: string;
+  /** a mais recente primeiro */
+  signups: NewsletterSignup[];
+};
+
+/** GET /api/email/newsletter/subscribers (leads:read). */
+export const loadSubscribers = () =>
+  request<{ subscribers: NewsletterSubscriber[] }>('/api/email/newsletter/subscribers').then((r) => r.subscribers ?? []);
+
+/** Exemplos para o admin sem API (identificados na tela). */
+export const SAMPLE_SUBSCRIBERS: NewsletterSubscriber[] = [
+  {
+    id: 'ns-ex-1', name: 'Ana Ribeiro', email: 'ana@exemplo.com', status: 'ACTIVE', subscribedAt: '2026-11-02T13:10:00Z', lastSignupAt: '2026-11-21T18:40:00Z',
+    signups: [
+      { id: 'nsu-ex-2', source: 'blog-newsletter-material-guia-de-agentes', placement: 'material', material: 'guia-de-agentes', attribution: { landing_page: '/blog/agentes-de-ia', utm_source: 'linkedin' }, createdAt: '2026-11-21T18:40:00Z' },
+      { id: 'nsu-ex-1', source: 'blog-newsletter-topo', placement: 'topo', attribution: { landing_page: '/blog/agentes-de-ia', utm_source: 'linkedin' }, createdAt: '2026-11-02T13:10:00Z' },
+    ],
+  },
+  {
+    id: 'ns-ex-2', name: 'Bruno Carvalho', email: 'bruno@exemplo.com', status: 'ACTIVE', subscribedAt: '2026-11-18T09:05:00Z', lastSignupAt: '2026-11-18T09:05:00Z',
+    signups: [{ id: 'nsu-ex-3', source: 'blog-newsletter-artigo', placement: 'artigo', attribution: { landing_page: '/blog/ia-na-industria' }, createdAt: '2026-11-18T09:05:00Z' }],
+  },
+  {
+    id: 'ns-ex-3', name: 'Carla Mendes', email: 'carla@exemplo.com', status: 'UNSUBSCRIBED', subscribedAt: '2026-10-07T20:30:00Z', lastSignupAt: '2026-10-07T20:30:00Z', unsubscribedAt: '2026-11-10T08:00:00Z',
+    signups: [{ id: 'nsu-ex-4', source: 'blog-newsletter-blog', placement: 'blog', createdAt: '2026-10-07T20:30:00Z', leadId: 'l-ex-9' }],
+  },
+];
+
+// ---- CTAs de inscrição do site ----
+
+/* Textos e liga/desliga de cada lugar onde o site pede o e-mail (apps/api/internal/newsletter/ctas.go). O site lê
+ * a rota pública; aqui GET/PUT /api/email/newsletter/ctas (ler = blog:read, gravar = blog:write). */
+
+export type CtaPlacement = 'topo' | 'artigo' | 'blog' | 'material';
+
+export type NewsletterCta = {
+  enabled: boolean;
+  /** texto pequeno acima do título (só nas faixas) */
+  eyebrow: string;
+  title: string;
+  text: string;
+  button: string;
+  /** mensagem depois da inscrição */
+  done: string;
+};
+
+export type NewsletterCtas = Record<CtaPlacement, NewsletterCta>;
+
+export const CTA_PLACEMENTS: CtaPlacement[] = ['topo', 'artigo', 'blog', 'material'];
+
+const EVERY = 'Um e-mail a cada quinze dias';
+const DONE = 'Inscrição feita. Os próximos conteúdos chegam no seu e-mail.';
+const BAND: NewsletterCta = {
+  enabled: true, eyebrow: 'Newsletter', title: 'Receba os próximos conteúdos por e-mail.',
+  text: `${EVERY} com os novos artigos, cases e materiais sobre IA aplicada à operação.`, button: 'Quero receber', done: DONE,
+};
+
+/** Os mesmos padrões da API e do site: o que aparece sem nada salvo. */
+export const DEFAULT_CTAS: NewsletterCtas = {
+  topo: { enabled: true, eyebrow: '', title: 'Receba os próximos artigos no seu e-mail', text: `${EVERY}, sobre IA aplicada à operação.`, button: 'Quero receber', done: DONE },
+  artigo: BAND,
+  blog: BAND,
+  material: { enabled: true, eyebrow: '', title: '', text: '', button: 'Quero o material', done: 'Pronto. O material já está liberado para você.' },
+};
+
+export const loadCtas = () => request<{ ctas: NewsletterCtas; defaults: NewsletterCtas }>('/api/email/newsletter/ctas');
+
+export const saveCtas = (ctas: NewsletterCtas) =>
+  request<{ ctas: NewsletterCtas; defaults: NewsletterCtas }>('/api/email/newsletter/ctas', { method: 'PUT', json: { ctas } });

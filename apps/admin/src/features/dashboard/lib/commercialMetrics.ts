@@ -2,6 +2,8 @@ import type { ChangeEntry, Lead, Pipeline, TaskItem } from '../../../shared/doma
 import type { Opportunity } from '../../../shared/types.ts';
 import { periodStart, stageInfo, toCents } from './salesMetrics.ts';
 import type { Period } from './salesMetrics.ts';
+import { campaignLabelOf, campaignOf } from '../../analytics/lib/channels.ts';
+import { campaignKey, campaignSpellings } from '../../../shared/lib/utm.ts';
 
 // Métricas comerciais e de atividade da Dashboard. Puras, sem React nem relógio próprio: testadas em
 // tests/commercialMetrics.test.ts. Contas de valor em centavos (como lib/salesMetrics.ts).
@@ -165,18 +167,18 @@ export function discardReasons(leads: Lead[]): Row[] {
   return [...map.values()].sort(byCountThenLabel);
 }
 
-const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-
-/** Leads do período por campanha (utm_campaign) ou, sem ela, pela fonte da UTM; senão "Sem campanha". */
+/**
+ * Leads do período por campanha do primeiro toque ou, sem ela, pela fonte da UTM; senão "Sem campanha". A regra é a do
+ * Analytics (channels.campaignLabelOf), e grafias da mesma campanha somam numa linha só.
+ */
 export function leadCampaigns(leads: Lead[], period: Period, now = new Date()): Row[] {
   const from = periodStart(period, now);
   const map = new Map<string, Row>();
-  for (const l of leads) {
-    if (l.archivedAt || !inWindow(l.createdAt, from, now.getTime())) continue;
-    const a = (l.customData?.attribution ?? {}) as Record<string, unknown>;
-    const campaign = text(a.utm_campaign) || text(a.first_utm_campaign);
-    const source = text(a.utm_source) || text(a.first_utm_source);
-    count(map, campaign || (source ? `Fonte: ${source}` : 'Sem campanha'));
+  const kept = leads.filter((l) => !l.archivedAt && inWindow(l.createdAt, from, now.getTime()));
+  const spelled = campaignSpellings(kept.map((l) => campaignOf(l)));
+  for (const l of kept) {
+    const c = campaignOf(l);
+    count(map, c ? spelled.get(campaignKey(c)) ?? c : campaignLabelOf(l));
   }
   return [...map.values()].sort(byCountThenLabel);
 }
@@ -273,6 +275,3 @@ export function wonBetween(opps: Opportunity[], pipelines: Pipeline[], from: num
 /** Leads (não arquivados) criados entre `from` e `to`. */
 export const leadsBetween = (leads: Lead[], from: number, to: number): number =>
   leads.filter((l) => !l.archivedAt && inWindow(l.createdAt, from, to)).length;
-
-/** Variação em relação ao anterior: 0,25 = +25%. `null` quando não há base (anterior zerado). */
-export const deltaPct = (cur: number, prev: number): number | null => (prev > 0 ? (cur - prev) / prev : null);

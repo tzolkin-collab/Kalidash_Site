@@ -1,6 +1,8 @@
 // Mídia paga: uma linha por anúncio (o formato que a Marketing API entrega), somada por conta, campanha, conjunto ou
 // anúncio, e os criativos reconhecidos entre contas. Dinheiro em centavos. Sem React (tests/paidMedia.test.ts).
 
+import { addDays, todayBR } from '../../../shared/lib/day.ts';
+
 export type Status = 'ACTIVE' | 'PAUSED';
 
 export type Counts = {
@@ -32,6 +34,8 @@ export type AdRow = Counts & {
   adId: string;
   adName: string;
   adStatus: Status;
+  /** O anúncio precisa de ação (reprovado, em análise, com problema); o status continua ACTIVE/PAUSED para os filtros. */
+  adIssue?: string;
   /** ID do criativo no Meta. Muda quando o anúncio é recriado em outra conta. */
   creativeId: string;
   /** O que identifica o arquivo ou a publicação: hash da imagem, ID do vídeo ou ID do post. */
@@ -96,11 +100,10 @@ export const PAID_PERIODS: { id: Period; label: string }[] = [
   { id: 'today', label: 'Hoje' }, { id: 'yesterday', label: 'Ontem' }, { id: '7d', label: 'Últimos 7 dias' }, { id: '14d', label: 'Últimos 14 dias' }, { id: '30d', label: 'Últimos 30 dias' }, { id: '90d', label: 'Últimos 90 dias' },
 ];
 
-export const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-
-/** Primeiro e último dia (inclusive) do período; "últimos N dias" inclui hoje. */
+/** Primeiro e último dia (inclusive) do período, no dia do Brasil; "últimos N dias" inclui hoje. */
 export function periodDays(period: Period, now = new Date()): { from: string; to: string } {
-  const back = (n: number) => isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - n));
+  const today = todayBR(now);
+  const back = (n: number) => addDays(today, -n);
   if (period === 'today') return { from: back(0), to: back(0) };
   if (period === 'yesterday') return { from: back(1), to: back(1) };
   return { from: back(Number.parseInt(period, 10) - 1), to: back(0) };
@@ -140,6 +143,25 @@ export function byLevel(rows: AdRow[], level: Level): LevelRow[] {
     status: level === 'campaign' ? first.campaignStatus : level === 'adset' ? first.adsetStatus : level === 'ad' ? first.adStatus : undefined,
     budget: level === 'campaign' ? first.campaignBudget : level === 'adset' ? first.adsetBudget : undefined,
   }));
+}
+
+/** Uma conta de anúncio como a API a lista (GET /api/analytics/ads > accounts). error: a leitura dela falhou. */
+export type AdAccountInfo = { id: string; name: string; currency?: string; error?: string };
+
+/** Uma linha da visão geral das contas: os números do período e o que se sabe da conta. */
+export type AccountOverviewRow = Counts & AdAccountInfo;
+
+/**
+ * Visão geral das contas do Pago: cada conta lida, com a mesma soma de byLevel(rows, 'account'). Conta sem entrega no
+ * período entra zerada (some da tabela de campanhas, mas não daqui), e a que falhou entra com o erro, no fim. Linhas de
+ * uma conta fora da lista (os exemplos) também entram. Por gasto, maior primeiro.
+ */
+export function accountOverview(rows: AdRow[], accounts: AdAccountInfo[]): AccountOverviewRow[] {
+  const numbers = new Map(byLevel(rows, 'account').map((r) => [r.id, r]));
+  const known = new Set(accounts.map((a) => a.id));
+  const list: AccountOverviewRow[] = accounts.map((a) => ({ ...sum(numbers.has(a.id) ? [numbers.get(a.id)!] : []), ...a }));
+  for (const [id, r] of numbers) if (!known.has(id)) list.push({ ...sum([r]), id, name: r.name });
+  return list.sort((a, b) => Number(!!a.error) - Number(!!b.error) || b.spend - a.spend || a.name.localeCompare(b.name, 'pt-BR'));
 }
 
 /**

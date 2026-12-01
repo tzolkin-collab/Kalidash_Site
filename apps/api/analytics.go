@@ -5,13 +5,17 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"kalidash-logs/internal/platform/period"
 )
 
 // Analytics (página Analytics do admin). Só leitura: nenhuma tabela nova e nada gravado. Os números de canais,
 // campanhas e receita são calculados no admin a partir dos leads e oportunidades; aqui fica o que só a API vê.
+// Todas as rotas /api/analytics/* pedem analytics:read (auth_scopes.go).
 //
 //   GET /api/analytics/tracking-health?days=30   entregas para a Meta (CAPI) e o GA4 (Measurement Protocol) por
-//                                                 evento e status, a partir de TrackingEvent (leads:read)
+//                                                 evento e status, a partir de TrackingEvent
+//   GET /api/analytics/signups?from=&to=         inscrições na newsletter e pedidos de material, sem dado pessoal
 
 type healthCount struct {
 	Name   string `json:"name"`
@@ -80,6 +84,31 @@ var trackingHealthQuery = func(since time.Time) ([]healthCount, []healthError, e
 
 func registerAnalyticsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/analytics/tracking-health", enableCORS(handleTrackingHealth))
+	mux.HandleFunc("/api/analytics/signups", enableCORS(handleAnalyticsSignups))
+}
+
+// handleAnalyticsSignups: inscrições na newsletter e pedidos de material do período, sem nome nem e-mail (a origem do
+// formulário e a atribuição), para o Analytics contar por artigo e por campanha. Desde 30/11 a inscrição não é lead:
+// vem da lista da newsletter (internal/newsletter), que também tem as antigas, copiadas do CRM.
+//
+//	GET /api/analytics/signups?from=2026-11-01&to=2026-11-30
+func handleAnalyticsSignups(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	from, to, err := period.Parse(r.URL.Query(), time.Now(), period.Opts{DefaultDays: defaultStatDays, MaxDays: 732})
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	facts, err := newsletterModule().Facts(from, to)
+	if err != nil {
+		log.Printf("❌ analytics (inscrições): %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "não consegui ler as inscrições"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"from": from.Format(dateLayout), "to": to.AddDate(0, 0, -1).Format(dateLayout), "signups": facts})
 }
 
 func handleTrackingHealth(w http.ResponseWriter, r *http.Request) {

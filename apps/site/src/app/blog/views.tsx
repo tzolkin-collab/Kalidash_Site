@@ -13,6 +13,8 @@ import ShareButtons from "./ShareButtons";
 import NewsletterSignup from "./NewsletterSignup";
 import ArticleToc from "./ArticleToc";
 import ArticleEnhancer from "./ArticleEnhancer";
+import type { BannerMaterial } from "@/lib/materials";
+import { DEFAULT_NEWSLETTER_CTAS, type NewsletterCtas } from "@/lib/newsletterCtas";
 import { SITE_URL } from "@/lib/siteUrl";
 
 /* Views do blog — UMA implementação só, usada pelas páginas reais (/blog, /blog/[slug]) e
@@ -74,8 +76,10 @@ export type ArticleViewData = {
   publishedAt?: string | null;
   /** "Atualizado em": aparece quando cai num dia diferente da publicação */
   contentUpdatedAt?: string | null;
-  /** usado como sufixo da origem do lead do material gratuito (ArticleEnhancer) */
+  /** sufixo da origem da inscrição no banner "Material gratuito" quando o artigo não escolheu material (ArticleEnhancer) */
   slug?: string;
+  /** material que o banner "Material gratuito" entrega (módulo Materiais) */
+  bannerMaterial?: BannerMaterial | null;
 };
 
 /** Dia no fuso de Brasília ("2026-11-25"), para comparar publicação e atualização. */
@@ -94,11 +98,14 @@ export function BlogGalleryView({
   items,
   categoriesCatalog,
   initialCategorySlug = null,
+  ctas = DEFAULT_NEWSLETTER_CTAS,
 }: {
   heroHtml?: string | null;
   items: GalleryItem[];
   categoriesCatalog?: GalleryCategory[];
   initialCategorySlug?: string | null;
+  /** textos e liga/desliga dos CTAs de inscrição (admin > Newsletter > CTAs do site) */
+  ctas?: NewsletterCtas;
 }) {
   const [active, setActive] = useState<string | null>(
     initialCategorySlug ? categorySlug(initialCategorySlug) : null,
@@ -376,7 +383,7 @@ export function BlogGalleryView({
           )}
         </div>
 
-        <NewsletterSignup placement="blog" />
+        <NewsletterSignup placement="blog" cta={ctas.blog} />
       </main>
 
       <ScrollMotion />
@@ -389,9 +396,12 @@ export function ArticleView({
   article,
   relatedArticles = [],
   shareUrl,
+  ctas = DEFAULT_NEWSLETTER_CTAS,
 }: {
   article: ArticleViewData;
   relatedArticles?: GalleryItem[];
+  /** textos e liga/desliga dos CTAs de inscrição (admin > Newsletter > CTAs do site) */
+  ctas?: NewsletterCtas;
   /** URL absoluta do artigo (montada no servidor com SITE_URL + slug); sem ela, vale a do blog */
   shareUrl?: string;
 }) {
@@ -482,11 +492,11 @@ export function ArticleView({
               </div>
             </div>
 
-            <ShareButtons title={article.title} url={url} className={articleStyles.shareTop} />
+            <ShareButtons title={article.title} url={url} slug={article.slug ?? ""} className={articleStyles.shareTop} />
           </div>
 
           {/* CTA curto de e-mail logo abaixo do autor (pedido da Carol, referência: o quadro ao lado do título no blog da HubSpot) */}
-          <NewsletterSignup placement="topo" variant="compact" />
+          <NewsletterSignup placement="topo" variant="compact" cta={ctas.topo} />
           </header>
 
           {article.coverImageUrl && (
@@ -514,11 +524,11 @@ export function ArticleView({
             dangerouslySetInnerHTML={{ __html: article.body }}
           />
           <ArticleToc watch={article.body} />
-          <ArticleEnhancer slug={article.slug ?? ""} watch={article.body} />
+          <ArticleEnhancer slug={article.slug ?? ""} watch={article.body} material={article.bannerMaterial ?? null} cta={ctas.material} />
 
           {/* Rodapé do artigo com compartilhamento */}
           <div className={articleStyles.articleFooterShare}>
-            <ShareButtons title={article.title} url={url} />
+            <ShareButtons title={article.title} url={url} slug={article.slug ?? ""} />
           </div>
 
           {/* Bloco de Conversão Kalidash */}
@@ -580,7 +590,7 @@ export function ArticleView({
             </section>
           )}
 
-          <NewsletterSignup placement="artigo" />
+          <NewsletterSignup placement="artigo" cta={ctas.artigo} />
         </article>
       </main>
 

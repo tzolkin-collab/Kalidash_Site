@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"kalidash-logs/internal/platform/ratelimit"
 	"kalidash-logs/internal/platform/storage"
 )
 
@@ -20,6 +21,8 @@ type Deps struct {
 	Allow func(key string, perMinute int) bool
 	// Uploader devolve onde subir os arquivos; nil = upload desligado.
 	Uploader func() storage.Uploader
+	// Granted diz se o comprovante da inscrição no banner de um artigo (lista da newsletter) pediu este material.
+	Granted func(token, material string) (bool, error)
 }
 
 // Module são os Materiais: páginas de entrega no site, tela de código e uploads.
@@ -27,7 +30,7 @@ type Module struct {
 	db   *sql.DB
 	deps Deps
 	// unlockFails: códigos errados no último minuto, no site inteiro (materials.go, unlockFailuresPerMinute).
-	unlockFails *failureWindow
+	unlockFails *ratelimit.Window
 	now         func() time.Time
 }
 
@@ -48,7 +51,10 @@ func New(db *sql.DB, deps Deps) *Module {
 	if deps.Uploader == nil {
 		deps.Uploader = func() storage.Uploader { return nil }
 	}
-	return &Module{db: db, deps: deps, unlockFails: &failureWindow{}, now: time.Now}
+	if deps.Granted == nil {
+		deps.Granted = func(string, string) (bool, error) { return false, nil }
+	}
+	return &Module{db: db, deps: deps, unlockFails: ratelimit.New(time.Minute), now: time.Now}
 }
 
 // EnsureSchema cria as tabelas Material e MaterialSettings se não existirem.

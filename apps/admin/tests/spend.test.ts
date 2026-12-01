@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { campaignKey, channelSpend, costPer, currencyNote, isIdle, mergeCampaigns, paidTotals, roas, spendSentence, totalSpend } from '../src/features/analytics/lib/spend.ts';
+import { campaignKey } from '../src/shared/lib/utm.ts';
+import { channelSpend, costPer, currencyNote, isIdle, mergeCampaigns, paidTotals, roas, spendSentence, totalSpend } from '../src/features/analytics/lib/spend.ts';
 import type { SpendReport } from '../src/features/analytics/lib/spend.ts';
 
 const row = (label: string, extra: object = {}) => ({ key: label, label, group: 'pago' as const, leads: 2, qualified: 1, opps: 1, pipelineCents: 500000, won: 0, wonCents: 0, lost: 0, ...extra });

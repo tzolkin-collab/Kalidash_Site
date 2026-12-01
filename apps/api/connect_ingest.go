@@ -1,15 +1,16 @@
 package main
 
 import (
-	"kalidash-logs/internal/platform/env"
 	_ "embed"
 	"encoding/json"
 	"log"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"kalidash-logs/internal/platform/env"
+	"kalidash-logs/internal/platform/text"
 )
 
 // Entrada do connect.js e da API direta (WP2). Um endpoint só, que cria um LEAD v2 (tabela Lead) na
@@ -202,10 +203,16 @@ var attributionKeys = map[string]bool{
 	"referrer": true, "device": true, "page_url": true,
 	"gclid": true, "fbclid": true, "gbraid": true, "wbraid": true,
 	"_fbp": true, "_fbc": true,
-	// Site (lib/tracking.ts): primeiro toque, página de entrada, ids do GA4 e hora do clique do anúncio da Meta.
+	// Site (lib/tracking.ts) e connect.js: primeiro toque, página de entrada, ids do GA4 e hora do clique do anúncio da
+	// Meta. first_utm_content/term, first_click (o tipo do clique de anúncio: gclid, gbraid, wbraid ou fbclid) e
+	// first_referrer completam o primeiro toque: antes só iam fonte, meio e campanha, e o admin lia first_utm_content
+	// (a peça do orgânico) sem que ninguém o mandasse.
 	"first_utm_source": true, "first_utm_medium": true, "first_utm_campaign": true,
+	"first_utm_content": true, "first_utm_term": true, "first_click": true, "first_referrer": true,
 	"landing_page": true, "first_seen_at": true,
 	"ga_client_id": true, "ga_session_id": true, "fbclid_at": true,
+	// Sessão do site em que o formulário foi enviado (site_sessions.go): liga o lead à ficha da visita no Analytics.
+	"session_id": true,
 }
 
 // utmKeys: os parâmetros de campanha que seguem a convenção (minúsculas, sem espaço). Ids de clique (gclid, fbclid…)
@@ -213,16 +220,16 @@ var attributionKeys = map[string]bool{
 var utmKeys = map[string]bool{
 	"utm_source": true, "utm_medium": true, "utm_campaign": true, "utm_content": true, "utm_term": true,
 	"first_utm_source": true, "first_utm_medium": true, "first_utm_campaign": true,
+	"first_utm_content": true, "first_utm_term": true,
 }
 
-var utmSpaces = regexp.MustCompile(`[\s+]+`)
+// clickKinds: os valores aceitos em first_click.
+var clickKinds = map[string]bool{"gclid": true, "gbraid": true, "wbraid": true, "fbclid": true}
 
-// normalizeUTM aplica a convenção de UTMs na gravação: minúsculas, sem espaços nas pontas e espaço (ou "+") virando
-// "_". Assim "Instagram", "instagram " e "instagram" contam como a mesma origem no CRM e nos relatórios.
-// O GA4 lê a URL como veio: a convenção vale na criação dos links (docs/tracking.md).
-func normalizeUTM(v string) string {
-	return utmSpaces.ReplaceAllString(strings.ToLower(strings.TrimSpace(v)), "_")
-}
+// normalizeUTM é a convenção de UTMs na gravação (text.NormalizeUTM: minúsculas, sem acento, espaço ou "+" virando
+// "_"). Assim "Instagram", "instagram " e "Promoção" contam igual no CRM, nos links e nos relatórios. O GA4 lê a URL
+// como veio: a convenção vale na criação dos links (docs/tracking.md).
+var normalizeUTM = text.NormalizeUTM
 
 // cleanAttribution: só as chaves conhecidas, como texto limpo, com as UTMs na convenção. withInterest mantém o
 // "interest" do formulário de diagnóstico do site.
@@ -235,6 +242,9 @@ func cleanAttribution(in map[string]any, withInterest bool) map[string]string {
 		s := clean(strOf(v), 500)
 		if utmKeys[k] {
 			s = normalizeUTM(s)
+		}
+		if k == "first_click" && !clickKinds[s] {
+			continue
 		}
 		if s != "" {
 			attr[k] = s
@@ -400,6 +410,14 @@ func handleConnectLead(w http.ResponseWriter, r *http.Request) {
 			Email: email, Phone: phone, FullName: name, Source: clean(source, 120),
 			IP: ip, UserAgent: clean(ua, 400), Attr: attr,
 		})
+	} else {
+		// Sem conversão de mídia (projeto sem opt-in ou chave de teste) nada vai sair: as duas camadas ficam "skipped"
+		// já agora. Antes ficavam "pending" para sempre e a saúde do rastreio misturava isso com pendência real.
+		for _, channel := range []string{"meta", "ga4"} {
+			if err := tracking.MarkDelivery(eventID, channel, "skipped", "", 0); err != nil {
+				log.Println("⚠️ TrackingEvent (connect):", err)
+			}
+		}
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "id": lead.ID, "eventId": eventID, "serverSide": serverSide})
 }

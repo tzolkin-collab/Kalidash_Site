@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Camera, LogOut, Mail, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
 import type { Role, TeamMember, Webhook } from '../../../shared/domain';
-import { initials } from '../../crm/lib/people';
+import { initials } from '../../../shared/lib/format';
 import { newId, useStore } from '../../../shared/lib/store';
 import { pushErro, pushNotificacao, setPush, usePushPref } from '../../../shared/lib/notify';
 import { authStore, logout, useAuth } from '../../access/lib/auth';

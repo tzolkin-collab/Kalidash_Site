@@ -9,6 +9,7 @@ import { ErrorBanner, Page, PageHeader, Tabs } from '../../../shared/components/
 import { useAcquisition } from './analytics/useAcquisition';
 import Overview from './analytics/Overview';
 import Realtime from './analytics/Realtime';
+import Sessions from './analytics/Sessions';
 import Campaigns from './analytics/Campaigns';
 import FunnelView from './analytics/FunnelView';
 import Tracking from './analytics/Tracking';
@@ -19,11 +20,12 @@ import './analytics/analytics.css';
 // receita), com primeiro toque como padrão (ciclo B2B longo). Só leitura. Regras em docs/tracking.md (seção 9).
 // Navegação no estilo de ferramenta de analytics: uma aba por relatório, filtros no canto, que valem para todas.
 
-type View = '' | 'tempo-real' | 'campanhas' | 'funil' | 'rastreamento';
+type View = '' | 'sessoes' | 'tempo-real' | 'campanhas' | 'funil' | 'rastreamento';
 
 const VIEWS: { id: View; label: string; subtitle: string }[] = [
   { id: '', label: 'Visão geral', subtitle: 'Qual canal gera pipeline e receita.' },
-  { id: 'tempo-real', label: 'Tempo real', subtitle: 'O que está entrando agora.' },
+  { id: 'sessoes', label: 'Sessões', subtitle: 'As visitas ao site: canais, até onde cada uma chegou e quem parou no formulário.' },
+  { id: 'tempo-real', label: 'Tempo real', subtitle: 'Quem está no site e o que está entrando agora.' },
   { id: 'campanhas', label: 'Campanhas', subtitle: 'Compare campanhas, canais, peças e páginas.' },
   { id: 'funil', label: 'Funil', subtitle: 'Onde os leads avançam e onde param.' },
   { id: 'rastreamento', label: 'Rastreamento', subtitle: 'O quanto dá para confiar nos números.' },
@@ -41,13 +43,13 @@ export default function Analytics({ view = '' }: { view?: string }) {
       {a.channel && !live && (
         <button type="button" className="chip active an-filter" onClick={() => a.setChannel('')} aria-label="Limpar filtro de canal"><ChannelLogo channel={a.channel} name={a.pickedLabel ?? ''} domain={a.projectDomain.get(a.channel)} size={16} />{a.pickedLabel} <X size={12} /></button>
       )}
-      <label>
+      {current.id !== 'sessoes' && <label>
         <span>Atribuição</span>
         <select value={a.touch} onChange={(e) => a.setTouch(e.target.value as Touch)} title="Primeiro toque: quem trouxe a pessoa pela primeira vez. Último toque: a campanha antes do formulário.">
           <option value="first">Primeiro toque</option>
           <option value="last">Último toque</option>
         </select>
-      </label>
+      </label>}
       {!live && (
         <label>
           <span>Período</span>
@@ -69,8 +71,12 @@ export default function Analytics({ view = '' }: { view?: string }) {
       {a.spend && (Object.entries(a.spend.errors) as [SpendPlatform, string][]).map(([p, e]) => (
         <ErrorBanner key={p} title={`Não consegui ler o investimento do ${PLATFORM_LABEL[p]}`}>{e}</ErrorBanner>
       ))}
+      {a.spend && (Object.entries(a.spend.warnings ?? {}) as [SpendPlatform, string][]).map(([p, w]) => (
+        <div key={p} className="sample-banner" role="note"><span><strong>Investimento do {PLATFORM_LABEL[p]}:</strong> {w}</span></div>
+      ))}
 
       {current.id === '' && <Overview a={a} go={go} />}
+      {current.id === 'sessoes' && <Sessions a={a} />}
       {live && <Realtime touch={a.touch} go={go} />}
       {current.id === 'campanhas' && <Campaigns a={a} go={go} />}
       {current.id === 'funil' && <FunnelView a={a} />}

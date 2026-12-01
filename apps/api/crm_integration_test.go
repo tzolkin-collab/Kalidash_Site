@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+	"kalidash-logs/internal/platform/migrate"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -32,7 +33,7 @@ func crmDB(t *testing.T) {
 	}
 	// Opportunity e Note como o Prisma os criou: vínculos com pessoa/empresa/responsável e as anotações (WP4-2)
 	for _, c := range []string{"contactId", "companyId", "ownerId"} {
-		if ok, _ := columnExists("Opportunity", c); !ok {
+		if ok, _ := migrate.ColumnExists(db, "Opportunity", c); !ok {
 			if _, err := db.Exec("ALTER TABLE Opportunity ADD COLUMN " + c + " VARCHAR(64) NULL"); err != nil {
 				t.Fatal(err)
 			}
@@ -47,7 +48,7 @@ func crmDB(t *testing.T) {
 		t.Fatal(err)
 	}
 	ensureCRMSchema()
-	ensureCRMSchema() // idempotente: a segunda rodada não pode falhar nem duplicar
+	ensureCRMSchema()   // idempotente: a segunda rodada não pode falhar nem duplicar
 	seedBasePipeline(t) // o funil "q4" de pano de fundo (WP4-1: etapa inexistente é recusada)
 }
 

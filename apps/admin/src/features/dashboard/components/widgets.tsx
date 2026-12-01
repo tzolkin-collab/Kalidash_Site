@@ -1,8 +1,9 @@
 import { lazy, Suspense } from 'react';
 import type { ReactNode } from 'react';
-import { Activity, ArrowDownRight, ArrowUpRight, BarChart3, Clock, FileSearch, Megaphone, ShieldAlert, TrendingUp, UserRound, XCircle, CalendarDays, ClipboardList, Filter, GitBranch, LineChart as LineIcon, PieChart as PieIcon, Radar as RadarIcon, ScatterChart as ScatterIcon, Target, Trophy, Users } from 'lucide-react';
+import { Activity, BarChart3, Clock, FileSearch, Megaphone, ShieldAlert, TrendingUp, UserRound, XCircle, ClipboardList, Filter, GitBranch, LineChart as LineIcon, PieChart as PieIcon, Target, Trophy, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { formatCurrency } from '../../../shared/lib/format';
+import { changeRatio, formatCurrency } from '../../../shared/lib/format';
+import { Delta } from '../../../shared/components/Delta';
 import type { LeadMetrics, OriginRow, TaskMetrics } from '../lib/dashboardMetrics';
 import type { Period, SalesMetrics } from '../lib/salesMetrics';
 import { PERIODS } from '../lib/salesMetrics';
@@ -14,17 +15,16 @@ import type { Opportunity } from '../../../shared/types';
 import type { Span, WidgetSpec } from '../lib/dashboardLayout';
 import { CustomSelect, EmptyState, StatCard } from '../../../shared/components/ui';
 import { FunnelShape } from './FunnelShape';
-import { SampleBadge, StageBadge } from '../../../shared/components/badges';
+import { StageBadge } from '../../../shared/components/badges';
+import { LoadingState } from '../../../shared/components/LoadingState';
+import { ChartFallback } from '../../../shared/components/ChartFallback';
 
 // Catálogo de widgets da Dashboard. Cada widget sabe se desenhar a partir dos mesmos números de sempre
 // (DashData, calculado em pages/Dashboard.tsx); o layout (ordem, largura, quem aparece) é de cada pessoa
-// e mora em lib/dashboardLayout.ts. Os "Exemplos" usam os gráficos da galeria, com números inventados.
+// e mora em lib/dashboardLayout.ts. Só dado real: os antigos "Exemplos" (números inventados) saíram, e o gráfico
+// configurável (ChartBuilder) faz os mesmos visuais com os números do CRM.
 
 const Columns = lazy(() => import('./RealCharts'));
-const DemoSeries = lazy(() => import('./DemoWidgets').then((m) => ({ default: m.SeriesDemo })));
-const DemoOther = lazy(() => import('./DemoWidgets').then((m) => ({ default: m.OtherDemo })));
-type OtherId = Parameters<typeof import('./DemoWidgets').OtherDemo>[0]['id'];
-type SeriesMode = Parameters<typeof import('./DemoWidgets').SeriesDemo>[0]['mode'];
 
 export type StageRow = { id: string; label: string; color: string; count: number; value: number; isLead?: boolean };
 
@@ -41,7 +41,7 @@ export type DashData = {
   /** Histórico de mudanças carregado (só com o CRM na API). */
   realHistory: boolean;
   /** Números do "Hoje": o período escolhido e a variação contra o anterior (null = sem base). */
-  hero: { wonCents: number; wonCount: number; wonDelta: number | null; newLeads: number; leadsDelta: number | null; hasPrevious: boolean; /** Últimas 12 semanas, para o mini gráfico. */ wonSpark: number[]; leadsSpark: number[] };
+  hero: { wonCents: number; wonCount: number; wonDelta: number | null; newLeads: number; /** Leads novos que chegaram pelo site (sem outbound e projetos). */ siteLeads: number; leadsDelta: number | null; hasPrevious: boolean; /** Últimas 12 semanas, para o mini gráfico. */ wonSpark: number[]; leadsSpark: number[] };
   c: {
     owners: Row[]; lost: Row[]; lostCents: number; cycle: Cycle; winRate: WinRate; trend: WeekPoint[]; byPipeline: Row[];
     firstContact: FirstContact; discard: Row[]; campaigns: Row[];
@@ -64,16 +64,14 @@ export type SiteState =
   | { status: 'loading' } | { status: 'forbidden' } | { status: 'offline' }
   | { status: 'unconfigured'; error?: string } | { status: 'error'; error: string } | { status: 'ok'; data: SiteMetrics };
 
-export type WidgetGroup = 'Vendas' | 'Site' | 'Leads' | 'Tarefas' | 'Atividade' | 'Exemplos';
-export const GROUPS: WidgetGroup[] = ['Vendas', 'Site', 'Leads', 'Tarefas', 'Atividade', 'Exemplos'];
+export type WidgetGroup = 'Vendas' | 'Site' | 'Leads' | 'Tarefas' | 'Atividade';
+export const GROUPS: WidgetGroup[] = ['Vendas', 'Site', 'Leads', 'Tarefas', 'Atividade'];
 
 export type WidgetDef = WidgetSpec & {
   title: string;
   group: WidgetGroup;
   description: string;
   Icon: LucideIcon;
-  /** Números inventados da galeria, não do CRM. */
-  example?: boolean;
   render: (d: DashData) => ReactNode;
 };
 
@@ -143,57 +141,6 @@ function Panel({ title, children, badge }: { title: string; children: ReactNode;
       <h2 className="section-title">{title}{badge}</h2>
       {children}
     </section>
-  );
-}
-
-const ExampleBadge = <span className="dash-example-tag"><SampleBadge /></span>;
-
-function example(id: string, title: string, Icon: LucideIcon, note: string, defaultSpan: Span, body: ReactNode): WidgetDef {
-  return {
-    id, title, group: 'Exemplos', Icon, description: `${note} Números de demonstração, não do CRM.`, example: true, defaultSpan, spans: [6, 8, 12],
-    render: () => (
-      <Panel title={title} badge={ExampleBadge}>
-        <p className="text-xs text-muted dash-note">{note}</p>
-        <Suspense fallback={<div className="page-loading" role="status">Carregando gráfico…</div>}>{body}</Suspense>
-      </Panel>
-    ),
-  };
-}
-
-const SERIES: { id: string; title: string; mode: SeriesMode; note: string }[] = [
-  { id: 'ex-line', title: 'Oportunidades criadas · linha', mode: 'line', note: 'Entradas diárias comparadas ao período anterior.' },
-  { id: 'ex-area', title: 'Oportunidades criadas · área', mode: 'area', note: 'Destaca a intensidade ao longo do tempo.' },
-  { id: 'ex-bars', title: 'Oportunidades criadas · colunas', mode: 'bars', note: 'Períodos lado a lado em blocos de cinco dias.' },
-];
-
-const OTHERS: { id: OtherId; title: string; note: string; Icon: LucideIcon; span: Span }[] = [
-  { id: 'donut', title: 'Rosca · origem', note: 'Participação de cada origem no total.', Icon: PieIcon, span: 6 },
-  { id: 'funnel', title: 'Funil · conversão', note: 'Volume que avança ou se perde por etapa.', Icon: Activity, span: 6 },
-  { id: 'radial', title: 'Radial · meta', note: 'Progresso em relação a uma meta.', Icon: Target, span: 6 },
-  { id: 'radar', title: 'Radar · perfil', note: 'Dimensões do processo comercial.', Icon: RadarIcon, span: 6 },
-  { id: 'correlation', title: 'Dispersão · valor × prazo', note: 'Valor da oportunidade × dias até fechar.', Icon: ScatterIcon, span: 6 },
-  { id: 'pareto', title: 'Pareto · concentração', note: 'Origens por volume e participação acumulada.', Icon: BarChart3, span: 12 },
-  { id: 'heatmap', title: 'Heatmap · atividade', note: 'Dias e horários com mais atividade.', Icon: CalendarDays, span: 12 },
-  { id: 'waterfall', title: 'Cascata · variação', note: 'Como entradas e perdas levam ao resultado.', Icon: BarChart3, span: 12 },
-  { id: 'sankey', title: 'Sankey · fluxo', note: 'Caminhos das origens até o resultado.', Icon: GitBranch, span: 12 },
-  { id: 'treemap', title: 'Treemap · pipeline', note: 'Origem → campanha, área proporcional ao pipeline.', Icon: BarChart3, span: 12 },
-  { id: 'boxplot', title: 'Box plot · tempo para fechar', note: 'Mediana, quartis e extremos por origem.', Icon: BarChart3, span: 12 },
-];
-
-
-const signedPct = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n * 100).toLocaleString('pt-BR', { maximumFractionDigits: 0 })}%`;
-
-/** Variação contra o período anterior: seta e % coloridos; sem base, a razão em texto neutro. */
-export function Delta({ value, hasPrevious }: { value: number | null; hasPrevious: boolean }) {
-  if (!hasPrevious) return <span className="dash-delta" data-tone="flat">Sem comparação em "Tudo"</span>;
-  if (value === null) return <span className="dash-delta" data-tone="flat">Sem base no período anterior</span>;
-  const tone = value > 0.0005 ? 'up' : value < -0.0005 ? 'down' : 'flat';
-  return (
-    <span className="dash-delta" data-tone={tone}>
-      {tone === 'up' && <ArrowUpRight size={14} aria-hidden="true" />}
-      {tone === 'down' && <ArrowDownRight size={14} aria-hidden="true" />}
-      <strong>{signedPct(value)}</strong> <span>vs. período anterior</span>
-    </span>
   );
 }
 
@@ -272,7 +219,6 @@ const CHANNEL_PT: Record<string, string> = {
 const channelPt = (c: string) => CHANNEL_PT[c] ?? c;
 const sourcePt = (s: string) => s.replace('(direct) / (none)', 'Direto').replace('(not set)', 'não definido').replace(' / organic', ' · orgânico').replace(' / referral', ' · referência').replace(' / cpc', ' · pago');
 const intPt = (n: number) => n.toLocaleString('pt-BR');
-const ratio = (cur: number, prev: number | undefined) => (prev === undefined ? null : prev > 0 ? (cur - prev) / prev : null);
 const duration = (secs: number) => { const s = Math.round(secs); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}min ${String(s % 60).padStart(2, '0')}s`; };
 
 /** Estados em que não há números: sem permissão, sem servidor, GA4 não conectado, erro do Google, carregando. */
@@ -281,7 +227,7 @@ function SiteGate({ d, children, compact = false }: { d: DashData; children: (m:
   if (s.status === 'ok') return <>{children(s.data)}</>;
   // Nos blocos menores o aviso é curto: a explicação completa fica no resumo do site.
   if (compact && s.status !== 'loading') return <p className="text-xs text-muted" style={{ margin: 0 }}>{s.status === 'unconfigured' ? 'Aparece quando o Google Analytics estiver conectado.' : s.status === 'forbidden' ? 'Sem permissão para ver as métricas do site.' : s.status === 'offline' ? 'Aparece com o servidor conectado.' : 'O Google Analytics não respondeu.'}</p>;
-  if (s.status === 'loading') return <div className="page-loading" role="status">Carregando o Google Analytics…</div>;
+  if (s.status === 'loading') return <LoadingState items={['o Google Analytics', 'as visitas', 'as páginas mais vistas']} />;
   if (s.status === 'forbidden') return <EmptyState title="Sem permissão">Peça a permissão Ver métricas do site a um Admin.</EmptyState>;
   if (s.status === 'offline') return <EmptyState title="Servidor desconectado">As métricas do site vêm do Google Analytics pela API do Kalidash.</EmptyState>;
   if (s.status === 'unconfigured') return (
@@ -300,14 +246,14 @@ function SiteSummary({ d }: { d: DashData }) {
         {(m) => {
           const p = m.previous ?? undefined;
           const has = m.previous !== null;
-          const leads = d.realLeads ? d.hero.newLeads : null;
+          const leads = d.realLeads ? d.hero.siteLeads : null;
           const conv = leads !== null && m.totals.sessions > 0 ? leads / m.totals.sessions : null;
           const perSession = m.totals.sessions ? (m.totals.views / m.totals.sessions).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) : '0';
           const items: { label: string; value: ReactNode; foot: ReactNode; spark?: ReactNode }[] = [
-            { label: 'Visitantes', value: intPt(m.totals.users), foot: <Delta value={ratio(m.totals.users, p?.users)} hasPrevious={has} />, spark: <Spark values={m.daily.map((x) => x.users)} label="Visitantes por dia" /> },
-            { label: 'Sessões', value: intPt(m.totals.sessions), foot: <Delta value={ratio(m.totals.sessions, p?.sessions)} hasPrevious={has} />, spark: <Spark values={m.daily.map((x) => x.sessions)} label="Sessões por dia" /> },
+            { label: 'Visitantes', value: intPt(m.totals.users), foot: <Delta value={changeRatio(m.totals.users, p?.users)} hasPrevious={has} />, spark: <Spark values={m.daily.map((x) => x.users)} label="Visitantes por dia" /> },
+            { label: 'Sessões', value: intPt(m.totals.sessions), foot: <Delta value={changeRatio(m.totals.sessions, p?.sessions)} hasPrevious={has} />, spark: <Spark values={m.daily.map((x) => x.sessions)} label="Sessões por dia" /> },
             { label: 'Páginas vistas', value: intPt(m.totals.views), foot: <span className="dash-foot">{perSession} por sessão · {duration(m.totals.avgSessionSeconds)} em média</span> },
-            { label: 'Visita → lead', value: conv === null ? '—' : `${(conv * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`, foot: <span className="dash-foot">{leads === null ? 'Aparece com o servidor conectado' : `${intPt(leads)} ${leads === 1 ? 'lead' : 'leads'} em ${intPt(m.totals.sessions)} sessões`}</span> },
+            { label: 'Visita → lead', value: conv === null ? '—' : `${(conv * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`, foot: <span className="dash-foot">{leads === null ? 'Aparece com o servidor conectado' : `${intPt(leads)} ${leads === 1 ? 'lead do site' : 'leads do site'} em ${intPt(m.totals.sessions)} sessões`}</span> },
           ];
           return (
             <div className="dash-hero dash-hero-flat">
@@ -429,7 +375,7 @@ export const WIDGETS: WidgetDef[] = [
   panel('trend', 'Criadas e ganhas por semana', 'Vendas', TrendingUp, 'Oportunidades criadas e ganhas nas últimas 8 semanas.', 12, (d) => (
     d.c.trend.every((w) => !w.created && !w.won)
       ? emptyRows('Nada nas últimas 8 semanas', 'As oportunidades criadas e ganhas aparecem aqui, semana a semana.')
-      : <Suspense fallback={<div className="page-loading" role="status">Carregando gráfico…</div>}>
+      : <Suspense fallback={<ChartFallback height={240} />}>
       <Columns data={d.c.trend.map((w) => ({ label: w.label, created: w.created, won: w.won }))} series={[{ key: 'created', label: 'Criadas', color: '#C9C4F5' }, { key: 'won', label: 'Ganhas', color: '#6755DE' }]} />
     </Suspense>
   ), undefined, [8, 12], { inDefault: true, defaultOrder: 3, defaultSpan: 8 }),
@@ -466,7 +412,7 @@ export const WIDGETS: WidgetDef[] = [
   panel('discard-reasons', 'Motivos de descarte', 'Leads', XCircle, 'Por que os leads são descartados, em todo o histórico.', 6, (d) => (
     !d.realLeads ? noLeads : <RankBars color="var(--danger, #dc2626)" rows={countRows(d.c.discard)} empty={emptyRows('Nenhum descarte', 'Os motivos dos leads descartados aparecem aqui.')} />
   )),
-  panel('lead-campaigns', 'Leads por campanha', 'Leads', Megaphone, 'Campanha (UTM) de onde veio cada lead do período.', 6, (d) => (
+  panel('lead-campaigns', 'Leads por campanha', 'Leads', Megaphone, 'Campanha do primeiro toque (UTM) de cada lead do período, a mesma regra do Analytics.', 6, (d) => (
     !d.realLeads ? noLeads : <RankBars rows={countRows(d.c.campaigns)} empty={emptyRows('Nenhum lead no período', 'As campanhas dos leads aparecem aqui.')} />
   ), (d) => `Leads por campanha · ${periodLabel(d.period).toLowerCase()}`),
   // ---- Tarefas ----
@@ -508,7 +454,7 @@ export const WIDGETS: WidgetDef[] = [
   ), (d) => `Tipos de ação · ${periodLabel(d.period).toLowerCase()}`),
   panel('activity-by-day', 'Atividade por dia', 'Atividade', Activity, 'Ações registradas nos últimos 14 dias.', 12, (d) => (
     !d.realHistory ? noHistory : (
-      <Suspense fallback={<div className="page-loading" role="status">Carregando gráfico…</div>}>
+      <Suspense fallback={<ChartFallback height={180} />}>
         <Columns height={180} data={d.c.actDays.map((x) => ({ label: x.label, count: x.count }))} series={[{ key: 'count', label: 'Ações', color: '#6755DE' }]} />
       </Suspense>
     )
@@ -536,9 +482,6 @@ export const WIDGETS: WidgetDef[] = [
     ),
   },
   ...SITE_WIDGETS,
-  // ---- Exemplos (galeria) ----
-  ...SERIES.map((s) => example(s.id, s.title, LineIcon, s.note, 12, <DemoSeries mode={s.mode} />)),
-  ...OTHERS.map((o) => example(`ex-${o.id}`, o.title, o.Icon, o.note, o.span, <DemoOther id={o.id} />)),
 ];
 
 export const WIDGET_BY_ID = new Map(WIDGETS.map((w) => [w.id, w]));

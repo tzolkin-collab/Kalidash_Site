@@ -1,86 +1,59 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, LayoutTemplate, Send, Upload, UserPlus } from 'lucide-react';
-import type { Lead } from '../../../shared/domain';
 import { formatDate } from '../../../shared/lib/format';
-import { useStore } from '../../../shared/lib/store';
 import { useCrmMode } from '../../../shared/lib/crmMode';
 import { usePaged } from '../../../shared/lib/usePaged';
 import { useShell } from '../../../shared/lib/shell';
-import { leadsStore } from '../../crm/mocks/leads';
 import LeadSheet from '../../crm/components/LeadSheet';
 import { NewsletterEditions } from '../components/NewsletterEditions';
 import { HubspotNewsletter } from '../components/HubspotPanel';
+import { NewsletterCtas } from '../components/NewsletterCtas';
+import { useCan } from '../../access/lib/permissions';
 import { useHubspotOn } from '../lib/hubspotApi';
+import { SAMPLE_SUBSCRIBERS, loadSubscribers } from '../lib/newsletterApi';
+import type { NewsletterSignup, NewsletterSubscriber } from '../lib/newsletterApi';
+import { listMaterials } from '../../materials/lib/materials';
 import PartySheets from '../../crm/components/PartySheets';
 import type { PartyRef } from '../../crm/components/PartySheets';
-import { CustomSelect, EmptyState, InfoPop, Page, PageHeader, Pagination, SampleBanner, SearchBox, StatCard, Tabs } from '../../../shared/components/ui';
-import { LabelBadge, LeadStatusBadge } from '../../../shared/components/badges';
+import { CustomSelect, EmptyState, ErrorBanner, InfoPop, Page, PageHeader, Pagination, SampleBanner, SearchBox, StatCard, Tabs } from '../../../shared/components/ui';
+import { LoadingState } from '../../../shared/components/LoadingState';
+import { LabelBadge } from '../../../shared/components/badges';
 
-/* Newsletter do blog. Não há cadastro à parte: cada inscrição feita no site (POST /api/public/leads com a origem
- * "blog-newsletter-…") vira um Lead no CRM, com a tag "Newsletter" e a origem do formulário em customData.formSource.
- * Esta página junta esses leads por e-mail (quem se inscreveu duas vezes conta uma) e mostra de onde cada pessoa veio.
- * Origens que o site manda (apps/site/src/app/blog/NewsletterSignup.tsx):
+/* Newsletter do blog. Desde 30/11 a inscrição não vira lead: tem lista própria na API (internal/newsletter,
+ * GET /api/email/newsletter/subscribers), uma linha por e-mail com as inscrições de cada pessoa. As inscrições de
+ * antes, que estavam como leads no CRM (e os leads com a etiqueta Newsletter), foram copiadas para a lista e abrem o
+ * lead de origem ao clicar.
+ * Origens que o site manda (apps/site/src/app/blog/NewsletterSignup.tsx; leitura em shared/lib/signup.ts):
  *   blog-newsletter-topo               quadro no topo do artigo
  *   blog-newsletter-artigo             faixa no fim do artigo
  *   blog-newsletter-blog               faixa na página do blog
- *   blog-newsletter-material-<slug>    bloco "Material gratuito" dos guias longos (a equipe manda o material) */
+ *   blog-newsletter-material-<slug>    banner "Material gratuito" do artigo (slug = o material escolhido no artigo) */
 
-const PREFIX = 'blog-newsletter';
-
-type Lugar = 'topo' | 'artigo' | 'blog' | 'material' | 'outro';
+type Lugar = 'topo' | 'artigo' | 'blog' | 'material' | 'crm' | 'outro';
 const LUGAR: Record<Lugar, string> = {
   topo: 'Topo do artigo',
   artigo: 'Fim do artigo',
   blog: 'Página do blog',
-  material: 'Material gratuito',
+  material: 'Material',
+  crm: 'Etiqueta no CRM',
   outro: 'Blog',
 };
+const lugarDe = (s: NewsletterSignup): Lugar => (s.placement in LUGAR ? (s.placement as Lugar) : 'outro');
 
-type Inscricao = { lead: Lead; lugar: Lugar; material?: string; pagina?: string; utm?: string };
 type Inscrito = {
-  email: string;
-  nome: string;
-  primeira: string;
-  ultima: string;
-  inscricoes: Inscricao[];
+  sub: NewsletterSubscriber;
+  lugares: Lugar[];
+  paginas: string[];
   materiais: string[];
-  /** lead mais recente: é o que abre ao clicar */
-  lead: Lead;
+  /** lead do CRM de onde a inscrição mais recente veio (inscrições de antes de 30/11) */
+  leadId?: string;
 };
 
-const str = (v: unknown) => (typeof v === 'string' ? v : '');
-
-/** A origem do formulário: customData.formSource (gravado pela API) ou, se faltar, o nome da fonte "Site — …". */
-function formSource(l: Lead): string {
-  const fs = str(l.customData?.formSource);
-  if (fs) return fs;
-  const m = l.sourceName.match(/blog-newsletter[\w-]*/);
-  return m ? m[0] : '';
-}
-
-function isNewsletterLead(l: Lead): boolean {
-  return formSource(l).startsWith(PREFIX) || l.tags.includes('Newsletter');
-}
-
-function lerInscricao(l: Lead): Inscricao {
-  const resto = formSource(l).slice(PREFIX.length).replace(/^-/, '');
-  const attr = (l.customData?.attribution ?? {}) as Record<string, unknown>;
-  const pagina = str(attr.page_url) || str(attr.landing_page);
-  const utm = str(attr.utm_source) || str(attr.first_utm_source);
-  let lugar: Lugar = 'outro';
-  let material: string | undefined;
-  if (resto.startsWith('material')) {
-    lugar = 'material';
-    material = resto.slice('material'.length).replace(/^-/, '') || undefined;
-  } else if (resto === 'topo' || resto === 'artigo' || resto === 'blog') lugar = resto;
-  return { lead: l, lugar, material, pagina: caminho(pagina), utm: utm || undefined };
-}
-
 /** "https://kalidash.com.br/blog/agentes-de-ia?utm=…" → "/blog/agentes-de-ia" */
-function caminho(url: string): string | undefined {
+function caminho(url: string | undefined): string | undefined {
   if (!url) return undefined;
   try {
-    return new URL(url).pathname;
+    return new URL(url, 'https://kalidash.com.br').pathname;
   } catch {
     return url.split('?')[0];
   }
@@ -89,24 +62,39 @@ function caminho(url: string): string | undefined {
 const tituloDoSlug = (slug: string) =>
   slug.split('-').map((w, i) => (w === 'ia' ? 'IA' : i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w)).join(' ');
 
-function csv(rows: Inscrito[]): string {
-  const esc = (v: string) => (/[",\n;]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  const linhas = rows.map((r) => [
-    r.nome,
-    r.email,
-    r.primeira.slice(0, 10),
-    [...new Set(r.inscricoes.map((i) => LUGAR[i.lugar]))].join(' / '),
-    r.materiais.join(' / '),
-  ].map(esc).join(','));
-  return ['Nome,E-mail,Inscrito em,Onde se inscreveu,Material pedido', ...linhas].join('\n');
+function inscrito(sub: NewsletterSubscriber): Inscrito {
+  const uniq = <T,>(xs: (T | undefined)[]) => [...new Set(xs.filter(Boolean))] as T[];
+  return {
+    sub,
+    lugares: uniq(sub.signups.map(lugarDe)),
+    paginas: uniq(sub.signups.map((s) => caminho(s.attribution?.page_url || s.attribution?.landing_page))),
+    materiais: uniq(sub.signups.map((s) => s.material)),
+    leadId: sub.signups.find((s) => s.leadId)?.leadId,
+  };
 }
 
-type Aba = 'edicoes' | 'todos' | 'material';
+function csv(rows: Inscrito[], titulo: (slug: string) => string): string {
+  const esc = (v: string) => (/[",\n;]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const linhas = rows.map((r) => [
+    r.sub.name,
+    r.sub.email,
+    r.sub.subscribedAt.slice(0, 10),
+    r.sub.status === 'ACTIVE' ? 'Ativo' : 'Descadastrado',
+    r.lugares.map((k) => LUGAR[k]).join(' / '),
+    r.materiais.map(titulo).join(' / '),
+  ].map(esc).join(','));
+  return ['Nome,E-mail,Inscrito em,Situação,Onde se inscreveu,Material pedido', ...linhas].join('\n');
+}
+
+type Aba = 'edicoes' | 'ctas' | 'todos' | 'material';
+type Lista = { status: 'loading' } | { status: 'error'; error: string } | { status: 'ok'; subscribers: NewsletterSubscriber[]; sample?: boolean };
+const LENDO: Lista = { status: 'loading' };
+const EXEMPLO: Lista = { status: 'ok', subscribers: SAMPLE_SUBSCRIBERS, sample: true };
 
 export default function Newsletter() {
   const crmMode = useCrmMode();
+  const can = useCan();
   const { navigate } = useShell();
-  const [leads] = useStore(leadsStore);
   const [aba, setAba] = useState<Aba>('edicoes');
   const hubspotOn = useHubspotOn();
   const [busca, setBusca] = useState('');
@@ -114,58 +102,57 @@ export default function Newsletter() {
   const [openLead, setOpenLead] = useState<string | null>(null);
   const [openParty, setOpenParty] = useState<PartyRef>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  // A leitura de cada tentativa; sem API, os exemplos (decidido na renderização, não no efeito).
+  const [lida, setLida] = useState<{ attempt: number; lista: Lista } | null>(null);
+  const [titulos, setTitulos] = useState<Map<string, string>>(new Map());
+  const lista: Lista = crmMode === 'loading' ? LENDO : crmMode !== 'api' ? EXEMPLO : lida?.attempt === attempt ? lida.lista : LENDO;
 
-  /* Um inscrito por e-mail; a mesma pessoa pode ter se inscrito em mais de um lugar. */
-  const inscritos = useMemo(() => {
-    const porEmail = new Map<string, Inscrito>();
-    for (const l of leads) {
-      if (l.archivedAt || !isNewsletterLead(l)) continue;
-      const i = lerInscricao(l);
-      const chave = l.email.trim().toLowerCase();
-      const atual = porEmail.get(chave);
-      if (!atual) {
-        porEmail.set(chave, { email: l.email, nome: l.name, primeira: l.createdAt, ultima: l.createdAt, inscricoes: [i], materiais: i.material ? [i.material] : [], lead: l });
-        continue;
-      }
-      atual.inscricoes.push(i);
-      if (i.material && !atual.materiais.includes(i.material)) atual.materiais.push(i.material);
-      if (l.createdAt < atual.primeira) atual.primeira = l.createdAt;
-      if (l.createdAt > atual.ultima) {
-        atual.ultima = l.createdAt;
-        atual.lead = l;
-        atual.nome = l.name;
-      }
-    }
-    return [...porEmail.values()].sort((a, b) => b.ultima.localeCompare(a.ultima));
-  }, [leads]);
+  useEffect(() => {
+    if (crmMode !== 'api') return;
+    let live = true;
+    loadSubscribers()
+      .then((subscribers) => { if (live) setLida({ attempt, lista: { status: 'ok', subscribers } }); })
+      .catch((e: unknown) => { if (live) setLida({ attempt, lista: { status: 'error', error: e instanceof Error ? e.message : 'erro' } }); });
+    // Títulos dos materiais (módulo Materiais); sem permissão ou sem API, o slug vira título.
+    listMaterials()
+      .then((ms) => { if (live) setTitulos(new Map(ms.map((m) => [m.slug, m.title]))); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [crmMode, attempt]);
+
+  const titulo = useCallback((slug: string) => titulos.get(slug) ?? tituloDoSlug(slug), [titulos]);
+  const inscritos = useMemo(() => (lista.status === 'ok' ? lista.subscribers.map(inscrito) : []), [lista]);
 
   /* início da janela de 30 dias: fixado ao abrir a página (não muda a cada render) */
   const [desde] = useState(() => Date.now() - 30 * 24 * 60 * 60 * 1000);
   const stats = useMemo(() => {
-    const por = (...k: Lugar[]) => inscritos.filter((r) => r.inscricoes.some((i) => k.includes(i.lugar))).length;
+    const ativos = inscritos.filter((r) => r.sub.status === 'ACTIVE');
+    const por = (...k: Lugar[]) => ativos.filter((r) => r.lugares.some((l) => k.includes(l))).length;
     return {
-      total: inscritos.length,
-      mes: inscritos.filter((r) => new Date(r.primeira).getTime() >= desde).length,
+      total: ativos.length,
+      saíram: inscritos.length - ativos.length,
+      mes: ativos.filter((r) => new Date(r.sub.subscribedAt).getTime() >= desde).length,
       topo: por('topo'),
       fim: por('artigo', 'blog', 'outro'),
-      material: inscritos.filter((r) => r.materiais.length || r.inscricoes.some((i) => i.lugar === 'material')).length,
+      material: inscritos.filter((r) => r.materiais.length || r.lugares.includes('material')).length,
     };
   }, [inscritos, desde]);
 
   const filtrados = useMemo(() => {
     const q = busca.trim().toLowerCase();
     return inscritos.filter((r) => {
-      if (aba === 'material' && !r.inscricoes.some((i) => i.lugar === 'material')) return false;
-      if (lugar && !r.inscricoes.some((i) => i.lugar === lugar)) return false;
+      if (aba === 'material' && !r.lugares.includes('material')) return false;
+      if (lugar && !r.lugares.includes(lugar)) return false;
       if (!q) return true;
-      return [r.nome, r.email, ...r.materiais, ...r.inscricoes.map((i) => i.pagina ?? '')].some((v) => v.toLowerCase().includes(q));
+      return [r.sub.name, r.sub.email, ...r.materiais, ...r.materiais.map(titulo), ...r.paginas].some((v) => v.toLowerCase().includes(q));
     });
-  }, [inscritos, aba, lugar, busca]);
+  }, [inscritos, aba, lugar, busca, titulo]);
 
   const paged = usePaged(filtrados, 20);
 
   const exportar = () => {
-    const blob = new Blob(['﻿' + csv(filtrados)], { type: 'text/csv;charset=utf-8' });
+    const blob = new Blob(['﻿' + csv(filtrados, titulo)], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -178,14 +165,14 @@ export default function Newsletter() {
     <Page>
       <PageHeader
         title="Newsletter"
-        subtitle={`Quem se inscreveu pelo blog para receber os conteúdos por e-mail. Cada inscrição é um lead (tag Newsletter) e um contato no ${hubspotOn ? 'HubSpot' : 'Resend'}; aqui a mesma pessoa aparece uma vez só, com todos os lugares onde se inscreveu.`}
+        subtitle={`Quem se inscreveu pelo blog para receber os conteúdos por e-mail ou pediu um material. A lista é da newsletter, fora do funil de vendas; cada pessoa também é um contato no ${hubspotOn ? 'HubSpot' : 'Resend'}. Aqui a mesma pessoa aparece uma vez só, com todos os lugares onde se inscreveu.`}
         actions={
           <button type="button" className="btn btn-solid" onClick={exportar} disabled={!filtrados.length}>
             <Download size={14} /> Exportar CSV
           </button>
         }
       />
-      {crmMode !== 'api' && <SampleBanner offline>Os inscritos vêm dos leads do CRM, que não está ligado aqui: a lista abaixo fica vazia ou com dados de exemplo.</SampleBanner>}
+      {lista.status === 'ok' && lista.sample && <SampleBanner offline>A lista da newsletter vem da API, que não está ligada aqui: os inscritos abaixo são exemplos.</SampleBanner>}
       {notice && (
         <div className="notice" role="status">
           <span>{notice}</span>
@@ -194,10 +181,10 @@ export default function Newsletter() {
       )}
 
       <div className="stat-grid">
-        <StatCard label="Inscritos" value={stats.total} hint="E-mails únicos" />
+        <StatCard label="Inscritos" value={stats.total} hint={stats.saíram ? `E-mails ativos; ${stats.saíram} saíram da lista` : 'E-mails únicos'} />
         <StatCard label="Últimos 30 dias" value={stats.mes} hint="Primeira inscrição no período" />
         <StatCard label="Topo do artigo" value={stats.topo} hint={`${stats.fim} pelo fim do artigo ou pelo blog`} />
-        <StatCard label="Pediram material" value={stats.material} hint="A equipe envia o material por e-mail" tone={stats.material ? 'warning' : undefined} />
+        <StatCard label="Pediram material" value={stats.material} hint="No banner do artigo; com material escolhido, o link abre na hora" />
       </div>
 
       {!hubspotOn && <div className="info-row">
@@ -205,10 +192,10 @@ export default function Newsletter() {
           Na aba Edições: escolha um modelo de E-mails (ou crie um a partir de um artigo), mande um teste para você e envie ou agende. Sai pelo Resend Broadcasts, no segmento "Newsletter do blog".
         </InfoPop>
         <InfoPop icon={UserPlus} label="Novas inscrições" title="Inscrição e descadastro">
-          Cada inscrição feita no site entra no Resend sozinha, e o descadastro é do próprio Resend.
+          Cada inscrição feita no site entra na lista e no Resend sozinha, e o descadastro é do próprio Resend.
         </InfoPop>
         <InfoPop icon={Upload} label="Inscritos antigos" title="Quem se inscreveu antes da ligação">
-          Use "Sincronizar inscritos" na aba Edições: leva os inscritos do CRM para o segmento, sem reinscrever quem saiu.
+          Use "Sincronizar inscritos" na aba Edições: leva a lista para o segmento, sem reinscrever quem saiu.
         </InfoPop>
         <InfoPop icon={LayoutTemplate} label="Modelos" title="Modelos visuais">
           Ficam em{' '}
@@ -219,6 +206,7 @@ export default function Newsletter() {
       <Tabs
         tabs={[
           { id: 'edicoes' as const, label: 'Edições' },
+          { id: 'ctas' as const, label: 'CTAs do site' },
           { id: 'todos' as const, label: 'Inscritos', count: inscritos.length },
           { id: 'material' as const, label: 'Pediram material', count: stats.material },
         ]}
@@ -226,12 +214,17 @@ export default function Newsletter() {
         onChange={(id) => { setAba(id); paged.setPage(1); }}
       />
 
-      {aba === 'edicoes' ? (hubspotOn ? <HubspotNewsletter /> : <NewsletterEditions onOpenTemplates={() => navigate('/emails')} />) : <>
+      {aba === 'edicoes' ? (hubspotOn ? <HubspotNewsletter /> : <NewsletterEditions onOpenTemplates={() => navigate('/emails')} />) : aba === 'ctas' ? (
+        <NewsletterCtas signups={inscritos.flatMap((r) => r.sub.signups)} offline={crmMode !== 'api'} canEdit={can.manageBlog} />
+      ) : <>
+      {lista.status === 'error' && <ErrorBanner title="Não consegui ler a lista da newsletter" onRetry={() => setAttempt((n) => n + 1)}>{lista.error}</ErrorBanner>}
+      {lista.status === 'loading' && <LoadingState prefix="Lendo" items={['a lista da newsletter']} />}
+      {lista.status === 'ok' && <>
       <div className="toolbar">
         <SearchBox value={busca} onChange={setBusca} placeholder="Buscar por nome, e-mail, material ou página…" />
         <CustomSelect className="select select-sm" value={lugar} onChange={(e) => setLugar(e.target.value as '' | Lugar)} aria-label="Filtrar por onde se inscreveu">
           <option value="">Todos os lugares</option>
-          {(['topo', 'artigo', 'blog', 'material'] as Lugar[]).map((k) => <option key={k} value={k}>{LUGAR[k]}</option>)}
+          {(['topo', 'artigo', 'blog', 'material', 'crm'] as Lugar[]).map((k) => <option key={k} value={k}>{LUGAR[k]}</option>)}
         </CustomSelect>
       </div>
 
@@ -239,42 +232,45 @@ export default function Newsletter() {
         <div className="table-scroll">
           <table className="data-table">
             <thead>
-              <tr><th>Inscrito</th><th>Onde se inscreveu</th><th>Página</th><th>Material pedido</th><th>No CRM</th><th>Inscrito em</th></tr>
+              <tr><th>Inscrito</th><th>Onde se inscreveu</th><th>Página</th><th>Material pedido</th><th>Situação</th><th>Inscrito em</th></tr>
             </thead>
             <tbody>
-              {paged.rows.map((r) => {
-                const lugares = [...new Set(r.inscricoes.map((i) => i.lugar))];
-                const paginas = [...new Set(r.inscricoes.map((i) => i.pagina).filter(Boolean))] as string[];
-                return (
-                  <tr key={r.email} className="clickable" onClick={() => setOpenLead(r.lead.id)}>
-                    <td>
-                      <div className="cell-stack">
-                        <span className="cell-primary">{r.nome}</span>
-                        <span className="text-xs text-muted">{r.email}</span>
-                      </div>
-                    </td>
-                    <td>
-                      <div className="tag-row">
-                        {lugares.map((k) => <LabelBadge key={k} tone={k === 'material' ? 'warning' : 'info'}>{LUGAR[k]}</LabelBadge>)}
-                        {r.inscricoes.length > 1 && <span className="text-xs text-muted">{r.inscricoes.length}×</span>}
-                      </div>
-                    </td>
-                    <td className="text-muted text-xs">{paginas.length ? paginas.join(', ') : '—'}</td>
-                    <td>{r.materiais.length ? r.materiais.map(tituloDoSlug).join(', ') : <span className="text-muted">—</span>}</td>
-                    <td>
-                      <LeadStatusBadge status={r.lead.status} />
-                    </td>
-                    <td className="text-muted">{formatDate(r.primeira)}</td>
-                  </tr>
-                );
-              })}
+              {paged.rows.map((r) => (
+                <tr
+                  key={r.sub.id}
+                  className={r.leadId ? 'clickable' : undefined}
+                  onClick={r.leadId ? () => setOpenLead(r.leadId!) : undefined}
+                  title={r.leadId ? 'Inscrição de antes de 30/11: abre o lead de origem no CRM' : undefined}
+                >
+                  <td>
+                    <div className="cell-stack">
+                      <span className="cell-primary">{r.sub.name || r.sub.email}</span>
+                      <span className="text-xs text-muted">{r.sub.email}</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div className="tag-row">
+                      {r.lugares.map((k) => <LabelBadge key={k} tone={k === 'material' ? 'warning' : k === 'crm' ? 'neutral' : 'info'}>{LUGAR[k]}</LabelBadge>)}
+                      {r.sub.signups.length > 1 && <span className="text-xs text-muted">{r.sub.signups.length}×</span>}
+                    </div>
+                  </td>
+                  <td className="text-muted text-xs">{r.paginas.length ? r.paginas.join(', ') : '—'}</td>
+                  <td>{r.materiais.length ? r.materiais.map(titulo).join(', ') : <span className="text-muted">—</span>}</td>
+                  <td>
+                    {r.sub.status === 'ACTIVE'
+                      ? <LabelBadge tone="success">Ativo</LabelBadge>
+                      : <LabelBadge tone="neutral">{r.sub.unsubscribedAt ? `Saiu em ${formatDate(r.sub.unsubscribedAt)}` : 'Saiu'}</LabelBadge>}
+                  </td>
+                  <td className="text-muted">{formatDate(r.sub.subscribedAt)}</td>
+                </tr>
+              ))}
               {filtrados.length === 0 && (
                 <tr>
                   <td colSpan={6}>
                     <EmptyState title={inscritos.length ? 'Ninguém com esses filtros' : 'Nenhum inscrito ainda'}>
                       {inscritos.length
                         ? 'Ajuste a busca ou o lugar.'
-                        : 'As inscrições feitas no blog (topo e fim dos artigos, página do blog e materiais gratuitos) aparecem aqui.'}
+                        : 'As inscrições feitas no blog (topo e fim dos artigos, página do blog e materiais) aparecem aqui.'}
                     </EmptyState>
                   </td>
                 </tr>
@@ -284,6 +280,7 @@ export default function Newsletter() {
         </div>
         <Pagination page={paged.page} pageSize={paged.pageSize} total={paged.total} onPage={paged.setPage} onPageSize={paged.setPageSize} />
       </div>
+      </>}
       </>}
 
       {openLead && <LeadSheet key={openLead} leadId={openLead} onClose={() => setOpenLead(null)} onOpenParty={(ref) => { setOpenLead(null); setOpenParty(ref); }} onNotice={setNotice} />}

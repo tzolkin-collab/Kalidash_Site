@@ -116,6 +116,19 @@ func TestFirstPublishedAtNaoVoltaAVazio(t *testing.T) {
 	}
 }
 
+func TestUnlockPorLinkDoBannerNaoGastaOTeto(t *testing.T) {
+	mod := New(nil, Deps{})
+	r := httptest.NewRequest(http.MethodPost, "/api/public/materials/unlock", strings.NewReader(`{"token":"abc"}`))
+	w := httptest.NewRecorder()
+	mod.handleMaterialUnlock(w, r) // sem slug: recusa sem ir ao banco
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("link sem material: %d", w.Code)
+	}
+	if mod.unlockFails.Full("", 1, mod.now()) {
+		t.Fatal("link de acesso inválido não conta como código errado")
+	}
+}
+
 func TestUnlockTetoDeErrosNaoDependeDoIP(t *testing.T) {
 	mod := New(nil, Deps{}) // Allow libera tudo: só o teto global segura
 	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)

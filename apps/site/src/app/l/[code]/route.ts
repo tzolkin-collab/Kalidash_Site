@@ -3,7 +3,8 @@ import { API_URL } from "@/lib/api";
 /* Link curto de divulgação: kalidash.com.br/l/<código> (gerado no admin, página Links; API em
  * apps/api/campaign_links.go). Pergunta à API o destino e as UTMs do código e redireciona (302) para a página com as
  * UTMs na URL; lá o tracking do site (lib/tracking.ts) guarda a atribuição como em qualquer link de campanha.
- * O referrer original (ex.: Instagram) segue no redirecionamento. Código desconhecido ou arquivado leva para a
+ * O referrer original (ex.: Instagram) e os ids de clique que a rede acrescenta (fbclid…) seguem no
+ * redirecionamento. Código desconhecido ou arquivado leva para a
  * home, sem UTMs: um link antigo num post nunca dá erro. */
 
 const CODE = /^[a-z0-9]{4,16}$/i;
@@ -44,6 +45,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
   if (!found) return redirect(new URL("/", here));
 
   const to = new URL(found.destination, here);
+  // O que a rede acrescentou ao link curto (fbclid do Instagram/Facebook, gclid…) segue para a página: o tracking do
+  // site guarda o id do clique e monta o _fbc da Meta. UTMs vindas na URL não valem: as do link mandam.
+  for (const [k, v] of here.searchParams) {
+    if (!k.toLowerCase().startsWith("utm_") && v) to.searchParams.set(k, v.slice(0, 500));
+  }
   for (const [k, v] of Object.entries(found.utm ?? {})) {
     if (k.startsWith("utm_") && v) to.searchParams.set(k, v);
   }

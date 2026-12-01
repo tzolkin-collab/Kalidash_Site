@@ -1,10 +1,11 @@
 package main
 
 import (
-	"kalidash-logs/internal/platform/identity"
 	"database/sql"
 	"errors"
 	"fmt"
+	"kalidash-logs/internal/platform/identity"
+	"kalidash-logs/internal/platform/migrate"
 	"log"
 	"os"
 	"strings"
@@ -340,25 +341,14 @@ func ensureAuthSchema() {
 			log.Fatalf("❌ AUTH: erro ao criar tabelas da equipe/sessões/tokens: %v", err)
 		}
 	}
-	// Bancos criados pelo WP1 não têm as colunas de escopos: acrescenta (só ADD COLUMN, nada é alterado).
-	for _, col := range []string{"extraScopes", "deniedScopes"} {
-		if ok, err := columnExists("TeamMember", col); err != nil {
-			log.Fatalf("❌ AUTH: %v", err)
-		} else if !ok {
-			if _, err := db.Exec("ALTER TABLE TeamMember ADD COLUMN " + col + " TEXT NULL"); err != nil {
-				log.Fatalf("❌ AUTH: erro ao acrescentar %s: %v", col, err)
-			}
-		}
-	}
-	// Tokens criados antes do WP2 não têm ambiente nem projeto.
-	for _, c := range []colSpec{{"ApiToken", "env", "VARCHAR(4) NOT NULL DEFAULT 'live'"}, {"ApiToken", "projectId", "VARCHAR(64) NULL"}} {
-		if ok, err := columnExists(c.table, c.col); err != nil {
-			log.Fatalf("❌ AUTH: %v", err)
-		} else if !ok {
-			if _, err := db.Exec("ALTER TABLE " + c.table + " ADD COLUMN " + c.col + " " + c.ddl); err != nil {
-				log.Fatalf("❌ AUTH: erro ao acrescentar %s.%s: %v", c.table, c.col, err)
-			}
-		}
+	// Bancos criados pelo WP1 não têm as colunas de escopos; tokens criados antes do WP2 não têm ambiente nem projeto.
+	if err := migrate.AddColumns(db,
+		colSpec{Table: "TeamMember", Name: "extraScopes", DDL: "TEXT NULL"},
+		colSpec{Table: "TeamMember", Name: "deniedScopes", DDL: "TEXT NULL"},
+		colSpec{Table: "ApiToken", Name: "env", DDL: "VARCHAR(4) NOT NULL DEFAULT 'live'"},
+		colSpec{Table: "ApiToken", Name: "projectId", DDL: "VARCHAR(64) NULL"},
+	); err != nil {
+		log.Fatalf("❌ AUTH: %v", err)
 	}
 	if err := bootstrapAdmin(authDB); err != nil {
 		log.Fatalf("❌ AUTH: %v", err)

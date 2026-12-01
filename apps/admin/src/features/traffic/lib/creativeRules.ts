@@ -1,17 +1,20 @@
 // Regras puras dos criativos (sem rede), testadas em tests/creatives.test.ts.
 
-/** O utm_content é deste criativo? */
+/** O utm_content é deste criativo? (o link é do criativo; os leads dele vêm contados da API, por link) */
 export const belongsTo = (utmContent: string, id: string): boolean => utmContent === id || utmContent.endsWith(`_${id}`);
 
-/** Leads cuja última campanha veio de um link do criativo. */
-export function creativeLeads<T extends { archivedAt?: string; customData?: Record<string, unknown> }>(leads: T[], id: string): T[] {
-  return leads.filter((l) => {
-    const a = l.customData?.attribution;
-    if (l.archivedAt || !a || typeof a !== 'object') return false;
-    const content = (a as Record<string, unknown>).utm_content;
-    return typeof content === 'string' && belongsTo(content, id);
-  });
-}
+export type CreativeFormat = 'post' | 'carrossel' | 'reels' | 'stories' | 'video';
+
+export const FORMATS: { id: CreativeFormat; label: string }[] = [
+  { id: 'post', label: 'Post' },
+  { id: 'carrossel', label: 'Carrossel' },
+  { id: 'reels', label: 'Reels' },
+  { id: 'stories', label: 'Stories' },
+  { id: 'video', label: 'Vídeo' },
+];
+
+/** Nome do formato para a tela ("carrossel" → "Carrossel"); formato desconhecido aparece como veio. */
+export const formatLabel = (f: string): string => FORMATS.find((x) => x.id === f)?.label ?? f;
 
 /** Onde o link pode ser clicado em cada lugar: a legenda do Instagram não abre link. */
 export function placementTip(channelId: string): string {

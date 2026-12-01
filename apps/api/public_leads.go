@@ -3,17 +3,18 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"kalidash-logs/internal/newsletter"
-	"kalidash-logs/internal/platform/httpx"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
+
+	"kalidash-logs/internal/newsletter"
+	"kalidash-logs/internal/platform/httpx"
+	"kalidash-logs/internal/platform/ratelimit"
 )
 
 // Captura pública de lead (formulário do diagnóstico da Home). É a única rota escrita por
@@ -45,6 +46,8 @@ type leadInput struct {
 	// UserAgent do navegador de quem enviou (cabeçalho, nunca o corpo). Fica no lead (customData.match) para as
 	// conversões offline das etapas do CRM saírem com os mesmos dados de correspondência do envio.
 	UserAgent string `json:"-"`
+	// Signup é a leitura de Source (newsletter.ParseSource), feita uma vez em validateLead.
+	Signup newsletter.Signup `json:"-"`
 }
 
 // clean tira caracteres de controle e espaços das pontas e corta no limite (em runes).
@@ -75,13 +78,15 @@ func digits(s string) string {
 	return b.String()
 }
 
-// newsletterSource: inscrição para receber os conteúdos do blog por e-mail (CTA do blog, jornada J3). Pede só
-// nome e e-mail, então o WhatsApp é opcional; entra no CRM como lead, mas não dispara a conversão Lead da mídia
-// paga (Meta e GA4), que fica para quem pede diagnóstico ou contato. A inscrição tem conversão própria:
+// Inscrição na newsletter (CTA do blog, jornada J3) ou pedido de material: origem "blog-newsletter…", lida só por
+// newsletter.ParseSource. Pede só nome e e-mail, então o WhatsApp é opcional. Vai para a lista da newsletter, não
+// para o funil de vendas (decisão do dono em 30/11; crm_newsletter.go), e não dispara a conversão Lead da mídia paga
+// (Meta e GA4), que fica para quem pede diagnóstico ou contato. A inscrição tem conversão própria:
 // CompleteRegistration na Meta e sign_up no GA4 (buildSignupConversion em tracking.go).
-const newsletterSource = newsletter.Source
 
-func isNewsletter(source string) bool { return strings.HasPrefix(source, newsletterSource) }
+// leadMaxSource: a origem do material leva o slug do artigo ("blog-newsletter-material-<slug>"); com 60 o slug
+// de guia longo era cortado e o material pedido se perdia. Só a coluna TrackingEvent.source (60) corta, lá.
+const leadMaxSource = 200
 
 // validateLead normaliza a entrada e devolve o 1º erro de validação (mensagem segura pro cliente).
 func validateLead(in leadInput) (leadInput, string) {
@@ -89,13 +94,14 @@ func validateLead(in leadInput) (leadInput, string) {
 	in.Email = strings.ToLower(clean(in.Email, leadMaxFieldLen))
 	in.Phone = clean(in.Phone, 40)
 	in.Challenge = clean(in.Challenge, leadMaxMessage)
-	in.Source = clean(in.Source, 60)
+	in.Source = clean(in.Source, leadMaxSource)
+	in.Signup = newsletter.ParseSource(in.Source)
 	switch {
 	case len(strings.Fields(in.Name)) < 2:
 		return in, "Informe nome e sobrenome."
 	case !emailRe.MatchString(in.Email):
 		return in, "Informe um email válido."
-	case in.Phone == "" && isNewsletter(in.Source):
+	case in.Phone == "" && in.Signup.Newsletter:
 		// newsletter: sem WhatsApp vale
 	case len(digits(in.Phone)) < 10 || len(digits(in.Phone)) > 15:
 		return in, "Informe o WhatsApp com DDD."
@@ -106,39 +112,17 @@ func validateLead(in leadInput) (leadInput, string) {
 	return in, ""
 }
 
-// ---- limite de taxa por IP (janela deslizante simples, em memória) ----
+// ---- limite de taxa (internal/platform/ratelimit) ----
 
-var (
-	rateMu   sync.Mutex
-	rateHits = map[string][]time.Time{}
-)
+// perMinute: a janela de 1 minuto das rotas públicas e de escrita (captura de lead, connect.js, upload, histórico).
+// Cada chamada leva o próprio limite; a chave diz o que se conta ("upload:"+IP, "connect-tok:"+id...).
+var perMinute = ratelimit.New(time.Minute)
 
 func allowRate(ip string, now time.Time) bool { return allowRateLimit(ip, leadRatePerMin, now) }
 
-// allowRateLimit: janela deslizante de 1 minuto por chave (IP da captura de lead, "upload:"+IP do upload).
-func allowRateLimit(ip string, limit int, now time.Time) bool {
-	rateMu.Lock()
-	defer rateMu.Unlock()
-	cutoff := now.Add(-time.Minute)
-	kept := rateHits[ip][:0]
-	for _, t := range rateHits[ip] {
-		if t.After(cutoff) {
-			kept = append(kept, t)
-		}
-	}
-	if len(kept) >= limit {
-		rateHits[ip] = kept
-		return false
-	}
-	rateHits[ip] = append(kept, now)
-	if len(rateHits) > 10000 { // evita crescer sem limite sob varredura de IPs
-		for k, v := range rateHits {
-			if len(v) == 0 || v[len(v)-1].Before(cutoff) {
-				delete(rateHits, k)
-			}
-		}
-	}
-	return true
+// allowRateLimit: até limit usos por minuto para key.
+func allowRateLimit(key string, limit int, now time.Time) bool {
+	return perMinute.Allow(key, limit, now)
 }
 
 // clientIP: atrás do proxy do EasyPanel/Traefik o IP real vem em X-Forwarded-For.
@@ -246,7 +230,7 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer releaseEvent(eventID)
-	claim, err := tracking.Claim(eventID, "Lead", in.Source)
+	claim, err := tracking.Claim(eventID, conversionName(in), in.Source)
 	if err != nil {
 		// Sem a tabela de eventos o lead ainda entra (perder o lead é pior); só a idempotência fica de fora.
 		log.Println("⚠️ TrackingEvent:", err)
@@ -264,7 +248,18 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 		ua = r.Header.Get("User-Agent")
 	}
 	in.EventID, in.UserAgent = eventID, ua
-	if err := leadSaver(in, ip); err != nil {
+	if in.Signup.Newsletter {
+		// Inscrição e pedido de material: lista da newsletter, fora do funil de vendas (crm_newsletter.go).
+		saved, err := saveSignup(in, ip)
+		if err != nil {
+			log.Println("❌ inscrição na newsletter:", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "não foi possível registrar agora"})
+			return
+		}
+		if saved.AccessToken != "" {
+			resp["access"] = saved.AccessToken // comprovante que abre o material no site (internal/materials, acesso Cadastro)
+		}
+	} else if err := leadSaver(in, ip); err != nil {
 		log.Println("❌ captura de lead:", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "não foi possível registrar agora"})
 		return
@@ -272,7 +267,7 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 	if err := tracking.MarkLeadSaved(eventID); err != nil {
 		log.Println("⚠️ TrackingEvent:", err)
 	}
-	if isNewsletter(in.Source) {
+	if in.Signup.Newsletter {
 		dispatchNewsletter(in) // contato no Resend, segmento da newsletter (newsletter_resend.go)
 		dispatchConversion(buildSignupConversion(in, eventID, ip, ua))
 	} else {
@@ -281,8 +276,9 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, resp)
 }
 
-// leadSaver escolhe o destino da captura (trocável nos testes). Com CRM_API=1 grava um Lead v2 (decisão D6,
-// docs/dominio.md v2.1); sem a flag segue o caminho antigo (Oportunidade INBOUND), sem nenhuma mudança.
+// leadSaver escolhe o destino do pedido de diagnóstico ou contato (trocável nos testes). Com CRM_API=1 grava um
+// Lead v2 (decisão D6, docs/dominio.md v2.1); sem a flag segue o caminho antigo (Oportunidade INBOUND). Inscrição na
+// newsletter não passa por aqui (saveSignup).
 var leadSaver = func(in leadInput, ip string) error {
 	if crmEnabled() {
 		return saveV2Fn(in, ip)
@@ -326,12 +322,6 @@ func saveLeadV2(in leadInput, ip string) error {
 		message += "\n\nDesafio informado:\n" + in.Challenge
 	}
 	tags := []string{"Inbound", "Site"}
-	if isNewsletter(in.Source) {
-		message, tags = "Inscrição na newsletter do blog.", append(tags, "Newsletter")
-		if in.Phone != "" {
-			message += "\nWhatsApp: " + in.Phone
-		}
-	}
 	custom := map[string]any{"via": "formulário do site", "formSource": in.Source}
 	if attr := cleanAttribution(in.Attribution, true); len(attr) > 0 {
 		custom["attribution"] = attr
@@ -345,7 +335,6 @@ func saveLeadV2(in leadInput, ip string) error {
 		Tags:   tags,
 		Custom: custom,
 		Actor:  "Site", ClientIP: ip,
-		EmailEvent: emailEventForSource(in.Source),
 	})
 	return err
 }
@@ -354,7 +343,8 @@ func saveLeadV2(in leadInput, ip string) error {
 // fixa, para o caminho antigo, que não tem campo próprio. Ids de cookie (_fbp, _fbc, ga_*) ficam de fora da nota.
 func attributionNote(a map[string]any) string {
 	order := []string{"utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "gclid", "fbclid", "gbraid", "wbraid",
-		"first_utm_source", "first_utm_medium", "first_utm_campaign", "landing_page", "first_seen_at", "referrer", "page_url", "device", "interest"}
+		"first_utm_source", "first_utm_medium", "first_utm_campaign", "first_utm_content", "first_utm_term", "first_click", "first_referrer",
+		"landing_page", "first_seen_at", "referrer", "page_url", "device", "interest"}
 	var b strings.Builder
 	for _, k := range order {
 		if s := clean(strOf(a[k]), 500); s != "" {
@@ -374,18 +364,17 @@ func saveLead(in leadInput) error {
 	defer tx.Rollback()
 
 	now := time.Now()
-	id := func(prefix string) string { return fmt.Sprintf("%s%d", prefix, time.Now().UnixNano()) }
 
 	var contactID string
 	err = tx.QueryRow(`SELECT id FROM Contact WHERE LOWER(email) = ? LIMIT 1`, in.Email).Scan(&contactID)
 	if err != nil {
-		contactID = id("c")
+		contactID = wfID("c")
 		if _, err := tx.Exec(`INSERT INTO Contact (id, name, email, phone) VALUES (?, ?, ?, ?)`, contactID, in.Name, in.Email, in.Phone); err != nil {
 			return err
 		}
 	}
 
-	oppID := id("o")
+	oppID := wfID("opp")
 	tags, _ := json.Marshal([]string{"Inbound", "Site"})
 	title := "Diagnóstico — " + in.Name
 	if _, err := tx.Exec(
@@ -402,16 +391,18 @@ func saveLead(in leadInput) error {
 	if attr := attributionNote(in.Attribution); attr != "" {
 		note += "\n\nOrigem:\n" + attr
 	}
-	if _, err := tx.Exec(`INSERT INTO Note (id, content, type, opportunityId, createdAt) VALUES (?, ?, 'NOTE', ?, ?)`, id("n"), note, oppID, now); err != nil {
+	if _, err := tx.Exec(`INSERT INTO Note (id, content, type, opportunityId, createdAt) VALUES (?, ?, 'NOTE', ?, ?)`, wfID("note"), note, oppID, now); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-// emailEventForSource: a inscrição da newsletter dispara o fluxo da newsletter, não o de boas-vindas ao lead.
-func emailEventForSource(source string) string {
-	if isNewsletter(source) {
-		return "newsletter.inscrito"
+// conversionName é o nome do evento que sai para a Meta (e fica em TrackingEvent.name, que a saúde do rastreio
+// agrupa): inscrição e material são CompleteRegistration; o resto é Lead. Antes a idempotência gravava "Lead" para
+// tudo e o painel de saúde contava inscrição como Lead.
+func conversionName(in leadInput) string {
+	if in.Signup.Newsletter {
+		return "CompleteRegistration"
 	}
-	return "lead.criado"
+	return "Lead"
 }

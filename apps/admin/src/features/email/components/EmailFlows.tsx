@@ -7,7 +7,7 @@ import { HUBSPOT_PREFIX, loadHubspotEmails, useHubspotEmails, useHubspotOn } fro
 import { CustomSelect, EmptyState, SampleBanner, Switch } from '../../../shared/components/ui';
 import { StatusBadge } from '../../../shared/components/badges';
 
-// Fluxos de e-mail que rodam NO SERVIDOR (apps/api/email_automations.go): um por linha, liga e desliga, com o
+// Fluxos de e-mail que rodam NO SERVIDOR (apps/api/internal/automations): um por linha, liga e desliga, com o
 // modelo e o atraso. Diferente das automações de exemplo da página, estes disparam mesmo com o admin fechado.
 
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—');

@@ -1,6 +1,7 @@
 import type { Outcome } from '../../analytics/lib/acquisitionMetrics.ts';
 import { attributionOf } from '../../analytics/lib/channels.ts';
-import { isoDay } from './paidMedia.ts';
+import { campaignKey } from '../../../shared/lib/utm.ts';
+import { dayBR } from '../../../shared/lib/day.ts';
 import type { AdRow } from './paidMedia.ts';
 
 // Junta o que veio da Meta (uma linha por anúncio e dia) com o CRM: cada lead vai para o anúncio que o trouxe, no
@@ -10,8 +11,8 @@ import type { AdRow } from './paidMedia.ts';
 /** Linha como a API entrega: sem os números do CRM. */
 export type MetaRow = Omit<AdRow, 'leads' | 'qualified' | 'sales' | 'revenue'>;
 
-/** Mesma comparação da API para UTMs: sem acento, minúsculo, sem separadores. */
-const key = (v: string) => v.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+/** A identidade de campanha da API (CampaignKey): sem acento, minúsculo, "-", "_" e espaço iguais. */
+const key = campaignKey;
 
 export type Joined = { rows: AdRow[]; unmatched: number };
 
@@ -31,7 +32,7 @@ export function joinCrm(meta: MetaRow[], outcomes: Outcome[], period: { from: st
 
   let unmatched = 0;
   for (const o of outcomes) {
-    const day = isoDay(new Date(o.lead.createdAt));
+    const day = dayBR(o.lead.createdAt);
     if (day < period.from || day > period.to) continue;
     const a = attributionOf(o.lead);
     const content = a.utm_content ?? '';

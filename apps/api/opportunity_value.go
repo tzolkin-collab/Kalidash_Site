@@ -1,6 +1,7 @@
 package main
 
 import (
+	"kalidash-logs/internal/platform/migrate"
 	"log"
 	"math"
 	"strings"
@@ -25,10 +26,11 @@ func ensureOpportunitySchema() {
 		}
 	}
 
-	if _, err := db.Exec(`ALTER TABLE Opportunity ADD COLUMN wonAt DATETIME NULL`); err != nil {
-		if !strings.Contains(err.Error(), "Duplicate column") {
-			log.Println("⚠️ não consegui adicionar Opportunity.wonAt:", err)
-		}
+	added, err := migrate.AddColumn(db, colSpec{Table: "Opportunity", Name: "wonAt", DDL: "DATETIME NULL"})
+	if err != nil {
+		log.Println("⚠️ Opportunity.wonAt:", err)
+	}
+	if !added {
 		return
 	}
 	// Primeira vez: as que já estavam em Ganho (valor legado "WON") ganham a última atualização

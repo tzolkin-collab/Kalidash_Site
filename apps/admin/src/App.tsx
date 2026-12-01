@@ -3,7 +3,6 @@ import type { ReactNode } from 'react';
 import { LogOut, Moon, Settings, Sun } from 'lucide-react';
 import PipelineBuilder from './features/workflow/PipelineBuilder';
 import Dashboard from './features/dashboard/pages/Dashboard';
-import DashboardDemo from './features/dashboard/pages/DashboardDemo';
 import Automations from './features/email/pages/Automations';
 import Clients from './features/crm/pages/Clients';
 import Leads from './features/crm/pages/Leads';
@@ -32,9 +31,10 @@ import { startTaskNotifications } from './features/workflow/lib/taskNotify';
 import { initAuth, logout, useAuth } from './features/access/lib/auth';
 import { loadTeam } from './features/access/lib/teamSync';
 import { useCan } from './features/access/lib/permissions';
-import { initials } from './features/crm/lib/people';
+import { initials } from './shared/lib/format';
 import { localUserStore } from './features/access/mocks/team';
 import { useStore } from './shared/lib/store';
+import { LoadingState } from './shared/components/LoadingState';
 
 // O editor de e-mail é pesado: só é baixado quando a página de E-mails é aberta.
 const Emails = lazy(() => import('./features/email/Emails'));
@@ -58,7 +58,7 @@ function NotFound({ path }: { path: string }) {
 const ROLE_NAME = { ADMIN: 'Admin', MANAGER: 'Gerente', SELLER: 'Vendedor' } as const;
 
 function Loading() {
-  return <div className="page-loading">Carregando…</div>;
+  return <LoadingState items={['a página']} />;
 }
 
 function Redirect({ to }: { to: string }) {
@@ -137,7 +137,7 @@ export default function App() {
   switch (root) {
     case undefined:
     case 'dashboard':
-      page = second === 'demonstracao' ? <DashboardDemo /> : <Dashboard />;
+      page = <Dashboard />;
       break;
     case 'analytics':
       page = <Analytics view={second} />;

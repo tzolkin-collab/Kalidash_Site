@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"time"
 
+	"kalidash-logs/internal/platform/dbx"
 	"kalidash-logs/internal/platform/mail"
 )
 
@@ -13,13 +15,16 @@ import (
 // "blog-newsletter-material"... O material gratuito também entra no segmento de material.
 const Source = "blog-newsletter"
 
-// Subscriber é quem assinou a newsletter, como o CRM entrega para cá.
+// Subscriber é quem está na lista, como o Resend e o HubSpot recebem: a origem (e a atribuição) é a da inscrição
+// que define os segmentos (subscribers.go, Subscribers).
 type Subscriber struct {
-	Name, Email, Source string
+	Name, Email, Phone, Source string
+	Attribution                map[string]string
+	At                         time.Time // primeira inscrição
 }
 
-// Deps é o que a newsletter precisa da aplicação. Ela não conhece o CRM, o login nem o HubSpot: recebe só estas
-// funções (o main faz a ponte).
+// Deps é o que a newsletter precisa da aplicação. Ela não conhece o CRM, o login, as automações nem o HubSpot: recebe
+// só estas funções (o main faz a ponte).
 type Deps struct {
 	// Wrap envolve cada rota (CORS e login do main).
 	Wrap func(http.HandlerFunc) http.HandlerFunc
@@ -31,11 +36,19 @@ type Deps struct {
 	Mailer mail.Sender
 	// HubSpotOn: com o HubSpot ligado a newsletter é enviada por lá e estas rotas de envio ficam fechadas.
 	HubSpotOn func() bool
-	// Subscribers lista os inscritos (leads do CRM), sem e-mail repetido.
-	Subscribers func() ([]Subscriber, error)
+	// OnSubscribe roda dentro da transação da inscrição (outbox): fluxo de boas-vindas e HubSpot.
+	OnSubscribe func(x dbx.Execer, in SignupInput, saved Saved) error
+	// Legacy lista as inscrições que ainda estão só no CRM (leads da newsletter de antes de 30/11 e leads com a
+	// etiqueta Newsletter), para ImportLegacy.
+	Legacy func() ([]LegacySignup, error)
+	// Offered diz se algum banner do blog entrega este material (internal/blog, OffersMaterial). Só então o pedido
+	// do material ganha o comprovante que abre o material direto.
+	Offered func(material string) (bool, error)
+	// NotifySiteTags avisa o site que os dados com estas tags mudaram (os CTAs da newsletter: tag newsletter-ctas).
+	NotifySiteTags func(tags []string)
 }
 
-// Module é a newsletter: edições, envio de teste, broadcast pelo Resend e sincronização dos inscritos.
+// Module é a newsletter: a lista de inscritos, edições, envio de teste, broadcast pelo Resend e sincronização.
 type Module struct {
 	db   *sql.DB
 	deps Deps
@@ -64,8 +77,17 @@ func New(db *sql.DB, deps Deps) *Module {
 	if deps.HubSpotOn == nil {
 		deps.HubSpotOn = func() bool { return false }
 	}
-	if deps.Subscribers == nil {
-		deps.Subscribers = func() ([]Subscriber, error) { return nil, nil }
+	if deps.OnSubscribe == nil {
+		deps.OnSubscribe = func(dbx.Execer, SignupInput, Saved) error { return nil }
+	}
+	if deps.Legacy == nil {
+		deps.Legacy = func() ([]LegacySignup, error) { return nil, nil }
+	}
+	if deps.Offered == nil {
+		deps.Offered = func(string) (bool, error) { return false, nil }
+	}
+	if deps.NotifySiteTags == nil {
+		deps.NotifySiteTags = func([]string) {}
 	}
 	return &Module{db: db, deps: deps}
 }
@@ -74,4 +96,4 @@ func New(db *sql.DB, deps Deps) *Module {
 func (mod *Module) Register(mux *http.ServeMux) { mod.registerNewsletterRoutes(mux) }
 
 // Tables são as tabelas do módulo (para alinhar a collation com as do Prisma).
-var Tables = []string{"NewsletterEdition"}
+var Tables = []string{"NewsletterEdition", "NewsletterSubscriber", "NewsletterSignup", "NewsletterCtaSettings"}

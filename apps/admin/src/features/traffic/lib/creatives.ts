@@ -1,17 +1,9 @@
-import { API_URL } from '../../../shared/api/http.ts';
+import { request } from '../../../shared/api/http.ts';
+import type { CreativeFormat } from './creativeRules.ts';
 
 // Criativos orgânicos (apps/api/creatives.go). O ID do criativo é o fim do utm_content dos links dele
-// ("stories_cr7k2m9q"), e é por aí que cliques e leads voltam para a peça. Regras puras em creativeRules.ts.
-
-export type CreativeFormat = 'post' | 'carrossel' | 'reels' | 'stories' | 'video';
-
-export const FORMATS: { id: CreativeFormat; label: string }[] = [
-  { id: 'post', label: 'Post' },
-  { id: 'carrossel', label: 'Carrossel' },
-  { id: 'reels', label: 'Reels' },
-  { id: 'stories', label: 'Stories' },
-  { id: 'video', label: 'Vídeo' },
-];
+// ("stories_cr7k2m9q"), e é por aí que os links voltam para a peça; cliques e leads de cada link vêm contados da API
+// (campaign_link_leads.go). Regras puras em creativeRules.ts.
 
 export type Creative = {
   id: string;
@@ -28,19 +20,10 @@ export type Creative = {
 
 export type CreativeInput = Pick<Creative, 'title' | 'caption' | 'format' | 'campaign' | 'destination' | 'mediaUrl' | 'postUrls'>;
 
-export { belongsTo, captionWithLink, creativeLeads, placementTip } from './creativeRules.ts';
+export { FORMATS, belongsTo, captionWithLink, formatLabel, placementTip } from './creativeRules.ts';
+export type { CreativeFormat } from './creativeRules.ts';
 
-async function request(path: string, init?: RequestInit): Promise<Response> {
-  const res = await fetch(`${API_URL}${path}`, { credentials: 'include', ...init, headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
-  if (!res.ok) {
-    let msg = `erro ${res.status}`;
-    try { msg = ((await res.json()) as { error?: string }).error ?? msg; } catch { /* sem corpo */ }
-    throw new Error(msg);
-  }
-  return res;
-}
-
-export const listCreatives = async (): Promise<Creative[]> => (await request('/api/blog/creatives')).json();
-export const createCreative = async (input: CreativeInput): Promise<Creative> => (await request('/api/blog/creatives', { method: 'POST', body: JSON.stringify(input) })).json();
-export const savePostUrls = async (id: string, postUrls: string[]): Promise<void> => { await request(`/api/blog/creatives/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ postUrls }) }); };
+export const listCreatives = (): Promise<Creative[]> => request<Creative[]>('/api/blog/creatives');
+export const createCreative = (input: CreativeInput): Promise<Creative> => request<Creative>('/api/blog/creatives', { method: 'POST', json: input });
+export const savePostUrls = async (id: string, postUrls: string[]): Promise<void> => { await request(`/api/blog/creatives/${encodeURIComponent(id)}`, { method: 'PATCH', json: { postUrls } }); };
 export const archiveCreative = async (id: string): Promise<void> => { await request(`/api/blog/creatives/${encodeURIComponent(id)}`, { method: 'DELETE' }); };

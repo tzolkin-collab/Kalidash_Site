@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -14,7 +14,9 @@ import {
 import type { Article, BlogCategory } from '../../../shared/domain';
 import { updateArticle, type ArticleInput } from '../lib/blog';
 import { PreviewFrame } from '../../../shared/components/PreviewFrame';
-import { Page, PageHeader } from '../../../shared/components/ui';
+import { Page, PageHeader, PopupDialog } from '../../../shared/components/ui';
+import { useLeaveGuard } from '../../../shared/lib/router';
+import { galleryHeroHtml } from '../lib/text';
 import { LabelBadge } from '../../../shared/components/badges';
 
 type GalleryItemState = {
@@ -47,9 +49,13 @@ function parseHeroFromHtml(html: string): { eyebrow: string; title: string; desc
     const descEl = allP.length > 1 ? allP[allP.length - 1] : doc.querySelector('div');
 
     const eyebrow = pFirst?.textContent?.trim() || 'O BLOG';
-    const title = h1
-      ? h1.innerHTML.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').trim()
-      : 'A operação\nna era dos agentes.';
+    // Cada <br> do título é uma linha do campo. textContent (não innerHTML): "P&D" volta como "P&D", não "P&amp;D".
+    let title = 'A operação\nna era dos agentes.';
+    if (h1) {
+      const copy = h1.cloneNode(true) as HTMLElement;
+      copy.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
+      title = (copy.textContent ?? '').split('\n').map((line) => line.trim()).join('\n').trim();
+    }
     const description = descEl?.textContent?.trim() || '';
 
     return {
@@ -173,8 +179,13 @@ export default function GalleryEditor({
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  // Guarda de saída: Voltar, o menu lateral e o voltar do navegador perguntam antes de descartar (dirtyRef: ver Blog.tsx).
+  const dirtyRef = useRef(false);
+  const [leaveTarget, setLeaveTarget] = useState<string | null>(null);
+  useLeaveGuard(() => dirtyRef.current, setLeaveTarget);
 
   const notifyChange = () => {
+    dirtyRef.current = true;
     setDirty(true);
     setSavedSuccess(false);
     setTick((t) => t + 1);
@@ -226,8 +237,7 @@ export default function GalleryEditor({
 
   // Payload gerado em tempo real para o iframe do site (/preview/blog)
   const buildPayload = () => {
-    const formattedTitle = title.trim().replace(/\n/g, '<br>');
-    const heroHtml = `<p>${eyebrow.trim()}</p><h1>${formattedTitle}</h1><div>${description.trim()}</div>`;
+    const heroHtml = galleryHeroHtml({ eyebrow, title, description });
 
     const visibleItems = items.filter((a) => a.visible);
     const galleryItems = visibleItems.map((a) => {
@@ -270,8 +280,7 @@ export default function GalleryEditor({
     setSaveError(null);
 
     try {
-      const formattedTitle = title.trim().replace(/\n/g, '<br>');
-      const heroHtml = `<p>${eyebrow.trim()}</p><h1>${formattedTitle}</h1><div>${description.trim()}</div>`;
+      const heroHtml = galleryHeroHtml({ eyebrow, title, description });
 
       // Monta os blocos de cartões na ordem curada
       const cardBlocks = items
@@ -313,7 +322,9 @@ export default function GalleryEditor({
         seoDescription: article.seoDescription,
       };
 
-      // Atualiza mudanças de categoria feitas nos artigos (incluindo esvaziar para "Sem categoria")
+      // Atualiza mudanças de categoria feitas nos artigos (incluindo esvaziar para "Sem categoria"). Uma falha não
+      // impede salvar a galeria, mas aparece: antes ela sumia em silêncio e a categoria voltava na próxima visita.
+      const failed: string[] = [];
       for (const item of items) {
         const original = articles.find((orig) => orig.id === item.id);
         const origFirst = (original?.categories?.[0] ?? '').trim().toLowerCase();
@@ -322,14 +333,19 @@ export default function GalleryEditor({
           await updateArticle(item.id, {
             ...original,
             categories: item.categories,
-          }).catch(() => undefined);
+          }).catch(() => { failed.push(item.title || item.slug); });
         }
       }
 
       const result = await updateArticle(article.id, input);
+      dirtyRef.current = false;
       setDirty(false);
-      setSavedSuccess(true);
       onSaved(result);
+      if (failed.length) {
+        setSaveError(`A galeria foi salva, mas a categoria não mudou em: ${failed.join(', ')}. Tente salvar de novo.`);
+      } else {
+        setSavedSuccess(true);
+      }
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : 'Falha ao salvar a galeria.');
     } finally {
@@ -337,17 +353,32 @@ export default function GalleryEditor({
     }
   };
 
-  // Atalho de teclado Ctrl+S / Cmd+S para salvar
+  // Atalho de teclado Ctrl+S / Cmd+S para salvar. saveRef sempre aponta para o handleSave da última renderização
+  // (a lista de dependências antiga deixava de fora os artigos e as categorias).
+  const saveRef = useRef(handleSave);
+  useLayoutEffect(() => { saveRef.current = handleSave; });
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 's') {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        void handleSave();
+        void saveRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [eyebrow, title, description, items, saving]);
+  }, []);
+
+  const leave = () => {
+    if (dirtyRef.current) setLeaveTarget('/blog');
+    else onBack();
+  };
+  const leaveWithoutSaving = () => {
+    const to = leaveTarget;
+    setLeaveTarget(null);
+    dirtyRef.current = false;
+    if (to && to !== '/blog') window.location.hash = to;
+    else onBack();
+  };
 
   const filteredItems = useMemo(() => {
     const q = searchFilter.trim().toLowerCase();
@@ -383,7 +414,7 @@ export default function GalleryEditor({
         }
         actions={
           <>
-            <button type="button" className="btn" onClick={onBack}>
+            <button type="button" className="btn" onClick={leave}>
               Voltar
             </button>
             <button
@@ -849,6 +880,17 @@ export default function GalleryEditor({
           </div>
         </div>
       </div>
+
+      {leaveTarget && (
+        <PopupDialog
+          eyebrow="ALTERAÇÕES DA GALERIA"
+          tone="warning"
+          title="Sair sem salvar?"
+          description="As alterações feitas na Galeria principal serão descartadas."
+          onClose={() => setLeaveTarget(null)}
+          footer={<><button type="button" className="btn" onClick={() => setLeaveTarget(null)}>Continuar editando</button><button type="button" className="btn btn-danger" onClick={leaveWithoutSaving}>Sair sem salvar</button></>}
+        />
+      )}
     </Page>
   );
 }

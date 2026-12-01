@@ -1,8 +1,10 @@
 import type { Lead, Pipeline } from '../../../shared/domain.ts';
 import type { Opportunity } from '../../../shared/types.ts';
-import { attributionOf, campaignOf, channelOf, landingOf, UNTRACKED_KEY } from './channels.ts';
+import { attributionOf, campaignOf, channelOf, contentOf, hasTracking, isSiteLead, landingOf } from './channels.ts';
+import { campaignKey, campaignSpellings } from '../../../shared/lib/utm.ts';
 import type { Channel, Touch } from './channels.ts';
 import { stageInfo, toCents } from '../../dashboard/lib/salesMetrics.ts';
+import { parseSource, signupKind } from '../../../shared/lib/signup.ts';
 
 // Métricas de aquisição (página Analytics). Coorte: os leads CRIADOS no período, e tudo o que eles geraram depois
 // (oportunidade, venda), mesmo que a venda tenha fechado fora do período. É a leitura certa para comparar canais num
@@ -127,21 +129,29 @@ function groupBy(rows: Outcome[], keyOf: (o: Outcome) => { key: string; label: s
 
 export const byChannel = (rows: Outcome[]): GroupRow[] => groupBy(rows, (o) => o.channel);
 
-/** Campanhas (utm_campaign) do toque escolhido; leads sem campanha ficam de fora. */
-export const byCampaign = (rows: Outcome[], touch: Touch): GroupRow[] =>
-  groupBy(rows, (o) => {
-    const c = campaignOf(o.lead, touch);
-    return c ? { key: c, label: c, group: o.channel.group } : null;
+/**
+ * Campanhas (utm_campaign) do toque escolhido; leads sem campanha ficam de fora. Agrupa pela identidade da campanha
+ * (shared/lib/utm.ts: "Black-Friday" = "black_friday"), com a grafia mais frequente como nome. Antes agrupava pela
+ * string crua, e o gasto da plataforma ia só para uma das linhas.
+ */
+export function byCampaign(rows: Outcome[], touch: Touch): GroupRow[] {
+  const spelled = campaignSpellings(rows.map((o) => campaignOf(o.lead, touch)));
+  return groupBy(rows, (o) => {
+    const key = campaignKey(campaignOf(o.lead, touch));
+    return key ? { key, label: spelled.get(key) ?? key, group: o.channel.group } : null;
   });
+}
 
-/** Orgânico por peça: rede + utm_content (o que os Links de divulgação geram). Só social orgânico e mensagens. */
-export const byOrganicPiece = (rows: Outcome[]): GroupRow[] =>
+/**
+ * Orgânico por peça: rede + tema + utm_content (o que os Links de divulgação geram), tudo do toque escolhido. Só social
+ * orgânico, mensagens e comunidades. Antes o canal vinha de um toque e a peça e o tema do outro.
+ */
+export const byOrganicPiece = (rows: Outcome[], touch: Touch = 'first'): GroupRow[] =>
   groupBy(rows, (o) => {
     if (o.channel.group !== 'organico' && o.channel.group !== 'mensagem') return null;
-    const a = attributionOf(o.lead);
-    const content = a.utm_content || a.first_utm_content || 'sem peça';
-    const campaign = campaignOf(o.lead, 'last') || campaignOf(o.lead, 'first');
-    return { key: `${o.channel.key}|${campaign}|${content}`, label: `${o.channel.label} · ${campaign || 'sem tema'} · ${content}`, group: o.channel.group };
+    const content = contentOf(o.lead, touch) || 'sem peça';
+    const campaign = campaignOf(o.lead, touch);
+    return { key: `${o.channel.key}|${campaignKey(campaign)}|${content}`, label: `${o.channel.label} · ${campaign || 'sem tema'} · ${content}`, group: o.channel.group };
   });
 
 /** Páginas de entrada que geram lead. */
@@ -153,15 +163,24 @@ export const byLanding = (rows: Outcome[]): GroupRow[] =>
 
 export type SignupRow = { page: string; newsletter: number; material: number };
 
-/** Inscrições de newsletter e material por artigo (fonte blog-newsletter-<lugar>[-<slug>]). */
-export function signupsByPage(leads: Lead[]): SignupRow[] {
+/** Uma inscrição na newsletter ou pedido de material, sem dado pessoal (GET /api/analytics/signups). Desde 30/11 a
+ *  inscrição não é lead: vem da lista da newsletter, que também tem as antigas, copiadas do CRM. */
+export type SignupFact = { source: string; placement?: string; material?: string; attribution?: Record<string, string>; createdAt: string };
+
+/** A inscrição no formato de um lead do site, para as mesmas regras de canal e página (channels.ts). */
+export const signupAsLead = (f: SignupFact): Pick<Lead, 'origin' | 'sourceName' | 'customData'> =>
+  ({ origin: 'INBOUND', sourceName: '', customData: { formSource: f.source, attribution: f.attribution ?? {} } });
+
+/** Inscrições de newsletter e material por artigo (origem lida por shared/lib/signup, a mesma regra da API e da
+ *  tela Newsletter). Só formulários do site. */
+export function signupsByPage(facts: SignupFact[]): SignupRow[] {
   const map = new Map<string, SignupRow>();
-  for (const l of leads) {
-    const src = String(l.customData?.formSource ?? l.customData?.source ?? '');
-    if (!src.startsWith('blog-newsletter')) continue;
-    const page = landingOf(l) || '(sem página)';
+  for (const f of facts) {
+    const s = parseSource(f.source);
+    if (!s.newsletter) continue;
+    const page = landingOf(signupAsLead(f)) || '(sem página)';
     const row = map.get(page) ?? { page, newsletter: 0, material: 0 };
-    if (src.startsWith('blog-newsletter-material')) row.material++;
+    if (signupKind(s) === 'material') row.material++;
     else row.newsletter++;
     map.set(page, row);
   }
@@ -179,11 +198,13 @@ export type Quality = {
 
 /**
  * Qualidade da origem nos leads inbound do site (projetos conectados e outbound ficam fora: a origem deles não vem de
- * UTM). Sem origem acima de UNTRACKED_ALERT liga o aviso de leitura não confiável.
+ * UTM). "Sem origem" = nenhuma pista em nenhum toque (channels.hasTracking), o mesmo número nos dois toques. Antes, no
+ * primeiro toque, o lead que descobriu o site direto e voltou por anúncio contava como sem origem e ligava o aviso de
+ * "coloque UTM" em anúncios que já tinham. Sem origem acima de UNTRACKED_ALERT liga o aviso de leitura não confiável.
  */
 export function quality(rows: Outcome[]): Quality {
-  const site = rows.filter((o) => o.channel.group !== 'outbound' && o.channel.group !== 'projeto');
-  const untracked = site.filter((o) => o.channel.key === UNTRACKED_KEY).length;
+  const site = rows.filter((o) => isSiteLead(o.lead));
+  const untracked = site.filter((o) => !hasTracking(o.lead)).length;
   const withUtm = site.filter((o) => { const a = attributionOf(o.lead); return !!(a.utm_source || a.first_utm_source); }).length;
   const withMetaCookie = site.filter((o) => { const a = attributionOf(o.lead); return !!(a._fbp || a._fbc || a.fbclid); }).length;
   const share = rate(untracked, site.length);
@@ -206,7 +227,7 @@ export function readout(s: Summary, channels: GroupRow[], q: Quality, fmt: (cent
     if (second && second.pipelineCents > 0) parts.push(`Em seguida vem ${second.label} (${fmt(second.pipelineCents)}).`);
   } else {
     parts.push(`${plural(s.leads, 'lead', 'leads')} e nenhuma oportunidade aberta ainda.`);
-    const tracked = [...channels].filter((c) => c.key !== UNTRACKED_KEY).sort((a, b) => b.leads - a.leads)[0];
+    const tracked = [...channels].filter((c) => c.group !== 'direto').sort((a, b) => b.leads - a.leads)[0];
     if (tracked) parts.push(`${tracked.label} é o canal rastreado que mais trouxe leads (${tracked.leads}).`);
   }
   if (q.alert) {

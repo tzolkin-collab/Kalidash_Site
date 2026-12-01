@@ -35,9 +35,10 @@ func TestMetaAdRows(t *testing.T) {
 	metaGraphBase = srv.URL
 	defer func() { metaGraphBase = old }()
 
-	rows, currency, err := metaAdRows(context.Background(), spendConfig{MetaToken: "segredo", MetaAccount: "1", MetaVersion: "v26.0"}, "2026-11-01", "2026-11-02")
-	if err != nil || currency != "BRL" || len(rows) != 2 {
-		t.Fatalf("linhas: %v %s %+v", err, currency, rows)
+	got, err := metaAdRows(context.Background(), spendConfig{MetaToken: "segredo", MetaAccount: "1", MetaVersion: "v26.0"}, "2026-11-01", "2026-11-02")
+	rows := got.Rows
+	if err != nil || got.Currency != "BRL" || len(rows) != 2 || got.Warning != "" {
+		t.Fatalf("linhas: %v %+v", err, got)
 	}
 	a := rows[0]
 	if a.Spend != 1234 || a.Clicks != 20 || a.PageViews != 15 || a.Views3s != 300 || a.AssetKey != "video:v9" || a.Format != "video" || a.CampaignBudget != 15000 || a.AdStatus != "ACTIVE" || a.AdsetStatus != "PAUSED" {
@@ -45,6 +46,33 @@ func TestMetaAdRows(t *testing.T) {
 	}
 	if rows[1].Spend != 100 || rows[1].CreativeID != "" || rows[1].AdStatus != "PAUSED" {
 		t.Errorf("anúncio apagado mantém os números: %+v", rows[1])
+	}
+}
+
+// A estrutura falha (limite de chamadas num lote): os números ficam e a tela recebe o aviso, em vez de erro e tela vazia.
+func TestMetaAdRowsEstruturaFalhaMantemNumeros(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/insights") {
+			w.Write([]byte(`{"data":[{"date_start":"2026-11-01","ad_id":"a1","spend":"5","impressions":"10"}]}`))
+			return
+		}
+		w.WriteHeader(400)
+		w.Write([]byte(`{"error":{"message":"User request limit reached","code":17}}`))
+	}))
+	defer srv.Close()
+	old := metaGraphBase
+	metaGraphBase = srv.URL
+	defer func() { metaGraphBase = old }()
+
+	got, err := metaAdRows(context.Background(), spendConfig{MetaToken: "t", MetaAccount: "1", MetaVersion: "v26.0"}, "2026-11-01", "2026-11-01")
+	if err != nil || len(got.Rows) != 1 || got.Rows[0].Spend != 500 || !strings.Contains(got.Warning, "espere alguns minutos") {
+		t.Fatalf("parcial: %v %+v", err, got)
+	}
+}
+
+func TestAdIssue(t *testing.T) {
+	if adIssue("DISAPPROVED") == "" || adIssue("WITH_ISSUES") == "" || adIssue("PENDING_REVIEW") == "" || adIssue("PAUSED") != "" || adIssue("ACTIVE") != "" {
+		t.Error("reprovado, com problema e em análise pedem ação; pausado e ativo não")
 	}
 }
 

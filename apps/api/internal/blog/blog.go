@@ -8,11 +8,13 @@ import (
 	"io"
 	"kalidash-logs/internal/platform/dbx"
 	"kalidash-logs/internal/platform/httpx"
+	"kalidash-logs/internal/platform/migrate"
 	"kalidash-logs/internal/platform/settings"
 	"kalidash-logs/internal/platform/text"
 	"log"
 	"net/http"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -53,6 +55,10 @@ type Article struct {
 	Noindex          bool       `json:"noindex"`
 	UpdatedBy        string     `json:"updatedBy,omitempty"`
 	ContentUpdatedAt *time.Time `json:"contentUpdatedAt,omitempty"`
+	// GateMaterial: o material (módulo Materiais, pelo endereço) que o banner "Material gratuito" do artigo entrega.
+	// Quem deixa nome e e-mail no banner entra na lista da newsletter e recebe um link que abre o material direto,
+	// sem a tela de código: os dados já foram coletados. Vazio: o banner avisa que a equipe manda o material.
+	GateMaterial *string `json:"gateMaterial,omitempty"`
 }
 
 type BlogSettings struct {
@@ -102,25 +108,18 @@ func (mod *Module) ensureBlogSchema() {
 		log.Fatal("❌ Erro ao criar tabela Article:", err)
 	}
 
-	// bodyJson: documento nativo do BlockNote (fonte de verdade do editor). Tabela já existia
-	// antes do BlockNote (Sanity/TipTap-era), então entra por ALTER — "Duplicate column" é o
-	// caminho normal em toda subida depois da primeira.
-	_, err = mod.db.Exec(`ALTER TABLE Article ADD COLUMN bodyJson LONGTEXT NULL AFTER body`)
-	if err != nil && !strings.Contains(err.Error(), "Duplicate column") {
-		log.Fatal("❌ Erro ao adicionar coluna bodyJson:", err)
-	}
-
-	// BC-1: colunas de SEO e "atualizado em". Mesmo padrão do bodyJson (ALTER aditivo, "Duplicate column" é normal).
-	for _, col := range []string{
-		`ogImageUrl VARCHAR(500) NULL`,
-		`canonicalUrl VARCHAR(500) NULL`,
-		`noindex TINYINT(1) NOT NULL DEFAULT 0`,
-		`updatedBy VARCHAR(160) NULL`,
-		`contentUpdatedAt DATETIME NULL`,
-	} {
-		if _, err := mod.db.Exec(`ALTER TABLE Article ADD COLUMN ` + col); err != nil && !strings.Contains(err.Error(), "Duplicate column") {
-			log.Fatal("❌ Erro ao adicionar coluna de SEO no Article:", err)
-		}
+	// bodyJson: documento nativo do BlockNote (fonte de verdade do editor); a tabela já existia antes do BlockNote.
+	// BC-1: colunas de SEO e "atualizado em". Aditivo e idempotente (internal/platform/migrate).
+	if err := migrate.AddColumns(mod.db,
+		migrate.Column{Table: "Article", Name: "bodyJson", DDL: "LONGTEXT NULL AFTER body"},
+		migrate.Column{Table: "Article", Name: "ogImageUrl", DDL: "VARCHAR(500) NULL"},
+		migrate.Column{Table: "Article", Name: "canonicalUrl", DDL: "VARCHAR(500) NULL"},
+		migrate.Column{Table: "Article", Name: "noindex", DDL: "TINYINT(1) NOT NULL DEFAULT 0"},
+		migrate.Column{Table: "Article", Name: "updatedBy", DDL: "VARCHAR(160) NULL"},
+		migrate.Column{Table: "Article", Name: "contentUpdatedAt", DDL: "DATETIME NULL"},
+		migrate.Column{Table: "Article", Name: "gateMaterial", DDL: "VARCHAR(191) NULL"},
+	); err != nil {
+		log.Fatal("❌ Blog: ", err)
 	}
 
 	// Slugs antigos: trocar o slug de um artigo guarda o anterior aqui, e /blog/<antigo> responde 301 para o atual.
@@ -213,7 +212,7 @@ func scanArticle(rows *sql.Rows) (Article, error) {
 		&a.ID, &a.Title, &a.Slug, &a.Excerpt, &a.Body, &bodyJSON, &a.CoverImageURL, &coverPos,
 		&a.Featured, &a.Published, &a.AuthorName, &categoriesJSON,
 		&a.SeoTitle, &a.SeoDescription, &a.CreatedAt, &a.UpdatedAt, &publishedAt,
-		&a.OgImageURL, &a.CanonicalURL, &a.Noindex, &updatedBy, &contentUpdatedAt,
+		&a.OgImageURL, &a.CanonicalURL, &a.Noindex, &updatedBy, &contentUpdatedAt, &a.GateMaterial,
 	)
 	if err != nil {
 		return a, err
@@ -329,7 +328,7 @@ func (mod *Module) applyGalleryHybridOrder(published []Article) []Article {
 	return orderGallery(published, curated)
 }
 
-const articleColumns = `id, title, slug, excerpt, body, bodyJson, coverImageUrl, coverImagePos, featured, published, authorName, categories, seoTitle, seoDescription, createdAt, updatedAt, publishedAt, ogImageUrl, canonicalUrl, noindex, updatedBy, contentUpdatedAt`
+const articleColumns = `id, title, slug, excerpt, body, bodyJson, coverImageUrl, coverImagePos, featured, published, authorName, categories, seoTitle, seoDescription, createdAt, updatedAt, publishedAt, ogImageUrl, canonicalUrl, noindex, updatedBy, contentUpdatedAt, gateMaterial`
 
 // mod.handleBlogArticles: GET lista (?published=true filtra pro que o site pode mostrar e aplica ordem hibrida Q14),
 // POST cria, PUT atualiza (id no corpo), DELETE remove (?id=).
@@ -375,7 +374,8 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if strings.TrimSpace(a.Title) == "" {
+		normalizeArticleText(&a)
+		if a.Title == "" {
 			http.Error(w, "Título é obrigatório", http.StatusBadRequest)
 			return
 		}
@@ -383,7 +383,7 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		a.ID = fmt.Sprintf("%d", time.Now().UnixNano())
+		a.ID = dbx.NewID("art")
 		a.UpdatedBy = mod.deps.Actor(r)
 		if strings.TrimSpace(a.Slug) == "" {
 			a.Slug = text.Slugify(a.Title)
@@ -410,10 +410,10 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 		categoriesJSON, _ := json.Marshal(a.Categories)
 
 		_, err := mod.db.Exec(
-			`INSERT INTO Article (`+articleColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+			`INSERT INTO Article (`+articleColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
 			a.ID, a.Title, a.Slug, a.Excerpt, a.Body, a.BodyJSON, a.CoverImageURL, a.CoverImagePos,
 			a.Featured, a.Published, a.AuthorName, categoriesJSON, a.SeoTitle, a.SeoDescription,
-			a.CreatedAt, a.UpdatedAt, a.PublishedAt, a.OgImageURL, a.CanonicalURL, a.Noindex, a.UpdatedBy,
+			a.CreatedAt, a.UpdatedAt, a.PublishedAt, a.OgImageURL, a.CanonicalURL, a.Noindex, a.UpdatedBy, a.GateMaterial,
 		)
 		if err != nil {
 			if httpx.IsDuplicateKey(err) {
@@ -459,9 +459,9 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 		var prevTitle string
 		var prevExcerpt, prevBody sql.NullString
 		var prevPublished, prevNoindex bool
-		var prevOg, prevCanonical *string
-		err = mod.db.QueryRow(`SELECT publishedAt, slug, title, excerpt, body, published, contentUpdatedAt, noindex, ogImageUrl, canonicalUrl FROM Article WHERE id = ?`, a.ID).
-			Scan(&alreadyPublishedAt, &previousSlug, &prevTitle, &prevExcerpt, &prevBody, &prevPublished, &prevContentUpdatedAt, &prevNoindex, &prevOg, &prevCanonical)
+		var prevOg, prevCanonical, prevGate *string
+		err = mod.db.QueryRow(`SELECT publishedAt, slug, title, excerpt, body, published, contentUpdatedAt, noindex, ogImageUrl, canonicalUrl, gateMaterial FROM Article WHERE id = ?`, a.ID).
+			Scan(&alreadyPublishedAt, &previousSlug, &prevTitle, &prevExcerpt, &prevBody, &prevPublished, &prevContentUpdatedAt, &prevNoindex, &prevOg, &prevCanonical, &prevGate)
 		if err != nil {
 			if err == sql.ErrNoRows {
 				http.Error(w, "Artigo não encontrado", http.StatusNotFound)
@@ -471,6 +471,7 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		normalizeArticleText(&a)
 		// Se o slug estiver vazio, gera a partir do título (como prometido na interface).
 		// Se nem título nem slug vierem, preserva o slug existente.
 		if strings.TrimSpace(a.Slug) == "" {
@@ -481,6 +482,11 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 			}
 		} else {
 			a.Slug = text.Slugify(a.Slug)
+		}
+
+		// Título vazio não apaga o do artigo: fica o que já estava (depois do slug, que tem a regra própria acima).
+		if a.Title == "" {
+			a.Title = prevTitle
 		}
 
 		// Valida slugs reservados (exceto se for a própria Galeria Principal "blog-global" sendo salva)
@@ -497,6 +503,9 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, ok := sent["canonicalUrl"]; !ok {
 			a.CanonicalURL = prevCanonical
+		}
+		if _, ok := sent["gateMaterial"]; !ok {
+			a.GateMaterial = prevGate
 		}
 		a.UpdatedAt = time.Now()
 		a.UpdatedBy = mod.deps.Actor(r)
@@ -526,10 +535,10 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 		}
 		defer tx.Rollback()
 		res, err := tx.Exec(
-			`UPDATE Article SET title=?, slug=?, excerpt=?, body=?, bodyJson=?, coverImageUrl=?, coverImagePos=?, featured=?, published=?, authorName=?, categories=?, seoTitle=?, seoDescription=?, updatedAt=?, publishedAt=?, ogImageUrl=?, canonicalUrl=?, noindex=?, updatedBy=?, contentUpdatedAt=? WHERE id=?`,
+			`UPDATE Article SET title=?, slug=?, excerpt=?, body=?, bodyJson=?, coverImageUrl=?, coverImagePos=?, featured=?, published=?, authorName=?, categories=?, seoTitle=?, seoDescription=?, updatedAt=?, publishedAt=?, ogImageUrl=?, canonicalUrl=?, noindex=?, updatedBy=?, contentUpdatedAt=?, gateMaterial=? WHERE id=?`,
 			a.Title, a.Slug, a.Excerpt, a.Body, a.BodyJSON, a.CoverImageURL, a.CoverImagePos, a.Featured, a.Published,
 			a.AuthorName, categoriesJSON, a.SeoTitle, a.SeoDescription, a.UpdatedAt, a.PublishedAt,
-			a.OgImageURL, a.CanonicalURL, a.Noindex, a.UpdatedBy, a.ContentUpdatedAt, a.ID,
+			a.OgImageURL, a.CanonicalURL, a.Noindex, a.UpdatedBy, a.ContentUpdatedAt, a.GateMaterial, a.ID,
 		)
 		if err != nil {
 			if httpx.IsDuplicateKey(err) {
@@ -803,7 +812,7 @@ func (mod *Module) handleBlogCategories(w http.ResponseWriter, r *http.Request) 
 		} else {
 			c.Slug = text.Slugify(c.Slug)
 		}
-		c.ID = fmt.Sprintf("cat-%d", time.Now().UnixNano())
+		c.ID = dbx.NewID("cat")
 		now := time.Now()
 		c.CreatedAt = now
 		c.UpdatedAt = now
@@ -1035,6 +1044,13 @@ func contentChanged(wasPublished bool, prevTitle, prevExcerpt, prevBody string, 
 		strings.TrimSpace(prevBody) != strings.TrimSpace(a.Body)
 }
 
+// normalizeArticleText deixa título e resumo numa linha só, sem espaços sobrando: são texto corrido no site (título,
+// cartão, resultado do Google) e uma quebra de linha colada no admin virava um título partido ou um <title> estranho.
+func normalizeArticleText(a *Article) {
+	a.Title = strings.Join(strings.Fields(a.Title), " ")
+	a.Excerpt = strings.Join(strings.Fields(a.Excerpt), " ")
+}
+
 // normalizeArticleSEO limpa e valida os campos de SEO: vazio vira nulo; canônica precisa ser absoluta
 // (http/https); imagem pode ser absoluta ou caminho do site ("/...").
 func normalizeArticleSEO(a *Article) error {
@@ -1062,5 +1078,29 @@ func normalizeArticleSEO(a *Article) error {
 	if a.OgImageURL != nil && !text.IsHTTPURL(*a.OgImageURL) && !(strings.HasPrefix(*a.OgImageURL, "/") && !strings.HasPrefix(*a.OgImageURL, "//")) {
 		return errors.New("a imagem de compartilhamento precisa ser um link (https://...) ou um caminho do site (/...)")
 	}
+	// O material do banner é o endereço de um material (/materiais/<endereço>), escolhido numa lista no admin.
+	clean(&a.GateMaterial, 191)
+	if a.GateMaterial != nil {
+		v := strings.ToLower(*a.GateMaterial)
+		if !materialSlugRe.MatchString(v) {
+			return errors.New("o material do banner precisa ser o endereço de um material")
+		}
+		a.GateMaterial = &v
+	}
 	return nil
+}
+
+// materialSlugRe: o endereço de um material (text.Slugify, com -2, -3... quando repete).
+var materialSlugRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+// OffersMaterial diz se algum artigo publicado entrega este material no banner. Só nesse caso a inscrição no banner
+// ganha o link que abre o material direto (internal/newsletter): sem essa conferência, quem chamasse a API com a
+// origem de qualquer material levaria o de código sem o código.
+func (mod *Module) OffersMaterial(slug string) (bool, error) {
+	if slug == "" {
+		return false, nil
+	}
+	var n int
+	err := mod.db.QueryRow(`SELECT COUNT(*) FROM Article WHERE published = 1 AND gateMaterial = ?`, slug).Scan(&n)
+	return n > 0, err
 }

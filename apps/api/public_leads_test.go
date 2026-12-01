@@ -118,3 +118,15 @@ func TestHandlePublicLeadNoDB(t *testing.T) {
 		t.Errorf("preflight: %d", c)
 	}
 }
+
+// A origem do material leva o slug do artigo; guia com slug longo não pode perder o material na validação.
+func TestValidateLeadMantemSlugLongoDoMaterial(t *testing.T) {
+	slug := "como-implementar-agentes-de-ia-na-operacao-comercial-sem-perder-o-controle"
+	in, msg := validateLead(leadInput{Name: "Ana Souza", Email: "a@b.co", Source: "blog-newsletter-material-" + slug})
+	if msg != "" {
+		t.Fatal(msg)
+	}
+	if !in.Signup.IsMaterial() || in.Signup.Material != slug {
+		t.Errorf("signup = %+v", in.Signup)
+	}
+}

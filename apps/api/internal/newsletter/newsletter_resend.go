@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"kalidash-logs/internal/platform/mail/resend"
+	"kalidash-logs/internal/platform/text"
 	"log"
 	"net/http"
 	"net/url"
@@ -11,18 +12,18 @@ import (
 	"strings"
 )
 
-// Newsletter do blog no Resend. A inscrição continua virando lead no CRM (public_leads.go); depois de gravar, a
+// Newsletter do blog no Resend. A inscrição entra na lista da newsletter (subscribers.go); depois de gravar, a
 // pessoa também entra como contato no Resend, no segmento da newsletter, e é por lá que a equipe monta e envia as
 // edições (Broadcasts), com o descadastro do próprio Resend. Quem pediu um material gratuito entra também no
 // segmento de materiais, se ele estiver configurado.
 //
 // Variáveis (sem RESEND_API_KEY ou sem RESEND_NEWSLETTER_SEGMENT_ID nada é enviado ao Resend):
-//   RESEND_API_KEY                  a mesma chave do envio de teste (emails.go)
+//   RESEND_API_KEY                  a mesma chave do envio de teste (apps/api/emails.go)
 //   RESEND_NEWSLETTER_SEGMENT_ID    segmento "Newsletter do blog"
 //   RESEND_MATERIAL_SEGMENT_ID      opcional: segmento de quem pediu material gratuito
 //
-// O envio ao Resend roda depois da resposta ao site e nunca derruba a inscrição: se falhar, fica no log e o lead
-// segue no CRM (a página Newsletter do admin exporta a lista para reimportar).
+// O envio ao Resend roda depois da resposta ao site e nunca derruba a inscrição: se falhar, fica no log e a pessoa
+// segue na lista (a página Newsletter do admin exporta a lista, e "Sincronizar inscritos" leva de novo).
 
 type newsletterContact struct {
 	Email    string
@@ -38,10 +39,8 @@ func newsletterContactFor(in Subscriber) (newsletterContact, bool) {
 		return newsletterContact{}, false
 	}
 	c := newsletterContact{Email: in.Email, Segments: []string{seg}}
-	if parts := strings.Fields(in.Name); len(parts) > 0 {
-		c.First, c.Last = parts[0], strings.Join(parts[1:], " ")
-	}
-	if mat := strings.TrimSpace(os.Getenv("RESEND_MATERIAL_SEGMENT_ID")); mat != "" && strings.HasPrefix(in.Source, Source+"-material") {
+	c.First, c.Last = text.SplitName(in.Name)
+	if mat := strings.TrimSpace(os.Getenv("RESEND_MATERIAL_SEGMENT_ID")); mat != "" && ParseSource(in.Source).IsMaterial() {
 		c.Segments = append(c.Segments, mat)
 	}
 	return c, true

@@ -1,3 +1,4 @@
+import { campaignKey } from '../../../shared/lib/utm.ts';
 import type { GroupRow } from './acquisitionMetrics.ts';
 
 // Investimento em mídia (GET /api/analytics/spend, apps/api/analytics_spend.go) cruzado com os leads do CRM.
@@ -13,15 +14,14 @@ export type SpendReport = {
   currency?: Partial<Record<SpendPlatform, string>>;
   campaigns: SpendCampaign[];
   errors: Partial<Record<SpendPlatform, string>>;
+  /** Leu, mas há algo a saber (contas da Meta em moedas diferentes somadas no total). */
+  warnings?: Partial<Record<SpendPlatform, string>>;
 };
 
 /** Canal do Analytics (lib/channels.ts) que corresponde a cada plataforma. */
 export const PLATFORM_CHANNEL: Record<SpendPlatform, string> = { meta: 'meta_ads', google: 'google_ads' };
 export const PLATFORM_LABEL: Record<SpendPlatform, string> = { meta: 'Meta Ads', google: 'Google Ads' };
 
-export function campaignKey(name: string): string {
-  return name.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase().replace(/[\s+]+/g, '_').replace(/[^a-z0-9_-]/g, '');
-}
 
 export const anyConfigured = (r: SpendReport | null) => !!r && (!!r.configured.meta || !!r.configured.google);
 
@@ -102,14 +102,18 @@ export function mergeCampaigns(rows: GroupRow[], r: SpendReport | null, other?: 
     const cur = spend.get(k);
     spend.set(k, { cents: (cur?.cents ?? 0) + c.spendCents, platform: cur?.platform ?? c.platform, name: cur?.name ?? c.name });
   }
+  // byCampaign já agrupa pela identidade, então cada campanha tem uma linha só. Antes o gasto era apagado do mapa na
+  // primeira linha e a segunda grafia da mesma campanha ficava sem gasto.
+  const matched = new Set<string>();
   const out: CampaignRow[] = rows.map((row) => {
-    const s = spend.get(campaignKey(row.label));
-    if (s) spend.delete(campaignKey(row.label));
-    const base: CampaignRow = { ...row, otherTouchLeads: elsewhere.get(campaignKey(row.label)) ?? 0 };
+    const k = campaignKey(row.label);
+    const s = spend.get(k);
+    if (s) matched.add(k);
+    const base: CampaignRow = { ...row, otherTouchLeads: elsewhere.get(k) ?? 0 };
     return s ? { ...base, spendCents: s.cents, platform: s.platform } : base;
   });
   for (const [k, s] of spend) {
-    if (s.cents <= 0) continue;
+    if (matched.has(k) || s.cents <= 0) continue;
     out.push({ key: `spend:${k}`, label: s.name, group: 'pago', leads: 0, qualified: 0, opps: 0, pipelineCents: 0, won: 0, wonCents: 0, lost: 0, spendCents: s.cents, platform: s.platform, otherTouchLeads: elsewhere.get(k) ?? 0 });
   }
   return out.sort((a, b) => b.pipelineCents - a.pipelineCents || (b.spendCents ?? 0) - (a.spendCents ?? 0) || b.leads - a.leads);

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { initials } from '../../crm/lib/people';
+import { initials } from '../lib/format';
 
-// Logo do provedor de um agente MCP (claude.ai, ChatGPT, Cursor…): a logo que o cliente mandou no registro OAuth,
-// ou o favicon do site do provedor. Se nada carregar, as iniciais do nome.
+// Logo de um provedor (agente MCP, rede, plataforma, empresa): a imagem dada, ou o favicon do domínio. Se nada
+// carregar, as iniciais do nome. Primitivo de todos os logos do admin (Acesso, Analytics, Tráfego).
 
 export function providerLogoSrc(logoUri?: string, domain?: string): string | undefined {
   if (logoUri) return logoUri;

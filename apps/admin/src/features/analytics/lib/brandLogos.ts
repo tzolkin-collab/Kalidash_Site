@@ -17,6 +17,8 @@ export const PROVIDER_LOGO: Record<string, string> = {
   x: 'https://x.com/favicon.ico',
   pinterest: 'https://www.pinterest.com/favicon.ico',
   whatsapp: 'https://web.whatsapp.com/favicon.ico',
+  telegram: 'https://telegram.org/favicon.ico',
+  discord: 'https://discord.com/favicon.ico',
   bing: 'https://www.bing.com/favicon.ico',
   // o Clarity não publica favicon num endereço estável: vai o da Microsoft, dona do produto
   clarity: 'https://www.microsoft.com/favicon.ico',
@@ -38,7 +40,7 @@ export function providerOfChannel(key: string): string | undefined {
   if (key === 'meta_ads') return 'meta';
   if (key === 'linkedin_ads') return 'linkedin';
   if (key === 'whatsapp') return 'whatsapp';
-  const m = /^(?:org|pago|outro)_(.+)$/.exec(key);
+  const m = /^(?:org|pago|outro|comunidade)_(.+)$/.exec(key);
   return m ? providerOfSource(m[1]) : undefined;
 }
 

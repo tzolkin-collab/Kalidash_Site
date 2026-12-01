@@ -1,4 +1,4 @@
-import { isoDay } from './paidMedia.ts';
+import { addDays, todayBR } from '../../../shared/lib/day.ts';
 import type { AdRow, Status } from './paidMedia.ts';
 
 // Anúncios INVENTADOS para avaliar as telas de tráfego pago antes de as contas do Meta serem conectadas. Os IDs
@@ -52,7 +52,8 @@ function split(total: number, weights: number[]): number[] {
 }
 
 export function paidSample(now = new Date()): AdRow[] {
-  const dates = Array.from({ length: DAYS }, (_, back) => isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - back)));
+  const today = todayBR(now);
+  const dates = Array.from({ length: DAYS }, (_, back) => addDays(today, -back));
   return TOTALS.flatMap((total, n) => {
     const weights = dates.map((_, back) => (total.adStatus === 'PAUSED' && back < 14 ? 0 : 3 + ((back * 7 + n * 5) % 6)));
     const parts = KEYS.map((k, i) => split(total[k], weights.map((w, back) => (w ? w + ((back * (i + 2)) % 3) : 0))));

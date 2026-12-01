@@ -1,3 +1,4 @@
+import { fetchNewsletterCtas } from "@/lib/newsletterCtas";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import {
@@ -149,12 +150,15 @@ export default async function BlogCategoryPage({ params }: PageProps) {
 		category.name,
 	)}<span>.</span></h1><div>${escapeHtml(category.description)}</div>`;
 
+	const ctas = await fetchNewsletterCtas();
+
 	return (
 		<BlogGalleryView
 			heroHtml={categoryHeroHtml}
 			items={articles.map(toItem)}
 			categoriesCatalog={managedCategories}
 			initialCategorySlug={category.slug}
+			ctas={ctas}
 		/>
 	);
 }

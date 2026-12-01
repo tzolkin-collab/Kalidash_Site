@@ -313,7 +313,7 @@ export type ApiKey = {
   status: 'ACTIVE' | 'REVOKED';
 };
 
-/** Artigo do blog: espelha o struct Article do Go (apps/api/blog.go), que é quem manda de
+/** Artigo do blog: espelha o struct Article do Go (apps/api/internal/blog), que é quem manda de
  * verdade — Sem Sanity, sem status/agendamento (não existia de fato). Só rascunho ou publicado. */
 export type Article = {
   id: string;
@@ -341,6 +341,10 @@ export type Article = {
   canonicalUrl?: string;
   /** Publicado, mas fora do Google e do sitemap. */
   noindex?: boolean;
+  /** Material (módulo Materiais, pelo endereço) que o banner "Material gratuito" do artigo entrega. Quem se cadastra
+   *  no banner entra na lista da newsletter e recebe um link que abre o material direto, sem código. Vazio: o banner
+   *  avisa que a equipe manda o material. */
+  gateMaterial?: string;
   /** Quem salvou por último (nome da pessoa logada). */
   updatedBy?: string;
   /** "Atualizado em" do site: muda quando título, resumo ou texto de um artigo publicado mudam. */
@@ -350,7 +354,7 @@ export type Article = {
   publishedAt?: string;
 };
 
-/** Categoria do blog gerenciada no admin (apps/api/blog.go -> BlogCategory).
+/** Categoria do blog gerenciada no admin (apps/api/internal/blog -> BlogCategory).
  *  Alimenta os filtros de /blog, o seletor de categoria do artigo e as páginas /blog/categoria/[slug]. */
 export type BlogCategory = {
   id: string;

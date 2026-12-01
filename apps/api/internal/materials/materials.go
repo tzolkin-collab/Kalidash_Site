@@ -17,7 +17,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 )
@@ -28,6 +27,10 @@ import (
 //   FREE  qualquer pessoa com o link vê tudo
 //   CODE  a pessoa digita um código (o que aparece no vídeo ou no post) para liberar; sem o código a API só
 //         devolve título, resumo, capa e os textos da tela de código
+//
+// O blog também entrega materiais: o banner "Material gratuito" de um artigo escolhe um material (internal/blog,
+// GateMaterial). Quem se cadastra no banner recebe um link que abre o material direto, mesmo o de código: os dados
+// já foram coletados (unlock com token, conferido na lista da newsletter).
 //
 // Os códigos são únicos entre todos os materiais e comparados sem diferença de maiúsculas, acentos e espaços:
 // "138 DR" e "138dr" são o mesmo código. /materiais (sem slug) é a tela de código geral: o código leva ao material.
@@ -126,26 +129,12 @@ func (mod *Module) registerMaterialRoutes(mux *http.ServeMux) {
 
 // ---- códigos ----
 
-// normalizeCode tira espaços, hífens soltos e acentos e põe em minúsculas: "138 DR" == "138dr".
+// normalizeCode tira espaços e acentos e põe em minúsculas (text.Fold, a mesma regra do slug e das UTMs):
+// "138 DR" == "138dr", "Ação" == "acao".
 func normalizeCode(s string) string {
 	var b strings.Builder
-	for _, r := range strings.ToLower(strings.TrimSpace(s)) {
-		switch {
-		case unicode.IsSpace(r):
-			continue
-		case strings.ContainsRune("áàâãä", r):
-			b.WriteRune('a')
-		case strings.ContainsRune("éèêë", r):
-			b.WriteRune('e')
-		case strings.ContainsRune("íìîï", r):
-			b.WriteRune('i')
-		case strings.ContainsRune("óòôõö", r):
-			b.WriteRune('o')
-		case strings.ContainsRune("úùûü", r):
-			b.WriteRune('u')
-		case r == 'ç':
-			b.WriteRune('c')
-		default:
+	for _, r := range text.Fold(strings.TrimSpace(s)) {
+		if !unicode.IsSpace(r) {
 			b.WriteRune(r)
 		}
 	}
@@ -584,40 +573,9 @@ const unlocksPerMinute = 20
 // (minCodeLen), adivinhar um leva dias.
 const unlockFailuresPerMinute = 60
 
-// failureWindow conta erros numa janela deslizante de 1 minuto.
-type failureWindow struct {
-	mu   sync.Mutex
-	hits []time.Time
-}
-
-func (f *failureWindow) prune(now time.Time) {
-	cutoff := now.Add(-time.Minute)
-	kept := f.hits[:0]
-	for _, t := range f.hits {
-		if t.After(cutoff) {
-			kept = append(kept, t)
-		}
-	}
-	f.hits = kept
-}
-
-// full diz se a janela já tem `limit` erros.
-func (f *failureWindow) full(now time.Time, limit int) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.prune(now)
-	return len(f.hits) >= limit
-}
-
-func (f *failureWindow) add(now time.Time) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.prune(now)
-	f.hits = append(f.hits, now)
-}
-
-// mod.handleMaterialUnlock confere o código. Com slug, o código precisa ser daquele material; sem slug (a tela geral
-// /materiais), o código leva ao material dono dele. Devolve o material inteiro.
+// mod.handleMaterialUnlock confere o código ou o comprovante do banner do blog. Com slug, o código precisa ser
+// daquele material; sem slug (a tela geral /materiais), o código leva ao material dono dele. O comprovante (token,
+// devolvido por POST /api/public/leads na inscrição do banner) só abre o material pedido. Devolve o material inteiro.
 func (mod *Module) handleMaterialUnlock(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		httpx.MethodNotAllowed(w)
@@ -629,23 +587,28 @@ func (mod *Module) handleMaterialUnlock(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var in struct {
-		Code string `json:"code"`
-		Slug string `json:"slug"`
+		Code  string `json:"code"`
+		Slug  string `json:"slug"`
+		Token string `json:"token"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "corpo inválido"})
 		return
 	}
+	if in.Token != "" {
+		mod.unlockByToken(w, in.Token, in.Slug)
+		return
+	}
 	now := mod.now()
-	if mod.unlockFails.full(now, unlockFailuresPerMinute) {
+	if mod.unlockFails.Full("", unlockFailuresPerMinute, now) {
 		w.Header().Set("Retry-After", "60")
 		httpx.JSON(w, http.StatusTooManyRequests, map[string]string{"error": "Muitas tentativas de código no site agora. Espere um minuto e tente de novo."})
 		return
 	}
 	code := normalizeCode(in.Code)
 	wrong := func() {
-		mod.unlockFails.add(now)
+		mod.unlockFails.Add("", now)
 		httpx.JSON(w, http.StatusNotFound, map[string]string{"error": "Código não encontrado. Confira e tente de novo."})
 	}
 	if !materialCodeRe.MatchString(code) { // vazio, curto demais ou com caractere que nenhum código tem
@@ -672,6 +635,37 @@ func (mod *Module) handleMaterialUnlock(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	wrong()
+}
+
+// mod.unlockByToken abre o material para quem se cadastrou no banner de um artigo que o entrega. O comprovante é
+// aleatório (48 caracteres) e não entra no teto de códigos errados.
+func (mod *Module) unlockByToken(w http.ResponseWriter, token, slug string) {
+	notFound := func() {
+		httpx.JSON(w, http.StatusNotFound, map[string]string{"error": "Link de acesso inválido. Peça o material de novo no artigo."})
+	}
+	if slug == "" {
+		notFound()
+		return
+	}
+	m, err := mod.getMaterial("slug = ? AND published = 1", slug)
+	if errors.Is(err, sql.ErrNoRows) {
+		notFound()
+		return
+	}
+	if err != nil {
+		httpx.Err(w, err)
+		return
+	}
+	ok, err := mod.deps.Granted(token, m.Slug)
+	if err != nil {
+		httpx.Err(w, err)
+		return
+	}
+	if !ok {
+		notFound()
+		return
+	}
+	httpx.JSON(w, http.StatusOK, publicView(m, true))
 }
 
 func must[T any](v T, err error) T {

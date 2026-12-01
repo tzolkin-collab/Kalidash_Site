@@ -1,8 +1,11 @@
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Image, Images, TriangleAlert, Video } from 'lucide-react';
+import { Image, Images, TriangleAlert, Video } from 'lucide-react';
 import { METRICS, creativeGroups, sum } from '../../lib/paidMedia';
 import type { AdRow, CreativeGroup, Match } from '../../lib/paidMedia';
 import { SidePanel } from '../../../../shared/components/ui';
+import { MediaThumb } from '../../../../shared/components/MediaThumb';
+import { SortHeader } from '../../../../shared/components/SortHeader';
+import { compareNullsLast, useSort } from '../../../../shared/lib/sort';
 import { BrandLogo } from '../../../analytics/components/SourceLogo';
 import { Segmented } from '../../../analytics/components/parts';
 import { show } from './paidFormat';
@@ -20,7 +23,8 @@ const metric = (id: string) => METRICS.find((m) => m.id === id)!;
 type Format = '' | AdRow['format'];
 
 export default function PaidCreatives({ rows }: { rows: AdRow[] }) {
-  const [order, setOrder] = useState<{ id: string; desc: boolean }>({ id: 'spend', desc: true });
+  const sort = useSort<string>({ id: 'spend', desc: true });
+  const { order } = sort;
   const [format, setFormat] = useState<Format>('');
   const [search, setSearch] = useState('');
   const [onlyWaste, setOnlyWaste] = useState(false);
@@ -33,11 +37,7 @@ export default function PaidCreatives({ rows }: { rows: AdRow[] }) {
   const list = groups
     .filter((g) => (!format || g.format === format) && (!filtering || (!g.leads && g.spend > 0))
       && (!q || `${g.name} ${g.creativeIds.join(' ')} ${g.ads.map((a) => `${a.adId} ${a.adName}`).join(' ')}`.toLowerCase().includes(q)))
-    .sort((a, b) => {
-      const x = metric(order.id).value(a), y = metric(order.id).value(b);
-      if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
-      return order.desc ? y - x : x - y;
-    });
+    .sort((a, b) => compareNullsLast(metric(order.id).value(a), metric(order.id).value(b), order.desc));
   const selected = groups.find((g) => g.key === open);
   const total = sum(list);
 
@@ -61,13 +61,7 @@ export default function PaidCreatives({ rows }: { rows: AdRow[] }) {
           <thead>
             <tr>
               <th className="tr-name">Criativo</th>
-              {COLUMNS.map((id) => (
-                <th key={id} className="an-num" aria-sort={order.id === id ? (order.desc ? 'descending' : 'ascending') : undefined}>
-                  <button type="button" className="tr-sort" title={metric(id).hint} onClick={() => setOrder((o) => ({ id, desc: o.id === id ? !o.desc : true }))}>
-                    {metric(id).label}{order.id === id && (order.desc ? <ArrowDown size={12} /> : <ArrowUp size={12} />)}
-                  </button>
-                </th>
-              ))}
+              {COLUMNS.map((id) => <SortHeader key={id} id={id} sort={sort} label={metric(id).label} hint={metric(id).hint} className="an-num" />)}
             </tr>
           </thead>
           <tbody>
@@ -78,10 +72,7 @@ export default function PaidCreatives({ rows }: { rows: AdRow[] }) {
                   <td className="tr-name">
                     <span className="tr-cell">
                       <span className="tr-rank">{i + 1}</span>
-                      <span className="tr-thumb" title={label}>
-                        <Icon size={18} aria-hidden />
-                        {g.ads.find((a) => a.thumbnailUrl) && <img src={g.ads.find((a) => a.thumbnailUrl)!.thumbnailUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.hidden = true; }} />}
-                      </span>
+                      <MediaThumb className="tr-thumb" title={label} src={g.ads.find((a) => a.thumbnailUrl)?.thumbnailUrl} fallback={<Icon size={18} aria-hidden />} />
                       <span className="tr-label">
                         <button type="button" className="tr-drill" onClick={(e) => { e.stopPropagation(); setOpen(g.key); }}>{g.name}</button>
                         <span className="tr-meta">
@@ -129,7 +120,7 @@ function Detail({ group: g, onClose }: { group: CreativeGroup; onClose: () => vo
               <div className="tr-link-head">
                 <BrandLogo provider="meta" name="Meta" size={24} />
                 <span><strong>{a.accountName}</strong><code>{a.campaignName} · {a.adsetName}</code></span>
-                <small>{a.adStatus === 'ACTIVE' ? 'ativo' : 'pausado'}</small>
+                <small>{a.adIssue ?? (a.adStatus === 'ACTIVE' ? 'ativo' : 'pausado')}</small>
               </div>
               <p>{a.adName} · anúncio {a.adId} · criativo {a.creativeId}</p>
               <p>{['spend', 'leads', 'cpl', 'sales', 'roas'].map((id) => `${metric(id).label} ${show(metric(id).value(a), metric(id).kind)}`).join(' · ')}</p>

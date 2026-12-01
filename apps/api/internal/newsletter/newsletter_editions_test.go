@@ -41,6 +41,13 @@ func TestToTestHTMLPreencheComQuemTesta(t *testing.T) {
 	if !strings.Contains(got, "Oi, Ana &lt;x&gt;") || strings.Contains(got, "RESEND_UNSUBSCRIBE_URL") || !strings.Contains(got, `href="#"`) {
 		t.Errorf("teste mal montado: %s", got)
 	}
+	// O modelo já tem o próprio descadastro: o envio não põe rodapé, então o teste também não (antes punha um 2º).
+	if strings.Contains(got, "data-unsubscribe") {
+		t.Errorf("teste com rodapé extra: %s", got)
+	}
+	if bare := toTestHTML(`<p>Oi</p>`, nil); !strings.Contains(bare, "data-unsubscribe") {
+		t.Errorf("modelo sem descadastro ganha o rodapé no teste, como no envio: %s", bare)
+	}
 }
 
 func TestSendBroadcastCriaEEnviaOuAgenda(t *testing.T) {

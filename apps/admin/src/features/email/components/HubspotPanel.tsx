@@ -7,7 +7,7 @@ import { EmptyState, StatCard } from '../../../shared/components/ui';
 import { StatusBadge } from '../../../shared/components/badges';
 import { monthlyEditionForHubspot } from '../lib/monthlyEdition';
 
-// Painel da integração com o HubSpot (apps/api/hubspot.go): estado da conexão, o que o Kalidash manda para lá e
+// Painel da integração com o HubSpot (apps/api/internal/hubspot): estado da conexão, o que o Kalidash manda para lá e
 // como montar os fluxos de e-mail no HubSpot a partir das propriedades "Kalidash · …".
 
 const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—');

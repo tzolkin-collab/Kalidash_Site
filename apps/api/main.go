@@ -1,11 +1,11 @@
 package main
 
 import (
-	"kalidash-logs/internal/newsletter"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"kalidash-logs/internal/newsletter"
 	"kalidash-logs/internal/platform/mail/resend"
 	"kalidash-logs/internal/sitemetrics"
 	"log"
@@ -105,10 +105,18 @@ func initDB() {
 	}
 	blogModule().EnsureSchema()      // Blog (internal/blog)
 	materialsModule().EnsureSchema() // Materiais (internal/materials)
-	ensureCampaignLinkSchema()       // tabela nova CampaignLink (links de divulgação, campaign_links.go)
-	ensureCreativeSchema()           // tabela nova Creative (criativos orgânicos, creatives.go)
-	ensureTrackingSchema()           // tabela nova TrackingEvent (idempotência da captura de lead); não altera nada existente
-	alignCollations()                // tabelas da API na mesma collation das do Prisma (collation.go)
+	// Lista da newsletter (internal/newsletter): sempre, a inscrição do site grava nela. As inscrições que ainda estão
+	// só no CRM (leads de antes de 30/11) são copiadas agora e de novo a cada leitura da lista.
+	newsletterModule().EnsureSubscriberSchema()
+	newsletterModule().EnsureCTASchema()
+	newsletterModule().ImportLegacyOnBoot()
+	ensureCampaignLinkSchema()      // tabela nova CampaignLink (links de divulgação, campaign_links.go)
+	ensureCampaignLinkStatsSchema() // cliques por dia dos links (campaign_link_stats.go)
+	ensureCreativeSchema()          // tabela nova Creative (criativos orgânicos, creatives.go)
+	ensureOrganicPlaceSchema()      // lugares de divulgação cadastrados pela equipe (organic_places.go)
+	ensureTrackingSchema()          // tabela nova TrackingEvent (idempotência da captura de lead); não altera nada existente
+	ensureSiteSessionSchema()       // sessões do site: páginas, eventos, origem e funil de cada visita (site_sessions.go)
+	alignCollations()               // tabelas da API na mesma collation das do Prisma (collation.go)
 	initStorage()
 }
 
@@ -331,7 +339,7 @@ func handleNotes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		n.OpportunityID = oppID
-		n.ID = fmt.Sprintf("%d", time.Now().UnixNano())
+		n.ID = wfID("note")
 		n.CreatedAt = time.Now()
 		if n.Type == "" {
 			n.Type = "NOTE"
@@ -373,8 +381,10 @@ func handleSendEmail(w http.ResponseWriter, r *http.Request) {
 	if !canTouchOpportunity(w, r, req.OpportunityID, true) { // opportunities:own (WP3b, D4)
 		return
 	}
-	if !resend.FromEnv().Configured() {
-		http.Error(w, "API Key do Resend não configurada na VPS", http.StatusInternalServerError)
+	// CanSend (chave E remetente): sem RESEND_FROM_EMAIL o e-mail ao contato sairia do remetente de teste do Resend,
+	// que ele só entrega ao dono da conta. O remetente de teste fica só no "Enviar teste" (emails.go).
+	if !resend.FromEnv().CanSend() {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "envio de e-mail não configurado: faltam RESEND_API_KEY e/ou RESEND_FROM_EMAIL na VPS"})
 		return
 	}
 
@@ -406,7 +416,7 @@ func handleSendEmail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Sucesso! Grava a nota do tipo EMAIL na timeline
-	noteID := fmt.Sprintf("%d", time.Now().UnixNano())
+	noteID := wfID("note")
 	content := fmt.Sprintf("Assunto: %s\n\n%s", req.Subject, req.Body)
 	insertQuery := `INSERT INTO Note (id, content, type, opportunityId, createdAt) VALUES (?, ?, ?, ?, ?)`
 	_, err = db.Exec(insertQuery, noteID, content, "EMAIL", req.OpportunityID, time.Now())
@@ -424,14 +434,18 @@ func main() {
 	mux.HandleFunc("/api/leads/notes", enableCORS(handleNotes))
 	mux.HandleFunc("/api/emails/send", enableCORS(handleSendEmail))
 	mux.HandleFunc("/api/emails/test", enableCORS(handleTestEmail)) // só para o e-mail de quem está logado (emails.go)
-	blogModule().Register(mux)                            // Blog: artigos, categorias, textos do topo e upload (internal/blog)
-	materialsModule().Register(mux)                       // Materiais: páginas de entrega no site (internal/materials)
-	mux.HandleFunc("/api/public/leads", handlePublicLead) // pública: CORS e limites próprios (public_leads.go)
-	sitemetrics.Register(mux, enableCORS)                 // relatórios do GA4 na Dashboard (internal/sitemetrics)
-	registerAnalyticsRoutes(mux)                          // página Analytics do admin, só leitura (analytics.go)
-	registerAnalyticsSpendRoutes(mux)                     // investimento em mídia da Meta e do Google Ads (analytics_spend.go)
-	registerCampaignLinkRoutes(mux)                       // links de divulgação e links curtos /l/ (campaign_links.go)
-	registerCreativeRoutes(mux)                           // criativos orgânicos do admin > Tráfego (creatives.go)
+	blogModule().Register(mux)                                      // Blog: artigos, categorias, textos do topo e upload (internal/blog)
+	materialsModule().Register(mux)                                 // Materiais: páginas de entrega no site (internal/materials)
+	mux.HandleFunc("/api/public/leads", handlePublicLead)           // pública: CORS e limites próprios (public_leads.go)
+	sitemetrics.Register(mux, enableCORS)                           // relatórios do GA4 na Dashboard (internal/sitemetrics)
+	registerAnalyticsRoutes(mux)                                    // página Analytics do admin, só leitura (analytics.go)
+	registerSiteSessionRoutes(mux)                                  // sessões do site: coleta pública e leitura no Analytics (site_sessions.go)
+	newsletterModule().RegisterList(mux)                            // lista da newsletter, com ou sem as edições (internal/newsletter)
+	newsletterModule().RegisterCTAs(mux)                            // textos e liga/desliga dos CTAs de inscrição do site (internal/newsletter)
+	registerAnalyticsSpendRoutes(mux)                               // investimento em mídia da Meta e do Google Ads (analytics_spend.go)
+	registerCampaignLinkRoutes(mux)                                 // links de divulgação e links curtos /l/ (campaign_links.go)
+	registerCreativeRoutes(mux)                                     // criativos orgânicos do admin > Tráfego (creatives.go)
+	registerOrganicPlaceRoutes(mux)                                 // lugares de divulgação da equipe (organic_places.go)
 
 	if workflowEnabled() {
 		registerWorkflowRoutes(mux)
@@ -450,7 +464,7 @@ func main() {
 	}
 	if emailAutomationsEnabled() {
 		automationsModule().Register(mux) // modelos, fluxos prontos e fila de e-mail (internal/automations)
-		newsletterModule().Register(mux)    // internal/newsletter
+		newsletterModule().Register(mux)  // edições e envio da newsletter (internal/newsletter)
 		automationsModule().StartWorker()
 	}
 	if hubspotEnabled() {

@@ -13,8 +13,9 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
+
+	"kalidash-logs/internal/platform/ratelimit"
 )
 
 // Links de divulgação (tagueamento orgânico). No admin (página Links) a equipe escolhe um conteúdo do site e recebe,
@@ -25,8 +26,10 @@ import (
 // (302) para a página com as UTMs, onde o tracking do site guarda a atribuição como em qualquer link de campanha.
 //
 // Rotas:
-//   GET    /api/blog/links           lista com cliques e leads (blog:read)
+//   GET    /api/blog/links           lista com cliques, leads e inscrições (blog:read); ?counts=0 só os links
+//                                    (quem relê a lista em laço, como o Tempo real, não varre os leads)
 //   POST   /api/blog/links           cria; o mesmo destino com as mesmas UTMs devolve o link que já existe (blog:write)
+//   GET    /api/blog/links/stats     cliques e leads do período e do anterior (campaign_link_stats.go)
 //   DELETE /api/blog/links/{id}      arquiva: o link curto passa a levar para a home, sem UTMs (blog:write)
 //   GET    /api/public/links/{code}  pública, chamada pelo site: destino + UTMs, e conta um clique
 //
@@ -62,17 +65,20 @@ func ensureCampaignLinkSchema() {
 }
 
 type CampaignLink struct {
-	ID          string    `json:"id"`
-	Code        string    `json:"code"`
-	Destination string    `json:"destination"`
-	UTMSource   string    `json:"utm_source"`
-	UTMMedium   string    `json:"utm_medium"`
-	UTMCampaign string    `json:"utm_campaign"`
-	UTMContent  string    `json:"utm_content"`
-	UTMTerm     string    `json:"utm_term"`
-	Label       string    `json:"label"`
-	Clicks      int       `json:"clicks"`
-	Leads       *int      `json:"leads,omitempty"` // leads com estas UTMs (último toque); ausente sem a tabela Lead
+	ID          string `json:"id"`
+	Code        string `json:"code"`
+	Destination string `json:"destination"`
+	UTMSource   string `json:"utm_source"`
+	UTMMedium   string `json:"utm_medium"`
+	UTMCampaign string `json:"utm_campaign"`
+	UTMContent  string `json:"utm_content"`
+	UTMTerm     string `json:"utm_term"`
+	Label       string `json:"label"`
+	Clicks      int    `json:"clicks"`
+	// Leads (diagnóstico e contato) e Signups (newsletter e material) com estas UTMs no último toque, desde a
+	// criação, pela regra de campaign_link_leads.go. Ausentes sem a tabela Lead ou com ?counts=0.
+	Leads       *int      `json:"leads,omitempty"`
+	Signups     *int      `json:"signups,omitempty"`
 	LastClickAt *FlexTime `json:"lastClickAt,omitempty"`
 	CreatedBy   string    `json:"createdBy"`
 	CreatedAt   *FlexTime `json:"createdAt,omitempty"`
@@ -93,7 +99,11 @@ type linkStore interface {
 	Create(l *CampaignLink) error
 	Resolve(code string, count bool) (CampaignLink, error) // só ativos; count soma o clique
 	Archive(id string) error
-	LeadCounts() (map[utmKey]int, error)
+	// LeadRows: leads com UTMs de campanha criados em [from, to); datas zeradas = desde sempre (campaign_link_leads.go).
+	LeadRows(from, to time.Time) ([]leadRow, error)
+	// por período (campaign_link_stats.go)
+	ClickDays(from, to time.Time) ([]clickDay, error)
+	FirstClickDay() (time.Time, bool, error)
 }
 
 var campaignLinks linkStore = sqlLinkStore{}
@@ -161,6 +171,19 @@ func linkFingerprint(l CampaignLink) string {
 
 const linkAlphabet = "abcdefghjkmnpqrstuvwxyz23456789" // sem 0/o, 1/l/i: o código é lido e digitado de stories
 
+// insertWithFreshID tenta gravar com um id novo de gen até 5 vezes: só uma colisão de chave única (id ou código já
+// usado) leva a outra tentativa. Usado por links, peças e lugares, que nascem com ids curtos gerados aqui.
+func insertWithFreshID(gen func() string, insert func(id string) error) (string, error) {
+	for attempt := 0; attempt < 5; attempt++ {
+		id := gen()
+		err := insert(id)
+		if err == nil || !isDuplicateKey(err) {
+			return id, err
+		}
+	}
+	return "", errors.New("não consegui gerar um id livre; tente de novo")
+}
+
 func newLinkCode(n int) string {
 	b := make([]byte, n)
 	max := big.NewInt(int64(len(linkAlphabet)))
@@ -209,6 +232,7 @@ func (in linkInput) toLink() (CampaignLink, error) {
 
 func registerCampaignLinkRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/blog/links", enableCORS(handleCampaignLinks))
+	mux.HandleFunc("/api/blog/links/stats", enableCORS(handleCampaignLinkStats)) // cliques e leads por período
 	mux.HandleFunc("/api/blog/links/{id}", enableCORS(handleCampaignLinkByID))
 	mux.HandleFunc("/api/public/links/{code}", handlePublicLink) // servidor a servidor (site), sem CORS
 }
@@ -221,10 +245,13 @@ func handleCampaignLinks(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, err)
 			return
 		}
-		if counts, err := campaignLinks.LeadCounts(); err == nil {
-			for i := range list {
-				n := counts[list[i].key()]
-				list[i].Leads = &n
+		if r.URL.Query().Get("counts") != "0" {
+			if rows, err := campaignLinks.LeadRows(time.Time{}, time.Time{}); err == nil {
+				totals := linkLeadTotals(list, rows)
+				for i := range list {
+					c := totals[list[i].ID]
+					list[i].Leads, list[i].Signups = &c.Leads, &c.Signups
+				}
 			}
 		}
 		writeJSON(w, http.StatusOK, list)
@@ -322,43 +349,16 @@ const (
 )
 
 var (
-	clickMu   sync.Mutex
-	clickSeen = map[string]time.Time{}   // código|ip → último clique contado
-	clickMin  = map[string][]time.Time{} // código → cliques contados no último minuto
+	clickSeen = ratelimit.New(clickDedupe) // código|ip: um clique contado por pessoa a cada 10 minutos
+	clickCap  = ratelimit.New(time.Minute) // código: teto por minuto
 )
 
 func countClick(code, ip string, now time.Time) bool {
-	clickMu.Lock()
-	defer clickMu.Unlock()
 	key := code + "|" + ip
-	if t, ok := clickSeen[key]; ok && now.Sub(t) < clickDedupe {
+	if clickSeen.Full(key, 1, now) || !clickCap.Allow(code, clickCapPerMinute, now) {
 		return false
 	}
-	cutoff := now.Add(-time.Minute)
-	kept := clickMin[code][:0]
-	for _, t := range clickMin[code] {
-		if t.After(cutoff) {
-			kept = append(kept, t)
-		}
-	}
-	if len(kept) >= clickCapPerMinute {
-		clickMin[code] = kept
-		return false
-	}
-	clickMin[code] = append(kept, now)
-	clickSeen[key] = now
-	if len(clickSeen) > 20000 { // limpeza sob varredura
-		for k, t := range clickSeen {
-			if now.Sub(t) >= clickDedupe {
-				delete(clickSeen, k)
-			}
-		}
-		for k, v := range clickMin {
-			if len(v) == 0 || v[len(v)-1].Before(cutoff) {
-				delete(clickMin, k)
-			}
-		}
-	}
+	clickSeen.Add(key, now)
 	return true
 }
 
@@ -380,7 +380,7 @@ func scanLink(sc interface{ Scan(...any) error }) (CampaignLink, error) {
 }
 
 func (sqlLinkStore) List() ([]CampaignLink, error) {
-	rows, err := db.Query(`SELECT ` + linkCols + ` FROM CampaignLink WHERE archivedAt IS NULL ORDER BY createdAt DESC LIMIT 500`)
+	rows, err := db.Query(`SELECT ` + linkCols + ` FROM CampaignLink WHERE archivedAt IS NULL ORDER BY createdAt DESC LIMIT 5000`) // teto de segurança; antes 500 cortava links antigos da lista e das estatísticas em silêncio
 	if err != nil {
 		return nil, err
 	}
@@ -434,10 +434,29 @@ func (sqlLinkStore) Resolve(code string, count bool) (CampaignLink, error) {
 	if err != nil || !count {
 		return l, err
 	}
-	if _, err := db.Exec(`UPDATE CampaignLink SET clicks = clicks + 1, lastClickAt = ? WHERE id = ?`, time.Now(), l.ID); err != nil {
-		log.Println("⚠️ link curto (clique):", err)
+	if err := countLinkClick(l.ID, time.Now()); err != nil {
+		log.Println("⚠️ link curto (clique):", err) // o redirecionamento segue; só o clique se perde
 	}
 	return l, nil
+}
+
+// countLinkClick soma o clique no total do link e no dia (CampaignLinkClickDay) na mesma transação: os dois
+// contadores não se desencontram quando uma das gravações falha. O total segue existindo porque guarda os cliques de
+// antes da tabela por dia (clicksSince, em campaign_link_stats.go).
+func countLinkClick(id string, at time.Time) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE CampaignLink SET clicks = clicks + 1, lastClickAt = ? WHERE id = ?`, at, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO CampaignLinkClickDay (linkId, day, clicks) VALUES (?, ?, 1) ON DUPLICATE KEY UPDATE clicks = clicks + 1`,
+		id, brDay(at).Format(dateLayout)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (sqlLinkStore) Archive(id string) error {
@@ -451,28 +470,63 @@ func (sqlLinkStore) Archive(id string) error {
 	return nil
 }
 
-// LeadCounts: leads por UTMs do último toque (Lead.customData.attribution), para a coluna "Leads" da lista.
-func (sqlLinkStore) LeadCounts() (map[utmKey]int, error) {
-	rows, err := db.Query(`SELECT
+// LeadRows: leads não arquivados e inscrições na newsletter com UTMs de campanha no último toque, por UTMs, origem do
+// formulário e dia no Brasil (createdAt é gravado em UTC). from/to zerados = sem limite. As inscrições vêm da lista da
+// newsletter (internal/newsletter), que tem também as antigas copiadas do CRM; por isso os leads dessas inscrições
+// antigas ficam fora da primeira consulta (senão contariam duas vezes).
+func (sqlLinkStore) LeadRows(from, to time.Time) ([]leadRow, error) {
+	leads, err := groupLinkRows(`SELECT
 		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.attribution.utm_source')), ''),
 		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.attribution.utm_medium')), ''),
 		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.attribution.utm_campaign')), ''),
 		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.attribution.utm_content')), ''),
+		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.formSource')), ''),
+		DATE_FORMAT(CONVERT_TZ(createdAt, '+00:00', '-03:00'), '%Y-%m-%d'),
 		COUNT(*)
-		FROM Lead WHERE JSON_EXTRACT(customData, '$.attribution.utm_campaign') IS NOT NULL
-		GROUP BY 1, 2, 3, 4`)
+		FROM `+leadTbl+` WHERE archivedAt IS NULL AND JSON_EXTRACT(customData, '$.attribution.utm_campaign') IS NOT NULL
+		AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.formSource')), '') NOT LIKE 'blog-newsletter%'
+		AND COALESCE(sourceName, '') NOT LIKE '%blog-newsletter%'`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	signups, err := groupLinkRows(`SELECT
+		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(attribution, '$.utm_source')), ''),
+		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(attribution, '$.utm_medium')), ''),
+		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(attribution, '$.utm_campaign')), ''),
+		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(attribution, '$.utm_content')), ''),
+		source,
+		DATE_FORMAT(CONVERT_TZ(createdAt, '+00:00', '-03:00'), '%Y-%m-%d'),
+		COUNT(*)
+		FROM NewsletterSignup WHERE source LIKE 'blog-newsletter%' AND JSON_EXTRACT(attribution, '$.utm_campaign') IS NOT NULL`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	return append(leads, signups...), nil
+}
+
+// groupLinkRows completa a consulta com o período e o agrupamento (UTMs, origem, dia) e lê as linhas.
+func groupLinkRows(q string, from, to time.Time) ([]leadRow, error) {
+	var args []any
+	if !from.IsZero() {
+		q += ` AND createdAt >= ?`
+		args = append(args, from.UTC())
+	}
+	if !to.IsZero() {
+		q += ` AND createdAt < ?`
+		args = append(args, to.UTC())
+	}
+	rows, err := db.Query(q+` GROUP BY 1, 2, 3, 4, 5, 6`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[utmKey]int{}
+	out := []leadRow{}
 	for rows.Next() {
-		var k utmKey
-		var n int
-		if err := rows.Scan(&k.source, &k.medium, &k.campaign, &k.content, &n); err != nil {
+		var r leadRow
+		if err := rows.Scan(&r.Key.source, &r.Key.medium, &r.Key.campaign, &r.Key.content, &r.Form, &r.Day, &r.N); err != nil {
 			return nil, err
 		}
-		out[k] += n
+		out = append(out, r)
 	}
 	return out, rows.Err()
 }

@@ -28,6 +28,8 @@ export type Article = {
   canonicalUrl?: string | null;
   /** "Atualizado em": só muda quando título, resumo ou texto de um artigo já publicado mudam. */
   contentUpdatedAt?: string | null;
+  /** Material (módulo Materiais, pelo endereço) que o banner "Material gratuito" do artigo entrega. */
+  gateMaterial?: string | null;
 };
 
 /** Data de modificação para SEO (JSON-LD, Open Graph, sitemap): a última mudança de conteúdo, ou a publicação. */
