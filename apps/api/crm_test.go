@@ -292,7 +292,7 @@ func TestMcpBuscarLeadsStatusBateComOFiltro(t *testing.T) {
 		if tool.Name != "buscar_leads" {
 			continue
 		}
-		props := tool.Schema["properties"].(map[string]any)
+		props := tool.schema()["properties"].(map[string]any)
 		enum := props["status"].(map[string]any)["enum"].([]string)
 		if len(enum) != len(leadStatuses) {
 			t.Fatalf("enum %v x filtro %v", enum, leadStatuses)
