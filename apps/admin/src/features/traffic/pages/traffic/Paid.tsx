@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { FlaskConical } from 'lucide-react';
 import { paidSample } from '../../lib/paidSample';
-import { METRICS, PAID_PERIODS, inPeriod, mergeAds, periodDays, sum } from '../../lib/paidMedia';
-import type { Period } from '../../lib/paidMedia';
+import { METRICS, PAID_PERIODS, accountOverview, inPeriod, mergeAds, periodDays, sum } from '../../lib/paidMedia';
+import type { AdAccountInfo, Period } from '../../lib/paidMedia';
 import { useShell } from '../../../../shared/lib/shell';
 import { CustomSelect, ErrorBanner, Tabs } from '../../../../shared/components/ui';
 import { BrandLogo } from '../../../analytics/components/SourceLogo';
@@ -16,11 +16,13 @@ import { leadsStore } from '../../../crm/mocks/leads';
 import { pipelinesStore } from '../../../workflow/mocks/pipelines';
 import PaidCampaigns from './PaidCampaigns';
 import PaidCreatives from './PaidCreatives';
+import PaidAccounts from './PaidAccounts';
 import { show } from './paidFormat';
 import { LoadingState } from '../../../../shared/components/LoadingState';
 
-// Tráfego pago. Os anúncios nascem no gerenciador do Meta e são LIDOS aqui (nada é alterado lá). Leads, vendas e
-// faturamento vêm do CRM. Sem conta conectada, as duas abas mostram exemplos fixos e identificados.
+// Tráfego pago. Os anúncios nascem no gerenciador do Meta e são LIDOS aqui (nada é alterado lá), de todas as contas de
+// anúncio que o token alcança. Leads, vendas e faturamento vêm do CRM. Com "Todas as contas" e mais de uma conta, a
+// visão geral mostra cada conta. Sem conta conectada, as duas abas mostram exemplos fixos e identificados.
 
 /** Número principal e, embaixo, o que o explica. */
 const SUMMARY: [string, string?][] = [['spend'], ['revenue'], ['profit', 'margin'], ['roas'], ['sales', 'cpa'], ['leads', 'cpl']];
@@ -56,10 +58,21 @@ export default function Paid({ view }: { view?: string }) {
   // Exemplo só quando a API diz que não há conta conectada: erro ou carregando nunca viram número inventado.
   const isSample = report?.configured === false;
   const data = useMemo(() => joined?.rows ?? (isSample ? sample : []), [joined, isSample, sample]);
-  const accounts = useMemo(() => [...new Map(data.map((r) => [r.accountId, r.accountName]))], [data]);
-  const rows = useMemo(() => inPeriod(data, period).filter((r) => !account || r.accountId === account), [data, period, account]);
+  // As contas que a API leu (inclusive as sem entrega no período e as que falharam); nos exemplos, as das linhas.
+  const accounts = useMemo<AdAccountInfo[]>(
+    () => (report?.accounts?.length ? report.accounts : [...new Map(data.map((r) => [r.accountId, r.accountName]))].map(([id, name]) => ({ id, name }))),
+    [report, data],
+  );
+  const periodRows = useMemo(() => inPeriod(data, period), [data, period]);
+  const rows = useMemo(() => periodRows.filter((r) => !account || r.accountId === account), [periodRows, account]);
   const total = sum(rows);
   const ads = useMemo(() => mergeAds(rows), [rows]);
+  const overview = useMemo(() => (!account && accounts.length > 1 ? accountOverview(periodRows, accounts) : null), [account, accounts, periodRows]);
+  const picked = accounts.find((a) => a.id === account);
+  // Contas cujo gasto não está em reais (com uma conta escolhida, só ela). A API antiga só mandava a moeda geral.
+  const foreign = report?.accounts
+    ? accounts.filter((a) => (!account || a.id === account) && a.currency && a.currency !== 'BRL')
+    : report?.currency && report.currency !== 'BRL' ? [{ id: '', name: 'A conta', currency: report.currency }] : [];
 
   return (
     <>
@@ -77,13 +90,14 @@ export default function Paid({ view }: { view?: string }) {
         </CustomSelect>
         <CustomSelect className="select" value={account} onChange={(e) => setAccount(e.target.value)} aria-label="Conta de anúncio">
           <option value="">Todas as contas</option>
-          {accounts.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
         </CustomSelect>
       </div>
       {failure && <ErrorBanner title="Não consegui ler os anúncios" onRetry={() => setAttempt((n) => n + 1)}>{failure}</ErrorBanner>}
       {!current_ && <LoadingState prefix="Lendo" items={['as campanhas', 'os anúncios', 'o investimento do período', 'os leads de cada anúncio']} hint="A primeira leitura do período na Meta pode levar alguns segundos." />}
       {report?.warning && !failure && <p className="tr-hint" role="status">{report.warning}</p>}
-      {report?.currency && report.currency !== 'BRL' && <ErrorBanner title="Moeda da conta">{`A conta usa ${report.currency}: os valores de gasto não são reais.`}</ErrorBanner>}
+      {picked?.error && !failure && <ErrorBanner title={`Não consegui ler a conta ${picked.name}`} onRetry={() => setAttempt((n) => n + 1)}>{picked.error}</ErrorBanner>}
+      {foreign.length > 0 && <ErrorBanner title="Moeda da conta">{foreign.map((a) => `${a.name} usa ${a.currency}`).join('; ')}: esses valores de gasto não estão em reais.</ErrorBanner>}
       {joined && joined.unmatched > 0 && <p className="tr-hint">{joined.unmatched} {joined.unmatched === 1 ? 'lead de Meta Ads não foi ligado' : 'leads de Meta Ads não foram ligados'} a um anúncio (UTM fora do padrão ou anúncio sem entrega no período).</p>}
       {current_ && !failure && <><dl className="tr-summary">
         {SUMMARY.map(([main, extra]) => (
@@ -94,6 +108,7 @@ export default function Paid({ view }: { view?: string }) {
           </div>
         ))}
       </dl>
+      {overview && <PaidAccounts rows={overview} onPick={setAccount} />}
       {current === 'campanhas' ? <PaidCampaigns rows={ads} sample={isSample} /> : <PaidCreatives rows={ads} />}</>}
     </>
   );

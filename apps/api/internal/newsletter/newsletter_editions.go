@@ -601,7 +601,7 @@ func (mod *Module) handleNewsletterSync(w http.ResponseWriter, r *http.Request) 
 		httpx.JSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "falta RESEND_API_KEY ou RESEND_NEWSLETTER_SEGMENT_ID na API"})
 		return
 	}
-	subs, err := mod.deps.Subscribers()
+	subs, err := mod.Subscribers()
 	if err != nil {
 		httpx.Err(w, err)
 		return

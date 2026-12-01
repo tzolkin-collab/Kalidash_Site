@@ -116,7 +116,14 @@ test('páginas de entrada e inscrições por artigo', () => {
     lead({ landing_page: '/blog/guia-ia' }, { customData: { formSource: 'blog-newsletter-artigo', attribution: { landing_page: '/blog/guia-ia' } } }),
     lead({ landing_page: '/diagnostico' }, { customData: { formSource: 'site-diagnostico', attribution: { landing_page: '/diagnostico' } } }),
   ];
-  assert.deepEqual(signupsByPage(leads), [{ page: '/blog/guia-ia', newsletter: 1, material: 1 }]);
+  // Inscrições vêm da lista da newsletter (GET /api/analytics/signups), não dos leads.
+  const facts = [
+    { source: 'blog-newsletter-material-guia-ia', attribution: { landing_page: '/blog/guia-ia' }, createdAt: '2026-11-30T10:00:00Z' },
+    { source: 'blog-newsletter-artigo', attribution: { page_url: 'https://kalidash.com.br/blog/guia-ia?utm_source=x' }, createdAt: '2026-11-30T11:00:00Z' },
+    { source: 'blog-newsletter-topo', createdAt: '2026-11-30T12:00:00Z' },
+    { source: 'crm-etiqueta', attribution: { landing_page: '/blog/guia-ia' }, createdAt: '2026-11-30T12:00:00Z' },
+  ];
+  assert.deepEqual(signupsByPage(facts), [{ page: '/blog/guia-ia', newsletter: 1, material: 1 }, { page: '(sem página)', newsletter: 1, material: 0 }]);
   const rows = outcomes(leads, [], pipelines, 'first');
   assert.deepEqual(byLanding(rows).map((r) => [r.label, r.leads]), [['/blog/guia-ia', 2], ['/diagnostico', 1]]);
 });

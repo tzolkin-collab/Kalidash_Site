@@ -4,7 +4,8 @@ import type { Lead } from '../domain.ts';
  * apps/site/src/app/blog/NewsletterSignup.tsx:
  *   blog-newsletter                          inscrição sem lugar (formulários antigos)
  *   blog-newsletter-<lugar>[-<complemento>]  lugar = topo | artigo | blog | material
- *   blog-newsletter-material-<slug>          pedido de material gratuito; slug = artigo do material
+ *   blog-newsletter-material-<slug>          banner "Material gratuito" do artigo; slug = o material que o artigo
+ *                                            entrega (módulo Materiais); antes de 30/11, o próprio artigo
  * Espelho de newsletter.ParseSource (apps/api/internal/newsletter/signup.go); os dois conferem os mesmos casos de
  * apps/api/internal/newsletter/testdata/signup_vectors.json (tests/signup.test.ts). Toda tela que separa newsletter
  * de material (Newsletter, Analytics) lê por aqui. */

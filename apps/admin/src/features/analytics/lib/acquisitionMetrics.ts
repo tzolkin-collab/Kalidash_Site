@@ -4,7 +4,7 @@ import { attributionOf, campaignOf, channelOf, contentOf, hasTracking, isSiteLea
 import { campaignKey, campaignSpellings } from '../../../shared/lib/utm.ts';
 import type { Channel, Touch } from './channels.ts';
 import { stageInfo, toCents } from '../../dashboard/lib/salesMetrics.ts';
-import { formSourceOf, parseSource, signupKind } from '../../../shared/lib/signup.ts';
+import { parseSource, signupKind } from '../../../shared/lib/signup.ts';
 
 // Métricas de aquisição (página Analytics). Coorte: os leads CRIADOS no período, e tudo o que eles geraram depois
 // (oportunidade, venda), mesmo que a venda tenha fechado fora do período. É a leitura certa para comparar canais num
@@ -163,14 +163,22 @@ export const byLanding = (rows: Outcome[]): GroupRow[] =>
 
 export type SignupRow = { page: string; newsletter: number; material: number };
 
+/** Uma inscrição na newsletter ou pedido de material, sem dado pessoal (GET /api/analytics/signups). Desde 30/11 a
+ *  inscrição não é lead: vem da lista da newsletter, que também tem as antigas, copiadas do CRM. */
+export type SignupFact = { source: string; placement?: string; material?: string; attribution?: Record<string, string>; createdAt: string };
+
+/** A inscrição no formato de um lead do site, para as mesmas regras de canal e página (channels.ts). */
+export const signupAsLead = (f: SignupFact): Pick<Lead, 'origin' | 'sourceName' | 'customData'> =>
+  ({ origin: 'INBOUND', sourceName: '', customData: { formSource: f.source, attribution: f.attribution ?? {} } });
+
 /** Inscrições de newsletter e material por artigo (origem lida por shared/lib/signup, a mesma regra da API e da
- *  tela Newsletter). Só formulários do site: a etiqueta Newsletter posta à mão não tem página. */
-export function signupsByPage(leads: Lead[]): SignupRow[] {
+ *  tela Newsletter). Só formulários do site. */
+export function signupsByPage(facts: SignupFact[]): SignupRow[] {
   const map = new Map<string, SignupRow>();
-  for (const l of leads) {
-    const s = parseSource(formSourceOf(l));
+  for (const f of facts) {
+    const s = parseSource(f.source);
     if (!s.newsletter) continue;
-    const page = landingOf(l) || '(sem página)';
+    const page = landingOf(signupAsLead(f)) || '(sem página)';
     const row = map.get(page) ?? { page, newsletter: 0, material: 0 };
     if (signupKind(s) === 'material') row.material++;
     else row.newsletter++;

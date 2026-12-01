@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { ArticleView } from "../views";
 import type { GalleryItem } from "../views";
 import { articleModifiedAt, fetchArticleBySlug, fetchPublishedArticles, isReservedArticleSlug } from "@/lib/blog";
+import { fetchPublicMaterial } from "@/lib/materials";
 import { SITE_URL } from "@/lib/siteUrl";
 import { DEFAULT_OG_IMAGE, absoluteUrl, articleJsonLd, jsonLd } from "@/lib/blogSeo";
 import { sanitizeArticleHtml } from "@/lib/sanitizeHtml";
@@ -104,6 +105,11 @@ export default async function ArticlePage({ params }: PageProps) {
       href: `/blog/${a.slug}`,
     }));
 
+  // Material que o banner "Material gratuito" entrega (escolhido no admin). Despublicado ou apagado: o banner volta ao
+  // aviso de envio pela equipe.
+  const material = article.gateMaterial ? await fetchPublicMaterial(article.gateMaterial).catch(() => null) : null;
+  const bannerMaterial = material ? { slug: material.slug, title: material.title } : null;
+
   return (
     <>
       <script
@@ -111,7 +117,7 @@ export default async function ArticlePage({ params }: PageProps) {
         dangerouslySetInnerHTML={{ __html: jsonLd(articleJsonLd(article)) }}
       />
       <ArticleView
-        article={{ ...article, body: sanitizeArticleHtml(article.body) }}
+        article={{ ...article, body: sanitizeArticleHtml(article.body), bannerMaterial }}
         relatedArticles={relatedArticles}
         shareUrl={`${SITE_URL}/blog/${article.slug}`}
       />

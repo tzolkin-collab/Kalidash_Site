@@ -166,6 +166,23 @@ func TestNormalizeArticleSEO(t *testing.T) {
 	}
 }
 
+func TestNormalizeArticleGateMaterial(t *testing.T) {
+	s := func(v string) *string { return &v }
+	a := Article{GateMaterial: s(" Guia-CRM-2 ")}
+	if err := normalizeArticleSEO(&a); err != nil || a.GateMaterial == nil || *a.GateMaterial != "guia-crm-2" {
+		t.Fatalf("material do banner: %v %v", a.GateMaterial, err)
+	}
+	empty := Article{GateMaterial: s("  ")}
+	if err := normalizeArticleSEO(&empty); err != nil || empty.GateMaterial != nil {
+		t.Fatalf("vazio vira sem material: %v %v", empty.GateMaterial, err)
+	}
+	for _, bad := range []string{"../x", "guia crm", "https://x.com/materiais/guia", "-guia"} {
+		if err := normalizeArticleSEO(&Article{GateMaterial: s(bad)}); err == nil {
+			t.Errorf("devia recusar %q", bad)
+		}
+	}
+}
+
 func TestContentChangedSoEmArtigoPublicado(t *testing.T) {
 	pub := Article{Published: true, Title: "T", Excerpt: "E", Body: "<p>B</p>"}
 	if contentChanged(true, "T", "E", "<p>B</p>", pub) {

@@ -7,9 +7,9 @@ Google, Instagram, Materiais, newsletter e e-mail, e as telas que mostram esses 
 
 - **Levantamento:** 196 achados em 8 áreas, cada um com evidência (arquivo:linha), impacto e ação. Ficam em
   [auditoria-tagueamento-achados.md](auditoria-tagueamento-achados.md), como estavam **antes** das correções.
-- **Aplicado:** 9 commits, um por bloco, cada um com tipos, testes e build verdes.
-- **Este documento:** o que mudou, o que cada feature resolve hoje, o que ficou para depois (e por quê) e o que
-  precisa de decisão.
+- **Aplicado:** 9 commits, um por bloco, e um com as decisões do dono (seção 4). Todos com tipos, testes e build verdes.
+- **Este documento:** o que mudou, o que cada feature resolve hoje, o que ficou para depois (e por quê) e o que o dono
+  decidiu em 30/11.
 
 ## 1. Como ler a branch
 
@@ -25,6 +25,7 @@ Google, Instagram, Materiais, newsletter e e-mail, e as telas que mostram esses 
 | 09eeba7 | Uma regra de canal, campanha e toque em todas as telas (admin) |
 | 37a195b | Miniatura, logo, ordenação, popover e carregamento de gráfico num componente só (admin) |
 | d91bfb0 | Site e connect.js com a regra da API, primeiro toque inteiro e GTM fora do preview |
+| Último da branch | Decisões do dono (30/11): aviso de privacidade, newsletter em lista própria, material do banner do blog, escopo do Analytics e todas as contas da Meta |
 
 Cada commit explica no corpo o que mudou e por quê.
 
@@ -198,30 +199,59 @@ grafia mais usada como nome. O gasto da segunda grafia não some mais.
 | UTMs | Uma regra em API, admin, site e LPs, com os mesmos casos de teste. | O GA4 ainda lê a URL como veio: a convenção vale na criação do link (o admin já gera os links certos). |
 | Atribuição (primeiro e último toque) | Uma regra de canal e campanha. O primeiro toque vai completo desde 30/11. | Leads anteriores a 30/11 não têm peça nem pistas do primeiro toque (não dá para recuperar). Preferência de toque compartilhada entre telas (hoje: Dashboard e Analytics no primeiro, Pago no último). |
 | Orgânico (links, peças, lugares) | Leads por link sem duplicar e inscrições à parte. Links completos e desativar voltaram. | A relação link → peça → lugar ainda é convenção de texto no `utm_content` (O4). O link curto não passa o código adiante: o lead é ligado ao link pelas UTMs (B16). |
-| Pago (Meta) | Cliente, cache e erros únicos. Um lead casa com um anúncio pelo último toque. | Só uma conta da Meta é lida, embora a tela tenha seletor de conta (A22). Cliques de campanha e de anúncio com significados diferentes (A12). |
-| Instagram | Período livre, dia do Brasil e erros com a causa. | Contagem de respostas e listas leem só a primeira página (🟡 HIPÓTESE de impacto baixo, A17). |
+| Pago (Meta) | Todas as contas de anúncio que o token alcança, com visão geral por conta. Cliente, cache e erros únicos. Um lead casa com um anúncio pelo último toque. | Cliques de campanha e de anúncio com significados diferentes (A12). |
+| Instagram | Visão geral de todos os perfis. Período livre, dia do Brasil e erros com a causa. | A busca de perfis olha as páginas do token e só a conta de anúncio de `META_AD_ACCOUNT_ID`, não todas. Contagem de respostas e listas leem só a primeira página (🟡 HIPÓTESE de impacto baixo, A17). |
 | GA4 | No código. Pelo servidor quando configurado, agora com a sessão. | Ninguém confere se o navegador e o servidor usam a mesma propriedade (B10). Nova tentativa que recebe "duplicate" não dispara GA4 (B24). |
 | Clarity | Tags de UTM e conversão só depois da validação (site e LPs). | O site só liga o Clarity com a variável definida (B6; em produção vem do `next.config`). |
 | connect.js | Não perde lead sem configuração, mesma regra de UTM e sessão do GA4. | A lógica de atribuição ainda está escrita duas vezes (site em TS, LPs em ES5): só a regra de UTM é conferida por teste (B1). |
-| Newsletter | Tema da campanha igual ao do orgânico, inscrição separada de lead e origem lida num lugar só. | Cada inscrição ainda cria um Lead no funil de vendas. O descadastro no Resend/HubSpot não volta para o Kalidash (E10). A edição não mostra resultado (E23). |
-| Materiais | Entrega por código, com limite de tentativas. | Dois conceitos de "material": o do blog é inscrição com envio manual; o módulo Materiais entrega sem capturar lead (E21). Liberar e baixar não geram evento (B21). Não aparecem como destino nos links (E22). |
+| Newsletter | Lista própria, fora do funil de vendas. Tema da campanha igual ao do orgânico e origem lida num lugar só. | O descadastro no Resend/HubSpot não volta para o Kalidash (E10). A edição não mostra resultado (E23). Os leads criados por inscrição antes de 30/11 continuam no CRM. |
+| Materiais | Um conceito só: o módulo Materiais. O banner do artigo entrega um material escolhido no editor, com link direto. Entrega por código, com limite de tentativas. | Liberar e baixar não geram evento (B21). Não aparecem como destino nos links (E22). |
+| Consentimento (LGPD) | Aviso no site: continuar navegando é concordar, com link para a política. | Sem Consent Mode: as tags carregam desde a primeira página, como antes. 🟡 HIPÓTESE: o texto do aviso e o da política ainda não passaram por revisão jurídica. |
 
-## 4. Precisa de decisão
+## 4. Decisões do dono (30/11) e o que foi feito
 
-1. **Consentimento (LGPD)** (B22). Pixel, GA4, Clarity e GTM carregam sem banner nem Consent Mode. É a lacuna de
-   maior risco fora do código: precisa de texto jurídico e da escolha do banner.
-2. **Newsletter no funil de vendas.** Hoje cada inscrição vira Lead na etapa de entrada, e a recomendação é uma tabela
-   própria de inscritos. Muda o CRM e o HubSpot; decidir antes de crescer a base.
-3. **"Material gratuito" do blog × módulo Materiais** (E21). Unificar em Materiais com captura de lead, ou manter os
-   dois?
-4. **Quem vê Analytics.** `/api/analytics/*` pede `leads:read` e `/api/site-metrics` pede `analytics:read`. Escolher
-   um escopo só.
-5. **Várias contas da Meta.** Ler todas as contas de anúncio ou tirar o seletor de conta do Pago.
-6. **Confirmar o que já foi aplicado:**
-   - convenção da newsletter (tema em `utm_campaign`, edição em `utm_content`);
-   - link copiado do blog contando como **Indicação**;
-   - remoção dos widgets de exemplo e da tabela de links do Analytics;
-   - Dashboard no primeiro toque. Os números de "Leads por campanha" podem mudar em relação aos de antes.
+1. **Consentimento (LGPD)** (B22). *Decisão:* continuar navegando é concordar.
+   - Aviso fixo no rodapé do site (`PrivacyNotice.tsx`): diz quais ferramentas medem (Google Analytics, Meta e
+     Microsoft Clarity) e leva à Política de Privacidade.
+   - "Entendi" esconde o aviso neste navegador. Sem armazenamento (aba anônima, dados bloqueados), ele volta a cada
+     página.
+   - Fica fora de `/preview` e `/admin`, pela mesma regra das tags (`lib/untracked.ts`, uma lista só).
+   - As tags continuam carregando desde a primeira página.
+2. **Newsletter no funil de vendas.** *Decisão:* a inscrição vai para a lista da newsletter.
+   - Tabelas próprias: `NewsletterSubscriber` (uma linha por e-mail) e `NewsletterSignup` (uma por inscrição, com
+     origem, campanha e material).
+   - A inscrição não cria mais Lead nem passa pelo funil. Admin > Newsletter lê a lista da API.
+   - Na subida, as inscrições antigas que só estavam no CRM são copiadas para a lista (uma vez por lead), sem apagar
+     nem mudar o lead. Esses leads antigos podem ser arquivados no CRM quando a equipe quiser.
+3. **"Material gratuito" do blog × módulo Materiais** (E21). *Decisão:* fica o módulo Materiais. Blog e Materiais
+   continuam separados: é o artigo que aponta para o material, nunca o contrário.
+   - **Editor do blog:** novo botão **Material do banner**, que escolhe um material do módulo. O rascunho aparece
+     marcado e há aviso quando o artigo ainda não tem o bloco.
+   - **Site:** quem se cadastra no banner entra na lista da newsletter e recebe um link especial que abre o material
+     direto, sem a tela de código, porque os dados já foram coletados.
+   - **Segurança:** a API só emite o link quando um artigo publicado oferece aquele material. Sem essa trava, qualquer
+     um mandaria a origem de um material com código e o levaria sem o código.
+   - O link não conta no limite de tentativas de código. Quando vem pelo endereço (`#acesso=`), sai da barra assim que
+     é lido.
+   - Sem material escolhido, ou com o material despublicado, o banner volta ao aviso de envio pela equipe.
+4. **Quem vê Analytics.** *Decisão:* um escopo só, `analytics:read`, em `/api/analytics/*` e `/api/site-metrics`.
+   Além de unificar, isso **fecha um vazamento**: `leads:read` era satisfeito por `leads:own`, então o Vendedor via
+   todo o Analytics (investimento, anúncios, Instagram, inscrições). Admin e Gestor já têm `analytics:read`.
+5. **Várias contas da Meta.** *Decisão:* ler todas, como o Instagram, com visão geral dos perfis nos dois.
+   - **API:** lê todas as contas de anúncio que o token alcança (`me/adaccounts`). `META_AD_ACCOUNT_ID` fica opcional
+     e entra sempre. Cada conta tem cache próprio e é lida em paralelo (3 por vez).
+   - **Falhas:** uma conta que falha vira aviso com o nome dela, e as outras seguem. Erro só quando todas falham. O
+     investimento do Analytics soma as contas da mesma forma.
+   - **Moedas:** contas em moedas diferentes geram aviso, à parte dos erros de leitura.
+   - **Pago:** com "Todas as contas", a **visão geral das contas** mostra cada conta com gasto, leads, CPL, vendas,
+     faturamento, ROAS e CTR. A conta sem entrega aparece zerada e a que falhou mostra o erro. Clicar filtra a tela.
+   - **Instagram:** a opção **Todos os perfis** abre a visão geral de cada perfil: seguidores, alcance com variação
+     contra o período anterior, visualizações, contas engajadas, interações, visitas e novos seguidores.
+     - A faixa de totais soma só o que soma entre perfis. Alcance e contas engajadas contariam a mesma pessoa duas
+       vezes.
+     - É o padrão quando há mais de um perfil e nada escolhido. Com um perfil só, abre o perfil.
+6. **O que já tinha sido aplicado:** confirmado (convenção da newsletter, link copiado como Indicação, saída dos
+   widgets de exemplo e da tabela de links, Dashboard no primeiro toque).
 
 ## 5. Ficou para depois
 
@@ -275,8 +305,8 @@ que o ganho sem um banco para testar a integração. Códigos do levantamento en
 
 ## 6. Problemas que já existiam (não mexidos)
 
-- **Site, `tsc --noEmit`:** 3 erros em `HomePage.tsx`, `SitePage.tsx` e `ProductPage.tsx`, por duas versões de
-  `@types/react` instaladas juntas. O `next build` passa.
+- **Site, `tsc --noEmit`:** na primeira rodada, 3 erros em `HomePage.tsx`, `SitePage.tsx` e `ProductPage.tsx`, por
+  duas versões de `@types/react` instaladas juntas. Na rodada final (30/11) passa sem erro. O `next build` passa.
 - **Site, ESLint:** 1 erro em `DiagnosticoClient.tsx:46` (setState dentro de efeito, na leitura de `?interesse=`).
 - **Admin, oxlint:** 3 erros de regra de hooks em `blog/pages/articleCardBlock.tsx` (editor do blog). Os avisos caíram
   de 42 para 37.
@@ -288,10 +318,14 @@ que o ganho sem um banco para testar a integração. Códigos do levantamento en
 | App | O que rodou | Resultado |
 |---|---|---|
 | API | `go vet ./...`, `go test ./...` | OK |
-| Admin | `tsc -b`, `node --test` (255 testes), `oxlint`, `vite build` | OK; lint com 3 erros já existentes (seção 6) |
-| Site | `node --test test-unit` (4 testes novos), `next build` | OK |
+| Admin | `tsc -b`, `node --test` (257 testes), `oxlint`, `vite build` | OK; lint com 3 erros já existentes (seção 6) |
+| Site | `tsc --noEmit`, `node --test test-unit` (4 testes novos), `next build` | OK (o `tsc` voltou a passar) |
 | Navegador, admin (modo demonstração) | Pago › Campanhas e Criativos | Ordenação por nome (A→Z), por número (maior primeiro) e "sem valor no fim" nos dois sentidos; caixa de marcar tudo no cabeçalho; popover de colunas fecha com Esc e clique fora; miniatura cai no ícone do formato |
 | Navegador, site | Artigo e `/diagnostico` | Links de compartilhar com a UTM de cada rede; copiar link com `referral`; `share` no GA4 e `article_shared` no dataLayer; `?utm_campaign=Promoção Março` gravado como `promocao_marco`, com o `gclid` intacto |
+| Navegador, site | Aviso de privacidade | Aparece na primeira visita, com o link da política; "Entendi" esconde e lembra |
+| Navegador, admin (respostas da API simuladas) | Pago › Todas as contas | Visão geral com 4 contas: a sem entrega zerada, a que falhou com o erro; clicar filtra o resumo pela conta |
+| Navegador, admin (respostas da API simuladas) | Instagram › Todos os perfis | Totais só do que soma, variação do alcance (+27% / −25%), perfil com números incompletos marcado, perfil que falhou com o erro; clicar abre o perfil e o seletor continua lá se a leitura falhar |
+| Navegador, admin (modo demonstração) | Blog › Material do banner e Newsletter | Lista os materiais com o rascunho marcado e os avisos; a Newsletter mostra os inscritos de exemplo sem a API |
 
 Testes de integração (MySQL) não rodaram: não há banco na máquina, e o `go test` os pula sem `TEST_DSN`. O
 repositório não tem CI. Antes do merge, rodar com um MySQL de teste:
@@ -304,3 +338,9 @@ repositório não tem CI. Antes do merge, rodar com um MySQL de teste:
 - **API:** `META_GRAPH_VERSION` no lugar de `META_ADS_GRAPH_VERSION`. O antigo continua valendo, com aviso no log.
 - **LPs conectadas:** opcional, `data-ga-id="G-…"` na tag do connect.js, para a sessão do GA4 sair do cookie certo.
 - **GTM:** nada muda para as tags extras. Elas podem ouvir o novo evento `article_shared`.
+- **Acessos:** quem não é Admin nem Gestor e via o Analytics por ter `leads:read` precisa ganhar **Ver Analytics**
+  (`analytics:read`) em Acessos. O Vendedor deixa de ver o Analytics, que é a correção do item 4.
+- **Meta:** o token (`META_ADS_ACCESS_TOKEN`, com `ads_read`) passa a ler todas as contas de anúncio atribuídas ao
+  usuário do sistema. Para tirar uma conta da leitura, retire-a do usuário do sistema no Gerenciador de Negócios.
+- **Banco:** a subida da API cria `NewsletterSubscriber`, `NewsletterSignup` e a coluna `Article.gateMaterial`, e copia
+  as inscrições antigas para a lista. Nada é apagado.

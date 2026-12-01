@@ -79,9 +79,10 @@ func digits(s string) string {
 }
 
 // Inscrição na newsletter (CTA do blog, jornada J3) ou pedido de material: origem "blog-newsletter…", lida só por
-// newsletter.ParseSource. Pede só nome e e-mail, então o WhatsApp é opcional; entra no CRM como lead, mas não
-// dispara a conversão Lead da mídia paga (Meta e GA4), que fica para quem pede diagnóstico ou contato. A inscrição
-// tem conversão própria: CompleteRegistration na Meta e sign_up no GA4 (buildSignupConversion em tracking.go).
+// newsletter.ParseSource. Pede só nome e e-mail, então o WhatsApp é opcional. Vai para a lista da newsletter, não
+// para o funil de vendas (decisão do dono em 30/11; crm_newsletter.go), e não dispara a conversão Lead da mídia paga
+// (Meta e GA4), que fica para quem pede diagnóstico ou contato. A inscrição tem conversão própria:
+// CompleteRegistration na Meta e sign_up no GA4 (buildSignupConversion em tracking.go).
 
 // leadMaxSource: a origem do material leva o slug do artigo ("blog-newsletter-material-<slug>"); com 60 o slug
 // de guia longo era cortado e o material pedido se perdia. Só a coluna TrackingEvent.source (60) corta, lá.
@@ -247,7 +248,18 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 		ua = r.Header.Get("User-Agent")
 	}
 	in.EventID, in.UserAgent = eventID, ua
-	if err := leadSaver(in, ip); err != nil {
+	if in.Signup.Newsletter {
+		// Inscrição e pedido de material: lista da newsletter, fora do funil de vendas (crm_newsletter.go).
+		saved, err := saveSignup(in, ip)
+		if err != nil {
+			log.Println("❌ inscrição na newsletter:", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "não foi possível registrar agora"})
+			return
+		}
+		if saved.AccessToken != "" {
+			resp["access"] = saved.AccessToken // comprovante que abre o material no site (internal/materials, acesso Cadastro)
+		}
+	} else if err := leadSaver(in, ip); err != nil {
 		log.Println("❌ captura de lead:", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "não foi possível registrar agora"})
 		return
@@ -264,8 +276,9 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, resp)
 }
 
-// leadSaver escolhe o destino da captura (trocável nos testes). Com CRM_API=1 grava um Lead v2 (decisão D6,
-// docs/dominio.md v2.1); sem a flag segue o caminho antigo (Oportunidade INBOUND), sem nenhuma mudança.
+// leadSaver escolhe o destino do pedido de diagnóstico ou contato (trocável nos testes). Com CRM_API=1 grava um
+// Lead v2 (decisão D6, docs/dominio.md v2.1); sem a flag segue o caminho antigo (Oportunidade INBOUND). Inscrição na
+// newsletter não passa por aqui (saveSignup).
 var leadSaver = func(in leadInput, ip string) error {
 	if crmEnabled() {
 		return saveV2Fn(in, ip)
@@ -309,12 +322,6 @@ func saveLeadV2(in leadInput, ip string) error {
 		message += "\n\nDesafio informado:\n" + in.Challenge
 	}
 	tags := []string{"Inbound", "Site"}
-	if in.Signup.Newsletter {
-		message, tags = "Inscrição na newsletter do blog.", append(tags, "Newsletter")
-		if in.Phone != "" {
-			message += "\nWhatsApp: " + in.Phone
-		}
-	}
 	custom := map[string]any{"via": "formulário do site", "formSource": in.Source}
 	if attr := cleanAttribution(in.Attribution, true); len(attr) > 0 {
 		custom["attribution"] = attr
@@ -328,7 +335,6 @@ func saveLeadV2(in leadInput, ip string) error {
 		Tags:   tags,
 		Custom: custom,
 		Actor:  "Site", ClientIP: ip,
-		EmailEvent: emailEventFor(in.Signup),
 	})
 	return err
 }
@@ -389,14 +395,6 @@ func saveLead(in leadInput) error {
 		return err
 	}
 	return tx.Commit()
-}
-
-// emailEventFor: a inscrição da newsletter dispara o fluxo da newsletter, não o de boas-vindas ao lead.
-func emailEventFor(s newsletter.Signup) string {
-	if s.Newsletter {
-		return "newsletter.inscrito"
-	}
-	return "lead.criado"
 }
 
 // conversionName é o nome do evento que sai para a Meta (e fica em TrackingEvent.name, que a saúde do rastreio

@@ -14,6 +14,8 @@ export type SpendReport = {
   currency?: Partial<Record<SpendPlatform, string>>;
   campaigns: SpendCampaign[];
   errors: Partial<Record<SpendPlatform, string>>;
+  /** Leu, mas há algo a saber (contas da Meta em moedas diferentes somadas no total). */
+  warnings?: Partial<Record<SpendPlatform, string>>;
 };
 
 /** Canal do Analytics (lib/channels.ts) que corresponde a cada plataforma. */

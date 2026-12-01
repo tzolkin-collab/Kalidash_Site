@@ -46,7 +46,9 @@ type spendReport struct {
 	Currency   map[string]string `json:"currency,omitempty"`
 	Campaigns  []spendCampaign   `json:"campaigns"`
 	Errors     map[string]string `json:"errors"`
-	FetchedAt  time.Time         `json:"fetchedAt"`
+	// Warnings: leu, mas há algo a saber (contas em moedas diferentes somadas no total). Não é falha de leitura.
+	Warnings  map[string]string `json:"warnings,omitempty"`
+	FetchedAt time.Time         `json:"fetchedAt"`
 }
 
 type spendConfig struct {
@@ -77,7 +79,8 @@ func loadSpendConfig() spendConfig {
 	return c
 }
 
-func (c spendConfig) metaOn() bool { return c.MetaToken != "" && c.MetaAccount != "" }
+// metaOn: com o token a API lê as contas de anúncio que ele alcança (meta_ad_accounts.go); META_AD_ACCOUNT_ID é opcional.
+func (c spendConfig) metaOn() bool { return c.MetaToken != "" }
 func (c spendConfig) googleOn() bool {
 	return c.GAdsDevToken != "" && c.GAdsClientID != "" && c.GAdsSecret != "" && c.GAdsRefresh != "" && c.GAdsCustomer != ""
 }
@@ -125,6 +128,7 @@ type spendEntry struct {
 	campaigns []spendCampaign
 	currency  string
 	err       string
+	warn      string
 }
 
 var spendCache = ttlcache.New[spendResult](200)
@@ -160,7 +164,7 @@ func logSpendConfig() {
 		name string
 		keys []string
 	}{
-		{"Meta Ads (investimento e Tráfego > Pago)", []string{"META_ADS_ACCESS_TOKEN", "META_AD_ACCOUNT_ID"}},
+		{"Meta Ads (investimento e Tráfego > Pago, todas as contas do token)", []string{"META_ADS_ACCESS_TOKEN"}},
 		{"Google Ads", []string{"GOOGLE_ADS_DEVELOPER_TOKEN", "GOOGLE_ADS_CLIENT_ID", "GOOGLE_ADS_CLIENT_SECRET", "GOOGLE_ADS_REFRESH_TOKEN", "GOOGLE_ADS_CUSTOMER_ID"}},
 		{"API de Conversões da Meta", []string{"META_PIXEL_ID", "META_CAPI_ACCESS_TOKEN"}},
 		{"GA4 Measurement Protocol", []string{"GA4_MEASUREMENT_ID", "GA4_API_SECRET"}},
@@ -214,7 +218,7 @@ func handleSpend(w http.ResponseWriter, r *http.Request) {
 	}
 	f, t := from.Format(dateLayout), to.AddDate(0, 0, -1).Format(dateLayout)
 	cfg := loadSpendConfig()
-	rep := spendReport{From: f, To: t, Configured: map[string]bool{"meta": cfg.metaOn(), "google": cfg.googleOn()}, Currency: map[string]string{}, Campaigns: []spendCampaign{}, Errors: map[string]string{}, FetchedAt: time.Now()}
+	rep := spendReport{From: f, To: t, Configured: map[string]bool{"meta": cfg.metaOn(), "google": cfg.googleOn()}, Currency: map[string]string{}, Campaigns: []spendCampaign{}, Errors: map[string]string{}, Warnings: map[string]string{}, FetchedAt: time.Now()}
 
 	type result struct {
 		platform string
@@ -230,7 +234,7 @@ func handleSpend(w http.ResponseWriter, r *http.Request) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			out <- result{"meta", cachedSpend("meta:"+cfg.MetaAccount, f, t, func() ([]spendCampaign, string, error) { return fetchMetaSpend(ctx, cfg, f, t) })}
+			out <- result{"meta", metaSpendAll(ctx, cfg, f, t)}
 		}()
 	}
 	if cfg.googleOn() {
@@ -246,6 +250,9 @@ func handleSpend(w http.ResponseWriter, r *http.Request) {
 		if res.e.err != "" {
 			rep.Errors[res.platform] = res.e.err
 		}
+		if res.e.warn != "" {
+			rep.Warnings[res.platform] = res.e.warn
+		}
 		if res.e.currency != "" {
 			rep.Currency[res.platform] = res.e.currency
 		}
@@ -255,6 +262,44 @@ func handleSpend(w http.ResponseWriter, r *http.Request) {
 }
 
 // ---- Meta (Marketing API) ----
+
+// metaSpendAll: o investimento de todas as contas de anúncio do token, cada conta no próprio cache. Uma conta que
+// falha entra no erro da Meta com o nome dela, e as outras continuam somando. Moedas diferentes viram aviso.
+func metaSpendAll(ctx context.Context, cfg spendConfig, f, t string) spendEntry {
+	accounts, err := cachedAdAccounts(cfg, false)
+	if len(accounts) == 0 {
+		e := spendEntry{err: "o token da Meta não alcança nenhuma conta de anúncio"}
+		if err != nil {
+			e.err = err.Error()
+		}
+		return e
+	}
+	entries := parallelMap(accounts, metaAccountConc, func(a adAccount) spendEntry {
+		c := cfg.withAccount(a.ID)
+		return cachedSpend("meta:"+a.ID, f, t, func() ([]spendCampaign, string, error) { return fetchMetaSpend(ctx, c, f, t) })
+	})
+	all := spendEntry{}
+	var failed []string
+	read := make([]adAccount, 0, len(accounts)) // cópia: a lista é a do cache, compartilhada
+	for i, e := range entries {
+		all.campaigns = append(all.campaigns, e.campaigns...)
+		if all.currency == "" {
+			all.currency = e.currency
+		}
+		if e.err != "" {
+			failed = append(failed, accounts[i].Name+": "+e.err)
+			continue
+		}
+		a := accounts[i]
+		if a.Currency == "" {
+			a.Currency = e.currency
+		}
+		read = append(read, a)
+	}
+	all.err = strings.Join(failed, " · ")
+	all.warn = currencyNote(read)
+	return all
+}
 
 func metaSpend(ctx context.Context, c spendConfig, from, to string) ([]spendCampaign, string, error) {
 	tr, _ := json.Marshal(map[string]string{"since": from, "until": to})

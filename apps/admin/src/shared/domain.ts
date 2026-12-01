@@ -341,6 +341,10 @@ export type Article = {
   canonicalUrl?: string;
   /** Publicado, mas fora do Google e do sitemap. */
   noindex?: boolean;
+  /** Material (módulo Materiais, pelo endereço) que o banner "Material gratuito" do artigo entrega. Quem se cadastra
+   *  no banner entra na lista da newsletter e recebe um link que abre o material direto, sem código. Vazio: o banner
+   *  avisa que a equipe manda o material. */
+  gateMaterial?: string;
   /** Quem salvou por último (nome da pessoa logada). */
   updatedBy?: string;
   /** "Atualizado em" do site: muda quando título, resumo ou texto de um artigo publicado mudam. */

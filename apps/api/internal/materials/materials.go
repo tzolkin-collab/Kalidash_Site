@@ -28,6 +28,10 @@ import (
 //   CODE  a pessoa digita um código (o que aparece no vídeo ou no post) para liberar; sem o código a API só
 //         devolve título, resumo, capa e os textos da tela de código
 //
+// O blog também entrega materiais: o banner "Material gratuito" de um artigo escolhe um material (internal/blog,
+// GateMaterial). Quem se cadastra no banner recebe um link que abre o material direto, mesmo o de código: os dados
+// já foram coletados (unlock com token, conferido na lista da newsletter).
+//
 // Os códigos são únicos entre todos os materiais e comparados sem diferença de maiúsculas, acentos e espaços:
 // "138 DR" e "138dr" são o mesmo código. /materiais (sem slug) é a tela de código geral: o código leva ao material.
 //
@@ -569,8 +573,9 @@ const unlocksPerMinute = 20
 // (minCodeLen), adivinhar um leva dias.
 const unlockFailuresPerMinute = 60
 
-// mod.handleMaterialUnlock confere o código. Com slug, o código precisa ser daquele material; sem slug (a tela geral
-// /materiais), o código leva ao material dono dele. Devolve o material inteiro.
+// mod.handleMaterialUnlock confere o código ou o comprovante do banner do blog. Com slug, o código precisa ser
+// daquele material; sem slug (a tela geral /materiais), o código leva ao material dono dele. O comprovante (token,
+// devolvido por POST /api/public/leads na inscrição do banner) só abre o material pedido. Devolve o material inteiro.
 func (mod *Module) handleMaterialUnlock(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		httpx.MethodNotAllowed(w)
@@ -582,12 +587,17 @@ func (mod *Module) handleMaterialUnlock(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var in struct {
-		Code string `json:"code"`
-		Slug string `json:"slug"`
+		Code  string `json:"code"`
+		Slug  string `json:"slug"`
+		Token string `json:"token"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "corpo inválido"})
+		return
+	}
+	if in.Token != "" {
+		mod.unlockByToken(w, in.Token, in.Slug)
 		return
 	}
 	now := mod.now()
@@ -625,6 +635,37 @@ func (mod *Module) handleMaterialUnlock(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	wrong()
+}
+
+// mod.unlockByToken abre o material para quem se cadastrou no banner de um artigo que o entrega. O comprovante é
+// aleatório (48 caracteres) e não entra no teto de códigos errados.
+func (mod *Module) unlockByToken(w http.ResponseWriter, token, slug string) {
+	notFound := func() {
+		httpx.JSON(w, http.StatusNotFound, map[string]string{"error": "Link de acesso inválido. Peça o material de novo no artigo."})
+	}
+	if slug == "" {
+		notFound()
+		return
+	}
+	m, err := mod.getMaterial("slug = ? AND published = 1", slug)
+	if errors.Is(err, sql.ErrNoRows) {
+		notFound()
+		return
+	}
+	if err != nil {
+		httpx.Err(w, err)
+		return
+	}
+	ok, err := mod.deps.Granted(token, m.Slug)
+	if err != nil {
+		httpx.Err(w, err)
+		return
+	}
+	if !ok {
+		notFound()
+		return
+	}
+	httpx.JSON(w, http.StatusOK, publicView(m, true))
 }
 
 func must[T any](v T, err error) T {

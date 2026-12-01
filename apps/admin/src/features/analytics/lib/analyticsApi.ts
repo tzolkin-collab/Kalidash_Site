@@ -1,6 +1,8 @@
 import { request } from '../../../shared/api/http';
 import type { SpendReport } from './spend';
+import type { SignupFact } from './acquisitionMetrics';
 import type { MetaRow } from '../../traffic/lib/paidJoin';
+import type { AdAccountInfo } from '../../traffic/lib/paidMedia';
 
 // Leituras do Analytics e do Tráfego pela API, todas pelo cliente único (shared/api/http.ts: erro da API, limite de
 // espera). Antes cada função repetia o fetch e a leitura do erro.
@@ -12,13 +14,19 @@ export type TrackingHealth = { days: number; configured: { meta?: boolean; ga4?:
 
 export const loadTrackingHealth = (days = 30) => request<TrackingHealth>(`/api/analytics/tracking-health?days=${days}`);
 
+// GET /api/analytics/signups (apps/api/analytics.go): inscrições na newsletter e pedidos de material, sem nome nem
+// e-mail, datas AAAA-MM-DD.
+export const loadSignups = (from: string, to: string) =>
+  request<{ from: string; to: string; signups: SignupFact[] }>(`/api/analytics/signups?from=${from}&to=${to}`).then((r) => r.signups ?? []);
+
 // GET /api/analytics/spend (apps/api/analytics_spend.go): gasto por campanha na Meta e no Google Ads, datas AAAA-MM-DD.
 export const loadSpend = (from: string, to: string) =>
   request<SpendReport>(`/api/analytics/spend?from=${from}&to=${to}`, { timeoutMs: 60_000 });
 
 // GET /api/analytics/ads (apps/api/analytics_ads.go): uma linha por anúncio e por dia, lida da Meta. Até 92 dias.
-/** warning: os números vieram, mas a Meta não devolveu a estrutura (status, orçamento, criativo) de parte dos anúncios. */
-export type AdsReport = { from: string; to: string; configured: boolean; currency?: string; rows: MetaRow[]; warning?: string; error?: string; fetchedAt: string };
+/** accounts: todas as contas de anúncio que o token alcança, com o erro de cada uma (a visão geral do Pago).
+ *  warning: os números vieram, mas faltou parte (uma das contas, a estrutura de parte dos anúncios, moedas diferentes). */
+export type AdsReport = { from: string; to: string; configured: boolean; currency?: string; rows: MetaRow[]; accounts?: AdAccountInfo[]; warning?: string; error?: string; fetchedAt: string };
 export const loadAds = (from: string, to: string) =>
   request<AdsReport>(`/api/analytics/ads?from=${from}&to=${to}`, {
     timeoutMs: 75_000,

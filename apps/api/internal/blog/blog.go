@@ -14,6 +14,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -54,6 +55,10 @@ type Article struct {
 	Noindex          bool       `json:"noindex"`
 	UpdatedBy        string     `json:"updatedBy,omitempty"`
 	ContentUpdatedAt *time.Time `json:"contentUpdatedAt,omitempty"`
+	// GateMaterial: o material (módulo Materiais, pelo endereço) que o banner "Material gratuito" do artigo entrega.
+	// Quem deixa nome e e-mail no banner entra na lista da newsletter e recebe um link que abre o material direto,
+	// sem a tela de código: os dados já foram coletados. Vazio: o banner avisa que a equipe manda o material.
+	GateMaterial *string `json:"gateMaterial,omitempty"`
 }
 
 type BlogSettings struct {
@@ -112,6 +117,7 @@ func (mod *Module) ensureBlogSchema() {
 		migrate.Column{Table: "Article", Name: "noindex", DDL: "TINYINT(1) NOT NULL DEFAULT 0"},
 		migrate.Column{Table: "Article", Name: "updatedBy", DDL: "VARCHAR(160) NULL"},
 		migrate.Column{Table: "Article", Name: "contentUpdatedAt", DDL: "DATETIME NULL"},
+		migrate.Column{Table: "Article", Name: "gateMaterial", DDL: "VARCHAR(191) NULL"},
 	); err != nil {
 		log.Fatal("❌ Blog: ", err)
 	}
@@ -206,7 +212,7 @@ func scanArticle(rows *sql.Rows) (Article, error) {
 		&a.ID, &a.Title, &a.Slug, &a.Excerpt, &a.Body, &bodyJSON, &a.CoverImageURL, &coverPos,
 		&a.Featured, &a.Published, &a.AuthorName, &categoriesJSON,
 		&a.SeoTitle, &a.SeoDescription, &a.CreatedAt, &a.UpdatedAt, &publishedAt,
-		&a.OgImageURL, &a.CanonicalURL, &a.Noindex, &updatedBy, &contentUpdatedAt,
+		&a.OgImageURL, &a.CanonicalURL, &a.Noindex, &updatedBy, &contentUpdatedAt, &a.GateMaterial,
 	)
 	if err != nil {
 		return a, err
@@ -322,7 +328,7 @@ func (mod *Module) applyGalleryHybridOrder(published []Article) []Article {
 	return orderGallery(published, curated)
 }
 
-const articleColumns = `id, title, slug, excerpt, body, bodyJson, coverImageUrl, coverImagePos, featured, published, authorName, categories, seoTitle, seoDescription, createdAt, updatedAt, publishedAt, ogImageUrl, canonicalUrl, noindex, updatedBy, contentUpdatedAt`
+const articleColumns = `id, title, slug, excerpt, body, bodyJson, coverImageUrl, coverImagePos, featured, published, authorName, categories, seoTitle, seoDescription, createdAt, updatedAt, publishedAt, ogImageUrl, canonicalUrl, noindex, updatedBy, contentUpdatedAt, gateMaterial`
 
 // mod.handleBlogArticles: GET lista (?published=true filtra pro que o site pode mostrar e aplica ordem hibrida Q14),
 // POST cria, PUT atualiza (id no corpo), DELETE remove (?id=).
@@ -403,10 +409,10 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 		categoriesJSON, _ := json.Marshal(a.Categories)
 
 		_, err := mod.db.Exec(
-			`INSERT INTO Article (`+articleColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+			`INSERT INTO Article (`+articleColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
 			a.ID, a.Title, a.Slug, a.Excerpt, a.Body, a.BodyJSON, a.CoverImageURL, a.CoverImagePos,
 			a.Featured, a.Published, a.AuthorName, categoriesJSON, a.SeoTitle, a.SeoDescription,
-			a.CreatedAt, a.UpdatedAt, a.PublishedAt, a.OgImageURL, a.CanonicalURL, a.Noindex, a.UpdatedBy,
+			a.CreatedAt, a.UpdatedAt, a.PublishedAt, a.OgImageURL, a.CanonicalURL, a.Noindex, a.UpdatedBy, a.GateMaterial,
 		)
 		if err != nil {
 			if httpx.IsDuplicateKey(err) {
@@ -452,9 +458,9 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 		var prevTitle string
 		var prevExcerpt, prevBody sql.NullString
 		var prevPublished, prevNoindex bool
-		var prevOg, prevCanonical *string
-		err = mod.db.QueryRow(`SELECT publishedAt, slug, title, excerpt, body, published, contentUpdatedAt, noindex, ogImageUrl, canonicalUrl FROM Article WHERE id = ?`, a.ID).
-			Scan(&alreadyPublishedAt, &previousSlug, &prevTitle, &prevExcerpt, &prevBody, &prevPublished, &prevContentUpdatedAt, &prevNoindex, &prevOg, &prevCanonical)
+		var prevOg, prevCanonical, prevGate *string
+		err = mod.db.QueryRow(`SELECT publishedAt, slug, title, excerpt, body, published, contentUpdatedAt, noindex, ogImageUrl, canonicalUrl, gateMaterial FROM Article WHERE id = ?`, a.ID).
+			Scan(&alreadyPublishedAt, &previousSlug, &prevTitle, &prevExcerpt, &prevBody, &prevPublished, &prevContentUpdatedAt, &prevNoindex, &prevOg, &prevCanonical, &prevGate)
 		if err != nil {
 			if err == sql.ErrNoRows {
 				http.Error(w, "Artigo não encontrado", http.StatusNotFound)
@@ -491,6 +497,9 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 		if _, ok := sent["canonicalUrl"]; !ok {
 			a.CanonicalURL = prevCanonical
 		}
+		if _, ok := sent["gateMaterial"]; !ok {
+			a.GateMaterial = prevGate
+		}
 		a.UpdatedAt = time.Now()
 		a.UpdatedBy = mod.deps.Actor(r)
 		if prevContentUpdatedAt.Valid {
@@ -519,10 +528,10 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 		}
 		defer tx.Rollback()
 		res, err := tx.Exec(
-			`UPDATE Article SET title=?, slug=?, excerpt=?, body=?, bodyJson=?, coverImageUrl=?, coverImagePos=?, featured=?, published=?, authorName=?, categories=?, seoTitle=?, seoDescription=?, updatedAt=?, publishedAt=?, ogImageUrl=?, canonicalUrl=?, noindex=?, updatedBy=?, contentUpdatedAt=? WHERE id=?`,
+			`UPDATE Article SET title=?, slug=?, excerpt=?, body=?, bodyJson=?, coverImageUrl=?, coverImagePos=?, featured=?, published=?, authorName=?, categories=?, seoTitle=?, seoDescription=?, updatedAt=?, publishedAt=?, ogImageUrl=?, canonicalUrl=?, noindex=?, updatedBy=?, contentUpdatedAt=?, gateMaterial=? WHERE id=?`,
 			a.Title, a.Slug, a.Excerpt, a.Body, a.BodyJSON, a.CoverImageURL, a.CoverImagePos, a.Featured, a.Published,
 			a.AuthorName, categoriesJSON, a.SeoTitle, a.SeoDescription, a.UpdatedAt, a.PublishedAt,
-			a.OgImageURL, a.CanonicalURL, a.Noindex, a.UpdatedBy, a.ContentUpdatedAt, a.ID,
+			a.OgImageURL, a.CanonicalURL, a.Noindex, a.UpdatedBy, a.ContentUpdatedAt, a.GateMaterial, a.ID,
 		)
 		if err != nil {
 			if httpx.IsDuplicateKey(err) {
@@ -1055,5 +1064,29 @@ func normalizeArticleSEO(a *Article) error {
 	if a.OgImageURL != nil && !text.IsHTTPURL(*a.OgImageURL) && !(strings.HasPrefix(*a.OgImageURL, "/") && !strings.HasPrefix(*a.OgImageURL, "//")) {
 		return errors.New("a imagem de compartilhamento precisa ser um link (https://...) ou um caminho do site (/...)")
 	}
+	// O material do banner é o endereço de um material (/materiais/<endereço>), escolhido numa lista no admin.
+	clean(&a.GateMaterial, 191)
+	if a.GateMaterial != nil {
+		v := strings.ToLower(*a.GateMaterial)
+		if !materialSlugRe.MatchString(v) {
+			return errors.New("o material do banner precisa ser o endereço de um material")
+		}
+		a.GateMaterial = &v
+	}
 	return nil
+}
+
+// materialSlugRe: o endereço de um material (text.Slugify, com -2, -3... quando repete).
+var materialSlugRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+// OffersMaterial diz se algum artigo publicado entrega este material no banner. Só nesse caso a inscrição no banner
+// ganha o link que abre o material direto (internal/newsletter): sem essa conferência, quem chamasse a API com a
+// origem de qualquer material levaria o de código sem o código.
+func (mod *Module) OffersMaterial(slug string) (bool, error) {
+	if slug == "" {
+		return false, nil
+	}
+	var n int
+	err := mod.db.QueryRow(`SELECT COUNT(*) FROM Article WHERE published = 1 AND gateMaterial = ?`, slug).Scan(&n)
+	return n > 0, err
 }

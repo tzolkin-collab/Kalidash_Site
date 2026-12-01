@@ -95,8 +95,6 @@ type inboundLead struct {
 	Test     bool
 	Actor    string
 	ClientIP string
-	// EmailEvent: evento das automações de e-mail ("" = lead.criado). A newsletter usa newsletter.inscrito.
-	EmailEvent string
 }
 
 type connectStore interface {
@@ -486,19 +484,15 @@ func (sqlConnectStore) IngestLead(in inboundLead) (LeadDTO, error) {
 	}
 	// Automações de e-mail (outbox): o job entra na mesma transação do lead. Envio de teste não dispara nada.
 	if !in.Test {
-		event := in.EmailEvent
-		if event == "" {
-			event = "lead.criado"
-		}
-		if _, err := enqueueEmailEvent(tx, emailEvent{Event: event, EntityKind: "lead", EntityID: id, EntityName: in.Name, To: in.Email,
+		// A inscrição na newsletter não é lead: o fluxo dela sai da lista (crm_newsletter.go, newsletterOutbox).
+		if _, err := enqueueEmailEvent(tx, emailEvent{Event: "lead.criado", EntityKind: "lead", EntityID: id, EntityName: in.Name, To: in.Email,
 			Vars: map[string]string{"nome": in.Name}}, now); err != nil {
 			return LeadDTO{}, err
 		}
 		// HubSpot (outbox): o contato é criado/atualizado lá, e os fluxos de e-mail do HubSpot disparam (hubspot.go).
 		if hubspotEnabled() {
 			funnel, stage := funnelAndStage(tx, string(in.Project.StageID))
-			ev := firstNonEmpty(in.EmailEvent, "lead.criado")
-			if err := hubspot.Enqueue(tx, ev, in.Email, leadHubspotProps(in, id, funnel, stage, now), ev == "newsletter.inscrito", now); err != nil {
+			if err := hubspot.Enqueue(tx, "lead.criado", in.Email, leadHubspotProps(in, id, funnel, stage, now), false, now); err != nil {
 				return LeadDTO{}, err
 			}
 		}

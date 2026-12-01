@@ -19,6 +19,17 @@ Com o HubSpot ligado, o envio pelo Resend fica fechado na API (`apps/api/interna
 
 As boas-vindas de quem se inscreve já existem como a automação `newsletter-boas-vindas` (Admin > Automações).
 
+### Quem está na lista (desde 30/11)
+
+- Quem se inscreve no blog (topo do artigo, fim do artigo, página do blog ou banner de material) entra na **lista da
+  newsletter**, não no funil de vendas. Admin > Newsletter mostra cada pessoa uma vez, com todos os lugares onde se
+  inscreveu.
+- **Banner "Material gratuito" do artigo:** o material é escolhido no editor do blog, no botão **Material do banner**,
+  entre os materiais do módulo Materiais. Quem se cadastra no banner recebe na hora um link que abre o material, sem
+  pedir código. Sem material escolhido, o banner avisa que a equipe manda por e-mail.
+- As inscrições antigas, que viravam Lead no CRM, foram copiadas para a lista. Os leads continuam no CRM e podem ser
+  arquivados.
+
 ## Montar uma edição no HubSpot
 
 1. Newsletter > Edições > **Copiar modelo da edição mensal**. O HTML já vem com `{{ contact.firstname }}` e `{{ unsubscribe_link }}` no lugar das variáveis do arquivo.

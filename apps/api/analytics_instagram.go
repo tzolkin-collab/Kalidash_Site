@@ -23,6 +23,7 @@ import (
 // (internal/platform/ttlcache), nada gravado no banco. Lê pelo cliente único da Meta (internal/platform/meta).
 //
 //   GET /api/analytics/instagram?from=&to=|days=7|14|28  perfil, resumo do período (e do anterior) e os posts recentes
+//   GET /api/analytics/instagram/overview?from=&to=|days= visão geral: perfil e resumo de todas as contas, sem os posts
 //   GET /api/analytics/instagram/comments?media=<id>   comentários de um post da conta
 //
 // Usa o token da Meta (META_ADS_ACCESS_TOKEN, ou META_INSTAGRAM_ACCESS_TOKEN se for outro) com instagram_basic,
@@ -505,37 +506,173 @@ var igRead = func(ctx context.Context, c igConfig, now time.Time) igReport {
 	mediaErr := igMediaInsights(ctx, c, media)
 	sort.SliceStable(media, func(i, j int) bool { return media[i].Timestamp > media[j].Timestamp })
 	rep.Media = media
-	// Período até ontem no Brasil (a Meta fecha o dia depois) e o anterior, do mesmo tamanho, em paralelo. Antes o
-	// "hoje" era o UTC, que entre 21h e meia-noite já é o dia seguinte: o dia corrente, ainda aberto, entrava.
-	until := period.CalendarUTC(period.Day(now))
-	since := until.AddDate(0, 0, -c.days())
+	since, until, open := igWindow(c, now)
+	if !open {
+		rep.Warning = igNotClosed
+		return rep
+	}
+	if mediaErr != nil {
+		rep.Warning = igWarning("os números de parte dos posts", mediaErr)
+	}
+	sum, prev, ok, err := igSummaries(ctx, c, id, since, until)
+	rep.Summary, rep.Previous = sum, prev
+	if !ok {
+		rep.Warning = igWarning("os números da conta (alcance, visitas ao perfil)", err)
+	}
+	return rep
+}
+
+const igNotClosed = "A Meta ainda não fechou os números deste período: o dia de hoje aparece amanhã."
+
+// igWindow: o período do resumo, até ontem no Brasil (a Meta fecha o dia depois). Antes o "hoje" era o UTC, que entre
+// 21h e meia-noite já é o dia seguinte: o dia corrente, ainda aberto, entrava. open=false: o período ainda não fechou.
+func igWindow(c igConfig, now time.Time) (since, until time.Time, open bool) {
+	until = period.CalendarUTC(period.Day(now))
+	since = until.AddDate(0, 0, -c.days())
 	if !c.From.IsZero() {
 		since = c.From
 		if c.To.Before(until) {
 			until = c.To
 		}
 	}
-	if !since.Before(until) {
-		rep.Warning = "A Meta ainda não fechou os números deste período: o dia de hoje aparece amanhã."
-		return rep
-	}
-	if mediaErr != nil {
-		rep.Warning = igWarning("os números de parte dos posts", mediaErr)
-	}
+	return since, until, since.Before(until)
+}
+
+// igSummaries: o resumo do período e o do anterior, do mesmo tamanho, em paralelo.
+func igSummaries(ctx context.Context, c igConfig, id string, since, until time.Time) (sum, prev *igSummary, ok bool, err error) {
 	days := int(until.Sub(since).Hours()/24 + 0.5)
-	var prev *igSummary
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		prev, _, _ = igAccountSummary(ctx, c, id, since.AddDate(0, 0, -days), since)
 	}()
-	sum, ok, err := igAccountSummary(ctx, c, id, since, until)
+	sum, ok, err = igAccountSummary(ctx, c, id, since, until)
 	<-done
-	rep.Summary, rep.Previous = sum, prev
-	if !ok {
-		rep.Warning = igWarning("os números da conta (alcance, visitas ao perfil)", err)
+	return sum, prev, ok, err
+}
+
+// ---- visão geral de todos os perfis ----
+
+// igProfile: um perfil na visão geral. Error: o perfil não abriu; Warning: abriu, mas faltou parte dos números.
+type igProfile struct {
+	Account  igAccount  `json:"account"`
+	Summary  *igSummary `json:"summary,omitempty"`
+	Previous *igSummary `json:"previous,omitempty"`
+	Warning  string     `json:"warning,omitempty"`
+	Error    string     `json:"error,omitempty"`
+}
+
+type igOverview struct {
+	Configured bool        `json:"configured"`
+	Profiles   []igProfile `json:"profiles"`
+	Error      string      `json:"error,omitempty"`
+	FetchedAt  time.Time   `json:"fetchedAt"`
+}
+
+// igOverviewConc: perfis lidos ao mesmo tempo (cada um faz de 6 a 10 chamadas de insights).
+const igOverviewConc = 3
+
+// igReadProfile: perfil e resumo de uma conta, sem os posts (a parte cara da leitura de um perfil). Sem o alcance por
+// dia: a visão geral não tem gráfico.
+func igReadProfile(ctx context.Context, c igConfig, ref igAccountRef, now time.Time) igProfile {
+	p := igProfile{Account: igAccount{ID: ref.ID, Username: ref.Username}}
+	acc, err := igReadAccount(ctx, c, ref.ID)
+	if err != nil {
+		p.Error = err.Error()
+		return p
 	}
-	return rep
+	p.Account = *acc
+	since, until, open := igWindow(c, now)
+	if !open {
+		p.Warning = igNotClosed
+		return p
+	}
+	sum, prev, ok, err := igSummaries(ctx, c, ref.ID, since, until)
+	for _, s := range []*igSummary{sum, prev} {
+		if s != nil {
+			s.Daily = nil
+		}
+	}
+	p.Summary, p.Previous = sum, prev
+	if !ok {
+		p.Warning = igWarning("os números da conta (alcance, visitas ao perfil)", err)
+	}
+	return p
+}
+
+var igOverviewCache = ttlcache.New[igOverview](10)
+
+// handleInstagramOverview: a visão geral de todos os perfis que o token alcança, no período pedido.
+func handleInstagramOverview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	c, err := igConfigFor(r)
+	if !c.on() {
+		writeJSON(w, http.StatusOK, igOverview{Configured: false, Profiles: []igProfile{}, FetchedAt: time.Now()})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	fresh := r.URL.Query().Get("fresh") == "1"
+	list, listErr := cachedAccounts(c, fresh)
+	if len(list) == 0 {
+		writeJSON(w, http.StatusOK, igOverview{Configured: true, Profiles: []igProfile{}, Error: text.FirstNonEmpty(listErr, "nenhuma conta do Instagram ao alcance do token"), FetchedAt: time.Now()})
+		return
+	}
+	ids := make([]string, len(list))
+	for i, a := range list {
+		ids[i] = a.ID
+	}
+	key := fmt.Sprintf("%s|%d|%s|%s", strings.Join(ids, ","), c.days(), c.From.Format(dateLayout), c.To.Format(dateLayout))
+	opts := platformTTL
+	opts.Fresh = fresh
+	rep, _ := igOverviewCache.Get(key, opts, func() (igOverview, error) {
+		// contexto próprio: o resultado vai para o cache mesmo que a aba seja fechada
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		now := time.Now()
+		rep := igOverview{Configured: true, FetchedAt: now}
+		rep.Profiles = parallelMap(list, igOverviewConc, func(ref igAccountRef) igProfile { return igReadProfile(ctx, c, ref, now) })
+		failed, partial := 0, false
+		for _, p := range rep.Profiles {
+			if p.Error != "" {
+				failed++
+				log.Printf("❌ analytics (Instagram, visão geral, @%s): %s", p.Account.Username, p.Error)
+			}
+			partial = partial || p.Error != "" || p.Warning != ""
+		}
+		if failed == len(rep.Profiles) {
+			rep.Error = "nenhum perfil abriu: " + rep.Profiles[0].Error
+			return rep, errors.New(rep.Error)
+		}
+		if partial {
+			return rep, errors.New("visão geral parcial") // parcial fica só o tempo de erro: a próxima abertura tenta de novo
+		}
+		return rep, nil
+	})
+	writeJSON(w, http.StatusOK, rep)
+}
+
+// igConfigFor: a configuração do pedido, com o período por days (7, 14 ou 28) ou por from e to.
+func igConfigFor(r *http.Request) (igConfig, error) {
+	c := loadIGConfig()
+	q := r.URL.Query()
+	c.Days, _ = strconv.Atoi(q.Get("days"))
+	if q.Get("from") != "" || q.Get("to") != "" {
+		from, to, err := parseStatsPeriod(q, time.Now())
+		if err != nil {
+			return c, err
+		}
+		// O pedido de insights da conta vai em since/until (Unix). Mandamos o dia do calendário à meia-noite UTC, como
+		// sempre foi; o dia de cada valor diário sai do end_time (igDailyReach). 🟡 HIPÓTESE: a Meta fecha o dia no
+		// fuso da conta; confirmar com a Meta antes de trocar a âncora.
+		c.From, c.To = period.CalendarUTC(from), period.CalendarUTC(to)
+	}
+	return c, nil
 }
 
 // listAccounts é trocável nos testes.
@@ -554,6 +691,7 @@ var (
 
 func registerInstagramRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/analytics/instagram", enableCORS(handleInstagram))
+	mux.HandleFunc("/api/analytics/instagram/overview", enableCORS(handleInstagramOverview))
 	mux.HandleFunc("/api/analytics/instagram/comments", enableCORS(handleInstagramComments))
 }
 
@@ -659,23 +797,14 @@ func handleInstagram(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	c := loadIGConfig()
+	c, err := igConfigFor(r)
 	if !c.on() {
 		writeJSON(w, http.StatusOK, igReport{Configured: false, Media: []igMedia{}, Accounts: []igAccountRef{}, FetchedAt: time.Now()})
 		return
 	}
-	q := r.URL.Query()
-	c.Days, _ = strconv.Atoi(q.Get("days"))
-	if q.Get("from") != "" || q.Get("to") != "" {
-		from, to, err := parseStatsPeriod(q, time.Now())
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		// O pedido de insights da conta vai em since/until (Unix). Mandamos o dia do calendário à meia-noite UTC, como
-		// sempre foi; o dia de cada valor diário sai do end_time (igDailyReach). 🟡 HIPÓTESE: a Meta fecha o dia no
-		// fuso da conta; confirmar com a Meta antes de trocar a âncora.
-		c.From, c.To = period.CalendarUTC(from), period.CalendarUTC(to)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
 	}
 	writeJSON(w, http.StatusOK, reportFor(c, digits(r.URL.Query().Get("account")), r.URL.Query().Get("fresh") == "1"))
 }

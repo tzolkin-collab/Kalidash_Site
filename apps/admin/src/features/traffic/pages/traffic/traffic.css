@@ -85,6 +85,13 @@ button.tr-item:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .tr-table td[data-tone="up"] { color: var(--dash-up); font-weight: 600; }
 .tr-table td[data-tone="down"] { color: var(--dash-alert-ink); font-weight: 600; }
 .tr-table td[data-tone="warn"] { color: var(--dash-warn-ink); font-weight: 700; }
+/* conta ou perfil que não abriu: a mensagem ocupa as colunas dos números */
+.tr-table td.tr-error { min-width: 280px; white-space: normal; color: var(--dash-warn-ink); font-weight: 600; }
+
+/* Visão geral das contas (Pago) */
+.tr-overview { margin-bottom: 20px; }
+.tr-section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 8px; }
+.tr-section-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
 .tr-cell { display: flex; align-items: center; gap: 10px; }
 .tr-cell input { flex: none; accent-color: var(--accent); }
 .tr-label { min-width: 0; overflow-wrap: anywhere; }
@@ -124,10 +131,13 @@ button.tr-item:focus-visible { outline: 2px solid var(--accent); outline-offset:
 
 /* Instagram: perfil na barra, capa do post e comentários no painel */
 .tr-subbar > .ig-profile { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; width: auto; min-width: 0; }
+/* o seletor de perfil fica ao lado do perfil, do tamanho dos outros filtros (sem ele, ocupava a linha inteira) */
+.tr-subbar > .ig-profile + .custom-select-wrapper { flex: 0 0 200px; width: 200px; max-width: 100%; }
 .ig-profile a { display: inline-flex; align-items: center; gap: 4px; color: var(--text-primary); text-decoration: none; }
 .ig-profile small { display: block; font-size: 12.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .ig-avatar { display: grid; place-items: center; flex: none; width: 40px; height: 40px; overflow: hidden; border-radius: 50%; border: 1px solid var(--border-subtle); background: var(--bg-surface-hover); }
 .ig-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.ig-avatar-sm { width: 32px; height: 32px; }
 .ig-cover { display: block; overflow: hidden; border-radius: 8px; border: 1px solid var(--border-subtle); }
 .ig-cover img { display: block; width: 100%; max-height: 360px; object-fit: cover; }
 .ig-comments { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }

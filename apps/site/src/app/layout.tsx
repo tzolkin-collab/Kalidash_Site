@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Archivo, Google_Sans_Flex, Inter, Source_Sans_3 } from "next/font/google";
 import Analytics from "./components/Analytics";
+import PrivacyNotice from "./components/PrivacyNotice";
 import RouteTransition from "./components/RouteTransition";
 import SmoothScroll from "./components/SmoothScroll";
 import "./globals.css";
@@ -95,6 +96,7 @@ export default function RootLayout({
         {children}
         <RouteTransition />
         <SmoothScroll />
+        <PrivacyNotice />
       </body>
     </html>
   );

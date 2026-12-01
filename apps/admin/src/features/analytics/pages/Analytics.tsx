@@ -69,6 +69,9 @@ export default function Analytics({ view = '' }: { view?: string }) {
       {a.spend && (Object.entries(a.spend.errors) as [SpendPlatform, string][]).map(([p, e]) => (
         <ErrorBanner key={p} title={`Não consegui ler o investimento do ${PLATFORM_LABEL[p]}`}>{e}</ErrorBanner>
       ))}
+      {a.spend && (Object.entries(a.spend.warnings ?? {}) as [SpendPlatform, string][]).map(([p, w]) => (
+        <div key={p} className="sample-banner" role="note"><span><strong>Investimento do {PLATFORM_LABEL[p]}:</strong> {w}</span></div>
+      ))}
 
       {current.id === '' && <Overview a={a} go={go} />}
       {live && <Realtime touch={a.touch} go={go} />}

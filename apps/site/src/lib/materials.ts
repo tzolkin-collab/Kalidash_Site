@@ -23,6 +23,14 @@ export type PublicMaterial = {
   locked?: boolean;
 };
 
+// Link do banner "Material gratuito" do blog: quem se cadastra no banner recebe um comprovante (token) que abre o
+// material direto, sem a tela de código, porque os dados já foram coletados. Fica salvo no navegador, por material.
+export const materialAccessKey = (slug: string) => `kalidash-material-acesso:${slug}`;
+// Sem armazenamento no navegador, o comprovante vai no fragmento do link (#acesso=...), que não sai para o servidor.
+export const MATERIAL_ACCESS_HASH = "acesso";
+// O material que o banner de um artigo entrega (o que o artigo precisa saber dele).
+export type BannerMaterial = { slug: string; title: string };
+
 // Mesmo cuidado do blog (lib/blog.ts): queda da API não pode virar "não existe" (o Next manteria um 404 no cache).
 const apiMayBeOff = () => process.env.NEXT_PHASE === "phase-production-build" || process.env.NODE_ENV === "development";
 

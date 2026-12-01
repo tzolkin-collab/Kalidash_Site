@@ -7,7 +7,8 @@ import "strings"
 //
 //	blog-newsletter                         inscrição sem lugar (formulários antigos)
 //	blog-newsletter-<lugar>[-<complemento>] lugar = topo | artigo | blog | material
-//	blog-newsletter-material-<slug>         pedido de material gratuito; slug = artigo do material
+//	blog-newsletter-material-<slug>         banner "Material gratuito" do artigo; slug = o material que o artigo
+//	                                        entrega (módulo Materiais); antes de 30/11, o próprio artigo
 //
 // ParseSource é a ÚNICA leitura dessa string na API: evento de e-mail, conversão (Meta/GA4), propriedades do
 // HubSpot, segmento do Resend e a lista de inscritos passam por aqui. O admin tem a mesma regra em

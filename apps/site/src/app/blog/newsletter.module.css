@@ -222,6 +222,24 @@
 .material .field > span { color: inherit; opacity: 0.8; }
 .material .note { color: inherit; opacity: 0.7; }
 .material .done { color: inherit; border-top-color: currentColor; }
+/* Link do material liberado pelo banner (mesmo desenho do botão de enviar). */
+.doneLink {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 14px;
+  min-height: 48px;
+  padding: 0 24px;
+  border-radius: 4px;
+  background: var(--nl-gold);
+  color: #fff;
+  font-family: var(--font-archivo), "Archivo", system-ui, sans-serif;
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+}
+.doneLink:hover { background: #8a6f45; }
+.doneLink:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 
 @media (max-width: 900px) {
   .compact { grid-template-columns: minmax(0, 1fr); padding: 18px; }

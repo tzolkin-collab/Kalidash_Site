@@ -173,3 +173,48 @@ func TestInstagramRoutes(t *testing.T) {
 		t.Errorf("comentários: %d %s", code, body)
 	}
 }
+
+// Visão geral: um perfil que abre (com o resumo do período e do anterior, sem o alcance por dia e sem ler os posts) e
+// um que não abre, que vira erro só dele.
+func TestInstagramOverview(t *testing.T) {
+	base := fakeInstagramMeta(t)
+	defer base.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/ig9") {
+			w.WriteHeader(400)
+			w.Write([]byte(`{"error":{"message":"no permission","code":10}}`))
+			return
+		}
+		base.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	old := metaGraphBase
+	metaGraphBase = srv.URL
+	defer func() { metaGraphBase = old }()
+	t.Setenv("META_ADS_ACCESS_TOKEN", "segredo")
+	t.Setenv("META_INSTAGRAM_ACCESS_TOKEN", "")
+	oldList := listAccounts
+	t.Cleanup(func() { listAccounts = oldList; igAccountsCache.Reset(); igOverviewCache.Reset() })
+	listAccounts = func(context.Context, igConfig) ([]igAccountRef, error) {
+		return []igAccountRef{{ID: "ig1", Username: "kalidash.ai"}, {ID: "ig9", Username: "sem.acesso"}}, nil
+	}
+	igAccountsCache.Reset()
+	igOverviewCache.Reset()
+
+	w := httptest.NewRecorder()
+	handleInstagramOverview(w, httptest.NewRequest(http.MethodGet, "/api/analytics/instagram/overview?from=2026-11-02&to=2026-11-29", nil))
+	var rep igOverview
+	if err := json.Unmarshal(w.Body.Bytes(), &rep); err != nil || w.Code != 200 {
+		t.Fatalf("%d %v %s", w.Code, err, w.Body.String())
+	}
+	if rep.Error != "" || len(rep.Profiles) != 2 {
+		t.Fatalf("visão geral: %+v", rep)
+	}
+	p := rep.Profiles[0]
+	if p.Account.Followers != 1200 || p.Summary == nil || *p.Summary.Reach != 4000 || p.Summary.Daily != nil || p.Previous == nil || p.Error != "" {
+		t.Errorf("perfil: %+v", p)
+	}
+	if rep.Profiles[1].Error == "" || rep.Profiles[1].Account.Username != "sem.acesso" {
+		t.Errorf("perfil que não abre: %+v", rep.Profiles[1])
+	}
+}

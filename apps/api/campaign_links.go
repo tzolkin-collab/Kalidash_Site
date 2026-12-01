@@ -65,16 +65,16 @@ func ensureCampaignLinkSchema() {
 }
 
 type CampaignLink struct {
-	ID          string    `json:"id"`
-	Code        string    `json:"code"`
-	Destination string    `json:"destination"`
-	UTMSource   string    `json:"utm_source"`
-	UTMMedium   string    `json:"utm_medium"`
-	UTMCampaign string    `json:"utm_campaign"`
-	UTMContent  string    `json:"utm_content"`
-	UTMTerm     string    `json:"utm_term"`
-	Label       string    `json:"label"`
-	Clicks      int       `json:"clicks"`
+	ID          string `json:"id"`
+	Code        string `json:"code"`
+	Destination string `json:"destination"`
+	UTMSource   string `json:"utm_source"`
+	UTMMedium   string `json:"utm_medium"`
+	UTMCampaign string `json:"utm_campaign"`
+	UTMContent  string `json:"utm_content"`
+	UTMTerm     string `json:"utm_term"`
+	Label       string `json:"label"`
+	Clicks      int    `json:"clicks"`
 	// Leads (diagnóstico e contato) e Signups (newsletter e material) com estas UTMs no último toque, desde a
 	// criação, pela regra de campaign_link_leads.go. Ausentes sem a tabela Lead ou com ?counts=0.
 	Leads       *int      `json:"leads,omitempty"`
@@ -350,7 +350,7 @@ const (
 
 var (
 	clickSeen = ratelimit.New(clickDedupe) // código|ip: um clique contado por pessoa a cada 10 minutos
-	clickCap  = ratelimit.New(time.Minute)  // código: teto por minuto
+	clickCap  = ratelimit.New(time.Minute) // código: teto por minuto
 )
 
 func countClick(code, ip string, now time.Time) bool {
@@ -470,10 +470,12 @@ func (sqlLinkStore) Archive(id string) error {
 	return nil
 }
 
-// LeadRows: leads não arquivados com UTMs de campanha no último toque (Lead.customData.attribution), por UTMs,
-// origem do formulário e dia no Brasil (createdAt é gravado em UTC). from/to zerados = sem limite.
+// LeadRows: leads não arquivados e inscrições na newsletter com UTMs de campanha no último toque, por UTMs, origem do
+// formulário e dia no Brasil (createdAt é gravado em UTC). from/to zerados = sem limite. As inscrições vêm da lista da
+// newsletter (internal/newsletter), que tem também as antigas copiadas do CRM; por isso os leads dessas inscrições
+// antigas ficam fora da primeira consulta (senão contariam duas vezes).
 func (sqlLinkStore) LeadRows(from, to time.Time) ([]leadRow, error) {
-	q := `SELECT
+	leads, err := groupLinkRows(`SELECT
 		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.attribution.utm_source')), ''),
 		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.attribution.utm_medium')), ''),
 		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.attribution.utm_campaign')), ''),
@@ -481,7 +483,29 @@ func (sqlLinkStore) LeadRows(from, to time.Time) ([]leadRow, error) {
 		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.formSource')), ''),
 		DATE_FORMAT(CONVERT_TZ(createdAt, '+00:00', '-03:00'), '%Y-%m-%d'),
 		COUNT(*)
-		FROM ` + leadTbl + ` WHERE archivedAt IS NULL AND JSON_EXTRACT(customData, '$.attribution.utm_campaign') IS NOT NULL`
+		FROM `+leadTbl+` WHERE archivedAt IS NULL AND JSON_EXTRACT(customData, '$.attribution.utm_campaign') IS NOT NULL
+		AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(customData, '$.formSource')), '') NOT LIKE 'blog-newsletter%'
+		AND COALESCE(sourceName, '') NOT LIKE '%blog-newsletter%'`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	signups, err := groupLinkRows(`SELECT
+		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(attribution, '$.utm_source')), ''),
+		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(attribution, '$.utm_medium')), ''),
+		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(attribution, '$.utm_campaign')), ''),
+		COALESCE(JSON_UNQUOTE(JSON_EXTRACT(attribution, '$.utm_content')), ''),
+		source,
+		DATE_FORMAT(CONVERT_TZ(createdAt, '+00:00', '-03:00'), '%Y-%m-%d'),
+		COUNT(*)
+		FROM NewsletterSignup WHERE source LIKE 'blog-newsletter%' AND JSON_EXTRACT(attribution, '$.utm_campaign') IS NOT NULL`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	return append(leads, signups...), nil
+}
+
+// groupLinkRows completa a consulta com o período e o agrupamento (UTMs, origem, dia) e lê as linhas.
+func groupLinkRows(q string, from, to time.Time) ([]leadRow, error) {
 	var args []any
 	if !from.IsZero() {
 		q += ` AND createdAt >= ?`

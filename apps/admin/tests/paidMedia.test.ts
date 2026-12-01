@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { METRICS, byLevel, creativeGroups, creativeName, csvCell, inPeriod, mergeAds, periodDays, sum } from '../src/features/traffic/lib/paidMedia.ts';
+import { METRICS, accountOverview, byLevel, creativeGroups, creativeName, csvCell, inPeriod, mergeAds, periodDays, sum } from '../src/features/traffic/lib/paidMedia.ts';
 import { paidSample } from '../src/features/traffic/lib/paidSample.ts';
 
 const NOW = new Date(2026, 10, 27, 12);
@@ -19,6 +19,25 @@ test('período inclui hoje e não passa dele; pausada não aparece nos últimos 
   const week = inPeriod(PAID_SAMPLE, '7d', NOW);
   assert.ok(sum(week).spend > 0 && sum(week).spend < 490500);
   assert.ok(week.every((r) => r.adStatus === 'ACTIVE'));
+});
+
+test('visão geral das contas: mesma soma do nível Contas, conta sem entrega zerada e a que falhou no fim', () => {
+  const rows = inPeriod(PAID_SAMPLE, '30d', NOW);
+  const level = byLevel(rows, 'account');
+  const [a, b] = level;
+  const list = accountOverview(rows, [
+    { id: 'quebrada', name: 'Antiga', error: 'Meta: sem permissão' },
+    { id: 'vazia', name: 'Sem entrega', currency: 'BRL' },
+    { id: a.id, name: a.name, currency: 'BRL' },
+  ]);
+  assert.equal(list.length, 4); // a conta b não veio na lista, mas tem linhas: entra
+  assert.equal(list.at(-1)!.id, 'quebrada');
+  assert.equal(list.find((r) => r.id === 'vazia')!.spend, 0);
+  assert.equal(list.find((r) => r.id === a.id)!.spend, a.spend);
+  assert.equal(list.find((r) => r.id === b.id)!.leads, b.leads);
+  assert.equal(sum(list).spend, sum(rows).spend);
+  const ok = list.filter((r) => !r.error);
+  assert.ok(ok.every((r, i) => i === 0 || ok[i - 1].spend >= r.spend));
 });
 
 test('CSV não deixa nome virar fórmula, e número negativo continua número', () => {

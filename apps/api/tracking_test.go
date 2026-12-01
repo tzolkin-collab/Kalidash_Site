@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"kalidash-logs/internal/newsletter"
 )
 
 // memTrackingStore: TrackingEvent em memória, com a mesma regra do MySQL.
@@ -108,8 +110,9 @@ func TestPublicLeadIdempotent(t *testing.T) {
 	}
 }
 
-// Newsletter e material do blog: entram sem WhatsApp, gravam o lead e disparam a conversão de inscrição
-// (CompleteRegistration / sign_up), nunca o Lead da mídia paga.
+// Newsletter e material do blog: entram sem WhatsApp, vão para a lista da newsletter (nunca para o funil: o
+// gravador de lead não é chamado) e disparam a conversão de inscrição (CompleteRegistration / sign_up), nunca o Lead
+// da mídia paga. O pedido de material devolve o comprovante que abre o material no site.
 func TestPublicLeadNewsletter(t *testing.T) {
 	t.Setenv("ALLOWED_ORIGINS", "")
 	t.Setenv("SITE_URL", "")
@@ -117,11 +120,21 @@ func TestPublicLeadNewsletter(t *testing.T) {
 	t.Setenv("META_CAPI_ACCESS_TOKEN", "tok")
 	var saved []leadInput
 	var events []conversionEvent
-	oldStore, oldSaver, oldDispatch := tracking, leadSaver, dispatchConversion
+	oldStore, oldSaver, oldSignup, oldDispatch := tracking, leadSaver, saveSignup, dispatchConversion
 	tracking = newMemTracking()
-	leadSaver = func(in leadInput, ip string) error { saved = append(saved, in); return nil }
+	leadSaver = func(in leadInput, ip string) error { t.Errorf("inscrição não pode virar lead: %+v", in); return nil }
+	saveSignup = func(in leadInput, ip string) (newsletter.Saved, error) {
+		saved = append(saved, in)
+		s := newsletter.Saved{SubscriberID: "ns-1", Signup: in.Signup}
+		if in.Signup.IsMaterial() {
+			s.AccessToken = "tok-" + in.Signup.Material
+		}
+		return s, nil
+	}
 	dispatchConversion = func(ev conversionEvent) { events = append(events, ev) }
-	t.Cleanup(func() { tracking, leadSaver, dispatchConversion = oldStore, oldSaver, oldDispatch })
+	t.Cleanup(func() {
+		tracking, leadSaver, saveSignup, dispatchConversion = oldStore, oldSaver, oldSignup, oldDispatch
+	})
 
 	cases := []struct{ source, eventID, kind string }{
 		{"blog-newsletter", "6c1e2f4e-3c1a-4c7e-9d1e-2f9b8a7c6d5e", "newsletter"},
@@ -138,6 +151,9 @@ func TestPublicLeadNewsletter(t *testing.T) {
 		_ = json.Unmarshal(rec.Body.Bytes(), &out)
 		if rec.Code != 201 || len(saved) != i+1 || saved[i].Source != c.source {
 			t.Fatalf("%s: %d %v %+v", c.kind, rec.Code, out, saved)
+		}
+		if access, _ := out["access"].(string); (c.kind == "material") != (access == "tok-guia-de-ia") {
+			t.Errorf("%s: comprovante do material %q", c.kind, access)
 		}
 		if len(events) != i+1 {
 			t.Fatalf("%s: esperava 1 conversão, vieram %d no total", c.kind, len(events))

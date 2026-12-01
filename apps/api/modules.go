@@ -28,7 +28,8 @@ func appDeps() (wrap func(http.HandlerFunc) http.HandlerFunc, allow func(string,
 
 func materialsModule() *materials.Module {
 	wrap, allow, up := appDeps()
-	return materials.New(db, materials.Deps{Wrap: wrap, Actor: actorName, NotifySite: notifySite, Allow: allow, Uploader: up})
+	return materials.New(db, materials.Deps{Wrap: wrap, Actor: actorName, NotifySite: notifySite, Allow: allow, Uploader: up,
+		Granted: func(token, material string) (bool, error) { return newsletterModule().Granted(token, material) }})
 }
 
 func blogModule() *blog.Module {
@@ -50,7 +51,9 @@ func (resendJobMailer) Send(_ context.Context, m kmail.Message) (string, error) 
 func newsletterModule() *newsletter.Module {
 	wrap, _, _ := appDeps()
 	return newsletter.New(db, newsletter.Deps{
-		Wrap: wrap, Actor: actorOf, Mailer: resendJobMailer{}, HubSpotOn: hubspotEnabled, Subscribers: newsletterSubscribers,
+		Wrap: wrap, Actor: actorOf, Mailer: resendJobMailer{}, HubSpotOn: hubspotEnabled,
+		OnSubscribe: newsletterOutbox, Legacy: legacyNewsletterSignups,
+		Offered: func(material string) (bool, error) { return blogModule().OffersMaterial(material) },
 		Tester: func(r *http.Request) (string, string, bool) {
 			m, ok := principalOf(r)
 			return m.Name, m.Email, ok
@@ -60,7 +63,7 @@ func newsletterModule() *newsletter.Module {
 
 // dispatchNewsletter: inscrição vinda do site vai para o segmento da newsletter (internal/newsletter).
 func dispatchNewsletter(in leadInput) {
-	newsletterModule().Dispatch(newsletter.Subscriber{Name: in.Name, Email: in.Email, Source: in.Source})
+	newsletterModule().Dispatch(newsletter.Subscriber{Name: in.Name, Email: in.Email, Phone: in.Phone, Source: in.Source})
 }
 
 func hubspotModule() *hubspot.Module {

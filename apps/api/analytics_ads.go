@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"kalidash-logs/internal/platform/period"
@@ -15,8 +16,9 @@ import (
 )
 
 // Leitura por anúncio da Meta para o admin > Tráfego > Pago. SOMENTE LEITURA (só GET): uma linha por anúncio e por
-// dia com entrega, mais a estrutura e o criativo de cada anúncio. Nada é gravado no banco; cache em memória. Usa as
-// mesmas variáveis do investimento (META_ADS_ACCESS_TOKEN, META_AD_ACCOUNT_ID), com ads_read.
+// dia com entrega, mais a estrutura e o criativo de cada anúncio, de todas as contas de anúncio que o token alcança
+// (meta_ad_accounts.go). Nada é gravado no banco; cache em memória. Usa o token do investimento
+// (META_ADS_ACCESS_TOKEN, com ads_read); META_AD_ACCOUNT_ID é opcional e entra sempre.
 
 type adRow struct {
 	Date           string `json:"date"`
@@ -48,14 +50,22 @@ type adRow struct {
 }
 
 type adsReport struct {
-	From       string    `json:"from"`
-	To         string    `json:"to"`
-	Configured bool      `json:"configured"`
-	Currency   string    `json:"currency,omitempty"`
-	Rows       []adRow   `json:"rows"`
-	Warning    string    `json:"warning,omitempty"` // leu os números, mas faltou parte (estrutura dos anúncios)
-	Error      string    `json:"error,omitempty"`
-	FetchedAt  time.Time `json:"fetchedAt"`
+	From       string  `json:"from"`
+	To         string  `json:"to"`
+	Configured bool    `json:"configured"`
+	Currency   string  `json:"currency,omitempty"`
+	Rows       []adRow `json:"rows"`
+	// Accounts: as contas lidas (as que o token alcança), com o erro de cada uma; a tela faz a visão geral por conta.
+	Accounts  []adAccountRead `json:"accounts"`
+	Warning   string          `json:"warning,omitempty"` // leu os números, mas faltou parte (estrutura, uma das contas)
+	Error     string          `json:"error,omitempty"`
+	FetchedAt time.Time       `json:"fetchedAt"`
+}
+
+// adAccountRead: uma conta no relatório. Error: a leitura desta conta falhou (as outras seguem na tela).
+type adAccountRead struct {
+	adAccount
+	Error string `json:"error,omitempty"`
 }
 
 // metaAdsMaxDays: uma linha por anúncio e por dia cresce rápido; períodos maiores não cabem numa resposta.
@@ -268,27 +278,85 @@ func handleAnalyticsAds(w http.ResponseWriter, r *http.Request) {
 	f, t := from.Format(dateLayout), to.AddDate(0, 0, -1).Format(dateLayout)
 	cfg := loadSpendConfig()
 	if !cfg.metaOn() {
-		writeJSON(w, http.StatusOK, adsReport{From: f, To: t, Rows: []adRow{}, FetchedAt: time.Now()})
+		writeJSON(w, http.StatusOK, adsReport{From: f, To: t, Rows: []adRow{}, Accounts: []adAccountRead{}, FetchedAt: time.Now()})
+		return
+	}
+	fresh := r.URL.Query().Get("fresh") == "1"
+	accounts, err := cachedAdAccounts(cfg, fresh)
+	if len(accounts) == 0 {
+		msg := "o token da Meta não alcança nenhuma conta de anúncio"
+		if err != nil {
+			msg = err.Error()
+		}
+		writeJSON(w, http.StatusOK, adsReport{From: f, To: t, Configured: true, Rows: []adRow{}, Accounts: []adAccountRead{}, Error: msg, FetchedAt: time.Now()})
 		return
 	}
 	opts := platformTTL
-	opts.Fresh = r.URL.Query().Get("fresh") == "1"
-	rep, _ := adsCache.Get(cfg.MetaAccount+"|"+f+"|"+t, opts, func() (adsReport, error) {
-		rep := adsReport{From: f, To: t, Configured: true, Rows: []adRow{}, FetchedAt: time.Now()}
+	opts.Fresh = fresh
+	rep, _ := adsCache.Get(accountIDs(accounts)+"|"+f+"|"+t, opts, func() (adsReport, error) {
 		// contexto próprio: o resultado vai para o cache mesmo que a aba seja fechada
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		got, err := fetchMetaAds(ctx, cfg, f, t)
-		if err != nil {
-			log.Printf("❌ analytics (anúncios Meta): %v", err)
-			rep.Error = err.Error()
-			return rep, err
+		rep := readAdAccounts(ctx, cfg, accounts, f, t)
+		if rep.Error != "" {
+			return rep, errors.New(rep.Error)
 		}
-		rep.Rows, rep.Currency, rep.Warning = got.Rows, got.Currency, got.Warning
 		if rep.Warning != "" {
 			return rep, errors.New(rep.Warning) // relatório parcial fica só o tempo de erro: a próxima abertura tenta de novo
 		}
 		return rep, nil
 	})
 	writeJSON(w, http.StatusOK, rep)
+}
+
+// readAdAccounts lê os anúncios de cada conta e junta as linhas (cada linha já diz a conta). Uma conta que falha não
+// esvazia a tela: entra no aviso e na visão geral; erro só quando todas falham.
+func readAdAccounts(ctx context.Context, cfg spendConfig, accounts []adAccount, f, t string) adsReport {
+	rep := adsReport{From: f, To: t, Configured: true, Rows: []adRow{}, Accounts: []adAccountRead{}, FetchedAt: time.Now()}
+	type result struct {
+		got adsRead
+		err error
+	}
+	results := parallelMap(accounts, metaAccountConc, func(a adAccount) result {
+		got, err := fetchMetaAds(ctx, cfg.withAccount(a.ID), f, t)
+		return result{got, err}
+	})
+	var warnings, failed []string
+	for i, res := range results {
+		acc := accounts[i]
+		read := adAccountRead{adAccount: acc}
+		if res.err != nil {
+			log.Printf("❌ analytics (anúncios Meta, conta %s): %v", acc.ID, res.err)
+			read.Error = res.err.Error()
+			failed = append(failed, acc.Name+": "+read.Error)
+		} else {
+			if read.Currency == "" {
+				read.Currency = res.got.Currency
+			}
+			if rep.Currency == "" {
+				rep.Currency = read.Currency
+			}
+			rep.Rows = append(rep.Rows, res.got.Rows...)
+			if res.got.Warning != "" {
+				warnings = append(warnings, acc.Name+": "+res.got.Warning)
+			}
+		}
+		rep.Accounts = append(rep.Accounts, read)
+	}
+	if len(failed) == len(accounts) {
+		rep.Error = strings.Join(failed, " · ")
+		return rep
+	}
+	if len(failed) > 0 {
+		warnings = append(warnings, "Não consegui ler "+strings.Join(failed, " · "))
+	}
+	read := make([]adAccount, len(rep.Accounts))
+	for i, a := range rep.Accounts {
+		read[i] = a.adAccount
+	}
+	if note := currencyNote(read); note != "" {
+		warnings = append(warnings, note)
+	}
+	rep.Warning = strings.Join(warnings, " ")
+	return rep
 }

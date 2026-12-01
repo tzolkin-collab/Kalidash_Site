@@ -2,14 +2,19 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import NewsletterSignup from "./NewsletterSignup";
+import { MATERIAL_ACCESS_HASH, materialAccessKey, type BannerMaterial } from "@/lib/materials";
+import styles from "./newsletter.module.css";
 
 /* Os guias longos do blog foram escritos como páginas prontas (HTML com o próprio script). O filtro de HTML tira os scripts
  * e o formulário; aqui o site devolve o que era interativo, sem rodar nada que veio do banco:
  *   - checklist (ul.checklist + p.check-result): conta o que foi marcado;
  *   - calculadora de ROI (section.calc, campos c-a..c-e): recalcula ao digitar;
  *   - exemplos de prompt (.prompt pre): botão Copiar;
- *   - bloco "Material gratuito" (section.gate): o formulário do site entra no lugar do original.
+ *   - bloco "Material gratuito" (section.gate): o formulário do site entra no lugar do original. Com material
+ *     escolhido no admin (Artigo → Banner de material), quem se cadastra recebe o link que abre o material direto;
+ *     sem material, o aviso de envio pela equipe.
  * Só olha dentro do corpo do artigo ([data-block="article-body"]). */
 
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -94,8 +99,25 @@ function copiar(body: HTMLElement) {
   return () => made.forEach((b) => b.remove());
 }
 
-export default function ArticleEnhancer({ slug, watch }: { slug: string; watch: string }) {
+/* Guarda o comprovante do cadastro e devolve o link do material. Sem armazenamento no navegador, o comprovante vai
+ * no fragmento do link, que a página do material lê e apaga da barra de endereço. */
+function materialLink(material: BannerMaterial, out: Record<string, unknown>): string {
+  const href = `/materiais/${encodeURIComponent(material.slug)}`;
+  const token = typeof out.access === "string" ? out.access : "";
+  if (!token) return href;
+  try {
+    localStorage.setItem(materialAccessKey(material.slug), token);
+    return href;
+  } catch {
+    return `${href}#${MATERIAL_ACCESS_HASH}=${encodeURIComponent(token)}`;
+  }
+}
+
+type Props = { slug: string; watch: string; material: BannerMaterial | null };
+
+export default function ArticleEnhancer({ slug, watch, material }: Props) {
   const [gate, setGate] = useState<{ el: HTMLElement; titulo: string } | null>(null);
+  const [link, setLink] = useState("");
 
   useEffect(() => {
     const body = document.querySelector<HTMLElement>('[data-block="article-body"]');
@@ -125,16 +147,33 @@ export default function ArticleEnhancer({ slug, watch }: { slug: string; watch: 
     return () => undo.forEach((f) => f());
   }, [watch]);
 
-  return gate
-    ? createPortal(
-        <NewsletterSignup
-          placement="material"
-          variant="material"
-          origem={slug}
-          botao="Quero receber o material"
-          feito={`Pronto. A equipe da Kalidash vai mandar "${gate.titulo}" para o seu e-mail.`}
-        />,
-        gate.el,
-      )
-    : null;
+  if (!gate) return null;
+  return createPortal(
+    material ? (
+      <NewsletterSignup
+        placement="material"
+        variant="material"
+        origem={material.slug}
+        botao="Quero o material"
+        onSent={(out) => setLink(materialLink(material, out))}
+        feito={
+          <>
+            Pronto. O material já está liberado para você.{" "}
+            <Link className={styles.doneLink} href={link || `/materiais/${encodeURIComponent(material.slug)}`}>
+              Abrir “{material.title}”
+            </Link>
+          </>
+        }
+      />
+    ) : (
+      <NewsletterSignup
+        placement="material"
+        variant="material"
+        origem={slug}
+        botao="Quero receber o material"
+        feito={`Pronto. A equipe da Kalidash vai mandar "${gate.titulo}" para o seu e-mail.`}
+      />
+    ),
+    gate.el,
+  );
 }

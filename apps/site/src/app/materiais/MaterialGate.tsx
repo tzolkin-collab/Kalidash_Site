@@ -3,40 +3,69 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MaterialContent, MaterialHead } from "./MaterialView";
-import type { MaterialSettings, PublicMaterial } from "@/lib/materials";
+import { MATERIAL_ACCESS_HASH, materialAccessKey, type MaterialSettings, type PublicMaterial } from "@/lib/materials";
 import styles from "./materiais.module.css";
 
 // O código liberado fica salvo no navegador, por material, para a pessoa não digitar de novo ao voltar.
 export const codeKey = (slug: string) => `kalidash-material:${slug}`;
 
-export async function unlockMaterial(code: string, slug?: string): Promise<PublicMaterial> {
+// Libera pelo código ou pelo comprovante do banner do blog (token): o banner já coletou nome e e-mail.
+export async function unlockMaterial(by: { code?: string; token?: string; slug?: string }): Promise<PublicMaterial> {
   const res = await fetch("/api/materiais/unlock", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code, slug }),
+    body: JSON.stringify(by),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : "Não consegui liberar agora. Tente de novo.");
   return data as PublicMaterial;
 }
 
-// Página de um material por código. Ela não tem tela de código própria: sem código salvo (ou com um que não vale
-// mais), manda para a tela de código em /materiais. Com o código certo, mostra o material inteiro.
+// Comprovante do banner do blog: o salvo no navegador ou o do fragmento do link (#acesso=...), que sai da barra de
+// endereço assim que é lido.
+function accessToken(slug: string): string {
+  const hash = new URLSearchParams(window.location.hash.slice(1)).get(MATERIAL_ACCESS_HASH) || "";
+  if (hash) {
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    return hash;
+  }
+  try { return localStorage.getItem(materialAccessKey(slug)) || ""; } catch { return ""; }
+}
+
+// Página de um material por código. Ela não tem tela de código própria: quem veio do banner do blog entra com o
+// comprovante do cadastro; sem ele, vale o código salvo; sem nenhum dos dois (ou com um que não vale mais), manda
+// para a tela de código em /materiais. Liberado, mostra o material inteiro.
 export function LockedMaterial({ slug }: { slug: string }) {
   const router = useRouter();
   const [material, setMaterial] = useState<PublicMaterial | null>(null);
 
   useEffect(() => {
-    let saved = "";
-    try { saved = localStorage.getItem(codeKey(slug)) || ""; } catch {}
+    let live = true;
     const toCodeScreen = () => router.replace(`/materiais?material=${encodeURIComponent(slug)}`);
-    if (!saved) { toCodeScreen(); return; }
-    unlockMaterial(saved, slug)
-      .then(setMaterial)
+    const byCode = () => {
+      let saved = "";
+      try { saved = localStorage.getItem(codeKey(slug)) || ""; } catch {}
+      if (!saved) { toCodeScreen(); return; }
+      unlockMaterial({ code: saved, slug })
+        .then((m) => { if (live) setMaterial(m); })
+        .catch(() => {
+          try { localStorage.removeItem(codeKey(slug)); } catch {}
+          toCodeScreen();
+        });
+    };
+    const token = accessToken(slug);
+    if (!token) { byCode(); return () => { live = false; }; }
+    unlockMaterial({ token, slug })
+      .then((m) => {
+        if (!live) return;
+        try { localStorage.setItem(materialAccessKey(slug), token); } catch {}
+        setMaterial(m);
+      })
       .catch(() => {
-        try { localStorage.removeItem(codeKey(slug)); } catch {}
-        toCodeScreen();
+        try { localStorage.removeItem(materialAccessKey(slug)); } catch {}
+        byCode();
       });
+    return () => { live = false; };
   }, [slug, router]);
 
   if (!material) return <div className={styles.loading} aria-busy="true">Abrindo o material…</div>;
@@ -61,7 +90,7 @@ export function CodeScreen({ settings, wanted }: { settings: MaterialSettings; w
     setBusy(true);
     setError("");
     try {
-      const m = await unlockMaterial(code);
+      const m = await unlockMaterial({ code });
       try { localStorage.setItem(codeKey(m.slug), code.trim()); } catch {}
       router.push(`/materiais/${encodeURIComponent(m.slug)}`);
     } catch (err) {

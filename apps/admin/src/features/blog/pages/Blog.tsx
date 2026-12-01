@@ -7,13 +7,15 @@ import { ArticleCardsContext, blogSchema, CARD_TYPE, SPLIT_MEDIA_TYPE, TWO_COLUM
 import { pt as blockNoteLocalePt } from '@blocknote/core/locales';
 import '@blocknote/mantine/style.css';
 import '@blocknote/core/fonts/inter.css';
-import { AlertTriangle, Plus, Star, Trash2, ImagePlus, Divide, Globe, Tag, Link2, Clock, Columns, Crop, Layout, ArrowUp, ArrowDown, Eye, EyeOff, Edit2 } from 'lucide-react';
+import { AlertTriangle, Plus, Star, Trash2, ImagePlus, Divide, Globe, Tag, Link2, Clock, Columns, Crop, Layout, ArrowUp, ArrowDown, Eye, EyeOff, Edit2, Gift } from 'lucide-react';
 import { PhotoCropModal } from '../../../shared/components/PhotoCropModal';
 import type { Article, BlogCategory } from '../../../shared/domain';
 import { formatDate } from '../../../shared/lib/format';
 import { createArticle, deleteArticle, listArticles, updateArticle, uploadImage, uploadImageNotifying, getBlogSettings, updateBlogSettings, checkSlugAvailable, listBlogCategories, createBlogCategory, updateBlogCategory, deleteBlogCategory, reorderBlogCategories } from '../lib/blog';
 import type { ArticleInput, BlogSettings, BlogCategoryInput } from '../lib/blog';
 import { teamStore } from '../../access/mocks/team';
+import { listMaterials } from '../../materials/lib/materials';
+import type { Material } from '../../materials/lib/materials';
 import { EmptyState, ErrorBanner, Field, Page, PageHeader, Pagination, PopupDialog, SearchBox, Tabs } from '../../../shared/components/ui';
 import { useStore } from '../../../shared/lib/store';
 import { usePaged } from '../../../shared/lib/usePaged';
@@ -667,6 +669,50 @@ function clientSlugify(s: string): string {
 
 /* ------------------------------ Editor ------------------------------ */
 
+// O banner "Material gratuito" é a seção .gate do HTML do artigo (o site troca o formulário dela pelo cadastro).
+const GATE_RE = /<section\b[^>]*class=["'][^"']*\bgate\b/i;
+
+// Escolha do material que o banner entrega. Só materiais publicados abrem no site; rascunho fica marcado.
+function MaterialBannerDialog({ value, materials, error, hasBanner, onChange, onClose }: {
+  value: string; materials: Material[] | null; error: string | null; hasBanner: boolean;
+  onChange: (slug: string) => void; onClose: () => void;
+}) {
+  const chosen = materials?.find((m) => m.slug === value);
+  return (
+    <PopupDialog
+      eyebrow="BANNER MATERIAL GRATUITO"
+      title="Material do banner"
+      description="Quem deixa nome e e-mail no banner entra na lista da newsletter e recebe um link que abre o material na hora, sem pedir código: os dados já foram coletados."
+      onClose={onClose}
+      footer={<button type="button" className="btn btn-solid" onClick={onClose}>Concluído</button>}
+    >
+      <div className="form-stack">
+        {!hasBanner && (
+          <p className="field-hint" role="status">
+            <AlertTriangle size={13} style={{ verticalAlign: '-2px' }} /> Este artigo ainda não tem o bloco "Material gratuito". A escolha vale quando ele entrar no texto.
+          </p>
+        )}
+        {error && <ErrorBanner title="Não deu para listar os materiais">{error}</ErrorBanner>}
+        <Field
+          label="Material entregue"
+          hint={value ? <>Abre em /materiais/{value}.</> : 'Sem material: o banner avisa que a equipe da Kalidash manda o material por e-mail.'}
+        >
+          <select className="input" value={value} disabled={!materials && !error} onChange={(e) => onChange(e.target.value)}>
+            <option value="">{materials || error ? 'Nenhum (envio pela equipe)' : 'Carregando os materiais…'}</option>
+            {value && materials && !chosen && <option value={value}>{value} (não encontrado)</option>}
+            {(materials ?? []).map((m) => (
+              <option key={m.id} value={m.slug}>{m.title}{m.published ? '' : ' (rascunho)'}</option>
+            ))}
+          </select>
+        </Field>
+        {chosen && !chosen.published && (
+          <p className="field-hint" role="alert">Este material é rascunho: publique em Materiais para o link abrir no site.</p>
+        )}
+      </div>
+    </PopupDialog>
+  );
+}
+
 function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCategoriesChange, onBack, onSaved, onDeleted }: { article: Article; isNew: boolean; otherArticles: Article[]; blogCategories: BlogCategory[]; onCategoriesChange: (next: BlogCategory[]) => void; onBack: () => void; onSaved: (a: Article, isNew: boolean) => void; onDeleted: (id: string) => void }) {
   const [team] = useStore(teamStore);
   const [title, setTitle] = useState(article.title);
@@ -683,6 +729,11 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
   const [ogImageUrl, setOgImageUrl] = useState(article.ogImageUrl ?? '');
   const [canonicalUrl, setCanonicalUrl] = useState(article.canonicalUrl ?? '');
   const [noindex, setNoindex] = useState(article.noindex ?? false);
+  // Banner "Material gratuito": qual material (módulo Materiais) o cadastro no banner libera.
+  const [gateMaterial, setGateMaterial] = useState(article.gateMaterial ?? '');
+  const [materialModalOpen, setMaterialModalOpen] = useState(false);
+  const [materials, setMaterials] = useState<Material[] | null>(null);
+  const [materialsError, setMaterialsError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -811,6 +862,16 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
   // verdade, na ordem dos cartões que estão no bodyJson.
   const heroHtml = () => editor.blocksToHTMLLossy(editor.document.filter((b) => b.type !== CARD_TYPE));
 
+  // A lista de materiais só é lida quando o diálogo abre (o editor não precisa dela).
+  const openMaterialModal = () => {
+    setMaterialModalOpen(true);
+    if (materials) return;
+    setMaterialsError(null);
+    listMaterials()
+      .then(setMaterials)
+      .catch((e: unknown) => setMaterialsError(e instanceof Error ? e.message : 'Não foi possível listar os materiais.'));
+  };
+
   const canSave = title.trim() !== '' && !slugInvalid && !slugChecking;
 
   const save = () => {
@@ -825,7 +886,7 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
       authorName, categories: categories.split(',').map((t) => t.trim()).filter(Boolean),
       seoTitle: seoTitle.trim() || undefined, seoDescription: seoDescription.trim() || undefined,
       // Vão sempre, mesmo vazios: a API mantém o que não vem no corpo, e apagar o campo tem que valer.
-      ogImageUrl: ogImageUrl.trim(), canonicalUrl: canonicalUrl.trim(), noindex,
+      ogImageUrl: ogImageUrl.trim(), canonicalUrl: canonicalUrl.trim(), noindex, gateMaterial,
     };
     const request = (isGlobal ? saveCardEdits() : Promise.resolve())
       .then(() => (isNew ? createArticle(input) : updateArticle(article.id, input)));
@@ -1144,6 +1205,17 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
                   <Globe size={13} />
                   <span>SEO & Google</span>
                   {(seoTitle || seoDescription || ogImageUrl || canonicalUrl || noindex) && <span className="seo-dot" />}
+                </button>
+
+                <button
+                  type="button"
+                  className={`btn btn-sm super-bar-seo-btn ${gateMaterial ? 'has-seo' : ''}`}
+                  onClick={openMaterialModal}
+                  title="Escolher o material que o banner Material gratuito entrega"
+                >
+                  <Gift size={13} />
+                  <span>Material do banner</span>
+                  {gateMaterial && <span className="seo-dot" />}
                 </button>
               </div>
             )}
@@ -1490,6 +1562,17 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
             )}
           </div>
         </PopupDialog>
+      )}
+
+      {materialModalOpen && (
+        <MaterialBannerDialog
+          value={gateMaterial}
+          materials={materials}
+          error={materialsError}
+          hasBanner={GATE_RE.test(heroHtml())}
+          onChange={(slug) => { setGateMaterial(slug); touch(); }}
+          onClose={() => setMaterialModalOpen(false)}
+        />
       )}
 
       {leaveDialogOpen && <PopupDialog

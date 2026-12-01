@@ -13,6 +13,7 @@ import ShareButtons from "./ShareButtons";
 import NewsletterSignup from "./NewsletterSignup";
 import ArticleToc from "./ArticleToc";
 import ArticleEnhancer from "./ArticleEnhancer";
+import type { BannerMaterial } from "@/lib/materials";
 import { SITE_URL } from "@/lib/siteUrl";
 
 /* Views do blog — UMA implementação só, usada pelas páginas reais (/blog, /blog/[slug]) e
@@ -74,8 +75,10 @@ export type ArticleViewData = {
   publishedAt?: string | null;
   /** "Atualizado em": aparece quando cai num dia diferente da publicação */
   contentUpdatedAt?: string | null;
-  /** usado como sufixo da origem do lead do material gratuito (ArticleEnhancer) */
+  /** sufixo da origem da inscrição no banner "Material gratuito" quando o artigo não escolheu material (ArticleEnhancer) */
   slug?: string;
+  /** material que o banner "Material gratuito" entrega (módulo Materiais) */
+  bannerMaterial?: BannerMaterial | null;
 };
 
 /** Dia no fuso de Brasília ("2026-11-25"), para comparar publicação e atualização. */
@@ -514,7 +517,7 @@ export function ArticleView({
             dangerouslySetInnerHTML={{ __html: article.body }}
           />
           <ArticleToc watch={article.body} />
-          <ArticleEnhancer slug={article.slug ?? ""} watch={article.body} />
+          <ArticleEnhancer slug={article.slug ?? ""} watch={article.body} material={article.bannerMaterial ?? null} />
 
           {/* Rodapé do artigo com compartilhamento */}
           <div className={articleStyles.articleFooterShare}>

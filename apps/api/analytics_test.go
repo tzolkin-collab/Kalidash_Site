@@ -43,7 +43,7 @@ func TestTrackingHealth(t *testing.T) {
 		t.Errorf("days padrão: %d", out.Days)
 	}
 
-	if scope, public := routeScope(httptest.NewRequest("GET", "/api/analytics/tracking-health", nil)); scope != "leads:read" || public {
+	if scope, public := routeScope(httptest.NewRequest("GET", "/api/analytics/tracking-health", nil)); scope != "analytics:read" || public {
 		t.Errorf("escopo: %q público=%v", scope, public)
 	}
 }

@@ -145,6 +145,25 @@ export function byLevel(rows: AdRow[], level: Level): LevelRow[] {
   }));
 }
 
+/** Uma conta de anúncio como a API a lista (GET /api/analytics/ads > accounts). error: a leitura dela falhou. */
+export type AdAccountInfo = { id: string; name: string; currency?: string; error?: string };
+
+/** Uma linha da visão geral das contas: os números do período e o que se sabe da conta. */
+export type AccountOverviewRow = Counts & AdAccountInfo;
+
+/**
+ * Visão geral das contas do Pago: cada conta lida, com a mesma soma de byLevel(rows, 'account'). Conta sem entrega no
+ * período entra zerada (some da tabela de campanhas, mas não daqui), e a que falhou entra com o erro, no fim. Linhas de
+ * uma conta fora da lista (os exemplos) também entram. Por gasto, maior primeiro.
+ */
+export function accountOverview(rows: AdRow[], accounts: AdAccountInfo[]): AccountOverviewRow[] {
+  const numbers = new Map(byLevel(rows, 'account').map((r) => [r.id, r]));
+  const known = new Set(accounts.map((a) => a.id));
+  const list: AccountOverviewRow[] = accounts.map((a) => ({ ...sum(numbers.has(a.id) ? [numbers.get(a.id)!] : []), ...a }));
+  for (const [id, r] of numbers) if (!known.has(id)) list.push({ ...sum([r]), id, name: r.name });
+  return list.sort((a, b) => Number(!!a.error) - Number(!!b.error) || b.spend - a.spend || a.name.localeCompare(b.name, 'pt-BR'));
+}
+
 /**
  * Como as peças de um grupo foram reconhecidas como a mesma:
  * "id" = um só ID de criativo; "arquivo" = IDs diferentes com o mesmo arquivo ou post; "nome" = só o nome bate.

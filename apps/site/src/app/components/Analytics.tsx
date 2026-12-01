@@ -4,6 +4,7 @@ import Script from "next/script";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { captureAttribution, tagClarityAttribution } from "@/lib/tracking";
+import { isUntracked } from "@/lib/untracked";
 
 /* Todas as tags do site num lugar só (docs/tracking.md, decisão de 26/11):
  * - GA4 (gtag.js), Meta Pixel e Microsoft Clarity carregados aqui, no código. Nunca criar tag de GA4 nem de Pixel no
@@ -11,9 +12,11 @@ import { captureAttribution, tagClarityAttribution } from "@/lib/tracking";
  *   dependem deles virem daqui, e uma tag GA4 no GTM disparada por lead_form_submitted contaria o lead em dobro.
  * - GTM só para as tags extras (LinkedIn Insight, remarketing do Google Ads, Hotjar), lendo os eventos do dataLayer
  *   (lead_form_submitted, newsletter_signup, material_signup, article_shared).
- * Fora do rastreamento, inclusive o GTM: /preview (a pré-visualização embutida no admin) e /admin. Antes o GTM ficava
- *   fora daqui e rodava no /preview: a equipe que edita no admin entrava nas audiências de remarketing. */
-const UNTRACKED = ["/preview", "/admin"];
+ * Fora do rastreamento, inclusive o GTM: /preview (a pré-visualização embutida no admin) e /admin (lib/untracked.ts,
+ *   a mesma lista do aviso de privacidade). Antes o GTM ficava fora daqui e rodava no /preview: a equipe que edita no
+ *   admin entrava nas audiências de remarketing.
+ * Consentimento (LGPD): ao continuar navegando (decisão do dono em 30/11). As tags carregam desde a primeira página e o
+ *   aviso (PrivacyNotice.tsx) informa e leva à política. */
 
 declare global {
   interface Window {
@@ -35,7 +38,7 @@ type Props = { gaId?: string; pixelId?: string; clarityId?: string; gtmId?: stri
 export default function Analytics(props: Props) {
   const pathname = usePathname() ?? "/";
   const firstView = useRef(true);
-  const untracked = UNTRACKED.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  const untracked = isUntracked(pathname);
   const gaId = valid(props.gaId, "ga");
   const pixelId = valid(props.pixelId, "pixel");
   const clarity = valid(props.clarityId, "clarity");

@@ -111,13 +111,19 @@ Cada envio de formulário tem um `event_id` (UUID gerado no navegador, repetido 
 | Diagnóstico / contato no site | `Lead` | `generate_lead` | `lead_form_submitted` | `lead_submitted` |
 | Formulário de LP (`connect.js`) | `Lead` | `generate_lead` | `lead_form_submitted` | `lead_submitted` |
 | Newsletter do blog | `CompleteRegistration` (`content_category: newsletter`) | `sign_up` (`method: newsletter`) | `newsletter_signup` | `newsletter_signup` |
-| Material gratuito dos guias | `CompleteRegistration` (`content_category: material`) | `sign_up` (`method: material`) | `material_signup` | `material_signup` |
+| Material gratuito (banner do artigo) | `CompleteRegistration` (`content_category: material`) | `sign_up` (`method: material`) | `material_signup` | `material_signup` |
 | Lead qualificado no CRM (offline) | `QualifiedLead` (`system_generated`, valor estimado) | `qualify_lead` | — | — |
 | Oportunidade em etapa Ganha (offline) | `Purchase` (`system_generated`, valor, BRL) | `close_convert_lead` | — | — |
 
 - **GA4, uma camada só**: com `GA4_MEASUREMENT_ID` + `GA4_API_SECRET` na API, o evento sai do servidor (Measurement
   Protocol, com o `client_id` do navegador) e a resposta avisa o navegador para não repetir. Sem eles, sai do gtag.
 - **`Lead` é só diagnóstico/contato**: inscrição não é Lead, para as campanhas que otimizam por Lead não se misturarem.
+  Desde 30/11 a inscrição também não vira Lead no CRM: vai para a lista da newsletter (Admin > Newsletter), com a
+  origem, as UTMs e o material pedido. O material do banner é escolhido no editor do artigo (**Material do banner**) e
+  quem se cadastra recebe um link que abre o material direto.
+- **Consentimento (LGPD)**: continuar navegando é concordar (decisão de 30/11). O aviso do site
+  (`apps/site/src/app/components/PrivacyNotice.tsx`) informa e leva à política; as tags carregam desde a primeira
+  página, fora de `/preview` e `/admin`.
   Para campanhas de material, crie na Meta uma **conversão personalizada**: evento `CompleteRegistration` com o filtro
   `content_category` = `material`.
 - **Conversões offline** (`apps/api/offline_conversions.go`): só leads INBOUND e fora do modo de teste, uma vez por lead

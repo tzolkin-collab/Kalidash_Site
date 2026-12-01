@@ -187,3 +187,59 @@ export function articleEmailHTML(a: Article, opts: { full: boolean }): string {
     + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;"><tr><td style="text-align:left;">\n${inner}\n</td></tr></table>`
     + `</td></tr></table>`;
 }
+
+// ---- lista de inscritos ----
+
+/* Lista da newsletter (apps/api/internal/newsletter/subscribers.go). Desde 30/11 a inscrição do blog não vira lead:
+ * cada pessoa é um inscrito (uma linha por e-mail) com as inscrições dela (de onde, de que campanha, qual material).
+ * As inscrições de antes, que estavam como leads no CRM, foram copiadas para cá e trazem o id do lead. */
+
+export type NewsletterSignup = {
+  id: string;
+  /** Origem do formulário: blog-newsletter[-<lugar>[-<complemento>]] (shared/lib/signup.ts) ou crm-etiqueta. */
+  source: string;
+  /** topo | artigo | blog | material | outro | crm | "" */
+  placement: string;
+  /** slug do material pedido */
+  material?: string;
+  attribution?: Record<string, string>;
+  /** a inscrição veio de um lead do CRM (antes da lista própria) */
+  leadId?: string;
+  createdAt: string;
+};
+
+export type NewsletterSubscriber = {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string;
+  status: 'ACTIVE' | 'UNSUBSCRIBED';
+  subscribedAt: string;
+  lastSignupAt: string;
+  unsubscribedAt?: string;
+  /** a mais recente primeiro */
+  signups: NewsletterSignup[];
+};
+
+/** GET /api/email/newsletter/subscribers (leads:read). */
+export const loadSubscribers = () =>
+  request<{ subscribers: NewsletterSubscriber[] }>('/api/email/newsletter/subscribers').then((r) => r.subscribers ?? []);
+
+/** Exemplos para o admin sem API (identificados na tela). */
+export const SAMPLE_SUBSCRIBERS: NewsletterSubscriber[] = [
+  {
+    id: 'ns-ex-1', name: 'Ana Ribeiro', email: 'ana@exemplo.com', status: 'ACTIVE', subscribedAt: '2026-11-02T13:10:00Z', lastSignupAt: '2026-11-21T18:40:00Z',
+    signups: [
+      { id: 'nsu-ex-2', source: 'blog-newsletter-material-guia-de-agentes', placement: 'material', material: 'guia-de-agentes', attribution: { landing_page: '/blog/agentes-de-ia', utm_source: 'linkedin' }, createdAt: '2026-11-21T18:40:00Z' },
+      { id: 'nsu-ex-1', source: 'blog-newsletter-topo', placement: 'topo', attribution: { landing_page: '/blog/agentes-de-ia', utm_source: 'linkedin' }, createdAt: '2026-11-02T13:10:00Z' },
+    ],
+  },
+  {
+    id: 'ns-ex-2', name: 'Bruno Carvalho', email: 'bruno@exemplo.com', status: 'ACTIVE', subscribedAt: '2026-11-18T09:05:00Z', lastSignupAt: '2026-11-18T09:05:00Z',
+    signups: [{ id: 'nsu-ex-3', source: 'blog-newsletter-artigo', placement: 'artigo', attribution: { landing_page: '/blog/ia-na-industria' }, createdAt: '2026-11-18T09:05:00Z' }],
+  },
+  {
+    id: 'ns-ex-3', name: 'Carla Mendes', email: 'carla@exemplo.com', status: 'UNSUBSCRIBED', subscribedAt: '2026-10-07T20:30:00Z', lastSignupAt: '2026-10-07T20:30:00Z', unsubscribedAt: '2026-11-10T08:00:00Z',
+    signups: [{ id: 'nsu-ex-4', source: 'blog-newsletter-blog', placement: 'blog', createdAt: '2026-10-07T20:30:00Z', leadId: 'l-ex-9' }],
+  },
+];

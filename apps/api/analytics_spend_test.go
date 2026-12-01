@@ -12,6 +12,16 @@ import (
 
 func resetSpendCache() {
 	spendCache.Reset()
+	adAccountsCache.Reset()
+}
+
+// stubAdAccounts troca a lista de contas do token por estas (sem chamar a Meta).
+func stubAdAccounts(t *testing.T, list ...adAccount) {
+	t.Helper()
+	old := listMetaAdAccounts
+	t.Cleanup(func() { listMetaAdAccounts = old; adAccountsCache.Reset() })
+	adAccountsCache.Reset()
+	listMetaAdAccounts = func(context.Context, spendConfig) ([]adAccount, error) { return list, nil }
 }
 
 func setSpendEnv(t *testing.T, meta, google bool) {
@@ -34,6 +44,7 @@ func setSpendEnv(t *testing.T, meta, google bool) {
 func TestSpendRotaJuntaPlataformasECacheia(t *testing.T) {
 	resetSpendCache()
 	setSpendEnv(t, true, true)
+	stubAdAccounts(t, adAccount{ID: "123", Name: "Kalidash"})
 	oldM, oldG := fetchMetaSpend, fetchGoogleSpend
 	t.Cleanup(func() { fetchMetaSpend, fetchGoogleSpend = oldM, oldG; resetSpendCache() })
 	calls := 0

@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { config } from "../home/content";
 import { getAttribution, newEventId, trackSignup } from "@/lib/tracking";
 import styles from "./newsletter.module.css";
 
-/* CTA "receber os conteúdos por e-mail" (jornada J3 do mapa de CTAs). Pede só nome e e-mail e grava como lead no
- * CRM pela mesma captura do site (POST /api/leads -> /api/public/leads), com a origem "blog-newsletter": a API
- * aceita sem WhatsApp e não conta como conversão Lead da mídia paga. A inscrição tem conversão própria (trackSignup):
+/* CTA "receber os conteúdos por e-mail" (jornada J3 do mapa de CTAs). Pede só nome e e-mail e envia pela mesma captura
+ * do site (POST /api/leads -> /api/public/leads), com a origem "blog-newsletter": a API grava na lista da newsletter
+ * (não vira lead no CRM), aceita sem WhatsApp e não conta como conversão Lead da mídia paga. A inscrição tem conversão própria (trackSignup):
  * CompleteRegistration na Meta e sign_up no GA4, com content_category "material" no bloco de material gratuito e
  * "newsletter" nos demais, e o mesmo event_id da API de Conversões. */
 
@@ -22,14 +22,16 @@ type Status = "idle" | "sending" | "sent" | "error";
 type Props = {
   placement: "blog" | "artigo" | "topo" | "material";
   variant?: "band" | "compact" | "material";
-  /* sufixo da origem no CRM, ex.: o slug do artigo do material */
+  /* sufixo da origem da inscrição, ex.: o endereço do material que o banner entrega */
   origem?: string;
   titulo?: string;
   botao?: string;
-  feito?: string;
+  feito?: ReactNode;
+  /* resposta da API depois da inscrição (o banner de material lê o comprovante em `access`) */
+  onSent?: (out: Record<string, unknown>) => void;
 };
 
-export default function NewsletterSignup({ placement, variant = "band", origem, titulo, botao, feito }: Props) {
+export default function NewsletterSignup({ placement, variant = "band", origem, titulo, botao, feito, onSent }: Props) {
   const [status, setStatus] = useState<Status>("idle");
   const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
   const eventIdRef = useRef<string | null>(null);
@@ -65,6 +67,7 @@ export default function NewsletterSignup({ placement, variant = "band", origem, 
       if (!res.ok) throw new Error(String(res.status));
       const out = await res.json().catch(() => ({}));
       eventIdRef.current = null;
+      onSent?.(out);
       setStatus("sent");
       trackSignup(eventId, placement === "material" ? "material" : "newsletter", source, out, { placement });
     } catch {

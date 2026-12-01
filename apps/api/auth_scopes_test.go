@@ -87,12 +87,12 @@ func TestRotaExigeEscopo(t *testing.T) {
 		{"GET", "/api/email/jobs", "emails:send"}, {"POST", "/api/email/jobs/j1/retry", "automations:manage"},
 		{"GET", "/api/email/newsletter", "emails:send"}, {"POST", "/api/email/newsletter/editions", "automations:manage"},
 		{"POST", "/api/email/newsletter/editions/e1/test", "automations:manage"}, {"POST", "/api/email/newsletter/editions/e1/send", "automations:manage"},
-		{"POST", "/api/email/newsletter/sync", "automations:manage"},
+		{"POST", "/api/email/newsletter/sync", "automations:manage"}, {"GET", "/api/email/newsletter/subscribers", "leads:read"},
 		{"GET", "/api/team", "team:read"}, {"POST", "/api/team", "team:manage"}, {"PUT", "/api/team/x", "team:manage"},
 		{"GET", "/api/tokens", "keys:manage"}, {"POST", "/api/tokens", "keys:manage"}, {"DELETE", "/api/tokens/x", "keys:manage"},
 		{"GET", "/api/projects", "keys:manage"}, {"POST", "/api/projects", "keys:manage"}, {"PUT", "/api/projects/p1", "keys:manage"},
 		{"POST", "/api/projects/p1/forms", "keys:manage"}, {"DELETE", "/api/projects/p1/forms/f1", "keys:manage"},
-		{"GET", "/api/site-metrics", "analytics:read"}, {"GET", "/api/hubspot/status", "emails:send"}, {"GET", "/api/materials", "blog:read"}, {"PUT", "/api/materials/m1", "blog:write"}, {"PUT", "/api/materials/settings", "blog:write"}, {"POST", "/api/hubspot/sync", "automations:manage"}, {"POST", "/api/mcp", "mcp:use"}, {"GET", "/api/mcp/info", "mcp:use"},
+		{"GET", "/api/site-metrics", "analytics:read"}, {"GET", "/api/analytics/signups", "analytics:read"}, {"GET", "/api/analytics/ads", "analytics:read"}, {"GET", "/api/hubspot/status", "emails:send"}, {"GET", "/api/materials", "blog:read"}, {"PUT", "/api/materials/m1", "blog:write"}, {"PUT", "/api/materials/settings", "blog:write"}, {"POST", "/api/hubspot/sync", "automations:manage"}, {"POST", "/api/mcp", "mcp:use"}, {"GET", "/api/mcp/info", "mcp:use"},
 	}
 	used := map[string]bool{}
 	for _, c := range cases {

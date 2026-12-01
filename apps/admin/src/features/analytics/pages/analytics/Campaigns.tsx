@@ -88,7 +88,7 @@ export default function Campaigns({ a, go }: { a: Acquisition; go: (path: string
   );
   const total = base.reduce((sum, o) => sum + metricValue(o, metric), 0);
 
-  const signups = useMemo(() => signupsByPage(a.rows.map((o) => o.lead)).slice(0, 8), [a.rows]);
+  const signups = useMemo(() => signupsByPage(a.signups).slice(0, 8), [a.signups]);
   const note = currencyNote(a.spend);
   const showSpend = a.spendOn && (dim === 'channel' || (dim === 'campaign' && (!a.channel || a.pickedPlatform)));
   const spendOf = !showSpend ? undefined
