@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
+import { NEWSLETTER_CTAS_TAG } from "@/lib/newsletterCtas";
 
 // Chamado pela API em Go quando um artigo é criado/editado/excluído, pra /blog e /blog/[slug]
 // regenerarem na hora (em vez de esperar o revalidate de 60s). Protegido por REVALIDATE_SECRET
@@ -7,6 +8,8 @@ import { revalidatePath } from "next/cache";
 export const dynamic = "force-dynamic";
 
 const ALLOWED = /^(\/blog(\/categoria\/[a-z0-9-]+|\/[a-z0-9-]+)?|\/sitemap\.xml)$/;
+// Tags de dados que várias páginas usam (fetch com next.tags): os CTAs da newsletter (lib/newsletterCtas.ts).
+const ALLOWED_TAGS = new Set([NEWSLETTER_CTAS_TAG]);
 
 function sameSecret(received: string | null, expected: string): boolean {
   if (!received) return false;
@@ -22,10 +25,15 @@ export async function POST(request: Request) {
     return Response.json({ ok: false }, { status: 401 });
   }
 
-  const body = (await request.json().catch(() => null)) as { paths?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { paths?: unknown; tags?: unknown } | null;
   const paths = Array.isArray(body?.paths)
     ? (body.paths as unknown[]).filter((p): p is string => typeof p === "string" && ALLOWED.test(p))
     : [];
+  const tags = Array.isArray(body?.tags)
+    ? (body.tags as unknown[]).filter((t): t is string => typeof t === "string" && ALLOWED_TAGS.has(t))
+    : [];
   for (const path of paths) revalidatePath(path);
-  return Response.json({ ok: true, revalidated: paths });
+  // expire 0: a próxima visita já busca o dado novo (mudança feita no admin, rara; vale esperar a busca)
+  for (const tag of tags) revalidateTag(tag, { expire: 0 });
+  return Response.json({ ok: true, revalidated: paths, tags });
 }

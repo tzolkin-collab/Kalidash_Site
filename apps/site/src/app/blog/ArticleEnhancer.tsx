@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import NewsletterSignup from "./NewsletterSignup";
 import { MATERIAL_ACCESS_HASH, materialAccessKey, type BannerMaterial } from "@/lib/materials";
+import type { NewsletterCta } from "@/lib/newsletterCtas";
 import styles from "./newsletter.module.css";
 
 /* Os guias longos do blog foram escritos como páginas prontas (HTML com o próprio script). O filtro de HTML tira os scripts
@@ -113,9 +114,9 @@ function materialLink(material: BannerMaterial, out: Record<string, unknown>): s
   }
 }
 
-type Props = { slug: string; watch: string; material: BannerMaterial | null };
+type Props = { slug: string; watch: string; material: BannerMaterial | null; cta?: NewsletterCta };
 
-export default function ArticleEnhancer({ slug, watch, material }: Props) {
+export default function ArticleEnhancer({ slug, watch, material, cta }: Props) {
   const [gate, setGate] = useState<{ el: HTMLElement; titulo: string } | null>(null);
   const [link, setLink] = useState("");
 
@@ -154,11 +155,11 @@ export default function ArticleEnhancer({ slug, watch, material }: Props) {
         placement="material"
         variant="material"
         origem={material.slug}
-        botao="Quero o material"
+        botao={cta?.button ?? "Quero o material"}
         onSent={(out) => setLink(materialLink(material, out))}
         feito={
           <>
-            Pronto. O material já está liberado para você.{" "}
+            {cta?.done ?? "Pronto. O material já está liberado para você."}{" "}
             <Link className={styles.doneLink} href={link || `/materiais/${encodeURIComponent(material.slug)}`}>
               Abrir “{material.title}”
             </Link>

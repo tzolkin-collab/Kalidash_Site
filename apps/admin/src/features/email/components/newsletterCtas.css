@@ -1,0 +1,67 @@
+/* Newsletter > CTAs do site (NewsletterCtas.tsx). A prévia copia as cores do site (newsletter.module.css), por isso
+ * fica fixa no claro e no escuro: é o que o visitante vê. */
+
+.cta-admin { display: flex; flex-direction: column; gap: 16px; padding-bottom: 72px; }
+.cta-admin-intro { margin: 0; font-size: 13px; }
+
+.cta-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  padding: 18px 20px 20px;
+}
+.cta-card.is-off .cta-card-body { opacity: 0.7; }
+.cta-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.cta-card-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cta-card-title h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.cta-card-actions { display: flex; align-items: center; gap: 12px; }
+.cta-card-where { margin: 6px 0 0; font-size: 13px; max-width: 80ch; }
+
+.cta-card-stats { display: flex; gap: 28px; margin: 14px 0 16px; }
+.cta-card-stats div { display: flex; align-items: baseline; gap: 6px; }
+.cta-card-stats strong { font-size: 20px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.cta-card-stats span { font-size: 12px; color: var(--text-muted); }
+
+.cta-card-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 1100px) { .cta-card-body { grid-template-columns: 1fr; } }
+.cta-card-fields { display: flex; flex-direction: column; gap: 12px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.cta-card-fields textarea { resize: vertical; min-height: 56px; font: inherit; }
+.cta-card-fields .btn { align-self: flex-start; }
+
+/* ---- prévia ---- */
+.cta-pv-wrap { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cta-pv-label { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+.cta-pv { border-radius: 8px; padding: 18px; font-family: Georgia, 'Times New Roman', serif; }
+.cta-pv-eyebrow { margin: 0 0 6px; font: 600 10px/1.2 system-ui, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: #a4844f; }
+.cta-pv-title { margin: 0; font-size: 18px; line-height: 1.25; }
+.cta-pv-title small { display: block; margin-top: 6px; font: 12px/1.45 system-ui, sans-serif; opacity: 0.7; }
+.cta-pv-text { margin: 8px 0 0; font: 13px/1.5 system-ui, sans-serif; color: rgba(40, 24, 59, 0.72); }
+.cta-pv-form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; font-family: system-ui, sans-serif; }
+.cta-pv-input {
+  flex: 1 1 120px; padding: 9px 10px; border-radius: 4px; font-size: 12px;
+  background: #fff; color: rgba(40, 24, 59, 0.5); border: 1px solid rgba(40, 24, 59, 0.2);
+}
+.cta-pv-button { padding: 9px 14px; border-radius: 4px; font-size: 12px; font-weight: 600; background: #a4844f; color: #fff; white-space: nowrap; }
+
+.cta-pv-compact { background: #28183b; color: #f8f9fa; border: 1px solid rgba(196, 166, 115, 0.35); }
+.cta-pv-compact .cta-pv-input { border-color: rgba(196, 166, 115, 0.45); }
+.cta-pv-band { background: #f4f1ea; color: #28183b; border-top: 2px solid #a4844f; }
+.cta-pv-material { background: #28183b; color: #f8f9fa; }
+.cta-pv-material .cta-pv-eyebrow { color: #c4a673; }
+
+.cta-pv-off {
+  padding: 28px 18px; border: 1px dashed var(--border-focus); border-radius: 8px;
+  text-align: center; font-size: 13px; color: var(--text-muted);
+}
+.cta-pv-done { margin: 0; font-size: 12px; color: var(--text-secondary); }
+.cta-pv-done span { color: var(--text-muted); }
+
+/* ---- barra de salvar ---- */
+.cta-admin-bar {
+  position: sticky; bottom: 0; z-index: 5;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 16px; border: 1px solid var(--border-subtle); border-radius: 10px;
+  background: var(--bg-surface); box-shadow: var(--shadow-md); font-size: 13px;
+}
+.cta-admin-bar.is-dirty { border-color: var(--accent); }
+.cta-admin-bar-actions { display: flex; gap: 8px; }

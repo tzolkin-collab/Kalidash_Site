@@ -14,6 +14,7 @@ import NewsletterSignup from "./NewsletterSignup";
 import ArticleToc from "./ArticleToc";
 import ArticleEnhancer from "./ArticleEnhancer";
 import type { BannerMaterial } from "@/lib/materials";
+import { DEFAULT_NEWSLETTER_CTAS, type NewsletterCtas } from "@/lib/newsletterCtas";
 import { SITE_URL } from "@/lib/siteUrl";
 
 /* Views do blog — UMA implementação só, usada pelas páginas reais (/blog, /blog/[slug]) e
@@ -97,11 +98,14 @@ export function BlogGalleryView({
   items,
   categoriesCatalog,
   initialCategorySlug = null,
+  ctas = DEFAULT_NEWSLETTER_CTAS,
 }: {
   heroHtml?: string | null;
   items: GalleryItem[];
   categoriesCatalog?: GalleryCategory[];
   initialCategorySlug?: string | null;
+  /** textos e liga/desliga dos CTAs de inscrição (admin > Newsletter > CTAs do site) */
+  ctas?: NewsletterCtas;
 }) {
   const [active, setActive] = useState<string | null>(
     initialCategorySlug ? categorySlug(initialCategorySlug) : null,
@@ -379,7 +383,7 @@ export function BlogGalleryView({
           )}
         </div>
 
-        <NewsletterSignup placement="blog" />
+        <NewsletterSignup placement="blog" cta={ctas.blog} />
       </main>
 
       <ScrollMotion />
@@ -392,9 +396,12 @@ export function ArticleView({
   article,
   relatedArticles = [],
   shareUrl,
+  ctas = DEFAULT_NEWSLETTER_CTAS,
 }: {
   article: ArticleViewData;
   relatedArticles?: GalleryItem[];
+  /** textos e liga/desliga dos CTAs de inscrição (admin > Newsletter > CTAs do site) */
+  ctas?: NewsletterCtas;
   /** URL absoluta do artigo (montada no servidor com SITE_URL + slug); sem ela, vale a do blog */
   shareUrl?: string;
 }) {
@@ -489,7 +496,7 @@ export function ArticleView({
           </div>
 
           {/* CTA curto de e-mail logo abaixo do autor (pedido da Carol, referência: o quadro ao lado do título no blog da HubSpot) */}
-          <NewsletterSignup placement="topo" variant="compact" />
+          <NewsletterSignup placement="topo" variant="compact" cta={ctas.topo} />
           </header>
 
           {article.coverImageUrl && (
@@ -517,7 +524,7 @@ export function ArticleView({
             dangerouslySetInnerHTML={{ __html: article.body }}
           />
           <ArticleToc watch={article.body} />
-          <ArticleEnhancer slug={article.slug ?? ""} watch={article.body} material={article.bannerMaterial ?? null} />
+          <ArticleEnhancer slug={article.slug ?? ""} watch={article.body} material={article.bannerMaterial ?? null} cta={ctas.material} />
 
           {/* Rodapé do artigo com compartilhamento */}
           <div className={articleStyles.articleFooterShare}>
@@ -583,7 +590,7 @@ export function ArticleView({
             </section>
           )}
 
-          <NewsletterSignup placement="artigo" />
+          <NewsletterSignup placement="artigo" cta={ctas.artigo} />
         </article>
       </main>
 

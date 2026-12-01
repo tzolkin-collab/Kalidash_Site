@@ -108,6 +108,7 @@ func initDB() {
 	// Lista da newsletter (internal/newsletter): sempre, a inscrição do site grava nela. As inscrições que ainda estão
 	// só no CRM (leads de antes de 30/11) são copiadas agora e de novo a cada leitura da lista.
 	newsletterModule().EnsureSubscriberSchema()
+	newsletterModule().EnsureCTASchema()
 	newsletterModule().ImportLegacyOnBoot()
 	ensureCampaignLinkSchema()      // tabela nova CampaignLink (links de divulgação, campaign_links.go)
 	ensureCampaignLinkStatsSchema() // cliques por dia dos links (campaign_link_stats.go)
@@ -438,6 +439,7 @@ func main() {
 	sitemetrics.Register(mux, enableCORS)                           // relatórios do GA4 na Dashboard (internal/sitemetrics)
 	registerAnalyticsRoutes(mux)                                    // página Analytics do admin, só leitura (analytics.go)
 	newsletterModule().RegisterList(mux)                            // lista da newsletter, com ou sem as edições (internal/newsletter)
+	newsletterModule().RegisterCTAs(mux)                            // textos e liga/desliga dos CTAs de inscrição do site (internal/newsletter)
 	registerAnalyticsSpendRoutes(mux)                               // investimento em mídia da Meta e do Google Ads (analytics_spend.go)
 	registerCampaignLinkRoutes(mux)                                 // links de divulgação e links curtos /l/ (campaign_links.go)
 	registerCreativeRoutes(mux)                                     // criativos orgânicos do admin > Tráfego (creatives.go)

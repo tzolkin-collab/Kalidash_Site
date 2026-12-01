@@ -29,7 +29,7 @@ var apiTables = []string{
 	"Article", "BlogSettings", "BlogCategory", "ArticleSlugHistory", // internal/blog
 	"TrackingEvent",                                                     // tracking.go
 	"EmailTemplate", "EmailAutomation", "EmailJob", "NewsletterEdition", // internal/automations, internal/newsletter
-	"NewsletterSubscriber", "NewsletterSignup", // lista da newsletter (internal/newsletter)
+	"NewsletterSubscriber", "NewsletterSignup", "NewsletterCtaSettings", // lista e CTAs da newsletter (internal/newsletter)
 	"McpOAuthClient", "McpOAuthCode", "McpOAuthGrant", // mcp_oauth.go
 	"Creative", "OrganicPlace", // creatives.go, organic_places.go
 	"CampaignLink", "CampaignLinkClickDay", // campaign_links.go, campaign_link_stats.go

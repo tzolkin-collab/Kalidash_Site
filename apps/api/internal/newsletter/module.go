@@ -44,6 +44,8 @@ type Deps struct {
 	// Offered diz se algum banner do blog entrega este material (internal/blog, OffersMaterial). Só então o pedido
 	// do material ganha o comprovante que abre o material direto.
 	Offered func(material string) (bool, error)
+	// NotifySiteTags avisa o site que os dados com estas tags mudaram (os CTAs da newsletter: tag newsletter-ctas).
+	NotifySiteTags func(tags []string)
 }
 
 // Module é a newsletter: a lista de inscritos, edições, envio de teste, broadcast pelo Resend e sincronização.
@@ -84,6 +86,9 @@ func New(db *sql.DB, deps Deps) *Module {
 	if deps.Offered == nil {
 		deps.Offered = func(string) (bool, error) { return false, nil }
 	}
+	if deps.NotifySiteTags == nil {
+		deps.NotifySiteTags = func([]string) {}
+	}
 	return &Module{db: db, deps: deps}
 }
 
@@ -91,4 +96,4 @@ func New(db *sql.DB, deps Deps) *Module {
 func (mod *Module) Register(mux *http.ServeMux) { mod.registerNewsletterRoutes(mux) }
 
 // Tables são as tabelas do módulo (para alinhar a collation com as do Prisma).
-var Tables = []string{"NewsletterEdition", "NewsletterSubscriber", "NewsletterSignup"}
+var Tables = []string{"NewsletterEdition", "NewsletterSubscriber", "NewsletterSignup", "NewsletterCtaSettings"}

@@ -11,6 +11,7 @@ import type { Article } from "@/lib/blog";
 import { SITE_URL } from "@/lib/siteUrl";
 import { DEFAULT_OG_IMAGE, absoluteUrl } from "@/lib/blogSeo";
 import { sanitizeArticleHtml } from "@/lib/sanitizeHtml";
+import { fetchNewsletterCtas } from "@/lib/newsletterCtas";
 import { BlogGalleryView } from "./views";
 import type { GalleryCategory, GalleryItem } from "./views";
 
@@ -69,10 +70,11 @@ const toItem = (a: Article): GalleryItem => {
 export default async function BlogPage() {
 	// A API já devolve a lista na ordem final (Q14): cartões curados primeiro, depois todo artigo
 	// publicado fora da curadoria, por data; o blog-global vem por último e não entra na grade.
-	const [list, globalArticle, catalog] = await Promise.all([
+	const [list, globalArticle, catalog, ctas] = await Promise.all([
 		fetchPublishedArticles(),
 		fetchArticleBySlug(GALLERY_SLUG),
 		fetchBlogCategories(false),
+		fetchNewsletterCtas(),
 	]);
 	const items = list.filter(
 		(a) => !isReservedArticleSlug(a.slug) && a.slug !== "artigo-teste-template",
@@ -89,6 +91,7 @@ export default async function BlogPage() {
 			heroHtml={globalArticle?.body ? sanitizeArticleHtml(globalArticle.body) : null}
 			items={items.map(toItem)}
 			categoriesCatalog={categoriesCatalog}
+			ctas={ctas}
 		/>
 	);
 }

@@ -203,6 +203,9 @@ func routeScope(r *http.Request) (scope string, public bool) {
 	case read && (p == "/api/blog/article" || p == "/api/blog/settings" || p == "/api/blog/categories"):
 		// O site (Next) lê o artigo publicado por slug, as categorias e os textos da galeria sem login.
 		return "", true
+	case read && p == "/api/public/newsletter/ctas":
+		// Textos e liga/desliga dos CTAs de inscrição: o site lê sem login (internal/newsletter/ctas.go).
+		return "", true
 	case strings.HasPrefix(p, "/api/public/materials/"):
 		// Materiais publicados (o site lê sem login) e a conferência do código, com limite por IP (materials.go).
 		return "", true
@@ -243,6 +246,9 @@ func routeScope(r *http.Request) (scope string, public bool) {
 		return pick("leads:read", "leads:write"), false
 	case p == "/api/emails/send":
 		return "emails:send", false
+	case p == "/api/email/newsletter/ctas":
+		// CTAs de inscrição do site: conteúdo do site, como o blog (ler = blog:read, gravar = blog:write).
+		return pick("blog:read", "blog:write"), false
 	case p == "/api/email/newsletter/subscribers":
 		// Lista da newsletter (internal/newsletter): nome, e-mail e WhatsApp de cada inscrito. Quem vê todos os leads,
 		// como era quando a inscrição virava lead (o Vendedor, só com os dele, não vê a lista inteira).

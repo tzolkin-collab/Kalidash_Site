@@ -243,3 +243,45 @@ export const SAMPLE_SUBSCRIBERS: NewsletterSubscriber[] = [
     signups: [{ id: 'nsu-ex-4', source: 'blog-newsletter-blog', placement: 'blog', createdAt: '2026-10-07T20:30:00Z', leadId: 'l-ex-9' }],
   },
 ];
+
+// ---- CTAs de inscrição do site ----
+
+/* Textos e liga/desliga de cada lugar onde o site pede o e-mail (apps/api/internal/newsletter/ctas.go). O site lê
+ * a rota pública; aqui GET/PUT /api/email/newsletter/ctas (ler = blog:read, gravar = blog:write). */
+
+export type CtaPlacement = 'topo' | 'artigo' | 'blog' | 'material';
+
+export type NewsletterCta = {
+  enabled: boolean;
+  /** texto pequeno acima do título (só nas faixas) */
+  eyebrow: string;
+  title: string;
+  text: string;
+  button: string;
+  /** mensagem depois da inscrição */
+  done: string;
+};
+
+export type NewsletterCtas = Record<CtaPlacement, NewsletterCta>;
+
+export const CTA_PLACEMENTS: CtaPlacement[] = ['topo', 'artigo', 'blog', 'material'];
+
+const EVERY = 'Um e-mail a cada quinze dias';
+const DONE = 'Inscrição feita. Os próximos conteúdos chegam no seu e-mail.';
+const BAND: NewsletterCta = {
+  enabled: true, eyebrow: 'Newsletter', title: 'Receba os próximos conteúdos por e-mail.',
+  text: `${EVERY} com os novos artigos, cases e materiais sobre IA aplicada à operação.`, button: 'Quero receber', done: DONE,
+};
+
+/** Os mesmos padrões da API e do site: o que aparece sem nada salvo. */
+export const DEFAULT_CTAS: NewsletterCtas = {
+  topo: { enabled: true, eyebrow: '', title: 'Receba os próximos artigos no seu e-mail', text: `${EVERY}, sobre IA aplicada à operação.`, button: 'Quero receber', done: DONE },
+  artigo: BAND,
+  blog: BAND,
+  material: { enabled: true, eyebrow: '', title: '', text: '', button: 'Quero o material', done: 'Pronto. O material já está liberado para você.' },
+};
+
+export const loadCtas = () => request<{ ctas: NewsletterCtas; defaults: NewsletterCtas }>('/api/email/newsletter/ctas');
+
+export const saveCtas = (ctas: NewsletterCtas) =>
+  request<{ ctas: NewsletterCtas; defaults: NewsletterCtas }>('/api/email/newsletter/ctas', { method: 'PUT', json: { ctas } });

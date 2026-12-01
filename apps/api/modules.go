@@ -53,7 +53,8 @@ func newsletterModule() *newsletter.Module {
 	return newsletter.New(db, newsletter.Deps{
 		Wrap: wrap, Actor: actorOf, Mailer: resendJobMailer{}, HubSpotOn: hubspotEnabled,
 		OnSubscribe: newsletterOutbox, Legacy: legacyNewsletterSignups,
-		Offered: func(material string) (bool, error) { return blogModule().OffersMaterial(material) },
+		Offered:        func(material string) (bool, error) { return blogModule().OffersMaterial(material) },
+		NotifySiteTags: notifySiteTags,
 		Tester: func(r *http.Request) (string, string, bool) {
 			m, ok := principalOf(r)
 			return m.Name, m.Email, ok

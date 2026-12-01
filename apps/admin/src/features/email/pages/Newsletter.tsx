@@ -7,6 +7,8 @@ import { useShell } from '../../../shared/lib/shell';
 import LeadSheet from '../../crm/components/LeadSheet';
 import { NewsletterEditions } from '../components/NewsletterEditions';
 import { HubspotNewsletter } from '../components/HubspotPanel';
+import { NewsletterCtas } from '../components/NewsletterCtas';
+import { useCan } from '../../access/lib/permissions';
 import { useHubspotOn } from '../lib/hubspotApi';
 import { SAMPLE_SUBSCRIBERS, loadSubscribers } from '../lib/newsletterApi';
 import type { NewsletterSignup, NewsletterSubscriber } from '../lib/newsletterApi';
@@ -84,13 +86,14 @@ function csv(rows: Inscrito[], titulo: (slug: string) => string): string {
   return ['Nome,E-mail,Inscrito em,Situação,Onde se inscreveu,Material pedido', ...linhas].join('\n');
 }
 
-type Aba = 'edicoes' | 'todos' | 'material';
+type Aba = 'edicoes' | 'ctas' | 'todos' | 'material';
 type Lista = { status: 'loading' } | { status: 'error'; error: string } | { status: 'ok'; subscribers: NewsletterSubscriber[]; sample?: boolean };
 const LENDO: Lista = { status: 'loading' };
 const EXEMPLO: Lista = { status: 'ok', subscribers: SAMPLE_SUBSCRIBERS, sample: true };
 
 export default function Newsletter() {
   const crmMode = useCrmMode();
+  const can = useCan();
   const { navigate } = useShell();
   const [aba, setAba] = useState<Aba>('edicoes');
   const hubspotOn = useHubspotOn();
@@ -203,6 +206,7 @@ export default function Newsletter() {
       <Tabs
         tabs={[
           { id: 'edicoes' as const, label: 'Edições' },
+          { id: 'ctas' as const, label: 'CTAs do site' },
           { id: 'todos' as const, label: 'Inscritos', count: inscritos.length },
           { id: 'material' as const, label: 'Pediram material', count: stats.material },
         ]}
@@ -210,7 +214,9 @@ export default function Newsletter() {
         onChange={(id) => { setAba(id); paged.setPage(1); }}
       />
 
-      {aba === 'edicoes' ? (hubspotOn ? <HubspotNewsletter /> : <NewsletterEditions onOpenTemplates={() => navigate('/emails')} />) : <>
+      {aba === 'edicoes' ? (hubspotOn ? <HubspotNewsletter /> : <NewsletterEditions onOpenTemplates={() => navigate('/emails')} />) : aba === 'ctas' ? (
+        <NewsletterCtas signups={inscritos.flatMap((r) => r.sub.signups)} offline={crmMode !== 'api'} canEdit={can.manageBlog} />
+      ) : <>
       {lista.status === 'error' && <ErrorBanner title="Não consegui ler a lista da newsletter" onRetry={() => setAttempt((n) => n + 1)}>{lista.error}</ErrorBanner>}
       {lista.status === 'loading' && <LoadingState prefix="Lendo" items={['a lista da newsletter']} />}
       {lista.status === 'ok' && <>

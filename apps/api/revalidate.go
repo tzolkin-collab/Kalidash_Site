@@ -15,13 +15,27 @@ import (
 // se SITE_URL/REVALIDATE_SECRET não estiverem configurados, não faz nada e o site continua com
 // o revalidate normal.
 func notifySite(paths []string) {
+	if len(paths) > 0 {
+		postRevalidate(map[string][]string{"paths": paths})
+	}
+}
+
+// notifySiteTags é o mesmo aviso para dados que várias páginas usam (fetch com next.tags no site): todas as páginas
+// com a tag pegam o dado novo na próxima visita. Tags aceitas: ALLOWED_TAGS em apps/site/src/app/api/revalidate/route.ts.
+func notifySiteTags(tags []string) {
+	if len(tags) > 0 {
+		postRevalidate(map[string][]string{"tags": tags})
+	}
+}
+
+func postRevalidate(payload map[string][]string) {
 	siteURL := strings.TrimRight(os.Getenv("SITE_URL"), "/")
 	secret := os.Getenv("REVALIDATE_SECRET")
-	if siteURL == "" || secret == "" || len(paths) == 0 {
+	if siteURL == "" || secret == "" {
 		return
 	}
 	go func() {
-		body, _ := json.Marshal(map[string][]string{"paths": paths})
+		body, _ := json.Marshal(payload)
 		req, err := http.NewRequest(http.MethodPost, siteURL+"/api/revalidate", bytes.NewReader(body))
 		if err != nil {
 			log.Println("⚠️ revalidate do site:", err)

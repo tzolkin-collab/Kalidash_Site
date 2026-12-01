@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { config } from "../home/content";
 import { getAttribution, newEventId, trackSignup } from "@/lib/tracking";
+import type { NewsletterCta } from "@/lib/newsletterCtas";
 import styles from "./newsletter.module.css";
 
 /* CTA "receber os conteúdos por e-mail" (jornada J3 do mapa de CTAs). Pede só nome e e-mail e envia pela mesma captura
@@ -18,12 +19,16 @@ type Status = "idle" | "sending" | "sent" | "error";
 
 /* Variantes: "band" (faixa Limestone no fim do /blog e do artigo), "compact" (quadro no topo do artigo, sobre o Imperial,
  * como o CTA ao lado do título nos blogs de referência) e "material" (dentro do bloco "Material gratuito" dos artigos longos,
- * no lugar do formulário original, que o filtro de HTML descarta). O texto pode ser trocado por props. */
+ * no lugar do formulário original, que o filtro de HTML descarta). Os textos e o liga/desliga vêm do admin (Newsletter >
+ * CTAs do site) em `cta`; titulo, botao e feito, quando passados, valem por cima (o banner de material monta o "feito"
+ * com o link). CTA desligado não aparece. */
 type Props = {
   placement: "blog" | "artigo" | "topo" | "material";
   variant?: "band" | "compact" | "material";
   /* sufixo da origem da inscrição, ex.: o endereço do material que o banner entrega */
   origem?: string;
+  /** textos e liga/desliga deste lugar (lib/newsletterCtas.ts) */
+  cta?: NewsletterCta;
   titulo?: string;
   botao?: string;
   feito?: ReactNode;
@@ -31,7 +36,7 @@ type Props = {
   onSent?: (out: Record<string, unknown>) => void;
 };
 
-export default function NewsletterSignup({ placement, variant = "band", origem, titulo, botao, feito, onSent }: Props) {
+export default function NewsletterSignup({ placement, variant = "band", origem, cta, titulo, botao, feito, onSent }: Props) {
   const [status, setStatus] = useState<Status>("idle");
   const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
   const eventIdRef = useRef<string | null>(null);
@@ -75,10 +80,12 @@ export default function NewsletterSignup({ placement, variant = "band", origem, 
     }
   }
 
+  if (cta && !cta.enabled && variant !== "material") return null;
+
   const form =
     status === "sent" ? (
       <p className={styles.done} role="status">
-        {feito ?? "Inscrição feita. Os próximos conteúdos chegam no seu e-mail."}
+        {feito ?? cta?.done ?? "Inscrição feita. Os próximos conteúdos chegam no seu e-mail."}
       </p>
     ) : (
       <form className={styles.form} onSubmit={onSubmit} noValidate>
@@ -95,7 +102,7 @@ export default function NewsletterSignup({ placement, variant = "band", origem, 
         {/* honeypot: fica fora da tela, só robô preenche */}
         <input className={styles.trap} name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />
         <button type="submit" className={styles.submit} disabled={status === "sending"}>
-          {status === "sending" ? "Enviando…" : (botao ?? "Quero receber")}
+          {status === "sending" ? "Enviando…" : (botao ?? cta?.button ?? "Quero receber")}
         </button>
         <p className={styles.note}>
           {status === "error" ? (
@@ -115,8 +122,10 @@ export default function NewsletterSignup({ placement, variant = "band", origem, 
     return (
       <aside className={styles.compact} data-block="newsletter" data-placement={placement} aria-labelledby={`news-${placement}`}>
         <p id={`news-${placement}`} className={styles.compactTitle}>
-          {titulo ?? "Receba os próximos artigos no seu e-mail"}
-          <small>Um e-mail a cada quinze dias, sobre IA aplicada à operação.</small>
+          {titulo ?? cta?.title ?? "Receba os próximos artigos no seu e-mail"}
+          {(cta?.text ?? "Um e-mail a cada quinze dias, sobre IA aplicada à operação.") && (
+            <small>{cta?.text ?? "Um e-mail a cada quinze dias, sobre IA aplicada à operação."}</small>
+          )}
         </p>
         {form}
       </aside>
@@ -125,12 +134,12 @@ export default function NewsletterSignup({ placement, variant = "band", origem, 
   return (
     <section className={styles.band} data-block="newsletter" data-placement={placement} aria-labelledby={`news-${placement}`}>
       <div className={styles.copy}>
-        <p className={styles.eyebrow}>Newsletter</p>
+        {(cta?.eyebrow ?? "Newsletter") && <p className={styles.eyebrow}>{cta?.eyebrow ?? "Newsletter"}</p>}
         <h2 id={`news-${placement}`} className={styles.title}>
-          {titulo ?? "Receba os próximos conteúdos por e-mail."}
+          {titulo ?? cta?.title ?? "Receba os próximos conteúdos por e-mail."}
         </h2>
         <p className={styles.lead}>
-          Um e-mail a cada quinze dias com os novos artigos, cases e materiais sobre IA aplicada à operação.
+          {cta?.text ?? "Um e-mail a cada quinze dias com os novos artigos, cases e materiais sobre IA aplicada à operação."}
         </p>
       </div>
       {form}
