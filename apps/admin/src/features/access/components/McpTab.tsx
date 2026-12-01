@@ -16,7 +16,7 @@ import { LabelBadge, StatusBadge } from '../../../shared/components/badges';
 
 type McpTool = { name: string; title: string; description: string; scope: string; readOnly: boolean };
 type McpCall = { at: string; kind: 'oauth' | 'token' | 'session'; provider: string; version?: string; logoUri?: string; domain?: string; person: string; tool: string; ok: boolean; ms: number };
-type McpInfo = { enabled: boolean; path: string; protocolVersion: string; serverVersion: string; tools: McpTool[]; calls: McpCall[] };
+type McpInfo = { enabled: boolean; path: string; url?: string; protocolVersion: string; serverVersion: string; tools: McpTool[]; calls: McpCall[] };
 type McpConnection = { id: string; clientName: string; logoUri?: string; domain?: string; memberName: string; createdAt: string; lastUsedAt?: string };
 
 const ago = (iso?: string) => {
@@ -103,7 +103,8 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
   if (error && !info) return <LoadError message={error} onRetry={() => void load()} />;
   if (!info) return <Skeleton rows={5} />;
 
-  const url = `${API_URL.replace(/\/$/, '')}${info.path}`;
+  // O endereço vem da API (o mesmo do OAuth dela); API antiga sem `url` cai no endereço que o admin usa.
+  const url = info.url || `${API_URL.replace(/\/$/, '')}${info.path}`;
 
   return (
     <div className="settings-pane form-stack mcp-pane">
