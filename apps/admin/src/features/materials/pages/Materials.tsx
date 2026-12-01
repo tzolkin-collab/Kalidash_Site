@@ -6,9 +6,14 @@ import type { PartialBlock } from '@blocknote/core';
 import { pt as blockNoteLocalePt } from '@blocknote/core/locales';
 import '@blocknote/mantine/style.css';
 import '@blocknote/core/fonts/inter.css';
-import { ArrowDown, ArrowLeft, ArrowUp, Columns, Divide, ExternalLink, FileText, ImagePlus, KeyRound, Layout, Link2, Plus, Trash2, Unlock, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Columns, Crop, Divide, ExternalLink, FileText, ImagePlus, KeyRound, Layout, Link2, Plus, Trash2, Unlock, Upload, X } from 'lucide-react';
 import { blogSchema, SPLIT_MEDIA_TYPE, TWO_COLUMNS_TYPE } from '../../blog/pages/articleCardBlock';
-import { uploadImage, uploadImageNotifying } from '../../blog/lib/blog';
+import { FormattingToolbarWithCrop } from '../../blog/pages/ImageCropToolbar';
+import { uploadImageNotifying } from '../../blog/lib/blog';
+import { ImageEditor } from '../../../shared/components/ImageEditor';
+import { ImageDropZone } from '../../../shared/components/ImageDropZone';
+import { COVER_GUIDES, COVER_MIN_WIDTH, COVER_PRESETS } from '../../../shared/lib/imagePresets';
+import { useImagePicker } from '../../../shared/lib/useImagePicker';
 import { deleteMaterial, emptyMaterial, fileSize, generateCode, getMaterial, getMaterialSettings, listMaterials, MATERIAL_FILE_ACCEPT, normalizeCode, saveMaterial, saveMaterialSettings, uploadMaterialFile } from '../lib/materials';
 import type { Material, MaterialAccess, MaterialFile, MaterialLink, MaterialSettings } from '../lib/materials';
 import { formatDate } from '../../../shared/lib/format';
@@ -225,7 +230,8 @@ function MaterialEditor({ initial }: { initial: Material }) {
   const [leaving, setLeaving] = useState(false);
   const [removing, setRemoving] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
-  const coverInput = useRef<HTMLInputElement>(null);
+  const [coverEdit, setCoverEdit] = useState<{ source: File | string; mode: 'new' | 'edit' } | null>(null);
+  const coverPicker = useImagePicker((file) => setCoverEdit({ source: file, mode: 'new' }));
 
   const set = <K extends keyof Material>(k: K, v: Material[K]) => { setM((p) => ({ ...p, [k]: v })); setDirty(true); };
 
@@ -287,15 +293,6 @@ function MaterialEditor({ initial }: { initial: Material }) {
     set('files', next);
   };
   const updateLink = (i: number, patch: Partial<MaterialLink>) => set('links', m.links.map((l, j) => (j === i ? { ...l, ...patch } : l)));
-
-  const uploadCover = async (file?: File) => {
-    if (!file) return;
-    try {
-      set('coverImageUrl', await uploadImage(file));
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  };
 
   const save = async () => {
     if (saving) return;
@@ -365,20 +362,42 @@ function MaterialEditor({ initial }: { initial: Material }) {
           <div className="material-cover">
             {m.coverImageUrl ? (
               <div className="material-cover-img">
-                <img src={m.coverImageUrl} alt="" style={{ objectPosition: `50% ${m.coverImagePos}%` }} />
+                <img src={m.coverImageUrl} alt="" style={{ objectPosition: `50% ${m.coverImagePos}%` }} onDoubleClick={() => setCoverEdit({ source: m.coverImageUrl!, mode: 'edit' })} />
                 <div className="material-cover-actions">
-                  <button type="button" className="btn btn-sm" onClick={() => coverInput.current?.click()}><ImagePlus size={12} /> Trocar capa</button>
-                  <button type="button" className="btn btn-sm" onClick={() => set('coverImageUrl', null)}><X size={12} /> Tirar</button>
-                  <label className="material-cover-pos">Enquadramento <input type="range" min={0} max={100} value={m.coverImagePos} onChange={(e) => set('coverImagePos', Number(e.target.value))} /></label>
+                  <button type="button" className="btn btn-sm" onClick={() => setCoverEdit({ source: m.coverImageUrl!, mode: 'edit' })}><Crop size={12} /> Enquadrar</button>
+                  <button type="button" className="btn btn-sm" onClick={coverPicker.open}><ImagePlus size={12} /> Trocar capa</button>
+                  <button type="button" className="btn btn-sm" onClick={() => { set('coverImageUrl', null); set('coverImagePos', 50); }}><X size={12} /> Tirar</button>
+                  <label className="material-cover-pos">Faixa visível <input type="range" min={0} max={100} value={m.coverImagePos} onChange={(e) => set('coverImagePos', Number(e.target.value))} /></label>
                 </div>
               </div>
             ) : (
-              <button type="button" className="material-cover-empty" onClick={() => coverInput.current?.click()}><ImagePlus size={16} /> Adicionar capa (opcional)</button>
+              <ImageDropZone
+                compact
+                label="Adicionar capa (opcional)"
+                onFile={(file) => setCoverEdit({ source: file, mode: 'new' })}
+                onUrl={(url) => setCoverEdit({ source: url, mode: 'new' })}
+              />
             )}
-            <input ref={coverInput} type="file" accept="image/*" hidden onChange={(e) => { void uploadCover(e.target.files?.[0]); e.target.value = ''; }} />
+            {coverPicker.input}
+            {coverEdit && (
+              <ImageEditor
+                source={coverEdit.source}
+                mode={coverEdit.mode}
+                title="Capa do material"
+                presets={COVER_PRESETS}
+                guides={COVER_GUIDES}
+                frameLabel="Capa 16:9"
+                initialFocusY={m.coverImagePos}
+                minWidth={COVER_MIN_WIDTH}
+                onClose={() => setCoverEdit(null)}
+                onDone={({ url, focusY }) => { set('coverImageUrl', url); set('coverImagePos', focusY); setCoverEdit(null); }}
+                onUseUrlAsIs={(url) => { set('coverImageUrl', url); set('coverImagePos', 50); setCoverEdit(null); }}
+              />
+            )}
           </div>
           <div className="material-body">
-            <BlockNoteView editor={editor} theme={shell.dark ? 'dark' : 'light'} slashMenu={false}>
+            <BlockNoteView editor={editor} theme={shell.dark ? 'dark' : 'light'} slashMenu={false} formattingToolbar={false}>
+              <FormattingToolbarWithCrop />
               <SuggestionMenuController
                 triggerCharacter="/"
                 getItems={async (query) => filterSuggestionItems([

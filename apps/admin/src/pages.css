@@ -367,7 +367,7 @@
 /* Popovers, Modais e Menus Flutuantes do Editor acima de qualquer barra lateral e elemento */
 .mantine-Popover-dropdown, .bn-suggestion-menu, .bn-formatting-toolbar, .bn-side-menu, .bn-dropdown-menu, .mantine-Menu-dropdown { z-index: 99999 !important; }
 
-/* Overlay escuro centralizador para todos os PopupDialog e PhotoCropModal */
+/* Overlay escuro centralizador para todos os PopupDialog e o ImageEditor */
 .popup-overlay {
   position: fixed;
   inset: 0;
@@ -1012,9 +1012,11 @@ textarea.inline-input { resize: vertical; }
 .canvas-cover-floating-tools { position: absolute; bottom: 12px; left: 14px; right: 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 14px; border-radius: 10px; background: rgba(18, 14, 24, 0.85); backdrop-filter: blur(8px); color: #fff; font-size: 12px; flex-wrap: wrap; }
 .canvas-cover-slider { display: inline-flex; align-items: center; gap: 6px; }
 .canvas-cover-slider input[type="range"] { width: 90px; accent-color: var(--accent); cursor: pointer; }
-.canvas-cover-empty { display: flex; justify-content: center; }
-.btn-add-cover-canvas { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 28px; border-radius: 14px; border: 2px dashed var(--border-subtle); background: var(--bg-surface-hover); color: var(--text-muted); font-size: 13.5px; font-weight: 500; cursor: pointer; transition: all 0.2s ease; }
-.btn-add-cover-canvas:hover { border-color: var(--accent); color: var(--accent); background: rgba(182, 100, 77, 0.04); }
+/* Sem capa: a área de soltar foto (ImageDropZone) ocupa o lugar, sem a moldura de foto em volta. */
+.canvas-cover-container:has(> .img-drop) { overflow: visible; background: transparent; box-shadow: none; }
+.canvas-cover-card img { cursor: zoom-in; }
+.canvas-cover-card.is-drop-over { outline: 3px dashed var(--accent); outline-offset: -3px; }
+.canvas-cover-drop-hint { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(18, 14, 24, 0.6); color: #fff; font-size: 15px; font-weight: 650; pointer-events: none; }
 
 /* 6. Corpo do Artigo (BlockNote) */
 .canvas-body { width: 100%; position: relative; }
@@ -1038,7 +1040,8 @@ textarea.inline-input { resize: vertical; }
 .gcard { display: flex; gap: 14px; margin: 8px 0; padding: 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-surface-hover); align-items: flex-start; transition: border-color 0.15s ease; }
 .gcard:hover { border-color: var(--border-focus); }
 .gcard-cover { flex: none; width: 120px; height: 80px; border-radius: 6px; object-fit: cover; }
-.gcard-cover-empty { flex: none; width: 120px; height: 80px; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--border-focus); border-radius: 6px; color: var(--text-muted); font-size: 11px; }
+.gcard-cover-empty { flex: none; width: 120px; height: 80px; display: flex; align-items: center; justify-content: center; gap: 5px; border: 1px dashed var(--border-focus); border-radius: 6px; background: transparent; color: var(--text-muted); font: inherit; font-size: 11px; cursor: pointer; }
+.gcard-cover-empty:hover { border-color: var(--accent); color: var(--accent); }
 .gcard-main { display: flex; flex: 1; flex-direction: column; gap: 6px; min-width: 0; }
 .gcard-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--text-muted); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
 .gcard-meta em { padding: 1px 8px; border-radius: 99px; background: var(--accent); color: #fff; font-style: normal; font-weight: 700; font-size: 10px; }
@@ -1159,12 +1162,14 @@ textarea.inline-input { resize: vertical; }
   background: #16121d;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
 }
+/* O site mostra a foto inteira (height: auto): aqui também, sem cortar a prévia por baixo do pano. */
 .split-image-preview-box img {
   display: block;
   width: 100%;
   height: auto;
-  max-height: 280px;
-  object-fit: cover;
+  max-height: 420px;
+  object-fit: contain;
+  cursor: zoom-in;
 }
 .split-image-actions {
   position: absolute;
@@ -2067,7 +2072,8 @@ textarea.inline-input { resize: vertical; }
 .material-cover { margin: 18px 0 8px; }
 .material-cover-empty { display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px; border: 1px dashed var(--border); border-radius: 10px; background: transparent; color: var(--text-muted); cursor: pointer; font: inherit; font-size: 13px; }
 .material-cover-empty:hover { color: var(--text); border-color: var(--text-muted); }
-.material-cover-img img { width: 100%; aspect-ratio: 16 / 7; object-fit: cover; border-radius: 12px; display: block; }
+/* 21:9 como a página do material no site (articleStyles .page .cover); antes 16:7, que não batia com nada. */
+.material-cover-img img { width: 100%; aspect-ratio: 21 / 9; object-fit: cover; border-radius: 12px; display: block; cursor: zoom-in; }
 .material-cover-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .material-cover-pos { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted); }
 .material-body { margin: 12px -48px 0; }
