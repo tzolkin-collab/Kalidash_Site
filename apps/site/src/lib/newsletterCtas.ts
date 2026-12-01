@@ -63,7 +63,9 @@ export async function fetchNewsletterCtas(): Promise<NewsletterCtas> {
     }
     return out;
   } catch (error) {
-    console.error("Falha ao buscar os CTAs da newsletter; ficam os textos padrão", error);
+    /* Aviso, não erro: a falha já está tratada (ficam os textos padrão). Acontece, por exemplo, com o site apontando
+     * para uma API sem esta rota ainda (deploy do site antes do da API): ela responde 401 a rota que não conhece. */
+    console.warn("CTAs da newsletter: ficam os textos padrão", error instanceof Error ? error.message : error);
     return DEFAULT_NEWSLETTER_CTAS;
   }
 }
