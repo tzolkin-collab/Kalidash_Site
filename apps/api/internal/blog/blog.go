@@ -374,7 +374,8 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if strings.TrimSpace(a.Title) == "" {
+		normalizeArticleText(&a)
+		if a.Title == "" {
 			http.Error(w, "Título é obrigatório", http.StatusBadRequest)
 			return
 		}
@@ -470,6 +471,7 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		normalizeArticleText(&a)
 		// Se o slug estiver vazio, gera a partir do título (como prometido na interface).
 		// Se nem título nem slug vierem, preserva o slug existente.
 		if strings.TrimSpace(a.Slug) == "" {
@@ -480,6 +482,11 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 			}
 		} else {
 			a.Slug = text.Slugify(a.Slug)
+		}
+
+		// Título vazio não apaga o do artigo: fica o que já estava (depois do slug, que tem a regra própria acima).
+		if a.Title == "" {
+			a.Title = prevTitle
 		}
 
 		// Valida slugs reservados (exceto se for a própria Galeria Principal "blog-global" sendo salva)
@@ -1035,6 +1042,13 @@ func contentChanged(wasPublished bool, prevTitle, prevExcerpt, prevBody string, 
 	return strings.TrimSpace(prevTitle) != strings.TrimSpace(a.Title) ||
 		strings.TrimSpace(prevExcerpt) != strings.TrimSpace(a.Excerpt) ||
 		strings.TrimSpace(prevBody) != strings.TrimSpace(a.Body)
+}
+
+// normalizeArticleText deixa título e resumo numa linha só, sem espaços sobrando: são texto corrido no site (título,
+// cartão, resultado do Google) e uma quebra de linha colada no admin virava um título partido ou um <title> estranho.
+func normalizeArticleText(a *Article) {
+	a.Title = strings.Join(strings.Fields(a.Title), " ")
+	a.Excerpt = strings.Join(strings.Fields(a.Excerpt), " ")
 }
 
 // normalizeArticleSEO limpa e valida os campos de SEO: vazio vira nulo; canônica precisa ser absoluta

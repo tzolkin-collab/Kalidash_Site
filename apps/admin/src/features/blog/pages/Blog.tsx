@@ -24,6 +24,8 @@ import { resolveAssetUrl } from '../../../shared/lib/site';
 import { PreviewFrame } from '../../../shared/components/PreviewFrame';
 import type { PreviewFocus } from '../../../shared/components/PreviewFrame';
 import GalleryEditor from './GalleryEditor';
+import { useLeaveGuard } from '../../../shared/lib/router';
+import { oneLine } from '../lib/text';
 import { StatusBadge, LabelBadge } from '../../../shared/components/badges';
 
 type Filter = 'SETTINGS' | 'CATEGORIES' | 'ALL' | 'PUBLISHED' | 'DRAFT';
@@ -738,7 +740,8 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [leaveDialogOpen, setLeaveDialogOpen] = useState(false);
+  // Destino de quem tentou sair com alterações não salvas (Voltar, menu lateral, voltar do navegador); null = sem diálogo.
+  const [leaveTarget, setLeaveTarget] = useState<string | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [imageDialog, setImageDialog] = useState<'cover' | null>(null);
   const [coverCropOpen, setCoverCropOpen] = useState(false);
@@ -753,7 +756,12 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
   const [quickCatName, setQuickCatName] = useState('');
   const [addingQuickCat, setAddingQuickCat] = useState(false);
   const shell = useShell();
-  const touch = () => { setSaved(false); setDirty(true); setTick((t) => t + 1); };
+  // dirtyRef acompanha dirty na hora: a guarda de saída lê o ref, porque salvar um artigo novo já navega para o
+  // endereço dele antes da próxima renderização.
+  const dirtyRef = useRef(false);
+  const markDirty = (v: boolean) => { dirtyRef.current = v; setDirty(v); };
+  const touch = () => { setSaved(false); markDirty(true); setTick((t) => t + 1); };
+  useLeaveGuard(() => dirtyRef.current, setLeaveTarget);
 
   const isGlobal = article.slug === 'blog-global';
 
@@ -891,21 +899,42 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
     const request = (isGlobal ? saveCardEdits() : Promise.resolve())
       .then(() => (isNew ? createArticle(input) : updateArticle(article.id, input)));
     request
-      .then((result) => { setSaved(true); setDirty(false); onSaved(result, isNew); })
+      .then((result) => { setSaved(true); markDirty(false); onSaved(result, isNew); })
       .catch((e) => setSaveError(e instanceof Error ? e.message : 'Não foi possível salvar.'))
       .finally(() => setSaving(false));
   };
 
   const remove = () => {
     deleteArticle(article.id)
-      .then(() => onDeleted(article.id))
+      .then(() => { markDirty(false); onDeleted(article.id); })
       .catch((e) => setSaveError(e instanceof Error ? e.message : 'Não foi possível excluir.'));
   };
 
   const leave = () => {
-    if (dirty) { setLeaveDialogOpen(true); return; }
+    if (dirtyRef.current) { setLeaveTarget('/blog'); return; }
     onBack();
   };
+  const leaveWithoutSaving = () => {
+    const to = leaveTarget;
+    setLeaveTarget(null);
+    markDirty(false);
+    if (to && to !== '/blog') shell.navigate(to);
+    else onBack();
+  };
+
+  // Ctrl+S / Cmd+S salva (como na Galeria principal). saveRef evita reinstalar o atalho a cada tecla.
+  const saveRef = useRef(save);
+  useLayoutEffect(() => { saveRef.current = save; });
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        saveRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const shownTitle = seoTitle || title || 'Título do artigo';
   const shownDescription = seoDescription || excerpt || 'A descrição que aparece no Google.';
@@ -1363,7 +1392,11 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
                         rows={1}
                         value={title}
                         placeholder="Título do seu artigo..."
-                        onChange={(e) => { setTitle(e.target.value); touch(); }}
+                        onChange={(e) => { setTitle(oneLine(e.target.value)); touch(); }}
+                        onKeyDown={(e) => {
+                          // Título é uma linha só: Enter vai para o resumo
+                          if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); excerptRef.current?.focus(); }
+                        }}
                       />
 
                       {/* 3. Subtítulo / Resumo Editorial (idêntico ao lead/excerpt do site) */}
@@ -1374,7 +1407,14 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
                         rows={1}
                         value={excerpt}
                         placeholder="Adicione um resumo ou subtítulo cativante para introduzir a leitura..."
-                        onChange={(e) => { setExcerpt(e.target.value); touch(); }}
+                        onChange={(e) => { setExcerpt(oneLine(e.target.value)); touch(); }}
+                        onKeyDown={(e) => {
+                          // Resumo também: Enter vai para o começo do texto do artigo
+                          if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                          e.preventDefault();
+                          try { editor.setTextCursorPosition(editor.document[0], 'start'); } catch { /* documento vazio */ }
+                          editor.focus();
+                        }}
                       />
 
                       {/* 4. Barra do Autor (Avatar com gradiente, nome selecionável e cargo 'Kalidash Intelligence') */}
@@ -1575,13 +1615,13 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
         />
       )}
 
-      {leaveDialogOpen && <PopupDialog
+      {leaveTarget && <PopupDialog
         eyebrow="ALTERAÇÕES DO ARTIGO"
         tone="warning"
         title="Sair sem salvar?"
         description="As alterações feitas neste artigo serão descartadas."
-        onClose={() => setLeaveDialogOpen(false)}
-        footer={<><button type="button" className="btn" onClick={() => setLeaveDialogOpen(false)}>Continuar editando</button><button type="button" className="btn btn-danger" onClick={() => { setLeaveDialogOpen(false); onBack(); }}>Sair sem salvar</button></>}
+        onClose={() => setLeaveTarget(null)}
+        footer={<><button type="button" className="btn" onClick={() => setLeaveTarget(null)}>Continuar editando</button><button type="button" className="btn btn-danger" onClick={leaveWithoutSaving}>Sair sem salvar</button></>}
       />}
 
       {deleteDialogOpen && <PopupDialog

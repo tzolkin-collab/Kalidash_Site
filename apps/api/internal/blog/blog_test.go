@@ -195,3 +195,12 @@ func TestContentChangedSoEmArtigoPublicado(t *testing.T) {
 		t.Error("primeira publicação não é atualização")
 	}
 }
+
+// Título e resumo numa linha só: quebra de linha e espaços sobrando viram um espaço.
+func TestNormalizeArticleText(t *testing.T) {
+	a := Article{Title: "  Primeira linha\nSegunda  ", Excerpt: "Colado\r\n\r\n do   Word "}
+	normalizeArticleText(&a)
+	if a.Title != "Primeira linha Segunda" || a.Excerpt != "Colado do Word" {
+		t.Fatalf("%q %q", a.Title, a.Excerpt)
+	}
+}
