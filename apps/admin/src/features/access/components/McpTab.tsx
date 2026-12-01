@@ -4,17 +4,18 @@ import { API_URL, apiFetch } from '../../../shared/api/http';
 import { useAuth } from '../lib/auth';
 import { useCan } from '../lib/permissions';
 import { pushErro } from '../../../shared/lib/notify';
-import { EmptyState, PopupDialog } from '../../../shared/components/ui';
+import { EmptyState, PopupDialog, SearchBox } from '../../../shared/components/ui';
 import { copyText, LoadError, Offline, Skeleton } from './Access';
 import { ProviderLogo } from '../../../shared/components/ProviderLogo';
 import { LabelBadge, StatusBadge } from '../../../shared/components/badges';
+import { filterTools } from '../lib/mcpTools';
 
 // Aba "MCP e agentes" (Configurações). Qualquer agente que fale MCP (claude.ai, ChatGPT, Cursor, Claude Code…) se
 // conecta pelo endereço do servidor e entra por OAuth: abre a tela de consentimento do admin, a pessoa aprova e
 // pronto (apps/api/mcp_oauth.go). A aba mostra o endereço, o prompt para configurar o agente, os agentes conectados
 // (com logo e nome do provedor), as últimas chamadas e as ferramentas.
 
-type McpTool = { name: string; title: string; description: string; scope: string; readOnly: boolean };
+type McpTool = { name: string; title: string; description: string; scope: string; readOnly: boolean; destructive?: boolean; openWorld?: boolean };
 type McpCall = { at: string; kind: 'oauth' | 'token' | 'session'; provider: string; version?: string; logoUri?: string; domain?: string; person: string; tool: string; ok: boolean; ms: number };
 type McpInfo = { enabled: boolean; path: string; url?: string; protocolVersion: string; serverVersion: string; tools: McpTool[]; calls: McpCall[] };
 type McpConnection = { id: string; clientName: string; logoUri?: string; domain?: string; memberName: string; createdAt: string; lastUsedAt?: string };
@@ -39,7 +40,7 @@ export function agentPrompt(url: string, tools: McpTool[]): string {
     '- Se você aceita conectores personalizados (claude.ai, ChatGPT, Cursor, VS Code…), adicione um conector remoto com o endereço acima.',
     `- Se você é o Claude Code, rode \`claude mcp add --transport http kalidash ${url}\` e depois /mcp para autenticar.`,
     '',
-    `Depois de conectado, use as ferramentas do Kalidash (${tools.slice(0, 6).map((t) => t.name).join(', ')}${tools.length > 6 ? '…' : ''}) para responder sobre leads, oportunidades, pessoas, tarefas e o blog. Datas em ISO 8601 no fuso de Brasília (-03:00).`,
+    `Depois de conectado, use as ferramentas do Kalidash (${tools.slice(0, 6).map((t) => t.name).join(', ')}${tools.length > 6 ? '…' : ''}) para consultar e trabalhar no CRM (leads, oportunidades, pessoas, empresas, tarefas, funis), no site (blog, materiais, links) e no e-mail e Analytics. Antes de enviar e-mail ou newsletter, publicar ou excluir algo, me mostre o que vai fazer e espere eu confirmar. Datas em ISO 8601 no fuso de Brasília (-03:00).`,
   ].join('\n');
 }
 
@@ -67,6 +68,7 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
   const [conns, setConns] = useState<McpConnection[]>([]);
   const [error, setError] = useState<string | undefined>();
   const [revoking, setRevoking] = useState<McpConnection | null>(null);
+  const [toolSearch, setToolSearch] = useState('');
   const live = auth.status === 'in';
   const allowed = can.has('mcp:use');
 
@@ -203,17 +205,25 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
 
       <section>
         <h3 className="mcp-h3">Ferramentas</h3>
-        <p className="section-sub">O agente só vê as ferramentas que as permissões de quem aprovou abrem.</p>
+        <p className="section-sub">
+          {info.tools.length} ferramentas. O agente só vê as que as permissões de quem aprovou abrem; as que apagam ou saem do Kalidash
+          (e-mail, newsletter, publicação) pedem confirmação no agente antes de rodar.
+        </p>
+        <div className="toolbar"><SearchBox value={toolSearch} onChange={setToolSearch} placeholder="Buscar ferramenta, área ou permissão…" /></div>
         <div className="table-card"><div className="table-scroll">
           <table className="data-table acc-table">
             <thead><tr><th>Ferramenta</th><th>O que faz</th><th>Permissão</th><th>Tipo</th></tr></thead>
             <tbody>
-              {info.tools.map((t) => (
+              {filterTools(info.tools, toolSearch).map((t) => (
                 <tr key={t.name}>
                   <td><div className="cell-stack"><span className="cell-primary">{t.title}</span><code className="text-xs text-muted">{t.name}</code></div></td>
                   <td className="text-muted">{t.description}</td>
                   <td><code className="acc-chip">{t.scope}</code></td>
-                  <td>{t.readOnly ? <LabelBadge tone="neutral">Consulta</LabelBadge> : <LabelBadge tone="warning">Grava</LabelBadge>}</td>
+                  <td><div className="tag-row">
+                    {t.readOnly ? <LabelBadge tone="neutral">Consulta</LabelBadge> : <LabelBadge tone="warning">Grava</LabelBadge>}
+                    {t.destructive && <LabelBadge tone="danger">Apaga ou desfaz</LabelBadge>}
+                    {t.openWorld && <LabelBadge tone="info">Sai do Kalidash</LabelBadge>}
+                  </div></td>
                 </tr>
               ))}
             </tbody>

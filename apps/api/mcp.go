@@ -29,8 +29,8 @@ import (
 
 const (
 	mcpProtocolLatest = "2025-06-18"
-	mcpServerVersion  = "0.1.0"
-	mcpMaxBody        = 256 << 10
+	mcpServerVersion  = "0.2.0"
+	mcpMaxBody        = 18 << 20 // cabe um upload de até 12 MB em base64
 	mcpMaxResult      = 60 << 10 // texto devolvido ao agente; o resto é cortado com aviso
 )
 
@@ -47,14 +47,34 @@ func registerMCPRoutes(mux *http.ServeMux) {
 
 // ---- ferramentas ----
 
+// mcpTool é uma ferramenta do agente. Method e Path são a rota principal (dão o escopo, o mesmo da tela); run faz o
+// trabalho chamando as rotas por dentro (mcp_kit.go). As listas de ferramentas ficam em mcp_tools_*.go.
 type mcpTool struct {
 	Name        string
 	Title       string
 	Description string
-	Schema      map[string]any
+	Method      string
+	Path        string
+	Args        []arg
 	ReadOnly    bool
-	// call monta a requisição interna a partir dos argumentos.
-	call func(args map[string]any) (method, path string, query url.Values, body any, err error)
+	Destructive bool // apaga, arquiva ou desfaz algo: o cliente pede confirmação antes
+	OpenWorld   bool // sai do Kalidash: e-mail para fora, publicação no site
+	// Scope: só para rota que é pública na leitura (o site lê sem login). O agente precisa deste escopo mesmo assim.
+	Scope string
+
+	run func(c *mcpCtx, a map[string]any) (any, error)
+
+	// opções dos construtores (mcp_kit.go)
+	defaults map[string]any
+	query    url.Values // query fixa da rota (ex.: ?counts=1)
+	prep     func(a map[string]any) error
+	slim     []string
+	isPaged  bool
+	filter   func(a, item map[string]any) bool
+	shape    func(a map[string]any, v any) (any, error)
+	load     func(c *mcpCtx, a map[string]any) (map[string]any, error)
+	fix      func(cur, a map[string]any)
+	hist     *mcpHist
 }
 
 func prop(typ, desc string) map[string]any { return map[string]any{"type": typ, "description": desc} }
@@ -82,191 +102,19 @@ func argStr(a map[string]any, k string) string {
 	return ""
 }
 
-func needArg(a map[string]any, k string) (string, error) {
-	v := argStr(a, k)
-	if v == "" {
-		return "", fmt.Errorf("o argumento %q é obrigatório", k)
-	}
-	return v, nil
-}
-
 func setIf(q url.Values, k, v string) {
 	if v != "" {
 		q.Set(k, v)
 	}
 }
 
-func limitArg(a map[string]any, def int) string {
-	n := atoiOr(argStr(a, "limit"), def)
-	if n <= 0 {
-		n = def
+var mcpTools = func() []mcpTool {
+	var all []mcpTool
+	for _, group := range [][]mcpTool{mcpCRMTools(), mcpWorkTools(), mcpContentTools(), mcpEmailTools(), mcpAnalyticsTools()} {
+		all = append(all, group...)
 	}
-	if n > 100 {
-		n = 100
-	}
-	return fmt.Sprint(n)
-}
-
-var mcpTools = []mcpTool{
-	{
-		Name: "buscar_leads", Title: "Buscar leads", ReadOnly: true,
-		Description: "Lista leads do CRM, do mais novo para o mais antigo. Filtra por texto (nome ou e-mail), status e funil.",
-		Schema: objSchema(map[string]any{
-			"q":          prop("string", "Parte do nome ou do e-mail."),
-			"status":     map[string]any{"type": "string", "enum": []string{"ACTIVE", "QUALIFIED", "DISCARDED"}, "description": "Status do lead: ACTIVE (em aberto), QUALIFIED (virou oportunidade) ou DISCARDED (descartado)."},
-			"pipelineId": prop("string", "Id do funil (veja listar_funis)."),
-			"limit":      prop("integer", "Quantos trazer (1 a 100, padrão 20)."),
-		}),
-		call: func(a map[string]any) (string, string, url.Values, any, error) {
-			q := url.Values{}
-			setIf(q, "q", argStr(a, "q"))
-			setIf(q, "status", argStr(a, "status"))
-			setIf(q, "pipelineId", argStr(a, "pipelineId"))
-			q.Set("limit", limitArg(a, 20))
-			return http.MethodGet, "/api/crm/leads", q, nil, nil
-		},
-	},
-	{
-		Name: "ver_lead", Title: "Ver um lead", ReadOnly: true,
-		Description: "Abre um lead pelo id, com contato, empresa, origem, etapa e responsável.",
-		Schema:      objSchema(map[string]any{"id": prop("string", "Id do lead.")}, "id"),
-		call: func(a map[string]any) (string, string, url.Values, any, error) {
-			id, err := needArg(a, "id")
-			return http.MethodGet, "/api/crm/leads/" + url.PathEscape(id), nil, nil, err
-		},
-	},
-	{
-		Name: "listar_oportunidades", Title: "Listar oportunidades", ReadOnly: true,
-		Description: "Lista as oportunidades (negócios) com etapa, valor, empresa e responsável.",
-		Schema:      objSchema(map[string]any{}),
-		call: func(a map[string]any) (string, string, url.Values, any, error) {
-			return http.MethodGet, "/api/leads", nil, nil, nil
-		},
-	},
-	{
-		Name: "ver_notas_da_oportunidade", Title: "Ver notas de uma oportunidade", ReadOnly: true,
-		Description: "Lista as notas e e-mails registrados numa oportunidade, da mais nova para a mais antiga.",
-		Schema:      objSchema(map[string]any{"opportunityId": prop("string", "Id da oportunidade.")}, "opportunityId"),
-		call: func(a map[string]any) (string, string, url.Values, any, error) {
-			id, err := needArg(a, "opportunityId")
-			return http.MethodGet, "/api/leads/notes", url.Values{"opportunityId": {id}}, nil, err
-		},
-	},
-	{
-		Name: "anotar_oportunidade", Title: "Anotar numa oportunidade",
-		Description: "Registra uma nota numa oportunidade (fica no histórico com o nome do token).",
-		Schema: objSchema(map[string]any{
-			"opportunityId": prop("string", "Id da oportunidade."),
-			"content":       prop("string", "Texto da nota."),
-		}, "opportunityId", "content"),
-		call: func(a map[string]any) (string, string, url.Values, any, error) {
-			id, err := needArg(a, "opportunityId")
-			if err != nil {
-				return "", "", nil, nil, err
-			}
-			content, err := needArg(a, "content")
-			return http.MethodPost, "/api/leads/notes", nil, map[string]any{"opportunityId": id, "content": content, "type": "NOTE"}, err
-		},
-	},
-	{
-		Name: "buscar_pessoas", Title: "Buscar pessoas", ReadOnly: true,
-		Description: "Lista contatos (pessoas) do CRM por nome ou e-mail. O CPF vem sempre mascarado.",
-		Schema: objSchema(map[string]any{
-			"q":     prop("string", "Parte do nome ou do e-mail."),
-			"limit": prop("integer", "Quantos trazer (1 a 100, padrão 20)."),
-		}),
-		call: func(a map[string]any) (string, string, url.Values, any, error) {
-			q := url.Values{}
-			setIf(q, "q", argStr(a, "q"))
-			q.Set("limit", limitArg(a, 20))
-			return http.MethodGet, "/api/crm/people", q, nil, nil
-		},
-	},
-	{
-		Name: "buscar_empresas", Title: "Buscar empresas", ReadOnly: true,
-		Description: "Lista empresas do CRM por nome.",
-		Schema: objSchema(map[string]any{
-			"q":     prop("string", "Parte do nome."),
-			"limit": prop("integer", "Quantos trazer (1 a 100, padrão 20)."),
-		}),
-		call: func(a map[string]any) (string, string, url.Values, any, error) {
-			q := url.Values{}
-			setIf(q, "q", argStr(a, "q"))
-			q.Set("limit", limitArg(a, 20))
-			return http.MethodGet, "/api/crm/companies", q, nil, nil
-		},
-	},
-	{
-		Name: "listar_funis", Title: "Listar funis", ReadOnly: true,
-		Description: "Lista os funis com as etapas (ids e nomes), para filtrar leads e entender o processo.",
-		Schema:      objSchema(map[string]any{}),
-		call: func(a map[string]any) (string, string, url.Values, any, error) {
-			return http.MethodGet, "/api/pipelines", nil, nil, nil
-		},
-	},
-	{
-		Name: "listar_tarefas", Title: "Listar tarefas", ReadOnly: true,
-		Description: "Lista tarefas (abertas primeiro, por prazo). Filtra por concluída, responsável ou registro ligado.",
-		Schema: objSchema(map[string]any{
-			"done":     prop("boolean", "true: só concluídas; false: só abertas. Sem o campo: todas."),
-			"assignee": prop("string", "Nome do responsável."),
-			"entity":   prop("string", "Tipo do registro ligado: lead, person, company, opportunity ou pipeline."),
-			"entityId": prop("string", "Id do registro ligado."),
-		}),
-		call: func(a map[string]any) (string, string, url.Values, any, error) {
-			q := url.Values{}
-			if v, ok := a["done"].(bool); ok {
-				q.Set("done", map[bool]string{true: "1", false: "0"}[v])
-			}
-			setIf(q, "assignee", argStr(a, "assignee"))
-			setIf(q, "entity", argStr(a, "entity"))
-			setIf(q, "entityId", argStr(a, "entityId"))
-			return http.MethodGet, "/api/tasks", q, nil, nil
-		},
-	},
-	{
-		Name: "criar_tarefa", Title: "Criar tarefa",
-		Description: "Cria uma tarefa ligada a um lead, pessoa, empresa, oportunidade ou funil, com prazo opcional.",
-		Schema: objSchema(map[string]any{
-			"title":    prop("string", "O que precisa ser feito."),
-			"entity":   prop("string", "Tipo do registro ligado: lead, person, company, opportunity ou pipeline."),
-			"entityId": prop("string", "Id do registro ligado."),
-			"dueAt":    prop("string", "Prazo em ISO 8601 (ex.: 2026-12-01T15:00:00-03:00)."),
-			"assignee": prop("string", "Nome do responsável."),
-		}, "title", "entity", "entityId"),
-		call: func(a map[string]any) (string, string, url.Values, any, error) {
-			body := map[string]any{"source": "manual", "status": "TODO"}
-			for _, k := range []string{"title", "entity", "entityId"} {
-				v, err := needArg(a, k)
-				if err != nil {
-					return "", "", nil, nil, err
-				}
-				body[k] = v
-			}
-			for _, k := range []string{"assignee"} {
-				if v := argStr(a, k); v != "" {
-					body[k] = v
-				}
-			}
-			if v := argStr(a, "dueAt"); v != "" {
-				t, perr := time.Parse(time.RFC3339, v)
-				if perr != nil {
-					return "", "", nil, nil, fmt.Errorf("dueAt precisa ser ISO 8601 com fuso (ex.: 2026-12-01T15:00:00-03:00)")
-				}
-				body["dueAt"] = t
-			}
-			return http.MethodPost, "/api/tasks", nil, body, nil
-		},
-	},
-	{
-		Name: "listar_artigos", Title: "Listar artigos do blog", ReadOnly: true,
-		Description: "Lista os artigos do blog, publicados e rascunhos, com título, slug e datas.",
-		Schema:      objSchema(map[string]any{}),
-		call: func(a map[string]any) (string, string, url.Values, any, error) {
-			return http.MethodGet, "/api/blog/articles", nil, nil, nil
-		},
-	},
-}
+	return all
+}()
 
 var mcpToolIndex = func() map[string]*mcpTool {
 	m := map[string]*mcpTool{}
@@ -276,19 +124,14 @@ var mcpToolIndex = func() map[string]*mcpTool {
 	return m
 }()
 
-// mcpToolRoute: a rota da ferramenta com argumentos de exemplo e o escopo que ela exige (o mesmo da tela).
+// mcpToolRoute: a rota principal da ferramenta e o escopo que ela exige (o mesmo da tela). Rota pública na leitura
+// usa o escopo declarado na ferramenta.
 func mcpToolRoute(t *mcpTool) (scope, path string) {
-	sample := map[string]any{"id": "x", "opportunityId": "x", "title": "x", "content": "x", "entity": "lead", "entityId": "x"}
-	method, path, query, _, err := t.call(sample)
-	if err != nil {
-		return "", ""
+	path = pathParam.ReplaceAllString(t.Path, "x")
+	s, public := routeScope(httptest.NewRequest(t.Method, path, nil))
+	if s == "" && public {
+		s = t.Scope
 	}
-	u := path
-	if len(query) > 0 {
-		u += "?" + query.Encode()
-	}
-	req := httptest.NewRequest(method, u, nil)
-	s, _ := routeScope(req)
 	return s, path
 }
 
@@ -301,6 +144,18 @@ func mcpToolAllowed(m Member, t *mcpTool) bool {
 	s, path := mcpToolRoute(t)
 	return s != "" && scopeSatisfied(m.Scopes, s, path)
 }
+
+// mcpInstructions: o mapa que o agente lê no initialize.
+const mcpInstructions = "Kalidash é o CRM e o site da Kalidash. Áreas: leads (entrada, Lead v2), oportunidades (negócios no funil), " +
+	"pessoas e empresas, tarefas, funis (etapas e requisitos), tags, blog, materiais ricos, links de campanha, criativos, " +
+	"e-mail (automações, modelos, fila, newsletter, HubSpot) e Analytics. " +
+	"Consulte com buscar_*, listar_* e ver_*; as listas paginadas devolvem total, items e nextOffset. " +
+	"editar_* muda só os campos enviados (o resto fica como está). " +
+	"Ids de etapa, funil e responsável vêm de listar_funis e listar_equipe. " +
+	"Tudo o que grava fica no histórico com o nome deste agente e passa pelas mesmas regras da tela " +
+	"(permissões, só os registros da pessoa quando ela só tem os dela, requisitos de etapa e motivo de perda). " +
+	"Ações que saem do Kalidash ou não têm volta (enviar e-mail ou newsletter, publicar, excluir) pedem confirmação explícita de quem usa o agente antes. " +
+	"Datas em ISO 8601 com fuso de Brasília (-03:00); períodos de relatório em AAAA-MM-DD."
 
 // ---- JSON-RPC ----
 
@@ -380,9 +235,7 @@ func handleMCP(w http.ResponseWriter, r *http.Request) {
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "kalidash", "title": "Kalidash CRM", "version": mcpServerVersion},
-			"instructions": "Kalidash é o CRM da Kalidash: leads, oportunidades, pessoas, empresas, tarefas e o blog. " +
-				"Use buscar_* e listar_* para consultar; anotar_oportunidade e criar_tarefa gravam com o nome deste token no histórico. " +
-				"Datas em ISO 8601 com fuso de Brasília (-03:00).",
+			"instructions":    mcpInstructions,
 		}, nil)
 	case "ping":
 		writeRPC(w, req.ID, map[string]any{}, nil)
@@ -393,9 +246,12 @@ func handleMCP(w http.ResponseWriter, r *http.Request) {
 			if !mcpToolAllowed(m, t) {
 				continue
 			}
+			ann := map[string]any{"title": t.Title, "readOnlyHint": t.ReadOnly, "openWorldHint": t.OpenWorld}
+			if !t.ReadOnly {
+				ann["destructiveHint"] = t.Destructive
+			}
 			tools = append(tools, map[string]any{
-				"name": t.Name, "title": t.Title, "description": t.Description, "inputSchema": t.Schema,
-				"annotations": map[string]any{"readOnlyHint": t.ReadOnly, "destructiveHint": false, "openWorldHint": false},
+				"name": t.Name, "title": t.Title, "description": t.Description, "inputSchema": t.schema(), "annotations": ann,
 			})
 		}
 		writeRPC(w, req.ID, map[string]any{"tools": tools}, nil)
@@ -425,47 +281,27 @@ func handleMCP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// runMCPTool chama a rota da ferramenta por dentro, com a mesma pessoa/token. Erros de negócio voltam como
-// isError=true (o agente lê e corrige), não como erro JSON-RPC.
+// runMCPTool roda a ferramenta (que chama as rotas por dentro, com a mesma pessoa/token). Erros de negócio voltam
+// como isError=true (o agente lê e corrige), não como erro JSON-RPC.
 func runMCPTool(r *http.Request, m Member, t *mcpTool, args map[string]any) (string, bool) {
 	if !mcpToolAllowed(m, t) {
-		return "Este token não tem o escopo " + mcpToolScope(t) + ", que esta ferramenta exige.", true
+		return "Este acesso não tem o escopo " + mcpToolScope(t) + ", que esta ferramenta exige.", true
 	}
-	method, path, query, body, err := t.call(args)
-	if err != nil {
+	if err := checkArgs(t, args); err != nil {
 		return err.Error(), true
 	}
-	u := path
-	if len(query) > 0 {
-		u += "?" + query.Encode()
-	}
-	var rd io.Reader
-	if body != nil {
-		b, _ := json.Marshal(body)
-		rd = bytes.NewReader(b)
-	}
-	sub, err := http.NewRequestWithContext(withPrincipal(r.Context(), m), method, u, rd)
-	if err != nil {
-		return err.Error(), true
-	}
-	if body != nil {
-		sub.Header.Set("Content-Type", "application/json")
-	}
-	// Confere o escopo da rota como o withAuth faria (o mux interno não passa por ele).
-	if s, _ := routeScope(sub); s == "" || !scopeSatisfied(m.Scopes, s, sub.URL.Path) {
-		return "Sem permissão para " + path + ".", true
-	}
-	rec := httptest.NewRecorder()
-	mcpMux.ServeHTTP(rec, sub)
-	out := strings.TrimSpace(rec.Body.String())
-	if len(out) > mcpMaxResult {
-		out = out[:mcpMaxResult] + "\n… (resultado cortado: use filtros ou limit menor)"
-	}
-	if rec.Code >= 400 {
-		if out == "" {
-			out = http.StatusText(rec.Code)
+	if t.prep != nil {
+		if err := t.prep(args); err != nil {
+			return err.Error(), true
 		}
-		return fmt.Sprintf("A API respondeu %d: %s", rec.Code, out), true
+	}
+	v, err := t.run(&mcpCtx{r: r, m: m, t: t}, args)
+	if err != nil {
+		return err.Error(), true
+	}
+	out := strings.TrimSpace(renderResult(v))
+	if len(out) > mcpMaxResult {
+		out = out[:mcpMaxResult] + "\n… (resultado cortado: use filtros, limit menor ou offset)"
 	}
 	if out == "" {
 		out = "ok"
@@ -568,11 +404,13 @@ func handleMCPInfo(w http.ResponseWriter, r *http.Request) {
 		Description string `json:"description"`
 		Scope       string `json:"scope"`
 		ReadOnly    bool   `json:"readOnly"`
+		Destructive bool   `json:"destructive,omitempty"`
+		OpenWorld   bool   `json:"openWorld,omitempty"`
 	}
 	tools := make([]toolInfo, 0, len(mcpTools))
 	for i := range mcpTools {
 		t := &mcpTools[i]
-		tools = append(tools, toolInfo{t.Name, t.Title, t.Description, mcpToolScope(t), t.ReadOnly})
+		tools = append(tools, toolInfo{t.Name, t.Title, t.Description, mcpToolScope(t), t.ReadOnly, t.Destructive, t.OpenWorld})
 	}
 	mcpCallsMu.Lock()
 	calls := append([]mcpCall{}, mcpCalls...)

@@ -24,7 +24,7 @@ func taskOwnRestriction(r *http.Request) (string, bool) {
 		return "", false
 	}
 	if hasScope(m.Scopes, "leads:own") || hasScope(m.Scopes, "opportunities:own") {
-		return m.ID, true
+		return m.Self(), true
 	}
 	return "", false
 }

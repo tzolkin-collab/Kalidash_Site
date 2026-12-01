@@ -47,7 +47,7 @@ func ownRestriction(r *http.Request, area string, write bool) (string, bool) {
 	if hasScope(m.Scopes, full) {
 		return "", false
 	}
-	return m.ID, true // sem o escopo cheio: só o que é dela (o middleware já barrou quem não tem nem o "own")
+	return m.Self(), true // sem o escopo cheio: só o que é dela (o middleware já barrou quem não tem nem o "own")
 }
 
 // canTouchOpportunity: quem só enxerga as próprias oportunidades recebe 404 nas dos outros (notas, mover de

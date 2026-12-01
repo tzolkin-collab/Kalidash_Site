@@ -27,6 +27,17 @@ type Member struct {
 	Extra  []string `json:"scopesExtra"`
 	Denied []string `json:"scopesDenied"`
 	Scopes []string `json:"scopes"`
+	// PersonID: num agente conectado por OAuth (ID "oauth:..."), a pessoa da equipe que autorizou. É ela a dona dos
+	// registros nos escopos "só os dele" (leads:own, opportunities:own). Vazio para pessoas e tokens.
+	PersonID string `json:"-"`
+}
+
+// Self é quem conta como dono dos registros: a pessoa por trás do agente, ou o próprio ID.
+func (m Member) Self() string {
+	if m.PersonID != "" {
+		return m.PersonID
+	}
+	return m.ID
 }
 
 type ctxKey struct{}

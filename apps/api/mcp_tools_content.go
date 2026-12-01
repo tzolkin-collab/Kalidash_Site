@@ -1,0 +1,270 @@
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/url"
+)
+
+// Ferramentas do MCP para o conteúdo do site: blog (artigos, categorias, imagens, configuração), materiais ricos,
+// links de campanha, criativos e lugares orgânicos.
+
+func articleFields() []arg {
+	return []arg{
+		opt("title", "string", "Título."),
+		opt("slug", "string", "Endereço (/blog/<slug>). Vazio: sai do título."),
+		opt("excerpt", "string", "Resumo (aparece na lista e no Google)."),
+		opt("body", "string", "Texto do artigo em HTML (<h2>, <p>, <ul>, <img src>, <a>). Ao mudar o texto, o editor reabre a partir deste HTML."),
+		opt("coverImageUrl", "string", "Capa (url de enviar_imagem)."),
+		opt("coverImagePos", "integer", "Posição vertical da capa, 0 a 100 (padrão 50)."),
+		listOf("categories", "string", "Nomes das categorias (listar_categorias_do_blog)."),
+		opt("authorName", "string", "Autor."),
+		opt("featured", "boolean", "Destaque na galeria."),
+		opt("seoTitle", "string", "Título para o Google."),
+		opt("seoDescription", "string", "Descrição para o Google."),
+		opt("ogImageUrl", "string", "Imagem do compartilhamento (vazia: a capa)."),
+		opt("canonicalUrl", "string", "Só se o artigo foi publicado antes em outro endereço."),
+		opt("noindex", "boolean", "Publicado, mas fora do Google e do sitemap."),
+		opt("gateMaterial", "string", "Slug do material que o banner \"Material gratuito\" entrega (listar_materiais)."),
+	}
+}
+
+func materialFields() []arg {
+	return []arg{
+		opt("title", "string", "Título."),
+		opt("slug", "string", "Endereço (/materiais/<slug>). Trava depois da primeira publicação."),
+		opt("excerpt", "string", "Resumo."),
+		opt("body", "string", "Conteúdo em HTML. Ao mudar, o editor reabre a partir deste HTML."),
+		opt("coverImageUrl", "string", "Capa (url de enviar_imagem)."),
+		oneOf("access", "FREE (aberto) ou CODE (pede código).", "FREE", "CODE"),
+		listOf("codes", "string", "Códigos que liberam (access CODE)."),
+		listOf("files", "object", "Arquivos: [{\"name\", \"url\", \"size\", \"type\"}] (use enviar_arquivo_de_material; substitui a lista)."),
+		listOf("links", "object", "Links: [{\"label\", \"url\"}] (substitui a lista)."),
+		opt("gateTitle", "string", "Título da tela de código."),
+		opt("gateText", "string", "Texto da tela de código."),
+		opt("buttonLabel", "string", "Texto do botão."),
+		opt("seoTitle", "string", "Título para o Google."),
+		opt("seoDescription", "string", "Descrição para o Google."),
+		opt("noindex", "boolean", "Fora do Google."),
+	}
+}
+
+var uploadArgs = []arg{
+	opt("url", "string", "Endereço público de uma imagem (http/https)."),
+	opt("dataBase64", "string", "O arquivo em base64 (até 12 MB), no lugar da url."),
+	opt("fileName", "string", "Nome do arquivo com extensão (obrigatório com dataBase64)."),
+}
+
+// articleBy acha um artigo (rascunho ou publicado) pelo id ou pelo slug.
+func articleBy(c *mcpCtx, a map[string]any) (map[string]any, error) {
+	id, slug := argStr(a, "id"), argStr(a, "slug")
+	if id == "" && slug == "" {
+		return nil, fmt.Errorf(`mande "id" ou "slug"`)
+	}
+	var list []map[string]any
+	if err := c.getJSON("/api/blog/articles", nil, &list); err != nil {
+		return nil, err
+	}
+	for _, art := range list {
+		if (id != "" && fmt.Sprint(art["id"]) == id) || (id == "" && fmt.Sprint(art["slug"]) == slug) {
+			return art, nil
+		}
+	}
+	return nil, &apiError{http.StatusNotFound, "artigo não encontrado"}
+}
+
+// bodyChanged: o editor (BlockNote) abre o bodyJson quando existe; texto novo em HTML zera o bodyJson para ele reabrir
+// a partir do HTML que o agente mandou, em vez do documento antigo.
+func bodyChanged(cur, a map[string]any) {
+	if _, ok := a["body"]; ok {
+		cur["bodyJson"] = nil
+	}
+}
+
+func articleTool(name, title, desc string, published *bool, args ...arg) mcpTool {
+	t := merge(name, title, desc, "", http.MethodPut, "/api/blog/articles", args...).loader(func(c *mcpCtx, a map[string]any) (map[string]any, error) {
+		return articleBy(c, map[string]any{"id": a["id"]})
+	}).fixing(func(cur, a map[string]any) {
+		bodyChanged(cur, a)
+		if published != nil {
+			cur["published"] = *published
+		}
+	}).shaped(func(a map[string]any, v any) (any, error) {
+		if m, ok := v.(map[string]any); ok {
+			delete(m, "bodyJson")
+			delete(m, "body")
+		}
+		return v, nil
+	})
+	return t
+}
+
+func mcpContentTools() []mcpTool {
+	yes, no := true, false
+	return []mcpTool{
+		// ---- blog ----
+		api("listar_artigos", "Listar artigos do blog",
+			"Lista os artigos (publicados e rascunhos) com título, slug, resumo, categorias e datas, paginados. O texto vem em ver_artigo.",
+			http.MethodGet, "/api/blog/articles",
+		).slimmed("body", "bodyJson").pageable(func(a, it map[string]any) bool {
+			if p, ok := a["published"].(bool); ok && it["published"] != p {
+				return false
+			}
+			if cat := argStr(a, "category"); cat != "" && !textHas(map[string]any{"c": histText(it["categories"])}, cat, "c") {
+				return false
+			}
+			return textHas(it, argStr(a, "q"), "title", "slug", "excerpt")
+		},
+			local("q", "string", "Parte do título, slug ou resumo."),
+			local("published", "boolean", "true: só publicados; false: só rascunhos."),
+			local("category", "string", "Só desta categoria (nome)."),
+		),
+		{
+			Name: "ver_artigo", Title: "Ver um artigo", ReadOnly: true,
+			Description: "Abre um artigo (rascunho ou publicado) pelo id ou slug, com o texto em HTML e os campos de SEO.",
+			Method:      http.MethodGet, Path: "/api/blog/articles",
+			Args: []arg{opt("id", "string", "Id do artigo."), opt("slug", "string", "Ou o slug.")},
+			run: func(c *mcpCtx, a map[string]any) (any, error) {
+				art, err := articleBy(c, a)
+				if art != nil {
+					delete(art, "bodyJson")
+				}
+				return art, err
+			},
+		},
+		api("criar_artigo", "Criar artigo",
+			"Cria um artigo. Sem published: true ele nasce como rascunho (só aparece no site depois de publicar_artigo).",
+			http.MethodPost, "/api/blog/articles",
+			append(requiring(articleFields(), "title"), opt("published", "boolean", "true publica já no site (confirme antes)."))...,
+		).shaped(func(a map[string]any, v any) (any, error) {
+			if m, ok := v.(map[string]any); ok {
+				delete(m, "body")
+				delete(m, "bodyJson")
+			}
+			return v, nil
+		}),
+		articleTool("editar_artigo", "Editar artigo",
+			"Muda só os campos enviados de um artigo. Se ele já está publicado, a mudança vai ao ar no site.", nil,
+			withID("Id do artigo.", articleFields()...)...),
+		articleTool("publicar_artigo", "Publicar artigo", "Publica um artigo no site (aparece no blog e no sitemap). Confirme antes.",
+			&yes, need("id", "string", "Id do artigo.")).openWorld(),
+		articleTool("despublicar_artigo", "Despublicar artigo", "Tira um artigo do site (volta a rascunho).",
+			&no, need("id", "string", "Id do artigo.")).destructive(),
+		api("excluir_artigo", "Excluir artigo", "Apaga um artigo de vez (não tem volta). Prefira despublicar_artigo.",
+			http.MethodDelete, "/api/blog/articles", need("id", "string", "Id do artigo.")).destructive(),
+		api("verificar_slug", "Verificar slug", "Diz se um endereço de artigo está livre.", http.MethodGet, "/api/blog/slug-available",
+			need("slug", "string", "Slug a conferir.")),
+		api("listar_categorias_do_blog", "Listar categorias do blog", "Categorias do blog (nome, slug, descrição, ordem, oculta).",
+			http.MethodGet, "/api/blog/categories").needs("blog:read"),
+		api("criar_categoria_do_blog", "Criar categoria do blog", "Cria uma categoria do blog.", http.MethodPost, "/api/blog/categories",
+			need("name", "string", "Nome."), opt("slug", "string", "Slug (vazio: sai do nome)."),
+			opt("description", "string", "Descrição."), opt("sortOrder", "integer", "Ordem."), opt("hidden", "boolean", "Oculta no site.")),
+		{
+			Name: "enviar_imagem", Title: "Enviar imagem",
+			Description: "Sobe uma imagem para o storage do site (de um endereço público ou em base64) e devolve a url, para capa, corpo do artigo ou material.",
+			Method:      http.MethodPost, Path: "/api/blog/upload",
+			Args: uploadArgs,
+			run: func(c *mcpCtx, a map[string]any) (any, error) {
+				f, err := c.fileFrom(a, true)
+				if err != nil {
+					return nil, err
+				}
+				raw, _, err := c.call(http.MethodPost, "/api/blog/upload", nil, f)
+				return raw, err
+			},
+		},
+		api("ver_config_do_blog", "Ver configuração do blog", "Textos da galeria do blog (pré-título, título e destaque).",
+			http.MethodGet, "/api/blog/settings").needs("blog:read"),
+		merge("editar_config_do_blog", "Editar configuração do blog", "Muda só os textos enviados da galeria do blog.",
+			"/api/blog/settings", http.MethodPut, "/api/blog/settings",
+			opt("preTitle", "string", "Pré-título."), opt("titlePrefix", "string", "Começo do título."), opt("titleSpan", "string", "Parte destacada do título."),
+		).needs("blog:read"),
+
+		// ---- links de campanha ----
+		api("listar_links", "Listar links de campanha", "Links curtos (/l/<código>) com destino, UTMs, cliques, leads e inscrições.",
+			http.MethodGet, "/api/blog/links",
+		).withQuery(url.Values{"counts": {"1"}}),
+		api("criar_link", "Criar link de campanha",
+			"Cria um link curto com UTMs para um caminho do site. Se já existe um igual, devolve o mesmo.", http.MethodPost, "/api/blog/links",
+			need("destination", "string", "Caminho do site (ex.: /blog/meu-artigo)."),
+			need("utm_source", "string", "Fonte (ex.: instagram)."),
+			opt("utm_medium", "string", "Meio (ex.: social)."),
+			opt("utm_campaign", "string", "Campanha."),
+			opt("utm_content", "string", "Conteúdo."),
+			opt("utm_term", "string", "Termo."),
+			opt("label", "string", "Nome para reconhecer o link."),
+		),
+		api("arquivar_link", "Arquivar link de campanha", "Arquiva um link curto: ele passa a levar para a home, sem UTMs.",
+			http.MethodDelete, "/api/blog/links/{id}", need("id", "string", "Id do link.")).destructive(),
+		api("estatisticas_dos_links", "Estatísticas dos links", "Cliques e leads por link no período, comparados com o período anterior.",
+			http.MethodGet, "/api/blog/links/stats",
+			opt("from", "date", "Início (AAAA-MM-DD). Sem from/to: últimos dias."), opt("to", "date", "Fim (AAAA-MM-DD, entra).")),
+
+		// ---- criativos ----
+		api("listar_criativos", "Listar criativos", "Criativos (posts e anúncios) com legenda, formato, campanha, destino e mídia.",
+			http.MethodGet, "/api/blog/creatives"),
+		api("criar_criativo", "Criar criativo", "Cadastra um criativo.", http.MethodPost, "/api/blog/creatives",
+			need("title", "string", "Título."), opt("caption", "string", "Legenda."), opt("format", "string", "Formato (ex.: reels, carrossel)."),
+			opt("campaign", "string", "Campanha."), opt("destination", "string", "Destino (caminho do site)."),
+			opt("mediaUrl", "string", "Mídia (url de enviar_imagem)."), listOf("postUrls", "string", "Links dos posts publicados.")),
+		api("registrar_posts_do_criativo", "Registrar posts do criativo", "Guarda os links dos posts publicados de um criativo (substitui a lista).",
+			http.MethodPatch, "/api/blog/creatives/{id}",
+			need("id", "string", "Id do criativo."), listOf("postUrls", "string", "Links dos posts publicados.").required()),
+		api("arquivar_criativo", "Arquivar criativo", "Arquiva um criativo.", http.MethodDelete, "/api/blog/creatives/{id}",
+			need("id", "string", "Id do criativo.")).destructive(),
+
+		// ---- lugares orgânicos ----
+		api("listar_lugares_organicos", "Listar lugares orgânicos", "Lugares de divulgação orgânica (bio, stories, grupos…) com as UTMs de cada um.",
+			http.MethodGet, "/api/blog/places"),
+		api("criar_lugar_organico", "Criar lugar orgânico", "Cadastra um lugar de divulgação orgânica (UTMs iguais reativam o existente).",
+			http.MethodPost, "/api/blog/places",
+			need("network", "string", "Rede (ex.: instagram)."), need("place", "string", "Lugar (ex.: link da bio)."),
+			opt("source", "string", "utm_source."), opt("medium", "string", "utm_medium."), opt("content", "string", "utm_content."),
+			opt("imageUrl", "string", "Imagem.")),
+		api("arquivar_lugar_organico", "Arquivar lugar orgânico", "Arquiva um lugar orgânico.", http.MethodDelete, "/api/blog/places/{id}",
+			need("id", "string", "Id do lugar.")).destructive(),
+
+		// ---- materiais ----
+		api("listar_materiais", "Listar materiais", "Materiais ricos (e-books, planilhas…) com título, slug, acesso, arquivos e publicação.",
+			http.MethodGet, "/api/materials"),
+		api("ver_material", "Ver um material", "Abre um material pelo id, com conteúdo, arquivos, links e códigos.", http.MethodGet, "/api/materials/{id}",
+			need("id", "string", "Id do material.")),
+		api("criar_material", "Criar material", "Cria um material (rascunho, a não ser que published seja true).", http.MethodPost, "/api/materials",
+			append(requiring(materialFields(), "title"), opt("published", "boolean", "true publica já no site (confirme antes)."))...),
+		merge("editar_material", "Editar material", "Muda só os campos enviados de um material. Publicado: a mudança vai ao ar.",
+			"/api/materials/{id}", http.MethodPut, "/api/materials/{id}",
+			withID("Id do material.", append(materialFields(), opt("published", "boolean", "Publicar (true) ou tirar do site (false)."))...)...,
+		).fixing(bodyChanged),
+		api("excluir_material", "Excluir material", "Apaga um material de vez (o endereço para de funcionar).", http.MethodDelete, "/api/materials/{id}",
+			need("id", "string", "Id do material.")).destructive(),
+		{
+			Name: "enviar_arquivo_de_material", Title: "Enviar arquivo de material",
+			Description: "Sobe um arquivo (PDF, planilha, apresentação, ZIP, imagem…) para o storage e devolve {name, url, size, type}, para pôr em files com editar_material. Imagem pode vir por url; o resto em base64.",
+			Method:      http.MethodPost, Path: "/api/materials/upload",
+			Args: uploadArgs,
+			run: func(c *mcpCtx, a map[string]any) (any, error) {
+				f, err := c.fileFrom(a, argStr(a, "dataBase64") == "")
+				if err != nil {
+					return nil, err
+				}
+				raw, _, err := c.call(http.MethodPost, "/api/materials/upload", nil, f)
+				return raw, err
+			},
+		},
+		api("ver_config_de_materiais", "Ver configuração de materiais", "Textos da página de materiais.", http.MethodGet, "/api/materials/settings"),
+		merge("editar_config_de_materiais", "Editar configuração de materiais", "Muda os textos da página de materiais. Mande em \"campos\" só o que muda.",
+			"/api/materials/settings", http.MethodPut, "/api/materials/settings",
+			need("campos", "object", "Campos a mudar, com os nomes de ver_config_de_materiais."),
+		).fixing(spreadCampos),
+	}
+}
+
+// spreadCampos: configurações sem campos fixos recebem as mudanças em "campos" e gravam o objeto inteiro.
+func spreadCampos(cur, a map[string]any) {
+	delete(cur, "campos")
+	if m, ok := a["campos"].(map[string]any); ok {
+		for k, v := range m {
+			cur[k] = v
+		}
+	}
+}

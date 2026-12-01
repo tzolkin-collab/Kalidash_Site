@@ -899,6 +899,11 @@ func isOAuthPrincipal(m Member) bool { return strings.HasPrefix(m.ID, "oauth:") 
 func isOAuthAccessToken(secret string) bool { return strings.HasPrefix(secret, oauthAccessPrefix) }
 
 // oauthPrincipal valida o token de acesso e devolve a pessoa (escopos de agora, sem os de administração).
+// oauthKeepsScope: escopos só de pessoas que o agente herda mesmo assim. Os "só os dele" não administram acesso, só
+// restringem: o agente da pessoa vê e edita o que é dela (Member.PersonID), nunca mais do que ela. Sem eles, um
+// Vendedor conectado ficava sem ferramenta nenhuma de CRM.
+var oauthKeepsScope = map[string]bool{"leads:own": true, "opportunities:own": true}
+
 func oauthPrincipal(secret string) (Member, mcpCaller, error) {
 	now := time.Now()
 	g, err := oauthDB.GrantByAccess(hashAPIToken(secret), now)
@@ -911,7 +916,7 @@ func oauthPrincipal(secret string) (Member, mcpCaller, error) {
 	}
 	scopes := []string{}
 	for _, s := range person.Scopes {
-		if d, ok := scopeIndex[s]; ok && !d.HumanOnly {
+		if d, ok := scopeIndex[s]; ok && (!d.HumanOnly || oauthKeepsScope[s]) {
 			scopes = append(scopes, s)
 		}
 	}
@@ -920,7 +925,7 @@ func oauthPrincipal(secret string) (Member, mcpCaller, error) {
 	if person.Name == "" {
 		name = g.ClientName + " · " + person.Email
 	}
-	m := Member{ID: "oauth:" + g.ID, Name: name, Email: person.Email, Role: person.Role, Active: true, Status: "ACTIVE", Scopes: scopes}
+	m := Member{ID: "oauth:" + g.ID, Name: name, Email: person.Email, Role: person.Role, Active: true, Status: "ACTIVE", Scopes: scopes, PersonID: person.ID}
 	caller := mcpCaller{Kind: "oauth", Provider: g.ClientName, LogoURI: g.LogoURI, Domain: g.Domain, Person: firstNonEmpty(person.Name, person.Email)}
 	return m, caller, nil
 }
