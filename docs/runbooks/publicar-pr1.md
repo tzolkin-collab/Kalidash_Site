@@ -37,7 +37,7 @@ Digite direto no painel. Nunca em chat ou no repositório.
 
 | Variável | Valor | Obrigatória? |
 |---|---|---|
-| `PUBLIC_API_URL` | `https://systembots-apika.rzkso2.easypanel.host` | sim, para o MCP |
+| `PUBLIC_API_URL` | vazio (atualizado em 01/12, ver abaixo) | não |
 | `ADMIN_URL` | `https://kalidash-site-admin.vercel.app` | conferir (o login já a usa) |
 | `META_ADS_ACCESS_TOKEN` | token **só com `ads_read`** (gerar um novo; o de teste também altera campanhas) | para Tráfego pago |
 | `META_AD_ACCOUNT_ID` | número de uma conta de anúncios. Desde 30/11 a API lê todas as contas que o token alcança; esta entra sempre, mesmo que o token não a liste | opcional |
@@ -46,6 +46,8 @@ Digite direto no painel. Nunca em chat ou no repositório.
 | `EMAIL_AUTOMATIONS` | `1` só quando quiser ligar e-mails e newsletter | opcional |
 | `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_NEWSLETTER_SEGMENT_ID`, `RESEND_MATERIAL_SEGMENT_ID`, `RESEND_TEST_SEGMENT_ID`, `EMAIL_REPLY_TO` | com `EMAIL_AUTOMATIONS=1` | opcional |
 | `GOOGLE_ADS_*` | ver `apps/api/.env.example` | opcional |
+
+**MCP pelo endereço do admin (01/12).** O claude.ai não conseguia registrar o conector ("Não foi possível fazer o registro no serviço de login"): a aba MCP mostra `https://kalidash-site-admin.vercel.app/api/mcp`, e o admin só repassava `/api` e `/auth`, então `/.well-known/*` e `/oauth/*` davam 404. Agora o `apps/admin/vercel.json` repassa também `/.well-known`, `/oauth` e `/connect.js` (o snippet do connect.js tinha o mesmo 404), e a aba MCP mostra o endereço que a própria API calcula. Com `PUBLIC_API_URL` vazio, tudo sai do host do admin. Se for preenchida, a aba passa a mostrar esse host, e os agentes já conectados precisam ser conectados de novo.
 
 ⚠️ **Conversões offline vêm ligadas.** Com as chaves da Meta e do GA4 presentes, qualificar ou ganhar um lead passa a enviar evento para as plataformas. Comece com `0`, confira e depois remova.
 
