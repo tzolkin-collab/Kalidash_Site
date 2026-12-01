@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import styles from "./home.module.css";
@@ -117,7 +117,7 @@ export default function HomePage() {
           <div className={heroStyles.main}>
           <div className={heroStyles.text}>
           <Eyebrow>{hero.eyebrow}</Eyebrow>
-          <h1>{hero.title}</h1>
+          <h1>{hero.title.map((line, i) => <Fragment key={line}>{i > 0 && <br />}{line}</Fragment>)}</h1>
           <div className={styles.heroCopy}>
             {hero.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
           </div>

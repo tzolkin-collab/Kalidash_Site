@@ -1526,17 +1526,22 @@
 }
 
 /* ==========================================================================
- * Corpo mais largo no desktop (29/11): de 1280px de tela para cima o texto vai a 1040px, quase até a borda direita
- * da coluna (1328px do container menos o recuo do título), em vez de parar nos 860px com um vão à direita. A fonte
- * sobe um pouco nas telas grandes para a linha não ficar comprida demais de ler.
- * Entre 1280 e 1439px o corpo deixa 80px livres à direita: o índice lateral (toc.module.css .rail) fica a ~28px da
- * borda da tela e o fim da linha encostava nos traços dele.
+ * Coluna centralizada (01/12): cabeçalho, newsletter do topo e corpo numa coluna só, no centro da tela, todos com a
+ * mesma borda esquerda. Substitui o recuo editorial de 16,66% (213px) à esquerda, que deixava o texto deslocado para
+ * a direita. A capa continua na largura do container. O resumo segue com a medida própria (46ch), na mesma borda.
+ * 900px a 19px dá linhas de ~85 caracteres; entre 1024 e ~1100px a coluna ocupa a largura toda.
  * ========================================================================== */
-@media (min-width: 1280px) {
-  .page .body { max-width: min(1040px, calc(100% - min(16.66%, 213px) - 80px)); }
-}
-@media (min-width: 1440px) {
-  .page .body { max-width: 1040px; }
+@media (min-width: 1024px) {
+  .page { --article-col: 900px; }
+  .page .articleContent > :is(.headerMeta, .title, .excerpt, .authorBar, .body, .articleFooterShare),
+  .page .articleHead > :is(.headerMeta, .title, .excerpt, .authorBar, [data-block="newsletter"]) {
+    margin-left: max(0px, calc((100% - var(--article-col)) / 2));
+    margin-right: 0;
+  }
+  .page .articleContent > :is(.headerMeta, .title, .authorBar, .body, .articleFooterShare),
+  .page .articleHead > :is(.headerMeta, .title, .authorBar, [data-block="newsletter"]) {
+    max-width: var(--article-col);
+  }
 }
 @media (min-width: 1440px) {
   .page .body { font-size: 19px; }
