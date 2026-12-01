@@ -192,7 +192,7 @@ func handleMCP(w http.ResponseWriter, r *http.Request) {
 	}
 	m, ok := principalOf(r)
 	if !ok || !authEnabled() {
-		writeAuthErr(w, http.StatusUnauthorized, "o MCP exige login ligado e um token de API")
+		mcpUnauthorized(w, r, "", "o MCP exige login ligado e um token de API")
 		return
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, mcpMaxBody))
