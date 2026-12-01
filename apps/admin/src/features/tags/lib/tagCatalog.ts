@@ -4,12 +4,26 @@
 // Sem entrada no catálogo, vale um palpite por palavras conhecidas (suggestCategory) ou "Geral".
 // Puro, sem React: testado em tests/tagCatalog.test.ts.
 
-export type TagCategory = 'PROFILE' | 'EVENT' | 'TASK' | 'ROLE' | 'GENERAL';
+export type BuiltInTagCategory = 'PROFILE' | 'EVENT' | 'TASK' | 'ROLE' | 'GENERAL';
+export type TagRadius = 'sm' | 'md' | 'lg' | 'pill';
+export type TagFontSize = 'xs' | 'sm' | 'md';
+export type CustomTagCategory = {
+  id: string;
+  label: string;
+  color: string;
+  bgColor?: string;
+  borderColor?: string;
+  icon?: string;
+  radius?: TagRadius;
+  fontSize?: TagFontSize;
+  hint?: string;
+};
+export type TagCategory = BuiltInTagCategory | (string & {});
 
-/** Ordem em que as categorias aparecem nas listas. */
-export const CATEGORY_ORDER: TagCategory[] = ['PROFILE', 'EVENT', 'TASK', 'ROLE', 'GENERAL'];
+/** Ordem em que as categorias padrão aparecem nas listas. */
+export const CATEGORY_ORDER: BuiltInTagCategory[] = ['PROFILE', 'EVENT', 'TASK', 'ROLE', 'GENERAL'];
 
-export const CATEGORY_META: Record<TagCategory, { label: string; hint: string }> = {
+export const CATEGORY_META: Record<BuiltInTagCategory, { label: string; hint: string }> = {
   PROFILE: { label: 'Perfil do cliente', hint: 'Que tipo de cliente é (B2B, B2C, Enterprise…)' },
   EVENT: { label: 'Evento', hint: 'Feira, webinar, congresso… onde o contato apareceu' },
   TASK: { label: 'Tarefa', hint: 'Tipo da tarefa (Comercial, Dados da empresa…)' },
@@ -23,8 +37,56 @@ export type CatalogTag = { id: string; name: string; category: TagCategory; auto
 /** Chave de comparação: sem acento, sem maiúsculas, sem espaços nas pontas. "Indicação" = "indicacao". */
 export const tagKey = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
 
-const isCategory = (v: unknown): v is TagCategory => CATEGORY_ORDER.includes(v as TagCategory);
-export const asCategory = (v: unknown): TagCategory => (isCategory(v) ? v : 'GENERAL');
+export const isCustomCategoryId = (v: unknown): v is string => typeof v === 'string' && /^cat-[a-z0-9_-]{1,50}$/.test(v);
+
+export function makeCustomCategoryId(label: string): string {
+  const slug = tagKey(label).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+  return `cat-${slug || 'custom'}`;
+}
+
+const isBuiltInCategory = (v: unknown): v is BuiltInTagCategory => CATEGORY_ORDER.includes(v as BuiltInTagCategory);
+
+export function asCategory(v: unknown): TagCategory {
+  if (typeof v !== 'string') return 'GENERAL';
+  const trimmed = v.trim();
+  const upper = trimmed.toUpperCase();
+  if (isBuiltInCategory(upper)) return upper;
+  const lower = trimmed.toLowerCase();
+  return isCustomCategoryId(lower) ? lower : 'GENERAL';
+}
+
+export function allCategoryIds(custom: CustomTagCategory[] = []): TagCategory[] {
+  return [...CATEGORY_ORDER, ...custom.map((c) => c.id)];
+}
+
+export type CategoryMeta = {
+  label: string;
+  hint: string;
+  color?: string;
+  bgColor?: string;
+  borderColor?: string;
+  icon?: string;
+  radius?: TagRadius;
+  fontSize?: TagFontSize;
+};
+
+export function categoryMetaOf(cat: TagCategory, custom: CustomTagCategory[] = []): CategoryMeta {
+  if (isBuiltInCategory(cat)) return CATEGORY_META[cat];
+  const hit = custom.find((c) => c.id === cat);
+  if (hit) {
+    return {
+      label: hit.label,
+      hint: hit.hint ?? 'Categoria personalizada',
+      color: hit.color,
+      bgColor: hit.bgColor,
+      borderColor: hit.borderColor,
+      icon: hit.icon,
+      radius: hit.radius,
+      fontSize: hit.fontSize,
+    };
+  }
+  return CATEGORY_META.GENERAL;
+}
 
 // Palpite quando a tag não está no catálogo. Perfil: a palavra inteira. Evento: a palavra aparece em qualquer lugar
 // do nome ("Feira Agrishow", "Webinar de IA").
@@ -80,21 +142,25 @@ export function knownTags(catalog: CatalogTag[], used: string[]): string[] {
 
 export type TagGroup = { category: TagCategory; tags: string[] };
 
-/** Agrupa por categoria (na ordem de CATEGORY_ORDER), cada grupo em ordem alfabética; categoria vazia some. */
-export function groupTags(names: string[], catalog: CatalogTag[]): TagGroup[] {
+/** Agrupa por categoria (padrão + personalizadas), cada grupo em ordem alfabética; categoria vazia some. */
+export function groupTags(names: string[], catalog: CatalogTag[], custom: CustomTagCategory[] = []): TagGroup[] {
   const by = new Map<TagCategory, string[]>();
   for (const n of names) {
     const c = categoryOf(n, catalog);
     by.set(c, [...(by.get(c) ?? []), n]);
   }
-  return CATEGORY_ORDER.filter((c) => by.has(c)).map((c) => ({ category: c, tags: (by.get(c) as string[]).sort((a, b) => a.localeCompare(b, 'pt-BR')) }));
+  const order = allCategoryIds(custom);
+  const extra = [...by.keys()].filter((c) => !order.includes(c));
+  return [...order, ...extra]
+    .filter((c) => by.has(c))
+    .map((c) => ({ category: c, tags: (by.get(c) as string[]).sort((a, b) => a.localeCompare(b, 'pt-BR')) }));
 }
 
 /** Filtra pelo texto da busca (no nome da tag ou no nome da categoria), sem acento e sem diferenciar maiúsculas. */
-export function searchTags(names: string[], catalog: CatalogTag[], query: string): string[] {
+export function searchTags(names: string[], catalog: CatalogTag[], query: string, custom: CustomTagCategory[] = []): string[] {
   const q = tagKey(query);
   if (!q) return names;
-  return names.filter((n) => tagKey(n).includes(q) || tagKey(CATEGORY_META[categoryOf(n, catalog)].label).includes(q));
+  return names.filter((n) => tagKey(n).includes(q) || tagKey(categoryMetaOf(categoryOf(n, catalog), custom).label).includes(q));
 }
 
 /** Já existe uma tag com esse nome (ignorando acento e caixa)? Devolve o nome como está guardado. */

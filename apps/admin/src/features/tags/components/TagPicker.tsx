@@ -1,11 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Plus, Search } from 'lucide-react';
-import { CATEGORY_META, CATEGORY_ORDER, categoryOf, findTag, groupTags, searchTags, suggestCategory } from '../lib/tagCatalog';
-import { useKnownTags } from '../lib/tagSync';
+import { CATEGORY_META, allCategoryIds, categoryMetaOf, categoryOf, findTag, groupTags, searchTags, suggestCategory } from '../lib/tagCatalog';
+import { useKnownTags, useTagCategories } from '../lib/tagSync';
 import { useStore } from '../../../shared/lib/store';
 import { contactTagsStore } from '../../crm/mocks/people';
 import type { CatalogTag, TagCategory } from '../lib/tagCatalog';
+import { CustomSelect } from '../../../shared/components/ui';
 import TagChip from './TagChip';
 import { openTagManager } from './TagsAdmin';
 
@@ -35,9 +36,11 @@ export default function TagPicker({ anchor, value, options, catalog, allowCreate
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const listId = useId();
+  const customCats = useTagCategories();
+  const categories = useMemo(() => allCategoryIds(customCats), [customCats]);
 
   const available = useMemo(() => options.filter((o) => !value.some((v) => v.toLowerCase() === o.toLowerCase())), [options, value]);
-  const groups = useMemo(() => groupTags(searchTags(available, catalog, query), catalog), [available, catalog, query]);
+  const groups = useMemo(() => groupTags(searchTags(available, catalog, query, customCats), catalog, customCats), [available, catalog, query, customCats]);
   const flat = groups.flatMap((g) => g.tags);
   const typed = query.trim();
   // Lista de uma categoria só: um nome que já existe em OUTRA categoria não é criado de novo. Criar aqui gravaria a
@@ -110,52 +113,64 @@ export default function TagPicker({ anchor, value, options, catalog, allowCreate
       </div>
 
       <div className="tp-list" id={listId} role="listbox" aria-label="Tags">
-        {groups.map((g) => (
-          <div key={g.category} role="group" aria-label={CATEGORY_META[g.category].label} className="tp-group">
-            <div className="tp-group-head" aria-hidden="true">{CATEGORY_META[g.category].label}<span>{g.tags.length}</span></div>
-            {g.tags.map((t) => {
-              index += 1;
-              const i = index;
-              return (
-                <div key={t} id={`${listId}-opt-${i}`} role="option" aria-selected={active === i} className="tp-opt" data-active={active === i} onMouseEnter={() => setActive(i)} onClick={() => choose(i)}>
-                  <TagChip name={t} category={g.category} />
-                </div>
-              );
-            })}
-          </div>
-        ))}
+        {groups.map((g) => {
+          const meta = categoryMetaOf(g.category, customCats);
+          return (
+            <div key={g.category} role="group" aria-label={meta.label} className="tp-group">
+              <div className="tp-group-head" aria-hidden="true">{meta.label}<span>{g.tags.length}</span></div>
+              {g.tags.map((t) => {
+                index += 1;
+                const i = index;
+                return (
+                  <div key={t} id={`${listId}-opt-${i}`} role="option" aria-selected={active === i} className="tp-opt" data-active={active === i} onMouseEnter={() => setActive(i)} onClick={() => choose(i)}>
+                    <TagChip name={t} category={g.category} />
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
         {clash && (
           <p className="tp-empty tp-clash" role="status">
-            “{clash}” já existe em <strong>{CATEGORY_META[categoryOf(clash, catalog)].label}</strong>. Use outro nome ou troque a categoria em Gerenciar tags.
+            “{clash}” já existe em <strong>{categoryMetaOf(categoryOf(clash, catalog), customCats).label}</strong>. Use outro nome ou troque a categoria em Gerenciar tags.
           </p>
         )}
         {flat.length === 0 && !canCreate && !clash && (
-          <p className="tp-empty">{typed ? 'Nenhuma tag encontrada.' : available.length === 0 ? 'Todas as tags já estão aqui.' : 'Nenhuma tag.'}</p>
-        )}
-        {canCreate && (
-          <div className="tp-create" role="group" aria-label="Criar tag">
-            <div
-              id={`${listId}-opt-${flat.length}`}
-              role="option"
-              aria-selected={active === flat.length}
-              className="tp-opt tp-opt-create"
-              data-active={active === flat.length}
-              onMouseEnter={() => setActive(flat.length)}
-              onClick={() => choose(flat.length)}
-            >
-              <Plus size={14} aria-hidden="true" /> Criar “{typed}”
-            </div>
-            {fixedCategory ? (
-              <p className="tp-create-cat">Entra em <strong>{CATEGORY_META[fixedCategory].label}</strong></p>
-            ) : <label className="tp-create-cat">
-              <span>na categoria</span>
-              <select className="select select-sm" value={category} aria-label="Categoria da nova tag" onChange={(e) => setCreateCat(e.target.value as TagCategory)} onKeyDown={(e) => e.stopPropagation()}>
-                {CATEGORY_ORDER.map((c) => <option key={c} value={c}>{CATEGORY_META[c].label}</option>)}
-              </select>
-            </label>}
-          </div>
+          <p className="tp-empty">
+            {typed ? 'Nenhuma tag encontrada.' : allowCreate ? 'Digite o nome para buscar ou criar uma nova tag.' : available.length === 0 ? 'Todas as tags já estão aqui.' : 'Nenhuma tag.'}
+          </p>
         )}
       </div>
+      {canCreate && (
+        <div className="tp-create" role="group" aria-label="Criar tag" onKeyDown={(e) => e.stopPropagation()}>
+          <div
+            id={`${listId}-opt-${flat.length}`}
+            role="option"
+            aria-selected={active === flat.length}
+            className="tp-opt tp-opt-create"
+            data-active={active === flat.length}
+            onMouseEnter={() => setActive(flat.length)}
+            onClick={() => choose(flat.length)}
+          >
+            <Plus size={14} aria-hidden="true" /> Criar “{typed}”
+          </div>
+          {fixedCategory ? (
+            <p className="tp-create-cat">Entra em <strong>{CATEGORY_META[fixedCategory as keyof typeof CATEGORY_META]?.label ?? categoryMetaOf(fixedCategory, customCats).label}</strong></p>
+          ) : (
+            <div className="tp-create-cat">
+              <span>na categoria</span>
+              <CustomSelect
+                className="select-sm align-end drop-up"
+                value={category}
+                aria-label="Categoria da nova tag"
+                onChange={(e) => setCreateCat(e.target.value as TagCategory)}
+              >
+                {categories.map((c) => <option key={c} value={c}>{categoryMetaOf(c, customCats).label}</option>)}
+              </CustomSelect>
+            </div>
+          )}
+        </div>
+      )}
       <div className="tp-foot">
         <span className="tp-hint" aria-hidden="true">↑ ↓ navegar · Enter escolhe · Esc fecha</span>
         <button type="button" className="tp-manage" onClick={() => { onClose(); openTagManager(); }}>Gerenciar tags</button>

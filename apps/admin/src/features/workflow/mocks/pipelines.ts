@@ -38,6 +38,7 @@ export const pipelinesStore = createStore<Pipeline[]>(demoOnly<Pipeline>([
     id: q4,
     name: 'Q4 Sales Pipeline',
     offer: 'Consultoria de vendas',
+    isDefault: true,
     stages: stages(q4),
     sources: [
       { id: 's-q4-lp', name: 'Formulário da LP Consultoria', type: 'FORM', project: 'LP Consultoria', formId: 'lp-consultoria:principal', active: true },

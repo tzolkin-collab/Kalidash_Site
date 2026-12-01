@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CATEGORY_ORDER, categoryOf, findTag, groupTags, knownTags, searchTags, suggestCategory, tagKey, withAuto } from '../src/features/tags/lib/tagCatalog.ts';
+import { CATEGORY_ORDER, allCategoryIds, asCategory, categoryMetaOf, categoryOf, findTag, groupTags, isCustomCategoryId, knownTags, searchTags, suggestCategory, tagKey, withAuto } from '../src/features/tags/lib/tagCatalog.ts';
 import type { CatalogTag } from '../src/features/tags/lib/tagCatalog.ts';
 
 const cat = (name: string, category: CatalogTag['category']): CatalogTag => ({ id: name, name, category });
@@ -78,4 +78,22 @@ test('catálogo completo: tag de tarefa é TASK e função de stakeholder é ROL
   assert.equal(categoryOf('Quente', all), 'ROLE'); // quem tem esse papel no stakeholder é função, mesmo que o nome pareça outra coisa
   assert.ok(all.filter((c) => c.auto).every((c) => c.id.startsWith('auto:')));
   assert.deepEqual(server, [cat('Comercial', 'GENERAL')]); // não muda a lista original
+});
+
+test('categorias personalizadas de tag são aceitas, agrupadas e pesquisáveis pelo rótulo', () => {
+  const custom = [{ id: 'cat-segmento', label: 'Segmento', color: '#0ea5e9', bgColor: '#e0f2fe', icon: 'Layers', radius: 'md' as const, fontSize: 'xs' as const }];
+  assert.equal(isCustomCategoryId('cat-segmento'), true);
+  assert.equal(isCustomCategoryId('GENERAL'), false);
+  assert.equal(asCategory('cat-segmento'), 'cat-segmento');
+  assert.equal(asCategory('CAT-Segmento'), 'cat-segmento');
+  assert.deepEqual(allCategoryIds(custom), ['PROFILE', 'EVENT', 'TASK', 'ROLE', 'GENERAL', 'cat-segmento']);
+  const meta = categoryMetaOf('cat-segmento', custom);
+  assert.equal(meta.label, 'Segmento');
+  assert.equal(meta.icon, 'Layers');
+  assert.equal(meta.radius, 'md');
+  assert.equal(meta.fontSize, 'xs');
+  const catalog = [cat('Saúde', 'cat-segmento')];
+  const groups = groupTags(['Saúde', 'B2B'], catalog, custom);
+  assert.deepEqual(groups.map((g) => g.category), ['PROFILE', 'cat-segmento']);
+  assert.deepEqual(searchTags(['Saúde', 'B2B'], catalog, 'segmento', custom), ['Saúde']);
 });

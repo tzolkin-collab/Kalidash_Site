@@ -9,7 +9,7 @@ import { pushAviso, pushErro, pushNotificacao } from '../../../shared/lib/notify
 import type { Store } from '../../../shared/lib/store.ts';
 import { SEED_DEMO } from '../../../shared/lib/seedDemo.ts';
 import { diffById, shouldSeedCrm } from '../../workflow/lib/workflowDiff.ts';
-import { reloadTasks } from '../../workflow/lib/workflowSync.ts';
+import { reloadPipelines, reloadTasks } from '../../workflow/lib/workflowSync.ts';
 
 // Liga pessoas, empresas e leads à API (docs/api-crm.md), no mesmo molde de workflowSync.ts: as telas
 // seguem lendo e escrevendo as stores em memória; esta camada carrega do servidor na abertura e grava
@@ -141,7 +141,7 @@ function flushNow(): Promise<void> {
 
 export type QualifyOnServer =
   | { ok: true; lead: Lead; opportunityId: string; movedTasks: number }
-  | { ok: false; title: string; detail: string };
+  | { ok: false; title: string; detail: string; blockers?: string[] };
 
 /**
  * Qualifica no servidor (POST /api/crm/leads/{id}/qualify, WP4-2): a oportunidade nasce na primeira etapa aberta,
@@ -170,12 +170,13 @@ export async function qualifyLeadOnServer(lead: Lead, extra: { value?: number; o
     snap.leads.set(saved.id, projection(saved));
     withSilence(() => leadsStore.set((prev) => prev.map((l) => (l.id === saved.id ? saved : l))));
     void reloadTasks(); // as tarefas do lead agora são da oportunidade
+    void reloadPipelines();
     return { ok: true, lead: saved, opportunityId: String(data.opportunity.id), movedTasks: data.movedTasks ?? 0 };
   }
   if (res.status === 409 && data.blockers?.length) {
     void reloadTasks(); // o gate pode ter aberto a tarefa do requisito
     const labels = data.blockers.map((b) => b.label);
-    return { ok: false, title: `${lead.name} não pode ser qualificado ainda`, detail: labels.length === 1 ? `Pendente: ${labels[0]}.` : `${labels.length} tarefas pendentes: ${labels.join(', ')}.` };
+    return { ok: false, title: `${lead.name} não pode ser qualificado ainda`, detail: labels.length === 1 ? `Pendente: ${labels[0]}.` : `${labels.length} tarefas pendentes: ${labels.join(', ')}.`, blockers: labels };
   }
   if (res.status === 409) await hydrate(leads as unknown as Spec<{ id: string }>); // já qualificado ou descartado em outra aba: mostra o que o servidor tem
   return { ok: false, title: `Não consegui qualificar ${lead.name}`, detail: data.error ?? `A API respondeu ${res.status}.` };
@@ -226,6 +227,27 @@ export async function initCrmSync(): Promise<void> {
   void reloadTasks(); // agora que o CRM está na API, as tarefas de leads, pessoas e empresas também
   void startHistorySync(); // e o histórico de mudanças
   for (const s of specs) s.store.subscribe(schedule);
+}
+
+/**
+ * Cria uma empresa imediatamente na API (quando ligada) e atualiza a store sem disparar um segundo POST no debounce.
+ * Necessário quando uma oportunidade ou lead vai vincular a empresa recém-criada em seguida.
+ */
+export async function createCompanyImmediate(company: Company): Promise<{ ok: true; company: Company } | { ok: false; error: string }> {
+  if (crmModeStore.get() !== 'api') {
+    companiesStore.set((prev) => [company, ...prev]);
+    return { ok: true, company };
+  }
+  try {
+    const res = await apiFetch(companies.path, { method: 'POST', json: company });
+    if (!res.ok) return { ok: false, error: await serverError(res) };
+    const saved = companies.fromServer((await res.json()) as Company);
+    snap.companies.set(saved.id, projection(saved));
+    withSilence(() => companiesStore.set((prev) => [saved, ...prev.filter((c) => c.id !== saved.id)]));
+    return { ok: true, company: saved };
+  } catch {
+    return { ok: false, error: 'A API não respondeu.' };
+  }
 }
 
 // Em desenvolvimento, recarregar este módulo a quente criaria uma segunda sincronização sobre as mesmas

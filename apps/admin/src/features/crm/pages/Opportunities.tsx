@@ -1,9 +1,9 @@
 import TagChip from '../../tags/components/TagChip';
 import SourceName from '../components/SourceName';
 import { shortSource } from '../lib/sourceName';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Check, CheckCircle2, ChevronDown, CircleDashed, CircleDot, Filter, FolderGit2, Globe, Kanban, LayoutList,
+  Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleDashed, CircleDot, Filter, FolderGit2, Globe, Kanban, LayoutList,
   Menu, MoreHorizontal, PhoneCall, Plus, Settings, User, Users, X,
 } from 'lucide-react';
 import type { Lead } from '../../../shared/domain';
@@ -21,11 +21,13 @@ import { useStore } from '../../../shared/lib/store';
 import { leadsStore } from '../mocks/leads';
 import { pipelinesStore } from '../../workflow/mocks/pipelines';
 import { stageInfo } from '../../dashboard/lib/salesMetrics';
-import { activePipelines, firstOpenStageId, kanbanStages, resolveStage } from '../../workflow/lib/stages';
+import { activePipelines, firstOpenStageId, kanbanStages, resolveStage, stageLabel } from '../../workflow/lib/stages';
 import type { Stage, StageKind } from '../../../shared/domain';
 import { avisoForLabels, pushAviso, pushErro } from '../../../shared/lib/notify';
 import { reloadPipelines, reloadTasks } from '../../workflow/lib/workflowSync';
+import { logChange } from '../lib/history';
 import ColumnPicker from '../../../shared/components/ColumnPicker';
+import GateBlockedDialog from '../../workflow/components/GateBlockedDialog';
 import { LostReasonPanel } from '../components/LeadPanels';
 import { lostReasonsFor } from '../lib/lostReasons';
 import OpportunityDetail from '../components/OpportunityDetail';
@@ -52,6 +54,103 @@ const LEAD_COLUMNS = [
 ];
 
 
+/** Controle horizontal do quadro Kanban no desktop: arrastar no fundo + botões de rolagem. */
+function useBoardPan(ref: React.RefObject<HTMLDivElement | null>, deps: unknown[]) {
+  const [canLeft, setCanLeft] = useState(false);
+  const [canRight, setCanRight] = useState(false);
+  const [grabbing, setGrabbing] = useState(false);
+
+  const syncScroll = useCallback(() => {
+    const el = ref.current;
+    if (!el) {
+      setCanLeft(false);
+      setCanRight(false);
+      return;
+    }
+    setCanLeft(el.scrollLeft > 4);
+    setCanRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, [ref]);
+
+  useEffect(() => {
+    syncScroll();
+    const el = ref.current;
+    if (!el) return;
+    el.addEventListener('scroll', syncScroll, { passive: true });
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncScroll) : null;
+    ro?.observe(el);
+    return () => {
+      el.removeEventListener('scroll', syncScroll);
+      ro?.disconnect();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncScroll, ref, ...deps]);
+
+  const onMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (!target || target.closest('.card, button, a, input, select, textarea, [draggable="true"]')) return;
+    const el = ref.current;
+    if (!el || el.scrollWidth <= el.clientWidth + 4) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startScroll = el.scrollLeft;
+    setGrabbing(true);
+
+    const onMove = (ev: MouseEvent) => {
+      el.scrollLeft = startScroll - (ev.clientX - startX);
+    };
+    const onUp = () => {
+      setGrabbing(false);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const scrollByColumn = (dir: -1 | 1) => {
+    ref.current?.scrollBy({ left: dir * 340, behavior: 'smooth' });
+  };
+
+  return { canLeft, canRight, grabbing, onMouseDown, scrollByColumn, scrollable: canLeft || canRight };
+}
+
+function BoardPanNav({ canLeft, canRight, onScroll }: { canLeft: boolean; canRight: boolean; onScroll: (dir: -1 | 1) => void }) {
+  if (!canLeft && !canRight) return null;
+  return (
+    <div className="opp-board-nav" role="group" aria-label="Navegar colunas do Kanban">
+      <button type="button" className="icon-btn" disabled={!canLeft} onClick={() => onScroll(-1)} aria-label="Rolar quadro para a esquerda" title="Rolar para a esquerda">
+        <ChevronLeft size={16} />
+      </button>
+      <button type="button" className="icon-btn" disabled={!canRight} onClick={() => onScroll(1)} aria-label="Rolar quadro para a direita" title="Rolar para a direita">
+        <ChevronRight size={16} />
+      </button>
+    </div>
+  );
+}
+
+function PipelineKanbanSection({ title, count, deps, children }: { title: string; count: number; deps: unknown[]; children: React.ReactNode }) {
+  const boardRef = useRef<HTMLDivElement>(null);
+  const pan = useBoardPan(boardRef, deps);
+  return (
+    <section className="opp-pipe-section" aria-label={`Pipeline ${title}`}>
+      <div className="opp-pipe-heading">
+        <span className="text-sm font-semibold">{title}</span>
+        <span className="tab-count">{count}</span>
+        <BoardPanNav canLeft={pan.canLeft} canRight={pan.canRight} onScroll={pan.scrollByColumn} />
+      </div>
+      <div
+        ref={boardRef}
+        className={`board ${pan.scrollable ? 'is-scrollable' : ''}`}
+        data-grabbing={pan.grabbing || undefined}
+        onMouseDown={pan.onMouseDown}
+      >
+        {children}
+      </div>
+    </section>
+  );
+}
+
 /** Lead exibido como uma linha da lista, ao lado das oportunidades. */
 const leadAsRow = (l: Lead, stageName: string, sample: boolean): Opportunity => ({
   id: l.id, title: l.name, value: 0, stage: stageName, priority: '', tags: l.tags, isLead: true, isSample: sample,
@@ -71,24 +170,44 @@ export default function Opportunities() {
   const [selectedContext, setSelectedContext] = useState(ALL);
   const [isContextOpen, setIsContextOpen] = useState(false);
   const [selectedOpp, setSelectedOpp] = useState<Opportunity | null>(null);
+  const [detailTab, setDetailTab] = useState<'overview' | 'tasks'>('overview');
   const [search, setSearch] = useState('');
   const [showLeads, setShowLeads] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [stageFilter, setStageFilter] = useState('');
+  const [tagFilter, setTagFilter] = useState('');
 
-  // O Kanban mostra um funil por vez: o selecionado, ou o primeiro quando está em "Visão Geral".
+  // Em "Visão Geral", mostra todos os funis ativos para nunca esconder leads recém-qualificados em outros funis.
   const activePipeline = useMemo(
     () => (selectedContext === ALL ? activePipelines(pipelines)[0] : pipelines.find((p) => p.name === selectedContext)),
     [pipelines, selectedContext],
   );
-  const kanbanColumns = useMemo(() => kanbanStages(activePipeline).map(columnFor), [activePipeline]);
-  const stageFilters = useMemo(() => [{ id: '', label: 'Todos os estágios' }, ...kanbanColumns.map((c) => ({ id: c.id, label: c.title }))], [kanbanColumns]);
+  const visiblePipelines = useMemo(
+    () => (selectedContext === ALL ? activePipelines(pipelines) : activePipeline ? [activePipeline] : []),
+    [selectedContext, pipelines, activePipeline],
+  );
+  const stageFilters = useMemo(() => {
+    const items = visiblePipelines.flatMap((p) => kanbanStages(p).map((s) => ({
+      id: s.id,
+      label: visiblePipelines.length > 1 ? `${p.name} · ${s.name}` : s.name,
+    })));
+    return [{ id: '', label: 'Todos os estágios' }, ...items];
+  }, [visiblePipelines]);
 
   const { settings, update: updateSettings, reset: resetSettings } = useViewSettings();
   const [editColumns, setEditColumns] = useState(false);
 
   // Ir para uma etapa Perdida pede o motivo antes (D28); o servidor recusa sem ele.
   const [lostAsk, setLostAsk] = useState<{ oppId: string; stageId: string } | null>(null);
+  const [gateBlocked, setGateBlocked] = useState<{ oppId: string; title: string; subtitle: string; blockers: string[] } | null>(null);
+
+  const openOppDetail = (opp: Opportunity, initialTab: 'overview' | 'tasks' = 'overview') => {
+    setDetailTab(initialTab);
+    setSelectedOpp(opp);
+  };
+
+  const primaryBoardRef = useRef<HTMLDivElement>(null);
+  const primaryPan = useBoardPan(primaryBoardRef, [viewMode, selectedContext, visiblePipelines.length, showLeads, stageFilter, tagFilter, search, opportunities.length]);
 
   const moveOpportunity = (oppId: string, stageId: string, lost?: { reason: string; note: string }) => {
     const kind = stageInfo(stageId, pipelines)?.kind;
@@ -97,6 +216,8 @@ export default function Opportunities() {
       setLostAsk({ oppId, stageId });
       return;
     }
+    const fromName = original ? (stageOf(original).stage?.name ?? original.stage) : undefined;
+    const toName = stageLabel(stageId, pipelines, original);
     // Ir para Ganho grava a data do fechamento (valor ganho por período); sair de Ganho limpa.
     const won = kind === 'WON';
     const wonAt = won ? new Date().toISOString() : null;
@@ -119,7 +240,13 @@ export default function Opportunities() {
       body: JSON.stringify({ lead_id: oppId, column_id: stageId, won, ...(lost ? { lostReason: lost.reason, lostReasonNote: lost.note } : {}) }),
     })
       .then(async (res) => {
-        if (res.ok || !remote) return;
+        if (res.ok || !remote) {
+          if (original && original.stage !== stageId) {
+            logChange({ entity: 'opportunity', entityId: oppId, entityName: original.title, kind: 'edit', field: 'Etapa', from: fromName, to: toName });
+          }
+          if (remote) void reloadPipelines();
+          return;
+        }
         revert();
         if (res.status === 422) {
           // Regra do servidor (motivo fora da lista, etapa que não existe…): mostra o que ele disse.
@@ -130,8 +257,15 @@ export default function Opportunities() {
         } else if (res.status === 409) {
           // Gate no servidor: há tarefas de requisito abertas nesta fronteira de etapa.
           const body = (await res.json().catch(() => ({}))) as { blockers?: { label: string }[] };
-          const a = avisoForLabels(original?.title ?? 'A oportunidade', (body.blockers ?? []).map((b) => b.label));
+          const labels = (body.blockers ?? []).map((b) => b.label).filter(Boolean);
+          const a = avisoForLabels(original?.title ?? 'A oportunidade', labels);
           pushAviso(a.title, a.detail, { kind: 'opportunity', id: oppId });
+          setGateBlocked({
+            oppId,
+            title: a.title,
+            subtitle: `Para avançar para "${toName}", conclua as tarefas obrigatórias abaixo.`,
+            blockers: labels.length > 0 ? labels : [a.detail],
+          });
           void reloadTasks();
           void reloadPipelines();
         } else {
@@ -202,34 +336,56 @@ export default function Opportunities() {
 
   const contextOpportunities = useMemo(() => opportunities.filter((o) => inContext(resolveStage(o, pipelines).pipeline?.name)), [opportunities, inContext, pipelines]);
 
-  // Busca e filtro valem para a Lista
-  const visibleOpportunities = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return contextOpportunities.filter((o) => {
-      if (stageFilter && resolveStage(o, pipelines).stage?.id !== stageFilter) return false;
-      if (!q) return true;
-      return [o.title, o.contactName, o.companyName, ...(o.tags ?? [])].some((v) => v?.toLowerCase().includes(q));
-    });
-  }, [contextOpportunities, search, stageFilter, pipelines]);
-
   const contextLeads = useMemo(
     () => leads.filter((l) => l.status === 'ACTIVE' && inContext(pipelines.find((p) => p.id === l.pipelineId)?.name)),
     [leads, pipelines, inContext],
   );
 
-  const leadRows = useMemo(() => {
-    if (!showLeads) return [];
+  const availableTags = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const o of contextOpportunities) {
+      for (const t of o.tags ?? []) {
+        const k = t.trim().toLowerCase();
+        if (k && !map.has(k)) map.set(k, t.trim());
+      }
+    }
+    if (showLeads) {
+      for (const l of contextLeads) {
+        for (const t of l.tags) {
+          const k = t.trim().toLowerCase();
+          if (k && !map.has(k)) map.set(k, t.trim());
+        }
+      }
+    }
+    return [...map.values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [contextOpportunities, contextLeads, showLeads]);
+
+  const matchesOppFilters = useCallback((o: Opportunity) => {
+    if (tagFilter) {
+      const target = tagFilter.toLowerCase();
+      if (!(o.tags ?? []).some((t) => t.trim().toLowerCase() === target)) return false;
+    }
     const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return [o.title, o.contactName, o.companyName, ...(o.tags ?? [])].some((v) => v?.toLowerCase().includes(q));
+  }, [search, tagFilter]);
+
+  // Busca e filtro valem para a Lista e para o Kanban
+  const visibleOpportunities = useMemo(() => (
+    contextOpportunities.filter((o) => (!stageFilter || resolveStage(o, pipelines).stage?.id === stageFilter) && matchesOppFilters(o))
+  ), [contextOpportunities, stageFilter, pipelines, matchesOppFilters]);
+
+  const leadRows = useMemo(() => {
+    if (!showLeads || stageFilter) return [];
+    const q = search.trim().toLowerCase();
+    const targetTag = tagFilter.toLowerCase();
     return contextLeads
-      .filter((l) => !stageFilter && (!q || [l.name, l.sourceName, ...l.tags].some((v) => v.toLowerCase().includes(q))))
+      .filter((l) => (!targetTag || l.tags.some((t) => t.trim().toLowerCase() === targetTag)) && (!q || [l.name, l.sourceName, ...l.tags].some((v) => v.toLowerCase().includes(q))))
       .map((l) => leadAsRow(l, l.stageId.endsWith(':contato') ? 'Em contato' : 'Novos', crmMode !== 'api'));
-  }, [showLeads, contextLeads, search, stageFilter, crmMode]);
+  }, [showLeads, contextLeads, search, stageFilter, tagFilter, crmMode]);
 
   const tableRows = useMemo(() => [...leadRows, ...visibleOpportunities], [leadRows, visibleOpportunities]);
   const paged = usePaged(tableRows, 20);
-
-  const totalValue = (stageId: string) =>
-    contextOpportunities.filter((o) => stageOf(o).stage?.id === stageId).reduce((acc, curr) => acc + (curr.value || 0), 0);
 
   const allColumns = useMemo(() => [...SYSTEM_COLUMNS, ...customColumnsFrom(opportunities)], [opportunities]);
   const visibleColumns = useMemo(() => resolveColumns(allColumns, settings.columns), [allColumns, settings.columns]);
@@ -242,32 +398,41 @@ export default function Opportunities() {
   const addColumn = (id: string) => updateSettings({ columns: [...settings.columns.filter((c) => c !== id), id] });
   const removeColumn = (id: string) => updateSettings({ columns: settings.columns.filter((c) => c !== id) });
 
-  const renderCard = (opp: Opportunity) => (
-    <div key={opp.id} className="card" style={{ boxShadow: 'var(--shadow-sm)' }} draggable onDragStart={(e) => handleDragStart(e, opp.id)} onClick={() => setSelectedOpp(opp)}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-        <span className="text-sm font-semibold">{opp.title}</span>
-        {opp.stage === 'INBOUND' && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--text-muted)' }}>
-            <PhoneCall size={12} />
-            <span className="text-xs">Novo</span>
+  const renderCard = (opp: Opportunity) => {
+    const tags = opp.tags ?? [];
+    const visibleTags = tags.slice(0, 3);
+    const extraTags = tags.length - visibleTags.length;
+
+    return (
+      <div key={opp.id} className="card" style={{ boxShadow: 'var(--shadow-sm)' }} draggable onDragStart={(e) => handleDragStart(e, opp.id)} onClick={() => openOppDetail(opp)}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', gap: '8px' }}>
+          <span className="text-sm font-semibold">{opp.title}</span>
+          {opp.stage === 'INBOUND' && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--text-muted)', flexShrink: 0 }}>
+              <PhoneCall size={12} />
+              <span className="text-xs">Novo</span>
+            </div>
+          )}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: tags.length > 0 ? '10px' : '12px' }}>
+          {opp.contactAvatar ? (
+            <img src={opp.contactAvatar} alt={opp.contactName} style={{ width: '24px', height: '24px', borderRadius: '50%', objectFit: 'cover' }} />
+          ) : (
+            <div style={{ width: '24px', height: '24px', borderRadius: '50%', background: 'var(--bg-surface-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><User size={12} color="var(--text-muted)" /></div>
+          )}
+          <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+            <span className="text-xs font-medium">{opp.contactName || 'Sem contato'}</span>
+            {opp.companyName && <span className="text-xs text-muted" style={{ fontSize: '10px' }}>{opp.companyName}</span>}
+          </div>
+        </div>
+        {tags.length > 0 && (
+          <div className="opp-card-tags">
+            {visibleTags.map((t) => <TagChip key={t} name={t} />)}
+            {extraTags > 0 && <LabelBadge title={tags.slice(3).join(' · ')}>+{extraTags}</LabelBadge>}
           </div>
         )}
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
-        {opp.contactAvatar ? (
-          <img src={opp.contactAvatar} alt={opp.contactName} style={{ width: '24px', height: '24px', borderRadius: '50%', objectFit: 'cover' }} />
-        ) : (
-          <div style={{ width: '24px', height: '24px', borderRadius: '50%', background: 'var(--bg-surface-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><User size={12} color="var(--text-muted)" /></div>
-        )}
-        <div style={{ display: 'flex', flexDirection: 'column' }}>
-          <span className="text-xs font-medium">{opp.contactName || 'Sem contato'}</span>
-          {opp.companyName && <span className="text-xs text-muted" style={{ fontSize: '10px' }}>{opp.companyName}</span>}
-        </div>
-      </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', gap: '4px' }}>{opp.tags && opp.tags.map((t) => <TagChip key={t} name={t} />)}</div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span className="text-sm font-semibold text-muted">{formatCurrency(opp.value)}</span>
+        <div className="opp-card-foot">
+          <span className="text-sm font-semibold text-muted opp-card-value">{formatCurrency(opp.value)}</span>
           <div className="avatar-stack">
             {opp.ownerAvatar ? (
               <img src={opp.ownerAvatar} alt={opp.ownerName} title={opp.ownerName} />
@@ -277,8 +442,8 @@ export default function Opportunities() {
           </div>
         </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   const renderLeadCard = (l: Lead) => (
     <div key={l.id} className="card lead-card" onClick={() => navigate('/leads')} title="Abrir na página Leads">
@@ -293,35 +458,72 @@ export default function Opportunities() {
     </div>
   );
 
-  const stageColumn = (col: KanbanColumn) => {
-    const items = contextOpportunities.filter((o) => stageOf(o).stage?.id === col.id && stageOf(o).pipeline?.id === activePipeline?.id);
-    return (
-      <div key={col.id} className="column" onDragOver={handleDragOver} onDrop={(e) => handleDrop(e, col.id)}>
-        <div className="column-header" style={{ '--pipe-color': col.color } as React.CSSProperties}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <col.Icon size={16} color={col.color} strokeWidth={2.5} />
-              <span className="text-sm font-semibold">{col.title}</span>
-              <span className="tab-count" style={{ marginLeft: '4px' }}>{items.length}</span>
+  const renderPipelineColumns = (pipelineId: string, columns: KanbanColumn[], boardLeads: Lead[]) => (
+    <>
+      {showLeads && !stageFilter && LEAD_COLUMNS.map((col) => {
+        const pipe = pipelines.find((p) => p.id === pipelineId);
+        const firstLeadStageId = pipe?.stages.find((s) => s.kind === 'LEAD')?.id;
+        const targetTag = tagFilter.toLowerCase();
+        const q = search.trim().toLowerCase();
+        const items = boardLeads.filter((l) => {
+          const isFirst = firstLeadStageId ? l.stageId === firstLeadStageId : l.stageId.endsWith(':novos');
+          const matchesCol = col.key === 'novos' ? isFirst : !isFirst;
+          return (
+            matchesCol &&
+            (!targetTag || l.tags.some((t) => t.trim().toLowerCase() === targetTag)) &&
+            (!q || [l.name, l.sourceName, ...l.tags].some((v) => v.toLowerCase().includes(q)))
+          );
+        });
+        return (
+          <div key={col.key} className="column lead-column">
+            <div className="column-header" style={{ '--pipe-color': 'var(--border-focus)' } as React.CSSProperties}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Users size={16} className="text-muted" />
+                <span className="text-sm font-semibold">{col.title}</span>
+                <span className="tab-count" style={{ marginLeft: '4px' }}>{items.length}</span>
+              </div>
+              <div className="text-xs text-muted" style={{ marginTop: '4px' }}>{col.hint} · leads não entram no valor</div>
             </div>
-            <MoreHorizontal size={16} className="text-muted" />
+            {items.map(renderLeadCard)}
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px' }}>
-            <span className="text-xs text-muted">{col.hint}</span>
-            <span className="text-xs font-semibold">{formatCurrency(totalValue(col.id))}</span>
+        );
+      })}
+      {columns.filter((c) => !stageFilter || c.id === stageFilter).map((col) => {
+        const items = visibleOpportunities.filter((o) => stageOf(o).stage?.id === col.id && stageOf(o).pipeline?.id === pipelineId);
+        const colValue = contextOpportunities
+          .filter((o) => stageOf(o).stage?.id === col.id && stageOf(o).pipeline?.id === pipelineId)
+          .reduce((acc, curr) => acc + (curr.value || 0), 0);
+        return (
+          <div key={col.id} className="column" onDragOver={handleDragOver} onDrop={(e) => handleDrop(e, col.id)}>
+            <div className="column-header" style={{ '--pipe-color': col.color } as React.CSSProperties}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <col.Icon size={16} color={col.color} strokeWidth={2.5} />
+                  <span className="text-sm font-semibold">{col.title}</span>
+                  <span className="tab-count" style={{ marginLeft: '4px' }}>{items.length}</span>
+                </div>
+                <MoreHorizontal size={16} className="text-muted" />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px' }}>
+                <span className="text-xs text-muted">{col.hint}</span>
+                <span className="text-xs font-semibold">{formatCurrency(colValue)}</span>
+              </div>
+            </div>
+            {items.map(renderCard)}
           </div>
-        </div>
-        {items.map(renderCard)}
-      </div>
-    );
-  };
+        );
+      })}
+    </>
+  );
+
+  const activeFilterCount = (stageFilter ? 1 : 0) + (tagFilter ? 1 : 0);
 
   const toolbar = (
     <div className="table-toolbar opp-toolbar">
       <SearchBox value={search} onChange={setSearch} placeholder="Pesquisar por nome, contato, tag…" />
       <div className="colpicker">
-        <button type="button" className={`btn ${stageFilter ? 'btn-active' : ''}`} onClick={() => setFilterOpen((v) => !v)} aria-expanded={filterOpen}>
-          <Filter size={14} /> Filtro{stageFilter ? ' (1)' : ''}
+        <button type="button" className={`btn ${activeFilterCount > 0 ? 'btn-active' : ''}`} onClick={() => setFilterOpen((v) => !v)} aria-expanded={filterOpen}>
+          <Filter size={14} /> Filtro{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
         </button>
         {filterOpen && (
           <>
@@ -334,6 +536,25 @@ export default function Opportunities() {
                   {stageFilter === s.id && <Check size={14} />}
                 </button>
               ))}
+              {availableTags.length > 0 && (
+                <>
+                  <div className="context-menu-divider" />
+                  <div className="colpicker-group">Tag</div>
+                  <button type="button" role="menuitemradio" aria-checked={tagFilter === ''} className="colpicker-item filter-item" onClick={() => { setTagFilter(''); setFilterOpen(false); }}>
+                    Todas as tags
+                    {tagFilter === '' && <Check size={14} />}
+                  </button>
+                  {availableTags.map((t) => {
+                    const checked = tagFilter.toLowerCase() === t.toLowerCase();
+                    return (
+                      <button key={t} type="button" role="menuitemradio" aria-checked={checked} className="colpicker-item filter-item" onClick={() => { setTagFilter(t); setFilterOpen(false); }}>
+                        <TagChip name={t} />
+                        {checked && <Check size={14} />}
+                      </button>
+                    );
+                  })}
+                </>
+              )}
             </div>
           </>
         )}
@@ -342,7 +563,10 @@ export default function Opportunities() {
         <Users size={14} /> Ver leads{crmMode !== 'api' && ' (exemplo)'}
         <span className="tab-count">{contextLeads.length}</span>
       </button>
-      <TagManagerButton />
+      <TagManagerButton className="btn" />
+      {viewMode === 'kanban' && visiblePipelines.length <= 1 && (
+        <BoardPanNav canLeft={primaryPan.canLeft} canRight={primaryPan.canRight} onScroll={primaryPan.scrollByColumn} />
+      )}
       {viewMode === 'table' && editColumns && (
         <>
           <ColumnPicker hidden={hiddenColumns} onAdd={addColumn} />
@@ -453,25 +677,36 @@ export default function Opportunities() {
       {viewMode === 'kanban' ? (
         <div className="animate-board opp-board-wrap">
           <div className="opp-toolbar-wrap">{toolbar}</div>
-          <div className="board">
-            {showLeads && LEAD_COLUMNS.map((col) => {
-              const items = contextLeads.filter((l) => l.stageId.endsWith(`:${col.key}`) && (!search.trim() || [l.name, l.sourceName, ...l.tags].some((v) => v.toLowerCase().includes(search.trim().toLowerCase()))));
+          {visiblePipelines.length <= 1 ? (
+            <div
+              ref={primaryBoardRef}
+              className={`board ${primaryPan.scrollable ? 'is-scrollable' : ''}`}
+              data-grabbing={primaryPan.grabbing || undefined}
+              onMouseDown={primaryPan.onMouseDown}
+            >
+              {visiblePipelines[0] && renderPipelineColumns(
+                visiblePipelines[0].id,
+                kanbanStages(visiblePipelines[0]).map(columnFor),
+                contextLeads,
+              )}
+            </div>
+          ) : (
+            visiblePipelines.map((pipe) => {
+              const pipeCols = kanbanStages(pipe).map(columnFor);
+              const pipeCount = visibleOpportunities.filter((o) => stageOf(o).pipeline?.id === pipe.id).length;
+              const pipeLeads = contextLeads.filter((l) => l.pipelineId === pipe.id);
               return (
-                <div key={col.key} className="column lead-column">
-                  <div className="column-header" style={{ '--pipe-color': 'var(--border-focus)' } as React.CSSProperties}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <Users size={16} className="text-muted" />
-                      <span className="text-sm font-semibold">{col.title}</span>
-                      <span className="tab-count" style={{ marginLeft: '4px' }}>{items.length}</span>
-                    </div>
-                    <div className="text-xs text-muted" style={{ marginTop: '4px' }}>{col.hint} · leads não entram no valor</div>
-                  </div>
-                  {items.map(renderLeadCard)}
-                </div>
+                <PipelineKanbanSection
+                  key={pipe.id}
+                  title={pipe.name}
+                  count={pipeCount}
+                  deps={[pipe.id, pipeCols.length, pipeCount, pipeLeads.length, showLeads, stageFilter, tagFilter, search]}
+                >
+                  {renderPipelineColumns(pipe.id, pipeCols, pipeLeads)}
+                </PipelineKanbanSection>
               );
-            })}
-            {kanbanColumns.map(stageColumn)}
-          </div>
+            })
+          )}
         </div>
       ) : (
         <div className="table-container animate-board" style={{ padding: '0 32px 32px 32px' }}>
@@ -506,7 +741,7 @@ export default function Opportunities() {
                   {paged.rows.map((opp) => (
                     <tr
                       key={opp.id}
-                      onClick={() => (opp.isLead ? navigate('/leads') : setSelectedOpp(opp))}
+                      onClick={() => (opp.isLead ? navigate('/leads') : openOppDetail(opp))}
                       className={`${opp.isLead ? 'lead-row' : ''} ${selectedOpp?.id === opp.id ? 'selected' : ''}`}
                       style={{ cursor: 'pointer' }}
                     >
@@ -540,9 +775,11 @@ export default function Opportunities() {
       {selectedOpp && (
         <Peek mode={settings.openMode} fontSize={settings.fontSize} onClose={closePeek}>
           <OpportunityDetail
-            key={selectedOpp.id}
+            key={`${selectedOpp.id}:${detailTab}`}
             opp={selectedOpp}
+            allOpportunities={opportunities}
             variant={settings.openMode}
+            initialTab={detailTab}
             onClose={closePeek}
             onChange={handleOpportunityChange}
             onMove={moveOpportunity}
@@ -555,6 +792,22 @@ export default function Opportunities() {
             onToggleEditColumns={() => setEditColumns((v) => !v)}
           />
         </Peek>
+      )}
+
+      {gateBlocked && (
+        <GateBlockedDialog
+          title={gateBlocked.title}
+          subtitle={gateBlocked.subtitle}
+          blockers={gateBlocked.blockers}
+          onClose={() => setGateBlocked(null)}
+          onViewTasks={() => {
+            const target = opportunities.find((o) => o.id === gateBlocked.oppId);
+            setGateBlocked(null);
+            if (target) openOppDetail(target, 'tasks');
+            else navigate('/tarefas');
+          }}
+          viewTasksLabel="Ver tarefas"
+        />
       )}
 
       {lostAsk && (() => {

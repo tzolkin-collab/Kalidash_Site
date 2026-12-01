@@ -1,94 +1,348 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, ChevronRight, Plus } from 'lucide-react';
-import { pipelineStats } from '../../dashboard/lib/pipelineStats';
-import { sourcesKnown, useProjectsLoad } from '../../projects/lib/projectSources';
+import { CalendarDays, Check, Circle, Columns3, List, Lock, Plus, Workflow } from 'lucide-react';
+import type { TaskItem } from '../../../shared/domain';
+import { isoToDateKey, toDateKey } from '../../../shared/components/calendar/calendarDates';
+import CalendarView from '../../../shared/components/calendar/CalendarView';
+import { useAuth } from '../../access/lib/auth';
+import { localUserStore, teamStore } from '../../access/mocks/team';
 import { useShell } from '../../../shared/lib/shell';
 import { useStore } from '../../../shared/lib/store';
+import { CustomSelect, EmptyState, Page, PageHeader, SampleBanner, SearchBox } from '../../../shared/components/ui';
+import { TaskStatusPicker } from '../../../shared/components/badges';
+import TagChip from '../../tags/components/TagChip';
+import TaskBoardView from '../components/TaskBoardView';
+import TaskComposerPanel from '../components/TaskComposerPanel';
+import TaskRow from '../components/TaskRow';
+import { setTaskStatus, toggleTask } from '../lib/taskActions';
+import {
+  filterTasks,
+  groupTasksBySchedule,
+  resolveBlockingInfo,
+  summarizeTasks,
+} from '../lib/taskGrouping';
+import type { TaskScopeFilter } from '../lib/taskGrouping';
 import { useSyncMode } from '../lib/workflowSync';
 import { pipelinesStore } from '../mocks/pipelines';
-import { CustomSelect, EmptyState, Page, PageHeader, SampleBanner, SearchBox } from '../../../shared/components/ui';
-import { StatusBadge } from '../../../shared/components/badges';
+import { tasksStore } from '../mocks/tasks';
+import './tasks.css';
+
+type TasksViewMode = 'list' | 'calendar' | 'board';
+
+type ComposerState =
+  | { kind: 'new'; initialDueDate?: string }
+  | { kind: 'edit'; task: TaskItem }
+  | null;
 
 export default function Tasks() {
   const { navigate } = useShell();
+  const [tasks] = useStore(tasksStore);
   const [pipelines] = useStore(pipelinesStore);
+  const [team] = useStore(teamStore);
+  const [localUser] = useStore(localUserStore);
+  const auth = useAuth();
   const syncMode = useSyncMode();
-  const known = sourcesKnown(syncMode === 'api', useProjectsLoad().status);
-  const [search, setSearch] = useState('');
-  const [tag, setTag] = useState('');
 
-  const tags = useMemo(() => [...new Set(pipelines.flatMap((p) => p.taskTags))].sort(), [pipelines]);
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return pipelines.filter((p) => (!tag || p.taskTags.includes(tag)) && (!q || `${p.name} ${p.offer}`.toLowerCase().includes(q)));
-  }, [pipelines, search, tag]);
+  const [todayKey] = useState(() => toDateKey(new Date()));
+  const [view, setView] = useState<TasksViewMode>('list');
+  const [scope, setScope] = useState<TaskScopeFilter>('open');
+  const [search, setSearch] = useState('');
+  const [assignee, setAssignee] = useState('');
+  const [tag, setTag] = useState('');
+  const [source, setSource] = useState<'' | TaskItem['source']>('');
+  const [composer, setComposer] = useState<ComposerState>(null);
+
+  const currentUserName = auth.status === 'in' && auth.user ? auth.user.name : localUser.id !== 'local' ? localUser.name : '';
+
+  const summary = useMemo(() => summarizeTasks(tasks, pipelines, todayKey), [tasks, pipelines, todayKey]);
+
+  const assigneeOptions = useMemo(() => {
+    const names = new Set<string>();
+    team.forEach((m) => names.add(m.name));
+    tasks.forEach((t) => { if (t.assignee?.trim()) names.add(t.assignee.trim()); });
+    return [...names].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [team, tasks]);
+
+  const tagOptions = useMemo(() => {
+    const set = new Set<string>();
+    pipelines.filter((p) => !p.archivedAt).forEach((p) => p.taskTags.forEach((tg) => set.add(tg)));
+    tasks.forEach((t) => { if (t.tag?.trim()) set.add(t.tag.trim()); });
+    return [...set].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [pipelines, tasks]);
+
+  const filtered = useMemo(
+    () => filterTasks(tasks, { scope, search, assignee, tag, source, currentUserName }, pipelines, todayKey),
+    [tasks, scope, search, assignee, tag, source, currentUserName, pipelines, todayKey],
+  );
+
+  const groups = useMemo(() => groupTasksBySchedule(filtered, todayKey), [filtered, todayKey]);
+  const noDateCount = useMemo(() => filtered.filter((t) => !t.done && !isoToDateKey(t.dueAt)).length, [filtered]);
+
+  const hasFilters = Boolean(search.trim() || assignee || tag || source || scope !== 'open');
+  const resetFilters = () => {
+    setScope('open');
+    setSearch('');
+    setAssignee('');
+    setTag('');
+    setSource('');
+  };
+
+  const toggleSummaryScope = (target: TaskScopeFilter) => {
+    setScope((cur) => (cur === target ? 'open' : target));
+  };
+
+  const renderCalendarItem = (t: TaskItem, { compact }: { compact: boolean }) => {
+    const dueKey = isoToDateKey(t.dueAt);
+    const overdue = !t.done && dueKey !== null && dueKey < todayKey;
+    const blocking = !t.done ? resolveBlockingInfo(t, pipelines) : null;
+    return (
+      <button
+        type="button"
+        className={`tasks-cal-item ${t.done ? 'is-done' : overdue ? 'is-overdue' : blocking ? 'is-blocking' : ''}`}
+        onClick={() => setComposer({ kind: 'edit', task: t })}
+        title={`${t.title} · ${t.entityName}${t.assignee ? ` · ${t.assignee}` : ''}`}
+      >
+        {blocking && <Lock size={11} aria-hidden="true" style={{ flexShrink: 0, color: '#d97706' }} />}
+        <span className="tasks-cal-title">{t.title}</span>
+        {!compact && t.assignee && <span className="text-xs text-muted" style={{ flexShrink: 0 }}>{t.assignee.split(' ')[0]}</span>}
+      </button>
+    );
+  };
+
+  const renderAgendaItem = (t: TaskItem) => {
+    const blocking = !t.done ? resolveBlockingInfo(t, pipelines) : null;
+    return (
+      <div className="tasks-cal-agenda-row">
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
+          <button
+            type="button"
+            className="task-check"
+            onClick={() => toggleTask(t)}
+            aria-label={t.done ? `Reabrir “${t.title}”` : `Concluir “${t.title}”`}
+            style={t.done ? { background: '#10b981', borderColor: '#10b981', color: '#fff' } : undefined}
+          >
+            {t.done ? <Check size={14} /> : <Circle size={14} />}
+          </button>
+          <button type="button" className="task-title-btn" onClick={() => setComposer({ kind: 'edit', task: t })} style={{ minWidth: 0, flex: 1 }}>
+            <div className="cell-stack">
+              <span className="cell-primary" style={t.done ? { textDecoration: 'line-through', color: 'var(--text-muted)' } : undefined}>{t.title}</span>
+              <span className="text-xs text-muted">
+                {t.entityName}
+                {t.assignee ? ` · ${t.assignee}` : ' · Sem responsável'}
+                {blocking ? ` · Bloqueia ${blocking.stageName}` : ''}
+              </span>
+            </div>
+          </button>
+        </div>
+        <div className="tag-row">
+          <TaskStatusPicker task={t} onChange={(next) => setTaskStatus(t, next)} />
+          {t.tag && <TagChip name={t.tag} category="TASK" />}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <Page>
       <PageHeader
         title="Tarefas"
-        subtitle="Cada funil desenhado de ponta a ponta: fontes, etapas e o que a equipe precisa cumprir em cada uma. Abra um card para ver o workflow."
+        subtitle="Acompanhe prazos, follow-ups e bloqueios de etapa da equipe em um só lugar."
         actions={
-          <button type="button" className="btn btn-solid" onClick={() => navigate('/oportunidades/pipelines/nova')}>
-            <Plus size={14} /> Novo funil
-          </button>
+          <>
+            <button type="button" className="btn" onClick={() => navigate('/automacoes/workflows')}>
+              <Workflow size={14} /> Workflows dos funis
+            </button>
+            <button type="button" className="btn btn-solid" onClick={() => setComposer({ kind: 'new' })}>
+              <Plus size={14} /> Nova tarefa
+            </button>
+          </>
         }
       />
+
       {syncMode !== 'api' && <SampleBanner offline />}
 
+      <section className="tasks-summary" aria-label="Resumo das tarefas">
+        <button
+          type="button"
+          className={`tasks-metric ${scope === 'overdue' ? 'is-active' : ''}`}
+          onClick={() => toggleSummaryScope('overdue')}
+        >
+          <span className="tasks-metric-label">Atrasadas</span>
+          <span className={`tasks-metric-val ${summary.overdue > 0 ? 'is-danger' : ''}`}>{summary.overdue}</span>
+          <span className="tasks-metric-hint">{summary.overdue === 0 ? 'Tudo em dia' : 'Prazo vencido'}</span>
+        </button>
+
+        <button
+          type="button"
+          className={`tasks-metric ${scope === 'today' ? 'is-active' : ''}`}
+          onClick={() => toggleSummaryScope('today')}
+        >
+          <span className="tasks-metric-label">Para hoje</span>
+          <span className="tasks-metric-val">{summary.today}</span>
+          <span className="tasks-metric-hint">{summary.week} nos próximos 7 dias</span>
+        </button>
+
+        <button
+          type="button"
+          className={`tasks-metric ${scope === 'blocking' ? 'is-active' : ''}`}
+          onClick={() => toggleSummaryScope('blocking')}
+        >
+          <span className="tasks-metric-label">Bloqueando etapa</span>
+          <span className={`tasks-metric-val ${summary.blocking > 0 ? 'is-warn' : ''}`}>{summary.blocking}</span>
+          <span className="tasks-metric-hint">Exigidas para avançar funil</span>
+        </button>
+
+        <button
+          type="button"
+          className={`tasks-metric ${scope === 'open' ? 'is-active' : ''}`}
+          onClick={() => setScope('open')}
+        >
+          <span className="tasks-metric-label">Em aberto</span>
+          <span className="tasks-metric-val">{summary.open}</span>
+          <span className="tasks-metric-hint">{summary.done} concluídas</span>
+        </button>
+      </section>
+
+      <div className="tasks-controls">
+        <div className="chip-row" role="group" aria-label="Recortes rápidos">
+          <button type="button" className={`chip ${scope === 'open' ? 'active' : ''}`} onClick={() => setScope('open')}>
+            Abertas <span className="tab-count">{summary.open}</span>
+          </button>
+          {currentUserName && (
+            <button type="button" className={`chip ${scope === 'mine' ? 'active' : ''}`} onClick={() => setScope('mine')}>
+              Minhas
+            </button>
+          )}
+          <button type="button" className={`chip ${scope === 'overdue' ? 'active' : ''}`} onClick={() => setScope('overdue')}>
+            Atrasadas <span className="tab-count">{summary.overdue}</span>
+          </button>
+          <button type="button" className={`chip ${scope === 'today' ? 'active' : ''}`} onClick={() => setScope('today')}>
+            Hoje <span className="tab-count">{summary.today}</span>
+          </button>
+          <button type="button" className={`chip ${scope === 'blocking' ? 'active' : ''}`} onClick={() => setScope('blocking')}>
+            Bloqueios <span className="tab-count">{summary.blocking}</span>
+          </button>
+          <button type="button" className={`chip ${scope === 'done' ? 'active' : ''}`} onClick={() => setScope('done')}>
+            Concluídas <span className="tab-count">{summary.done}</span>
+          </button>
+          <button type="button" className={`chip ${scope === 'all' ? 'active' : ''}`} onClick={() => setScope('all')}>
+            Todas
+          </button>
+        </div>
+
+        <div className="tasks-view-switch" role="group" aria-label="Visualização das tarefas">
+          <button type="button" className={`tasks-view-btn ${view === 'list' ? 'active' : ''}`} aria-pressed={view === 'list'} onClick={() => setView('list')}>
+            <List size={14} /> Lista
+          </button>
+          <button type="button" className={`tasks-view-btn ${view === 'calendar' ? 'active' : ''}`} aria-pressed={view === 'calendar'} onClick={() => setView('calendar')}>
+            <CalendarDays size={14} /> Calendário
+          </button>
+          <button type="button" className={`tasks-view-btn ${view === 'board' ? 'active' : ''}`} aria-pressed={view === 'board'} onClick={() => setView('board')}>
+            <Columns3 size={14} /> Por status
+          </button>
+        </div>
+      </div>
+
       <div className="toolbar">
-        <SearchBox value={search} onChange={setSearch} placeholder="Buscar funil ou oferta…" />
-        <CustomSelect className="select select-sm" value={tag} onChange={(e) => setTag(e.target.value)} aria-label="Filtrar por tag de tarefa">
-          <option value="">Todas as tags de tarefa</option>
-          {tags.map((t) => <option key={t} value={t}>{t}</option>)}
+        <SearchBox value={search} onChange={setSearch} placeholder="Buscar tarefa, registro ou tag…" />
+        <CustomSelect className="select select-sm" value={assignee} onChange={(e) => setAssignee(e.target.value)} aria-label="Filtrar por responsável">
+          <option value="">Todos os responsáveis</option>
+          <option value="__none__">Sem responsável</option>
+          {assigneeOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+        </CustomSelect>
+        <CustomSelect className="select select-sm" value={tag} onChange={(e) => setTag(e.target.value)} aria-label="Filtrar por tag">
+          <option value="">Todas as tags</option>
+          {tagOptions.map((tg) => <option key={tg} value={tg}>{tg}</option>)}
+        </CustomSelect>
+        <CustomSelect className="select select-sm" value={source} onChange={(e) => setSource(e.target.value as '' | TaskItem['source'])} aria-label="Filtrar por origem">
+          <option value="">Todas as origens</option>
+          <option value="manual">Manual</option>
+          <option value="requisito">Requisito de etapa</option>
+          <option value="passo">Passo do ciclo</option>
         </CustomSelect>
       </div>
 
-      {filtered.length === 0 ? (
-        <EmptyState
-          title={pipelines.length === 0 ? 'Nenhum funil ainda. Crie o primeiro' : 'Nenhum funil encontrado'}
-          action={
-            <div style={{ marginTop: '12px' }}>
-              <button type="button" className="btn btn-solid" onClick={() => navigate('/oportunidades/pipelines/nova')}>
-                <Plus size={14} /> {pipelines.length === 0 ? 'Criar o primeiro funil' : 'Criar novo funil'}
+      {view === 'list' && (
+        groups.length === 0 ? (
+          <EmptyState
+            title={tasks.length === 0 ? 'Nenhuma tarefa por aqui ainda' : 'Nenhuma tarefa corresponde aos filtros'}
+            action={
+              <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '12px' }}>
+                {hasFilters && <button type="button" className="btn" onClick={resetFilters}>Limpar filtros</button>}
+                <button type="button" className="btn btn-solid" onClick={() => setComposer({ kind: 'new' })}>
+                  <Plus size={14} /> Nova tarefa
+                </button>
+              </div>
+            }
+          >
+            {tasks.length === 0
+              ? 'Crie uma tarefa para um lead ou oportunidade, ou aguarde requisitos e passos gerarem pendências.'
+              : 'Ajuste os filtros acima ou crie uma nova tarefa.'}
+          </EmptyState>
+        ) : (
+          groups.map((g) => (
+            <section key={g.id} className="tasklist-group" aria-label={g.label}>
+              <h2 className={`tasklist-heading ${g.danger ? 'is-danger' : ''}`}>
+                {g.label} · {g.tasks.length}
+              </h2>
+              <ul className="task-list">
+                {g.tasks.map((t) => (
+                  <TaskRow
+                    key={t.id}
+                    task={t}
+                    todayKey={todayKey}
+                    blocking={resolveBlockingInfo(t, pipelines)}
+                    onEdit={(item) => setComposer({ kind: 'edit', task: item })}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))
+        )
+      )}
+
+      {view === 'calendar' && (
+        <>
+          <CalendarView<TaskItem>
+            items={filtered}
+            getKey={(t) => t.id}
+            getDateKey={(t) => isoToDateKey(t.dueAt)}
+            renderItem={renderCalendarItem}
+            renderAgendaItem={renderAgendaItem}
+            onCreateOnDate={(dateKey) => setComposer({ kind: 'new', initialDueDate: dateKey })}
+            createLabel="Nova tarefa neste dia"
+            emptyDayText="Nenhuma tarefa com prazo para este dia."
+            ariaLabel="Calendário de tarefas"
+          />
+          {noDateCount > 0 && (
+            <div className="tasks-cal-nodate">
+              <span>
+                Há <strong>{noDateCount}</strong> {noDateCount === 1 ? 'tarefa aberta sem prazo definido' : 'tarefas abertas sem prazo definido'} (não aparecem na grade).
+              </span>
+              <button type="button" className="btn btn-sm" onClick={() => setView('list')}>
+                Ver na lista
               </button>
             </div>
-          }
-        >
-          {pipelines.length === 0 ? 'Um funil organiza as etapas e as tarefas de cada venda. Comece por um modelo.' : 'Ajuste a busca ou crie uma nova pipeline de vendas.'}
-        </EmptyState>
-      ) : (
-        <div className="funnel-grid">
-          {filtered.map((p) => {
-            const st = pipelineStats(p);
-            return (
-              <button key={p.id} type="button" className="funnel-card" onClick={() => navigate(`/tarefas/${p.id}`)}>
-                <div className="bento-content">
-                  <div className="bento-left">
-                    <div className="funnel-card-head">
-                      <div className="cell-stack">
-                        <span className="funnel-card-title">{p.name}</span>
-                        <span className="text-sm text-muted">{p.offer}</span>
-                      </div>
-                      {p.sources.length === 0 && known && <StatusBadge tone="warning" title="Nenhuma fonte alimenta este funil"><AlertTriangle size={11} /> Sem fonte</StatusBadge>}
-                    </div>
-                    <div className="funnel-card-stats">
-                      <div><strong>{st.records}</strong><span>registros</span></div>
-                      <div><strong>{st.tasks}</strong><span>tarefas</span></div>
-                      {st.overdue > 0 && <div className="is-warn"><strong>{st.overdue}</strong><span>atrasadas</span></div>}
-                      {st.blocked > 0 && <div className="is-danger"><strong>{st.blocked}</strong><span>bloqueados</span></div>}
-                    </div>
-                  </div>
-                  <div className="bento-right">
-                    <div className="bento-cta">
-                      Ver workflow <ChevronRight size={14} />
-                    </div>
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+          )}
+        </>
+      )}
+
+      {view === 'board' && (
+        <TaskBoardView
+          tasks={filtered}
+          pipelines={pipelines}
+          todayKey={todayKey}
+          onEdit={(t) => setComposer({ kind: 'edit', task: t })}
+          onCreate={() => setComposer({ kind: 'new' })}
+        />
+      )}
+
+      {composer && (
+        <TaskComposerPanel
+          key={composer.kind === 'edit' ? composer.task.id : `new:${composer.initialDueDate ?? ''}`}
+          task={composer.kind === 'edit' ? composer.task : null}
+          initialDueDate={composer.kind === 'new' ? composer.initialDueDate : undefined}
+          onClose={() => setComposer(null)}
+        />
       )}
     </Page>
   );

@@ -79,12 +79,12 @@ func TestFillIDs(t *testing.T) {
 
 // O JSON da API precisa ter a mesma forma do tipo Pipeline do admin (campos de config no nível de cima).
 func TestPipelineJSONShape(t *testing.T) {
-	in := `{"id":"p","name":"N","offer":"O","stages":[],"requirements":[],"taskTags":["Comercial"],"qualifyRequires":["value"],"steps":[{"id":"s"}],"templateId":"tpl"}`
+	in := `{"id":"p","name":"N","offer":"O","stages":[],"requirements":[],"taskTags":["Comercial"],"qualifyRequires":["value"],"ownerIds":["u1"],"isDefault":true,"steps":[{"id":"s"}],"templateId":"tpl"}`
 	var p PipelineDTO
 	if err := json.Unmarshal([]byte(in), &p); err != nil {
 		t.Fatal(err)
 	}
-	if string(p.TaskTags) != `["Comercial"]` || string(p.TemplateID) != `"tpl"` {
+	if string(p.TaskTags) != `["Comercial"]` || string(p.TemplateID) != `"tpl"` || string(p.OwnerIds) != `["u1"]` || !p.IsDefault {
 		t.Fatalf("config não foi lida no nível de cima: %+v", p.pipelineConfig)
 	}
 	out, _ := json.Marshal(p)
@@ -92,10 +92,30 @@ func TestPipelineJSONShape(t *testing.T) {
 	if err := json.Unmarshal(out, &back); err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []string{"id", "name", "offer", "stages", "requirements", "counts", "values", "taskTags", "qualifyRequires", "steps", "templateId"} {
+	for _, k := range []string{"id", "name", "offer", "stages", "requirements", "counts", "values", "taskTags", "qualifyRequires", "ownerIds", "isDefault", "steps", "templateId"} {
 		if _, ok := back[k]; !ok {
 			t.Errorf("campo %q sumiu do JSON", k)
 		}
+	}
+}
+
+func TestValidatePipelineDefaultRequiresLeadStage(t *testing.T) {
+	p := PipelineDTO{
+		ID:             "q4",
+		Name:           "Q4",
+		pipelineConfig: pipelineConfig{IsDefault: true},
+		Stages: []PStage{
+			{ID: "q4:open", Name: "Negociação", Kind: "OPEN"},
+			{ID: "q4:won", Name: "Ganho", Kind: "WON"},
+			{ID: "q4:lost", Name: "Perdido", Kind: "LOST"},
+		},
+	}
+	if err := validatePipeline(&p); err == nil {
+		t.Fatal("pipeline default sem etapa Lead deveria falhar na validação")
+	}
+	p.Stages = append([]PStage{{ID: "q4:novos", Name: "Novos", Kind: "LEAD"}}, p.Stages...)
+	if err := validatePipeline(&p); err != nil {
+		t.Fatalf("pipeline default com etapa Lead deveria passar: %v", err)
 	}
 }
 

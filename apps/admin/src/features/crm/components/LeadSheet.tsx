@@ -1,25 +1,32 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Archive, ArchiveRestore, ArrowRightCircle, RotateCcw, XCircle } from 'lucide-react';
-import type { Lead, LeadOrigin } from '../../../shared/domain';
+import { Archive, ArchiveRestore, ArrowRightCircle, Building2, Plus, RotateCcw, XCircle } from 'lucide-react';
+import type { Company, Lead, LeadOrigin } from '../../../shared/domain';
 import { editRecord, setArchived } from '../../../shared/lib/edit';
+import { emit } from '../../../shared/lib/events';
 import { formatCurrency, formatDate, formatDateTime, moneyToInput, parseMoney } from '../../../shared/lib/format';
+import { formatCnpj, isValidCnpj, stripDoc } from '../lib/documents';
+import { createCompanyImmediate } from '../lib/crmSync';
+import { logChange } from '../lib/history';
 import { leadCtx, moveLeadStage, restoreLead } from '../lib/leadFlow';
-import { avisoForBlockers, pushAviso } from '../../../shared/lib/notify';
+import { avisoForBlockers, pushAviso, pushErro, pushNotificacao } from '../../../shared/lib/notify';
+import { useShell } from '../../../shared/lib/shell';
 import { useAuth } from '../../access/lib/auth';
 import { useCrmMode } from '../../../shared/lib/crmMode';
 import { useCan } from '../../access/lib/permissions';
-import { useStore } from '../../../shared/lib/store';
+import { newId, useStore } from '../../../shared/lib/store';
 import { useLeadActions } from '../lib/useLeadActions';
 import { useViewSettings } from '../../../shared/lib/viewSettings';
+import GateBlockedDialog from '../../workflow/components/GateBlockedDialog';
 import { leadsStore } from '../mocks/leads';
 import { lostReasonLabel } from '../lib/lostReasons';
-import { companiesStore, peopleStore } from '../mocks/people';
+import { companiesOf, companiesStore, peopleStore } from '../mocks/people';
 import { pipelinesStore } from '../../workflow/mocks/pipelines';
 import { teamStore } from '../../access/mocks/team';
 import CustomFieldsSection from './CustomFieldsSection';
 import { ReadOnlyField, SelectField, TagsField, TextField } from '../../../shared/components/fields';
 import type { PartyRef } from './PartySheets';
-import { HistoryTab, TasksTab } from './RecordTabs';
+import PipelineHistoryTimeline from './PipelineHistoryTimeline';
+import { TasksTab } from './RecordTabs';
 import RecordSheet from './RecordSheet';
 import { StatusBadge, LeadStatusBadge } from '../../../shared/components/badges';
 
@@ -34,6 +41,7 @@ const ORIGINS: { value: LeadOrigin; label: string }[] = [{ value: 'INBOUND', lab
 
 /** Ficha do lead, com edição por campo. Qualificar e descartar pedem só o que a pipeline exige. */
 export default function LeadSheet({ leadId, onClose, onOpenParty, onNotice }: Props) {
+  const { navigate } = useShell();
   const [leads] = useStore(leadsStore);
   const [pipelines] = useStore(pipelinesStore);
   const [people] = useStore(peopleStore);
@@ -45,7 +53,13 @@ export default function LeadSheet({ leadId, onClose, onOpenParty, onNotice }: Pr
   const auth = useAuth();
   const [tab, setTab] = useState('overview');
   const [stageDenied, setStageDenied] = useState(false);
-  const actions = useLeadActions(onNotice, onClose);
+  const [gateBlocked, setGateBlocked] = useState<{ title: string; subtitle: string; blockers: string[] } | null>(null);
+  const [addingCompany, setAddingCompany] = useState(false);
+  const [newCompName, setNewCompName] = useState('');
+  const [newCompCnpj, setNewCompCnpj] = useState('');
+  const [compBusy, setCompBusy] = useState(false);
+  const [compErr, setCompErr] = useState('');
+  const actions = useLeadActions(onNotice, onClose, () => setTab('tasks'));
 
   const lead = leads.find((l) => l.id === leadId);
 
@@ -65,8 +79,52 @@ export default function LeadSheet({ leadId, onClose, onOpenParty, onNotice }: Pr
   const sourceOptions = lead.origin === 'INBOUND' ? (pipe?.sources ?? []).map((s) => s.name) : team.map((m) => m.name);
   const sourceValues = sourceOptions.includes(lead.sourceName) ? sourceOptions : [lead.sourceName, ...sourceOptions];
   const person = people.find((p) => p.id === lead.personId);
-  const company = companies.find((c) => c.id === lead.companyId);
+  const company = companies.find((c) => c.id === lead.companyId) ?? (lead.personId ? companiesOf(companies, lead.personId)[0] : undefined);
   const active = lead.status === 'ACTIVE';
+
+  const handleCreateCompany = async () => {
+    const cleanName = newCompName.trim();
+    if (!cleanName || compBusy) return;
+    if (newCompCnpj && !isValidCnpj(newCompCnpj)) {
+      setCompErr('CNPJ inválido.');
+      return;
+    }
+    const dup = newCompCnpj
+      ? companies.find((c) => !c.archivedAt && c.document && stripDoc(c.document) === stripDoc(newCompCnpj))
+      : undefined;
+    if (dup) {
+      setCompErr(`Já existe uma empresa com este CNPJ: ${dup.name}.`);
+      return;
+    }
+    setCompBusy(true);
+    setCompErr('');
+    const hasCnpj = Boolean(newCompCnpj && isValidCnpj(newCompCnpj));
+    const draft: Company = {
+      id: newId('c'),
+      name: cleanName,
+      document: hasCnpj ? newCompCnpj : undefined,
+      status: hasCnpj ? 'ACTIVE' : 'REVIEW',
+      defaultContactId: lead.personId,
+      stakeholders: lead.personId ? [{ personId: lead.personId, description: 'Contato padrão', tag: 'Contato padrão' }] : [],
+      lifecycle: 'LEAD',
+      segment: '—',
+      createdAt: new Date().toISOString(),
+    };
+    const res = await createCompanyImmediate(draft);
+    setCompBusy(false);
+    if (!res.ok) {
+      setCompErr(res.error);
+      pushErro('Não foi possível criar a empresa', res.error);
+      return;
+    }
+    logChange({ entity: 'company', entityId: res.company.id, entityName: res.company.name, kind: 'create', note: `Criada pelo lead "${lead.name}"` });
+    emit('empresa.criada', { entity: 'company', entityId: res.company.id, entityName: res.company.name, companyId: res.company.id, personId: lead.personId });
+    save({ companyId: res.company.id }, 'Empresa', company?.name, res.company.name);
+    pushNotificacao('Empresa criada e vinculada', `"${res.company.name}" associada ao lead.`);
+    setNewCompName('');
+    setNewCompCnpj('');
+    setAddingCompany(false);
+  };
 
   const changePipeline = (id: string) => {
     const next = pipelines.find((p) => p.id === id);
@@ -105,7 +163,7 @@ export default function LeadSheet({ leadId, onClose, onOpenParty, onNotice }: Pr
             {lead.archivedAt && <StatusBadge tone="danger">Arquivado</StatusBadge>}
           </>
         }
-        subtitle={pipe?.name}
+        subtitle={[company?.name, pipe?.name].filter(Boolean).join(' · ')}
         tabs={[{ id: 'overview', label: 'Visão geral' }, { id: 'tasks', label: 'Tarefas' }, { id: 'history', label: 'Histórico' }]}
         tab={tab}
         onTab={setTab}
@@ -127,7 +185,14 @@ export default function LeadSheet({ leadId, onClose, onOpenParty, onNotice }: Pr
         {tab === 'overview' && (
           <>
             {lead.status === 'DISCARDED' && lead.discardReason && <div className="task-callout" role="note" style={{ marginBottom: '16px' }}><span>Descartado. Motivo: {lostReasonLabel(lead.discardReason, lead.discardNote)}.</span></div>}
-            {lead.status === 'QUALIFIED' && <div className="task-callout" role="note" style={{ marginBottom: '16px' }}><span>Este lead já virou oportunidade. Veja em Oportunidades.</span></div>}
+            {lead.status === 'QUALIFIED' && (
+              <div className="task-callout" role="note" style={{ marginBottom: '16px', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                <span>Este lead foi qualificado e agora é uma oportunidade em <strong>{pipe?.name ?? 'Oportunidades'}</strong>.</span>
+                <button type="button" className="btn btn-sm" onClick={() => { onClose(); navigate('/oportunidades'); }}>
+                  Abrir em Oportunidades
+                </button>
+              </div>
+            )}
 
             <div className="sheet-section">
               <h3 className="sheet-section-title">Contato</h3>
@@ -137,6 +202,44 @@ export default function LeadSheet({ leadId, onClose, onOpenParty, onNotice }: Pr
               {person && <div className="sheet-actions-row"><button type="button" className="link-inline" onClick={() => onOpenParty({ kind: 'person', id: person.id })}>Abrir a ficha de {person.name}</button></div>}
               <SelectField label="Empresa" value={lead.companyId ?? ''} empty="Nenhuma" options={companies.filter((c) => !c.archivedAt).map((c) => ({ value: c.id, label: c.name }))} onCommit={(v) => save({ companyId: v || undefined }, 'Empresa', company?.name, companies.find((c) => c.id === v)?.name)} />
               {company && <div className="sheet-actions-row"><button type="button" className="link-inline" onClick={() => onOpenParty({ kind: 'company', id: company.id })}>Abrir a ficha de {company.name}</button></div>}
+              {!addingCompany ? (
+                <div className="sheet-actions-row">
+                  <button type="button" className="btn btn-sm btn-ghost" style={{ paddingLeft: 0 }} onClick={() => { setCompErr(''); setAddingCompany(true); }}>
+                    <Plus size={12} /> Nova empresa
+                  </button>
+                </div>
+              ) : (
+                <div className="inline-create-box">
+                  <div className="inline-create-head">
+                    <Building2 size={14} aria-hidden="true" />
+                    <strong>Cadastrar nova empresa</strong>
+                  </div>
+                  <input
+                    autoFocus
+                    className="input"
+                    value={newCompName}
+                    onChange={(e) => setNewCompName(e.target.value)}
+                    placeholder="Nome da empresa"
+                    aria-label="Nome da nova empresa"
+                  />
+                  <input
+                    className="input mono"
+                    value={newCompCnpj}
+                    onChange={(e) => setNewCompCnpj(formatCnpj(e.target.value))}
+                    placeholder="CNPJ (opcional)"
+                    aria-label="CNPJ da nova empresa"
+                  />
+                  {compErr && <div className="field-error" role="alert">{compErr}</div>}
+                  <div className="row-actions" style={{ justifyContent: 'flex-start' }}>
+                    <button type="button" className="btn btn-sm btn-solid" disabled={!newCompName.trim() || compBusy} onClick={() => void handleCreateCompany()}>
+                      {compBusy ? 'Salvando…' : 'Criar e vincular'}
+                    </button>
+                    <button type="button" className="btn btn-sm" disabled={compBusy} onClick={() => { setAddingCompany(false); setCompErr(''); }}>
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="sheet-section">
@@ -154,6 +257,11 @@ export default function LeadSheet({ leadId, onClose, onOpenParty, onNotice }: Pr
                       setStageDenied(true);
                       const { title, detail } = avisoForBlockers(lead.name, result.blockers);
                       pushAviso(title, detail, { kind: 'lead', id: lead.id });
+                      setGateBlocked({
+                        title,
+                        subtitle: 'Esta etapa possui requisitos obrigatórios que ainda estão pendentes.',
+                        blockers: result.blockers.map((b) => b.requirement.label),
+                      });
                     }
                   }}
                   hint="Ir para Em contato registra o primeiro contato. Etapas travadas por tarefa pendente não deixam mover."
@@ -197,9 +305,26 @@ export default function LeadSheet({ leadId, onClose, onOpenParty, onNotice }: Pr
           </>
         )}
         {tab === 'tasks' && <TasksTab entity="lead" id={lead.id} name={lead.name} ctx={leadCtx(lead)} />}
-        {tab === 'history' && <HistoryTab entity="lead" id={lead.id} createdAt={lead.createdAt} />}
+        {tab === 'history' && (
+          <PipelineHistoryTimeline
+            scope={{ kind: 'lead', lead }}
+            focusPipelineId={lead.pipelineId}
+            createdAt={lead.createdAt}
+            createdLabel="Lead criado"
+          />
+        )}
       </RecordSheet>
       {actions.panels}
+      {gateBlocked && (
+        <GateBlockedDialog
+          title={gateBlocked.title}
+          subtitle={gateBlocked.subtitle}
+          blockers={gateBlocked.blockers}
+          onClose={() => setGateBlocked(null)}
+          onViewTasks={() => { setGateBlocked(null); setTab('tasks'); }}
+          viewTasksLabel="Ver tarefas deste lead"
+        />
+      )}
     </>
   );
 }

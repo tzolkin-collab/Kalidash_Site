@@ -630,3 +630,24 @@ func TestCleanAttributionFirstTouch(t *testing.T) {
 		t.Errorf("first_click inválido passou: %v", got)
 	}
 }
+
+func TestExtractConnectCustomFields(t *testing.T) {
+	got := extractConnectCustomFields(map[string]any{
+		"nome":               "Ana",
+		"email":              "ana@ex.com",
+		"empresa":            "Acme",
+		"orcamento_estimado": "15000",
+		"segmento_b2b":       true,
+		"chave inválida":     "nao",
+		"projectId":          "forjado",
+	})
+	if got["empresa"] != "Acme" || got["orcamento_estimado"] != "15000" || got["segmento_b2b"] != "true" {
+		t.Fatalf("campos personalizados inesperados: %+v", got)
+	}
+	if _, ok := got["projectId"]; ok {
+		t.Errorf("projectId reservado não deve ser aceito")
+	}
+	if _, ok := got["chave inválida"]; ok {
+		t.Errorf("chave com espaço/acento não deve ser aceita")
+	}
+}

@@ -22,6 +22,7 @@ import { useHashRoute } from './shared/lib/router';
 import { ShellContext, useShell } from './shared/lib/shell';
 import { EmptyState, Page, PageHeader } from './shared/components/ui';
 import ToastHost from './shared/components/Toasts';
+import GlobalScrollLight from './shared/components/GlobalScrollLight';
 import { TagManagerHost } from './features/tags/components/TagsAdmin';
 import NotificationBell from './shared/components/NotificationBell';
 import { initWorkflowSync } from './features/workflow/lib/workflowSync';
@@ -46,6 +47,8 @@ const Blog = lazy(() => import('./features/blog/pages/Blog'));
 const Materials = lazy(() => import('./features/materials/pages/Materials'));
 // Analytics usa recharts e as métricas de aquisição: só carrega quando a página abre.
 const Analytics = lazy(() => import('./features/analytics/pages/Analytics'));
+// Documentação extensa (equipe + devs): carregada sob demanda.
+const Docs = lazy(() => import('./features/docs/pages/Docs'));
 function NotFound({ path }: { path: string }) {
   return (
     <Page>
@@ -93,6 +96,11 @@ export default function App() {
   }, [authSettled]); // eslint-disable-line react-hooks/exhaustive-deps
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDarkMode);
+    return () => { document.documentElement.classList.remove('dark'); };
+  }, [isDarkMode]);
 
   useEffect(() => {
     const t = setTimeout(() => setIsReady(true), 600);
@@ -151,7 +159,7 @@ export default function App() {
       else page = <Opportunities />;
       break;
     case 'tarefas':
-      page = second ? <TaskWorkflow key={second} pipelineId={second} /> : <Tasks />;
+      page = second ? <Redirect to={`/automacoes/workflow/${second}`} /> : <Tasks />;
       break;
     case 'pessoas-empresas':
       page = <PeopleCompanies />;
@@ -160,7 +168,9 @@ export default function App() {
       page = <Clients />;
       break;
     case 'automacoes':
-      page = <Automations />;
+      if (second === 'workflow' && third) page = <TaskWorkflow key={third} pipelineId={third} />;
+      else if (second === 'workflows') page = <Automations key="workflows" initialTab="workflows" />;
+      else page = <Automations key="root" />;
       break;
     case 'blog':
       page = can.manageBlog ? <Blog postId={second} /> : <NotFound path={`${path} (sem permissão)`} />;
@@ -181,7 +191,10 @@ export default function App() {
       page = <Projects />;
       break;
     case 'configuracoes':
-      page = <SettingsPage />;
+      page = <SettingsPage key={second ?? 'profile'} initialTab={second} />;
+      break;
+    case 'docs':
+      page = <Docs sectionId={second} />;
       break;
     case 'emails':
       page = <Emails />;
@@ -207,7 +220,10 @@ export default function App() {
         <div className="layout">
           <div className={`sidebar-backdrop ${isMobileMenuOpen ? 'show' : ''}`} onClick={() => setIsMobileMenuOpen(false)}></div>
 
-          <aside className={`sidebar animate-sidebar ${isMobileMenuOpen ? 'mobile-open' : ''}`}>
+          <aside
+            className={`sidebar animate-sidebar ${isMobileMenuOpen ? 'mobile-open' : ''}`}
+            onAnimationEnd={(e) => e.currentTarget.classList.remove('animate-sidebar')}
+          >
             <div style={{ padding: '16px 18px', marginBottom: '2px', display: 'flex', alignItems: 'center', gap: '12px' }}>
               <img src={isDarkMode ? '/kalidash-icon-white.svg' : '/kalidash-icon.svg'} alt="Kalidash Icon" style={{ width: '28px', height: 'auto' }} />
               <span className="font-bold text-base" style={{ letterSpacing: '-0.02em' }}>Kalidash</span>
@@ -294,6 +310,7 @@ export default function App() {
           </main>
         </div>
         <ToastHost />
+        <GlobalScrollLight />
         <TagManagerHost />
       </div>
     </ShellContext.Provider>

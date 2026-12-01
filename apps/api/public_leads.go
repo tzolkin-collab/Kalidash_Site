@@ -298,7 +298,9 @@ func publicLeadTarget(source string) (pipelineID, stageID, sourceName string, er
 	pipelineID, stageID = strings.TrimSpace(os.Getenv("PUBLIC_LEAD_PIPELINE_ID")), strings.TrimSpace(os.Getenv("PUBLIC_LEAD_STAGE_ID"))
 	if pipelineID == "" || stageID == "" {
 		err = db.QueryRow(`SELECT s.pipelineId, s.id FROM PipelineStage s JOIN Pipeline p ON p.id = s.pipelineId
-			WHERE s.kind = 'LEAD' AND p.archivedAt IS NULL ORDER BY p.position, p.createdAt, s.position LIMIT 1`).Scan(&pipelineID, &stageID)
+			WHERE s.kind = 'LEAD' AND p.archivedAt IS NULL
+			ORDER BY CASE WHEN JSON_EXTRACT(p.config, '$.isDefault') = true THEN 0 WHEN p.id = 'q4' THEN 1 ELSE 2 END, p.position, p.createdAt, s.position
+			LIMIT 1`).Scan(&pipelineID, &stageID)
 		if err != nil {
 			return "", "", "", fmt.Errorf("nenhum funil com etapa do tipo Lead (ligue WORKFLOW_API ou defina PUBLIC_LEAD_PIPELINE_ID/PUBLIC_LEAD_STAGE_ID): %w", err)
 		}

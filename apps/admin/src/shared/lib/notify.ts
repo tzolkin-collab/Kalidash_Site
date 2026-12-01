@@ -25,6 +25,7 @@ export type Aviso = {
 export const MAX_ITEMS = 100;
 const KEY = 'kalidash.notificacoes.v1';
 const PUSH_KEY = 'kalidash.push.v1';
+const SOUND_KEY = 'kalidash.sound.v1';
 
 const load = <T,>(key: string, fallback: T): T => {
   try {
@@ -56,7 +57,46 @@ export const activeToastsStore = createStore<string[]>([]);
 export const pushPrefStore = createStore<boolean>(load<boolean>(PUSH_KEY, false));
 pushPrefStore.subscribe(() => save(PUSH_KEY, pushPrefStore.get()));
 
+/** Preferência de som para novos alertas e notificações. */
+export const soundPrefStore = createStore<boolean>(load<boolean>(SOUND_KEY, false));
+soundPrefStore.subscribe(() => save(SOUND_KEY, soundPrefStore.get()));
+
 const TOAST_MS = 6000;
+
+/** Som curto via Web Audio API; seguro em Node/testes e quando o navegador bloqueia autoplay. */
+export function playNotificationSound(category: Categoria, force = false): void {
+  try {
+    if ((!force && !soundPrefStore.get()) || typeof window === 'undefined') return;
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const now = ctx.currentTime;
+    const freqs: [number, number] =
+      category === 'erro' ? [440, 330] : category === 'aviso' ? [587.33, 440] : [587.33, 880];
+    const type: OscillatorType = category === 'erro' ? 'triangle' : 'sine';
+
+    freqs.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const start = now + i * 0.085;
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.06, start);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.11);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.12);
+    });
+
+    const closer = setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 350);
+    (closer as { unref?: () => void }).unref?.();
+  } catch {
+    /* ambiente sem áudio ou bloqueado antes de gesto */
+  }
+}
 
 /** Notificação do navegador: só com a preferência ligada, permissão concedida e a aba em segundo plano. */
 function browserPush(a: Aviso) {
@@ -82,6 +122,7 @@ function add(category: Categoria, title: string, detail: string, entityRef: Avis
     const timer = setTimeout(() => dismissToast(aviso.id), TOAST_MS);
     (timer as { unref?: () => void }).unref?.();
   }
+  playNotificationSound(category);
   browserPush(aviso);
   return aviso;
 }
@@ -115,6 +156,36 @@ export async function setPush(on: boolean): Promise<boolean> {
   return ok;
 }
 
+/** Liga/desliga os sons de notificação; ao ligar, toca uma prévia curta para confirmar. */
+export function setSound(on: boolean): boolean {
+  soundPrefStore.set(on);
+  if (on) playNotificationSound('notificacao', true);
+  return on;
+}
+
+/** Estado atual de permissão do navegador para notificações push locais. */
+export function getPushPermission(): NotificationPermission | 'unsupported' {
+  return typeof Notification === 'undefined' ? 'unsupported' : Notification.permission;
+}
+
+/** Envia uma notificação de teste no navegador, pedindo permissão se necessário. */
+export async function testBrowserPush(): Promise<{ ok: boolean; reason?: string }> {
+  if (typeof Notification === 'undefined') return { ok: false, reason: 'Este navegador não suporta notificações.' };
+  const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+  if (permission !== 'granted') {
+    return { ok: false, reason: 'O navegador bloqueou as notificações. Libere nas permissões do site e tente de novo.' };
+  }
+  pushPrefStore.set(true);
+  try {
+    new Notification('Kalidash — Notificações ativas', {
+      body: 'Alertas de erros, bloqueios e atualizações do funil aparecerão aqui.',
+    });
+  } catch {
+    /* navegador bloqueou criação direta */
+  }
+  return { ok: true };
+}
+
 /** Mensagem pronta pra um gate barrado: junta os nomes das tarefas que ainda travam. */
 export function avisoForBlockers(entityName: string, blockers: Blocker[]): { title: string; detail: string } {
   return avisoForLabels(entityName, blockers.map((b) => b.requirement.label));
@@ -132,3 +203,4 @@ export function avisoForLabels(entityName: string, names: string[]): { title: st
 export const useAvisos = () => useStore(avisosStore);
 export const useActiveToasts = () => useStore(activeToastsStore);
 export const usePushPref = () => useStore(pushPrefStore);
+export const useSoundPref = () => useStore(soundPrefStore);

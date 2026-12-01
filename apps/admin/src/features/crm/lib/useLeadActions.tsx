@@ -3,22 +3,27 @@ import type { ReactNode } from 'react';
 import type { Lead } from '../../../shared/domain';
 import { DiscardPanel, QualifyPanel } from '../components/LeadPanels';
 import type { QualifyExtra } from '../components/LeadPanels';
+import GateBlockedDialog from '../../workflow/components/GateBlockedDialog';
 import { crmModeStore } from '../../../shared/lib/crmMode';
 import { qualifyLeadOnServer } from './crmSync';
 import { emit } from '../../../shared/lib/events';
 import { discardLead, leadCtx, missingForQualify, qualifyLead } from './leadFlow';
 import { lostReasonLabel } from './lostReasons';
 import { pushAviso } from '../../../shared/lib/notify';
+import { useShell } from '../../../shared/lib/shell';
 
 type Pending = { kind: 'qualify' | 'discard'; lead: Lead } | null;
+type BlockedState = { lead: Lead; title: string; detail: string; blockers: string[] } | null;
 
 /**
  * Qualificar e descartar, com as perguntas que cada um pede.
  * `qualify` só abre o painel se a pipeline exigir valor ou dono que faltam; senão qualifica direto.
  * Com o CRM na API, qualificar é do servidor (a oportunidade passa a existir de verdade); sem ela, é exemplo.
  */
-export function useLeadActions(onNotice: (message: string) => void, onDone?: () => void) {
+export function useLeadActions(onNotice: (message: string) => void, onDone?: () => void, onOpenTasks?: (lead: Lead) => void) {
+  const { navigate } = useShell();
   const [pending, setPending] = useState<Pending>(null);
+  const [blocked, setBlocked] = useState<BlockedState>(null);
   const [busy, setBusy] = useState(false);
 
   const runQualify = async (lead: Lead, extra: QualifyExtra = {}) => {
@@ -35,7 +40,11 @@ export function useLeadActions(onNotice: (message: string) => void, onDone?: () 
     setBusy(false);
     if (!r.ok) {
       pushAviso(r.title, r.detail, { kind: 'lead', id: lead.id });
-      return; // o painel (se aberto) continua, para corrigir e tentar de novo
+      if (r.blockers?.length) {
+        setPending(null);
+        setBlocked({ lead, title: r.title, detail: r.detail, blockers: r.blockers });
+      }
+      return;
     }
     // Os mesmos eventos do modo de exemplo: os passos de ciclo de vida que rodam nesta aba reagem a eles.
     emit('lead.qualificado', leadCtx(r.lead));
@@ -52,10 +61,28 @@ export function useLeadActions(onNotice: (message: string) => void, onDone?: () 
   };
   const discard = (lead: Lead) => setPending({ kind: 'discard', lead });
 
-  const panels: ReactNode = pending && (
-    pending.kind === 'qualify'
-      ? <QualifyPanel lead={pending.lead} busy={busy} onClose={() => setPending(null)} onConfirm={(extra) => void runQualify(pending.lead, extra)} />
-      : <DiscardPanel lead={pending.lead} onClose={() => setPending(null)} onConfirm={(reason, note) => { discardLead(pending.lead, reason, note); onNotice(`${pending.lead.name} foi descartado (${lostReasonLabel(reason, note)}).`); setPending(null); onDone?.(); }} />
+  const panels: ReactNode = (
+    <>
+      {pending && (
+        pending.kind === 'qualify'
+          ? <QualifyPanel lead={pending.lead} busy={busy} onClose={() => setPending(null)} onConfirm={(extra) => void runQualify(pending.lead, extra)} />
+          : <DiscardPanel lead={pending.lead} onClose={() => setPending(null)} onConfirm={(reason, note) => { discardLead(pending.lead, reason, note); onNotice(`${pending.lead.name} foi descartado (${lostReasonLabel(reason, note)}).`); setPending(null); onDone?.(); }} />
+      )}
+      {blocked && (
+        <GateBlockedDialog
+          title={blocked.title}
+          subtitle="Este lead possui tarefas obrigatórias antes de virar oportunidade."
+          blockers={blocked.blockers}
+          onClose={() => setBlocked(null)}
+          onViewTasks={() => {
+            const target = blocked.lead;
+            setBlocked(null);
+            if (onOpenTasks) onOpenTasks(target);
+            else navigate('/tarefas');
+          }}
+        />
+      )}
+    </>
   );
 
   return { qualify, discard, panels };

@@ -46,13 +46,15 @@ export type NewLeadInput = {
   /** Documento explícito (domínio §5): CPF, CNPJ ou nada. */
   docKind: 'NONE' | 'CPF' | 'CNPJ';
   document?: string;
+  /** Empresa já existente escolhida no cadastro do lead. */
+  companyId?: string;
   /** Nome da empresa, quando há CNPJ ou o contato diz que tem. */
   companyName?: string;
 };
 
 const sameEmail = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** Acha a pessoa (e-mail ou CPF) e a empresa (CNPJ) ou cria o que faltar, sem duplicar. */
+/** Acha a pessoa (e-mail ou CPF) e a empresa (id ou CNPJ) ou cria o que faltar, sem duplicar. */
 function resolveParties(input: NewLeadInput): { person: Person; company?: Company; notes: string[]; returning: boolean } {
   const notes: string[] = [];
   const now = new Date().toISOString();
@@ -69,22 +71,36 @@ function resolveParties(input: NewLeadInput): { person: Person; company?: Compan
     emit('pessoa.criada', { entity: 'person', entityId: created.id, entityName: created.name, personId: created.id });
   }
 
-  let company: Company | undefined;
-  const wantsCompany = input.docKind === 'CNPJ' || Boolean(input.companyName?.trim());
-  if (wantsCompany) {
-    const cnpj = input.docKind === 'CNPJ' && input.document && isValidCnpj(input.document) ? input.document : undefined;
-    company = cnpj ? companiesStore.get().find((c) => !c.archivedAt && c.document && stripDoc(c.document) === stripDoc(cnpj)) : undefined;
-    if (company) notes.push(`Vinculado à empresa ${company.name} pelo CNPJ.`);
-    else {
-      const created: Company = {
-        id: newId('c'), name: (input.companyName ?? '').trim() || input.name, document: cnpj, status: cnpj ? 'ACTIVE' : 'REVIEW', defaultContactId: person.id,
-        stakeholders: [{ personId: person.id, description: 'Contato padrão', tag: 'Contato padrão' }], lifecycle: 'LEAD', segment: '—', createdAt: now,
-      };
-      company = created;
-      companiesStore.set((prev) => [created, ...prev]);
-      logChange({ entity: 'company', entityId: created.id, entityName: created.name, kind: 'create', note: 'Criada pelo cadastro do lead' });
-      emit('empresa.criada', { entity: 'company', entityId: created.id, entityName: created.name, companyId: created.id, personId: person.id });
-      notes.push(cnpj ? `Empresa ${created.name} criada e ${person.name} é o contato padrão.` : `Empresa ${created.name} criada em análise: falta o CNPJ. A tarefa "Informar CNPJ" ficou aberta.`);
+  let company: Company | undefined = input.companyId
+    ? companiesStore.get().find((c) => !c.archivedAt && c.id === input.companyId)
+    : undefined;
+  if (company) {
+    const linked = company;
+    if (!linked.stakeholders.some((s) => s.personId === person.id)) {
+      const nextStakeholders = [...linked.stakeholders, { personId: person.id, description: 'Contato', tag: 'Stakeholder' }];
+      const nextDefault = linked.defaultContactId ?? person.id;
+      company = { ...linked, defaultContactId: nextDefault, stakeholders: nextStakeholders };
+      companiesStore.set((prev) => prev.map((c) => (c.id === linked.id ? { ...c, defaultContactId: nextDefault, stakeholders: nextStakeholders } : c)));
+    }
+    notes.push(`Vinculado à empresa ${company.name}.`);
+  } else {
+    const wantsCompany = input.docKind === 'CNPJ' || Boolean(input.companyName?.trim());
+    if (wantsCompany) {
+      const cnpj = input.docKind === 'CNPJ' && input.document && isValidCnpj(input.document) ? input.document : undefined;
+      company = cnpj ? companiesStore.get().find((c) => !c.archivedAt && c.document && stripDoc(c.document) === stripDoc(cnpj)) : undefined;
+      if (company) {
+        notes.push(`Vinculado à empresa ${company.name} pelo CNPJ.`);
+      } else {
+        const created: Company = {
+          id: newId('c'), name: (input.companyName ?? '').trim() || input.name, document: cnpj, status: cnpj ? 'ACTIVE' : 'REVIEW', defaultContactId: person.id,
+          stakeholders: [{ personId: person.id, description: 'Contato padrão', tag: 'Contato padrão' }], lifecycle: 'LEAD', segment: '—', createdAt: now,
+        };
+        company = created;
+        companiesStore.set((prev) => [created, ...prev]);
+        logChange({ entity: 'company', entityId: created.id, entityName: created.name, kind: 'create', note: 'Criada pelo cadastro do lead' });
+        emit('empresa.criada', { entity: 'company', entityId: created.id, entityName: created.name, companyId: created.id, personId: person.id });
+        notes.push(cnpj ? `Empresa ${created.name} criada e ${person.name} é o contato padrão.` : `Empresa ${created.name} criada em análise: falta o CNPJ.`);
+      }
     }
   }
   const returning = person.lifecycle === 'CLIENT' || company?.lifecycle === 'CLIENT';
