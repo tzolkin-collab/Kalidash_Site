@@ -116,6 +116,19 @@ function fromReferrer(ref: string | undefined): Channel | null {
   return { key: 'indicacao', label: 'Indicação (outros sites)', group: 'indicacao' };
 }
 
+/**
+ * Clique de anúncio sem UTM: gclid/gbraid/wbraid = Google Ads (o autotag só existe em anúncio); fbclid NÃO é anúncio
+ * (a Meta põe fbclid em qualquer link de post) = Orgânico pela rede do referrer, ou Facebook/Instagram.
+ */
+function fromClick(google: boolean, meta: boolean, referrer: string | undefined): Channel | null {
+  if (google) return { key: 'google_ads', label: 'Google Ads', group: 'pago' };
+  if (!meta) return null;
+  const ref = fromReferrer(referrer);
+  return ref?.group === 'organico' ? ref : { key: 'org_facebook', label: 'Orgânico · Facebook/Instagram', group: 'organico' };
+}
+
+const GOOGLE_CLICK = new Set(['gclid', 'gbraid', 'wbraid']);
+
 /** Tem primeiro toque gravado (leads de antes do tagueamento 360 só têm o último). */
 const hasFirstTouch = (a: Attribution) => !!(a.first_utm_source || a.first_utm_medium || a.landing_page || a.first_seen_at);
 
@@ -125,9 +138,9 @@ const hasFirstTouch = (a: Attribution) => !!(a.first_utm_source || a.first_utm_m
  * - Último toque: UTMs da última campanha; gclid/gbraid/wbraid = Google Ads (autotag só existe em anúncio);
  *   fbclid sozinho NÃO é anúncio (a Meta põe fbclid em qualquer link de post) = Orgânico · Facebook/Instagram;
  *   sem UTM, o referrer externo (buscador, rede social, outro site); nada = Direto / sem origem.
- * - Primeiro toque: first_utm_*. Sem campanha no primeiro toque mas com campanha depois = Direto (a descoberta não
- *   foi por campanha); sem campanha em nenhum toque, usa as mesmas pistas do último. Leads sem primeiro toque gravado
- *   usam o último.
+ * - Primeiro toque: first_utm_*; sem UTM, o tipo do clique (first_click) e o site da primeira visita
+ *   (first_referrer), enviados desde 30/11. Sem nenhuma pista no primeiro toque mas com campanha depois = Direto
+ *   (descoberta); sem pista em nenhum toque, usa as do último. Leads sem primeiro toque gravado usam o último.
  */
 export function channelOf(lead: Pick<Lead, 'origin' | 'customData' | 'sourceName'>, touch: Touch = 'first'): Channel {
   if (lead.origin === 'OUTBOUND') return { key: 'outbound', label: 'Outbound', group: 'outbound' };
@@ -138,7 +151,9 @@ export function channelOf(lead: Pick<Lead, 'origin' | 'customData' | 'sourceName
   }
   const a = attributionOf(lead);
   if (touch === 'first' && hasFirstTouch(a)) {
-    const first = fromUtm((a.first_utm_source ?? '').toLowerCase(), (a.first_utm_medium ?? '').toLowerCase());
+    const first = fromUtm((a.first_utm_source ?? '').toLowerCase(), (a.first_utm_medium ?? '').toLowerCase())
+      ?? fromClick(GOOGLE_CLICK.has(a.first_click ?? ''), a.first_click === 'fbclid', a.first_referrer)
+      ?? fromReferrer(a.first_referrer);
     if (first) return first;
     // Primeiro toque sem UTM e com UTM depois: a descoberta não foi por campanha. Chave própria, para não contar como
     // "sem origem" (o lead tem campanha). Sem UTM em nenhum toque, a melhor pista do primeiro é a do último.
@@ -146,11 +161,8 @@ export function channelOf(lead: Pick<Lead, 'origin' | 'customData' | 'sourceName
   }
   const utm = fromUtm((a.utm_source ?? '').toLowerCase(), (a.utm_medium ?? '').toLowerCase());
   if (utm) return utm;
-  if (a.gclid || a.gbraid || a.wbraid) return { key: 'google_ads', label: 'Google Ads', group: 'pago' };
-  if (a.fbclid) {
-    const ref = fromReferrer(a.referrer);
-    return ref?.group === 'organico' ? ref : { key: 'org_facebook', label: 'Orgânico · Facebook/Instagram', group: 'organico' };
-  }
+  const click = fromClick(!!(a.gclid || a.gbraid || a.wbraid), !!a.fbclid, a.referrer);
+  if (click) return click;
   return fromReferrer(a.referrer) ?? { key: UNTRACKED_KEY, label: GROUP_LABEL.direto, group: 'direto' };
 }
 
@@ -164,8 +176,8 @@ export const isSiteLead = (lead: Pick<Lead, 'origin' | 'customData'>): boolean =
 export function hasTracking(lead: Pick<Lead, 'customData'>): boolean {
   const a = attributionOf(lead);
   if (a.utm_source || a.utm_medium || a.first_utm_source || a.first_utm_medium) return true;
-  if (a.gclid || a.gbraid || a.wbraid || a.fbclid) return true;
-  return fromReferrer(a.referrer) !== null;
+  if (a.gclid || a.gbraid || a.wbraid || a.fbclid || a.first_click) return true;
+  return fromReferrer(a.referrer) !== null || fromReferrer(a.first_referrer) !== null;
 }
 
 /** UTMs do toque escolhido (o primeiro, quando gravado; senão o último). */

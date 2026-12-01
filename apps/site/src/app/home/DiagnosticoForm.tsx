@@ -6,13 +6,12 @@ import { getAttribution, newEventId, trackLead } from "@/lib/tracking";
 import styles from "./home.module.css";
 import { config, diagnostico } from "./content";
 
-type Status = "idle" | "sending" | "sent" | "error" | "unconfigured";
+type Status = "idle" | "sending" | "sent" | "error";
 
 const emailOk = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
-/* Formulário do Diagnóstico. O visual é o do design; o envio vai para config.leadEndpoint
- * (POST /api/public/leads da API Go: cria contato + oportunidade INBOUND + nota). Sem endpoint, ele
- * valida e avisa honestamente que o envio não está conectado — nunca finge que enviou.
+/* Formulário do Diagnóstico. O visual é o do design; o envio vai para config.leadEndpoint (/api/leads, o proxy do
+ * site para o POST /api/public/leads da API). Falha de envio mostra erro, nunca finge que enviou.
  * O campo "website" é um honeypot: invisível para pessoas, robôs preenchem e a API descarta. */
 export default function DiagnosticoForm() {
   const [status, setStatus] = useState<Status>("idle");
@@ -54,10 +53,6 @@ export default function DiagnosticoForm() {
     setErrors(next);
     if (Object.keys(next).length) return;
 
-    if (!config.leadEndpoint) {
-      setStatus("unconfigured");
-      return;
-    }
     setStatus("sending");
     const eventId = (eventIdRef.current ??= newEventId());
     try {
@@ -141,11 +136,6 @@ export default function DiagnosticoForm() {
       </button>
       {status === "sent" && <p role="status" className={styles.formNote}>Recebemos seus dados. Nossa equipe entra em contato em até 24h.</p>}
       {status === "error" && <p role="alert" className={styles.formNote} data-tone="error">Não foi possível enviar agora. Tente de novo em instantes.</p>}
-      {status === "unconfigured" && (
-        <p role="status" className={styles.formNote} data-tone="error">
-          O envio do formulário ainda não está conectado. Tente novamente mais tarde.
-        </p>
-      )}
     </form>
   );
 }

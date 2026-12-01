@@ -14,7 +14,7 @@ import { config, diagnostico } from "../home/content";
 import { ArrowLeft, ArrowRight, WhatsApp } from "../home/icons";
 import { INTERESTS } from "../institucional/interests";
 
-type Status = "idle" | "sending" | "sent" | "error" | "unconfigured";
+type Status = "idle" | "sending" | "sent" | "error";
 
 const emailOk = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
@@ -145,11 +145,6 @@ export default function DiagnosticoClient() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!validateStep(3)) return;
-
-    if (!config.leadEndpoint) {
-      setStatus("unconfigured");
-      return;
-    }
 
     const attribution = getAttribution();
     if (interest) attribution.interest = interest;
@@ -535,11 +530,6 @@ export default function DiagnosticoClient() {
                 {status === "error" && (
                   <div className={styles.alertMessage} role="alert">
                     Não foi possível enviar sua solicitação no momento. Por favor, tente novamente ou fale pelo WhatsApp.
-                  </div>
-                )}
-                {status === "unconfigured" && (
-                  <div className={styles.noteMessage} role="status">
-                    O formulário está operando em modo de demonstração técnica.
                   </div>
                 )}
 

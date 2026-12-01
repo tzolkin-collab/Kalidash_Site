@@ -482,7 +482,7 @@ export function ArticleView({
               </div>
             </div>
 
-            <ShareButtons title={article.title} url={url} className={articleStyles.shareTop} />
+            <ShareButtons title={article.title} url={url} slug={article.slug ?? ""} className={articleStyles.shareTop} />
           </div>
 
           {/* CTA curto de e-mail logo abaixo do autor (pedido da Carol, referência: o quadro ao lado do título no blog da HubSpot) */}
@@ -518,7 +518,7 @@ export function ArticleView({
 
           {/* Rodapé do artigo com compartilhamento */}
           <div className={articleStyles.articleFooterShare}>
-            <ShareButtons title={article.title} url={url} />
+            <ShareButtons title={article.title} url={url} slug={article.slug ?? ""} />
           </div>
 
           {/* Bloco de Conversão Kalidash */}

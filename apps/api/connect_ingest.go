@@ -203,8 +203,12 @@ var attributionKeys = map[string]bool{
 	"referrer": true, "device": true, "page_url": true,
 	"gclid": true, "fbclid": true, "gbraid": true, "wbraid": true,
 	"_fbp": true, "_fbc": true,
-	// Site (lib/tracking.ts): primeiro toque, página de entrada, ids do GA4 e hora do clique do anúncio da Meta.
+	// Site (lib/tracking.ts) e connect.js: primeiro toque, página de entrada, ids do GA4 e hora do clique do anúncio da
+	// Meta. first_utm_content/term, first_click (o tipo do clique de anúncio: gclid, gbraid, wbraid ou fbclid) e
+	// first_referrer completam o primeiro toque: antes só iam fonte, meio e campanha, e o admin lia first_utm_content
+	// (a peça do orgânico) sem que ninguém o mandasse.
 	"first_utm_source": true, "first_utm_medium": true, "first_utm_campaign": true,
+	"first_utm_content": true, "first_utm_term": true, "first_click": true, "first_referrer": true,
 	"landing_page": true, "first_seen_at": true,
 	"ga_client_id": true, "ga_session_id": true, "fbclid_at": true,
 }
@@ -214,7 +218,11 @@ var attributionKeys = map[string]bool{
 var utmKeys = map[string]bool{
 	"utm_source": true, "utm_medium": true, "utm_campaign": true, "utm_content": true, "utm_term": true,
 	"first_utm_source": true, "first_utm_medium": true, "first_utm_campaign": true,
+	"first_utm_content": true, "first_utm_term": true,
 }
+
+// clickKinds: os valores aceitos em first_click.
+var clickKinds = map[string]bool{"gclid": true, "gbraid": true, "wbraid": true, "fbclid": true}
 
 // normalizeUTM é a convenção de UTMs na gravação (text.NormalizeUTM: minúsculas, sem acento, espaço ou "+" virando
 // "_"). Assim "Instagram", "instagram " e "Promoção" contam igual no CRM, nos links e nos relatórios. O GA4 lê a URL
@@ -232,6 +240,9 @@ func cleanAttribution(in map[string]any, withInterest bool) map[string]string {
 		s := clean(strOf(v), 500)
 		if utmKeys[k] {
 			s = normalizeUTM(s)
+		}
+		if k == "first_click" && !clickKinds[s] {
+			continue
 		}
 		if s != "" {
 			attr[k] = s

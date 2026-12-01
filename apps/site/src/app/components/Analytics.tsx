@@ -5,10 +5,14 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { captureAttribution, tagClarityAttribution } from "@/lib/tracking";
 
-/* GA4 (gtag.js), Meta Pixel e Microsoft Clarity carregados direto, sem GTM. Use um caminho OU o outro: com GTM
- * ligado e as tags dentro dele, deixe NEXT_PUBLIC_GA_MEASUREMENT_ID, NEXT_PUBLIC_META_PIXEL_ID e
- * NEXT_PUBLIC_CLARITY_PROJECT_ID vazios, senão cada visita conta em dobro.
- * Fora do rastreamento: /preview (a pré-visualização embutida no admin) e /admin. */
+/* Todas as tags do site num lugar só (docs/tracking.md, decisão de 26/11):
+ * - GA4 (gtag.js), Meta Pixel e Microsoft Clarity carregados aqui, no código. Nunca criar tag de GA4 nem de Pixel no
+ *   GTM: o ga_session_id (que liga a conversão do servidor à visita), a deduplicação da Meta pelo event_id e o Clarity
+ *   dependem deles virem daqui, e uma tag GA4 no GTM disparada por lead_form_submitted contaria o lead em dobro.
+ * - GTM só para as tags extras (LinkedIn Insight, remarketing do Google Ads, Hotjar), lendo os eventos do dataLayer
+ *   (lead_form_submitted, newsletter_signup, material_signup, article_shared).
+ * Fora do rastreamento, inclusive o GTM: /preview (a pré-visualização embutida no admin) e /admin. Antes o GTM ficava
+ *   fora daqui e rodava no /preview: a equipe que edita no admin entrava nas audiências de remarketing. */
 const UNTRACKED = ["/preview", "/admin"];
 
 declare global {
@@ -17,14 +21,25 @@ declare global {
   }
 }
 
-/* O id do projeto vai dentro de um script inline: só aceita o formato do Clarity (letras e números). */
-const CLARITY_ID = /^[a-z0-9]{6,20}$/i;
+/* Os ids vão dentro de scripts inline: só passam no formato de cada ferramenta (env errada não vira código na página). */
+const FORMAT = {
+  ga: /^G-[A-Z0-9]{4,20}$/i,
+  pixel: /^\d{5,20}$/,
+  clarity: /^[a-z0-9]{6,20}$/i,
+  gtm: /^GTM-[A-Z0-9]{4,12}$/i,
+} as const;
+const valid = (id: string | undefined, kind: keyof typeof FORMAT) => (id && FORMAT[kind].test(id.trim()) ? id.trim() : "");
 
-export default function Analytics({ gaId, pixelId, clarityId }: { gaId?: string; pixelId?: string; clarityId?: string }) {
+type Props = { gaId?: string; pixelId?: string; clarityId?: string; gtmId?: string };
+
+export default function Analytics(props: Props) {
   const pathname = usePathname() ?? "/";
   const firstView = useRef(true);
   const untracked = UNTRACKED.some((p) => pathname === p || pathname.startsWith(`${p}/`));
-  const clarity = clarityId && CLARITY_ID.test(clarityId) ? clarityId : "";
+  const gaId = valid(props.gaId, "ga");
+  const pixelId = valid(props.pixelId, "pixel");
+  const clarity = valid(props.clarityId, "clarity");
+  const gtmId = valid(props.gtmId, "gtm");
 
   // Guarda UTMs e ids de clique a cada página vista (primeiro e último toque, lib/tracking.ts) e marca a
   // gravação do Clarity com a campanha (a fila do snippet guarda as chamadas até o script carregar).
@@ -48,6 +63,20 @@ export default function Analytics({ gaId, pixelId, clarityId }: { gaId?: string;
 
   return (
     <>
+      {gtmId ? (
+        <>
+          <Script
+            id="gtm-script"
+            strategy="afterInteractive"
+            dangerouslySetInnerHTML={{
+              __html: `(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','${gtmId}');`,
+            }}
+          />
+          <noscript>
+            <iframe src={`https://www.googletagmanager.com/ns.html?id=${gtmId}`} height="0" width="0" style={{ display: "none", visibility: "hidden" }} />
+          </noscript>
+        </>
+      ) : null}
       {gaId ? (
         <>
           <Script src={`https://www.googletagmanager.com/gtag/js?id=${gaId}`} strategy="afterInteractive" />

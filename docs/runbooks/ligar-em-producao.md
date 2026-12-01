@@ -100,7 +100,7 @@ Regras vistas no código: com o login ligado a API **não sobe** se faltar `SESS
 | Nome | Para que serve | Observação |
 |---|---|---|
 | `NEXT_PUBLIC_ADMIN_ORIGINS` | origens do admin para a pré-visualização; já criada | — |
-| `NEXT_PUBLIC_LEAD_ENDPOINT` | formulário do diagnóstico → `https://API/api/public/leads` | ⚠️ **BLOQUEADO** até o WP3b (§8) |
+| `LEAD_UPSTREAM_URL` (antes `NEXT_PUBLIC_LEAD_ENDPOINT`, ainda aceito) | destino do proxy `/api/leads` → `https://API/api/public/leads`; vazio usa `API_URL` | ⚠️ **BLOQUEADO** até o WP3b (§8) |
 | `REVALIDATE_SECRET` | igual ao da API | gerar (§4) |
 
 ## 4. `DATA_KEY` e `SESSION_SECRET`
@@ -192,7 +192,7 @@ curl -s -X POST $API/api/connect/leads -H "Authorization: Bearer kld_test_SUACHA
 
 1. `ALLOWED_ORIGINS` na API deve conter a origem do **site** (`https://SITE` e o domínio final) **e** a do **admin**. O valor antigo tinha só o admin e fazia a API responder 403 ao formulário. `https://*.vercel.app` libera todas as prévias da Vercel; use só se aceitar isso.
 2. **Vercel Authentication** (projeto do admin → Settings → Deployment Protection): serve de stopgap **enquanto `AUTH_API` não estiver ligada** (protege a tela, não a API). Depois do §7.1 ⚠️ decida se mantém; 🟡 pode atrapalhar o retorno do login do Google, teste.
-3. **`NEXT_PUBLIC_LEAD_ENDPOINT`** (projeto do site na Vercel) = `https://API/api/public/leads`, seguido de redeploy do site.
+3. **`LEAD_UPSTREAM_URL`** (projeto do site na Vercel; o nome antigo `NEXT_PUBLIC_LEAD_ENDPOINT` ainda funciona) = `https://API/api/public/leads`, seguido de redeploy do site.
    - ⚠️ **BLOQUEIO: não ligar com tráfego real** até o WP3b migrar a captura para Lead v2 (D6). Hoje cada envio cria contato + Oportunidade INBOUND; o destino dos que já entraram (converter ou conviver) é decisão pendente do PO. **A confirmar após o WP3b.**
    - Para testar antes disso, use só um envio manual seu e depois apague o registro.
 4. Para as LPs da Kalidash, o caminho novo é o `connect.js` (§7.3), não o endpoint acima.

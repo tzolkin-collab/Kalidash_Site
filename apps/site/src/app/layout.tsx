@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Archivo, Google_Sans_Flex, Inter, Source_Sans_3 } from "next/font/google";
 import Analytics from "./components/Analytics";
-import GoogleTagManager from "./components/GoogleTagManager";
 import RouteTransition from "./components/RouteTransition";
 import SmoothScroll from "./components/SmoothScroll";
 import "./globals.css";
@@ -87,8 +86,8 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: LOGO_INTRO_SCRIPT }} />
       </head>
       <body>
-        <GoogleTagManager gtmId={process.env.NEXT_PUBLIC_GTM_ID} />
         <Analytics
+          gtmId={process.env.NEXT_PUBLIC_GTM_ID}
           gaId={process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID}
           pixelId={process.env.NEXT_PUBLIC_META_PIXEL_ID}
           clarityId={process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID}

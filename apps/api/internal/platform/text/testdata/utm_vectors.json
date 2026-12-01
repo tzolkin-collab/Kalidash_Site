@@ -1,5 +1,5 @@
 {
-  "_doc": "Casos da convenção de UTMs (docs/tracking.md). Lidos por text_test.go (API), apps/admin/tests/utm.test.ts (admin e site). utm = NormalizeUTM (gravação); key = CampaignKey (comparar nomes de campanha).",
+  "_doc": "Casos da convenção de UTMs (docs/tracking.md). Lidos por text_test.go (API), apps/admin/tests/utm.test.ts (admin) e apps/site/test-unit/trackingCore.test.ts (site e connect.js). utm = NormalizeUTM (gravação); key = CampaignKey (comparar nomes de campanha).",
   "cases": [
     { "in": "Guia de IA", "utm": "guia_de_ia", "key": "guia_de_ia" },
     { "in": "  Instagram ", "utm": "instagram", "key": "instagram" },

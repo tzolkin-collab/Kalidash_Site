@@ -5,7 +5,7 @@
       "dependsOn": ["^build"],
       "outputs": [".next/**", "!.next/cache/**", "dist/**"],
       "env": ["NEXT_PUBLIC_*", "VITE_*"],
-      "passThroughEnv": ["API_URL", "REVALIDATE_SECRET"]
+      "passThroughEnv": ["API_URL", "REVALIDATE_SECRET", "LEAD_UPSTREAM_URL"]
     },
     "lint": {},
     "dev": {

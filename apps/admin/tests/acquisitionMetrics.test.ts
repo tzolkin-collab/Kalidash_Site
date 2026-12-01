@@ -57,6 +57,15 @@ test('canal: primeiro toque x último toque', () => {
   assert.equal(ch({ landing_page: '/', referrer: 'https://www.google.com/' }, 'first'), 'Busca orgânica');
   // Lead antigo, sem primeiro toque gravado: usa o último.
   assert.equal(ch({ utm_source: 'meta', utm_medium: 'paid_social' }, 'first'), 'Meta Ads');
+  // Primeiro toque sem UTM, com as pistas enviadas desde 30/11: anúncio do Google (autotag) e busca na primeira visita
+  // não viram "Direto (descoberta)" quando a pessoa volta depois por outra campanha.
+  const back = { landing_page: '/', utm_source: 'newsletter', utm_medium: 'email' };
+  assert.equal(ch({ ...back, first_click: 'gclid' }, 'first'), 'Google Ads');
+  assert.equal(ch({ ...back, first_referrer: 'https://www.google.com/' }, 'first'), 'Busca orgânica');
+  assert.equal(ch({ ...back, first_click: 'fbclid', first_referrer: 'https://l.instagram.com/' }, 'first'), 'Orgânico · Instagram');
+  assert.equal(ch({ ...back, first_referrer: 'https://kalidash.com.br/blog' }, 'first'), 'Direto (descoberta)');
+  // A peça do primeiro toque (utm_content) agora chega e o orgânico conta pela descoberta.
+  assert.equal(ch({ landing_page: '/', first_utm_source: 'instagram', first_utm_medium: 'social', first_utm_content: 'bio' }, 'first'), 'Orgânico · Instagram');
 });
 
 test('página de entrada: só o caminho', () => {

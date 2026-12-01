@@ -120,7 +120,9 @@ var perMinute = ratelimit.New(time.Minute)
 func allowRate(ip string, now time.Time) bool { return allowRateLimit(ip, leadRatePerMin, now) }
 
 // allowRateLimit: até limit usos por minuto para key.
-func allowRateLimit(key string, limit int, now time.Time) bool { return perMinute.Allow(key, limit, now) }
+func allowRateLimit(key string, limit int, now time.Time) bool {
+	return perMinute.Allow(key, limit, now)
+}
 
 // clientIP: atrás do proxy do EasyPanel/Traefik o IP real vem em X-Forwarded-For.
 func clientIP(r *http.Request) string { return httpx.ClientIP(r) }
@@ -335,7 +337,8 @@ func saveLeadV2(in leadInput, ip string) error {
 // fixa, para o caminho antigo, que não tem campo próprio. Ids de cookie (_fbp, _fbc, ga_*) ficam de fora da nota.
 func attributionNote(a map[string]any) string {
 	order := []string{"utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "gclid", "fbclid", "gbraid", "wbraid",
-		"first_utm_source", "first_utm_medium", "first_utm_campaign", "landing_page", "first_seen_at", "referrer", "page_url", "device", "interest"}
+		"first_utm_source", "first_utm_medium", "first_utm_campaign", "first_utm_content", "first_utm_term", "first_click", "first_referrer",
+		"landing_page", "first_seen_at", "referrer", "page_url", "device", "interest"}
 	var b strings.Builder
 	for _, k := range order {
 		if s := clean(strOf(a[k]), 500); s != "" {

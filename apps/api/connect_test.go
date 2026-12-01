@@ -606,3 +606,27 @@ func TestProjetoMantemConversoesDeMidia(t *testing.T) {
 		t.Error("PUT com false deveria desligar")
 	}
 }
+
+// O primeiro toque vai inteiro (peça, termo, tipo do clique e site de origem), com as UTMs na convenção; first_click
+// só aceita os tipos de clique conhecidos.
+func TestCleanAttributionFirstTouch(t *testing.T) {
+	got := cleanAttribution(map[string]any{
+		"first_utm_source": "Instagram", "first_utm_content": "Bio Perfil", "first_utm_term": "IA ",
+		"first_click": "gclid", "first_referrer": "https://www.google.com/", "nada": "x",
+	}, false)
+	want := map[string]string{
+		"first_utm_source": "instagram", "first_utm_content": "bio_perfil", "first_utm_term": "ia",
+		"first_click": "gclid", "first_referrer": "https://www.google.com/",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("chaves: %v", got)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %q, quer %q", k, got[k], v)
+		}
+	}
+	if got := cleanAttribution(map[string]any{"first_click": "<script>"}, false); len(got) != 0 {
+		t.Errorf("first_click inválido passou: %v", got)
+	}
+}
