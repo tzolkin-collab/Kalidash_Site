@@ -1,8 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_ITEMS, avisosStore, activeToastsStore, clearAll, markAllRead, markRead, pushAviso, pushErro, pushNotificacao, unreadCount } from '../src/shared/lib/notify.ts';
+import {
+  MAX_ITEMS,
+  activeToastsStore,
+  avisosStore,
+  clearAll,
+  getPushPermission,
+  markAllRead,
+  markRead,
+  playNotificationSound,
+  pushAviso,
+  pushErro,
+  pushNotificacao,
+  setSound,
+  soundPrefStore,
+  unreadCount,
+} from '../src/shared/lib/notify.ts';
 
-test.beforeEach(() => { clearAll(); activeToastsStore.set([]); });
+test.beforeEach(() => { clearAll(); activeToastsStore.set([]); soundPrefStore.set(false); });
 
 test('aviso e erro geram toast + cópia na caixa; notificação só a caixa', () => {
   const a = pushAviso('Não pode avançar', 'Pendente: CNPJ.');
@@ -36,4 +51,14 @@ test('repetição idêntica seguida não vira outra notificação (laço de erro
   assert.equal(activeToastsStore.get().length, 1);
   pushAviso('Esta tarefa não pode ser apagada', 'outro detalhe');
   assert.equal(avisosStore.get().length, 2, 'detalhe diferente é outra notificação');
+});
+
+test('preferência de som e permissão push são seguras fora do navegador', () => {
+  assert.equal(soundPrefStore.get(), false);
+  assert.equal(setSound(true), true);
+  assert.equal(soundPrefStore.get(), true);
+  assert.doesNotThrow(() => playNotificationSound('aviso', true));
+  assert.equal(setSound(false), false);
+  assert.equal(soundPrefStore.get(), false);
+  assert.equal(getPushPermission(), 'unsupported');
 });

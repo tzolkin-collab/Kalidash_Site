@@ -76,6 +76,10 @@ export type Pipeline = {
   taskTags: string[];
   /** O que o Qualificar precisa perguntar na hora (D5). */
   qualifyRequires: ('value' | 'owner')[];
+  /** Pessoas da equipe responsáveis por este funil (qualquer perfil: Admin, Gerente ou Vendedor). */
+  ownerIds?: string[];
+  /** Pipeline padrão que recebe os leads principais do site (ex.: Q4); não pode ser arquivada/excluída. */
+  isDefault?: boolean;
   /** Motivos de perda do funil (D28). Vazio: vale a lista padrão (lib/lostReasons.ts, igual à da API). */
   lostReasons?: string[];
   /** Template de venda de que esta pipeline foi copiada, e o de pós-venda encadeado ao ganho. */

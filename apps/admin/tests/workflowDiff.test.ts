@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { diffById, diffPipelines, diffTasks, isRealOpportunityId, isSyncableTask, normalizePipeline, pipelineProjection, planInitialPipelines, shouldSeedCrm, taskProjection, withSampleOpportunities, taskUpdateBody } from '../src/features/workflow/lib/workflowDiff.ts';
+import { diffById, diffPipelines, diffTasks, isDefaultPipeline, isRealOpportunityId, isSyncableTask, normalizePipeline, pipelineProjection, planInitialPipelines, shouldSeedCrm, taskProjection, withSampleOpportunities, taskUpdateBody } from '../src/features/workflow/lib/workflowDiff.ts';
 
 const pipe = (over: object = {}) => normalizePipeline({
   id: 'p1', name: 'Q4', offer: 'x',
@@ -13,7 +13,22 @@ const task = (over: object = {}) => ({ id: 't1', entity: 'opportunity', entityId
 
 test('normalizePipeline completa o que o servidor omite', () => {
   const p = normalizePipeline({ id: 'x', name: 'N' } as never);
-  assert.deepEqual([p.stages, p.requirements, p.counts, p.values, p.customFields, p.taskTags, p.steps, p.sources, p.qualifyRequires], [[], [], {}, {}, [], [], [], [], []]);
+  assert.deepEqual([p.stages, p.requirements, p.counts, p.values, p.customFields, p.taskTags, p.steps, p.sources, p.qualifyRequires, p.ownerIds], [[], [], {}, {}, [], [], [], [], [], []]);
+});
+
+test('diffPipelines detecta mudança em ownerIds (responsáveis pelo funil)', () => {
+  const base = pipe();
+  const snap = new Map([[base.id, pipelineProjection(base)]]);
+  const withOwners = pipe({ ownerIds: ['u1', 'u2'] });
+  assert.deepEqual(diffPipelines(snap, [withOwners]).map((c) => c.kind), ['update']);
+});
+
+test('isDefaultPipeline identifica a pipeline principal do site (q4 ou flag explícita)', () => {
+  assert.equal(isDefaultPipeline({ id: 'q4' }), true);
+  assert.equal(isDefaultPipeline({ id: 'b2b' }), false);
+  assert.equal(isDefaultPipeline({ id: 'custom', isDefault: true }), true);
+  assert.equal(normalizePipeline({ id: 'q4', name: 'Q4' } as never).isDefault, true);
+  assert.equal(normalizePipeline({ id: 'b2b', name: 'B2B' } as never).isDefault, false);
 });
 
 test('contagens e bloqueadas calculadas pelo servidor não contam como mudança', () => {
@@ -34,10 +49,14 @@ test('diffPipelines: novo vira create, alterado vira update, igual some', () => 
   assert.deepEqual(diffPipelines(snap, [same, fresh]).map((c) => `${c.kind}:${c.pipeline.id}`), ['create:p2']);
 });
 
-test('só oportunidades reais (id numérico) sincronizam tarefas', () => {
+test('só oportunidades reais (id numérico ou opp-<dígitos>) sincronizam tarefas', () => {
   assert.ok(isRealOpportunityId('1790000000000000001'));
+  assert.ok(isRealOpportunityId('opp-17961038244313222001'));
   assert.ok(!isRealOpportunityId('opp-lz3a'));
+  assert.ok(!isRealOpportunityId('opp-x'));
+  assert.ok(!isRealOpportunityId('o1'));
   assert.ok(isSyncableTask(task()));
+  assert.ok(isSyncableTask(task({ entityId: 'opp-17961038244313222001' })), 'oportunidade qualificada');
   assert.ok(!isSyncableTask(task({ entityId: 'opp-lz3a' })), 'exemplo do protótipo');
   assert.ok(!isSyncableTask(task({ entity: 'lead', entityId: '123' })), 'lead é de exemplo');
 });

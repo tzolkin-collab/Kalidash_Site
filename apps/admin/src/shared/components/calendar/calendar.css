@@ -1,0 +1,336 @@
+/* Calendário reutilizável (Mês e Semana) — 100% ancorado nos tokens de index.css/pages.css e escala 8pt. */
+
+.cal-shell {
+  container: cal / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cal-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.cal-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cal-title {
+  margin: 0 0 0 4px;
+  font-size: calc(16px * var(--crm-fs, 1));
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cal-seg {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-surface-hover);
+  gap: 2px;
+}
+
+.cal-seg-btn {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms cubic-bezier(0.23, 1, 0.32, 1), color 140ms cubic-bezier(0.23, 1, 0.32, 1), transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.cal-seg-btn:hover {
+  color: var(--text-primary);
+}
+
+.cal-seg-btn:active {
+  transform: scale(0.97);
+}
+
+.cal-seg-btn.active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.cal-frame {
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  overflow: clip;
+}
+
+.cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface-hover);
+}
+
+.cal-weekday {
+  padding: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  text-align: left;
+  border-inline-end: 1px solid var(--border-subtle);
+}
+
+.cal-weekday:last-child {
+  border-inline-end: 0;
+}
+
+.cal-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.cal-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.cal-row:last-child {
+  border-bottom: 0;
+}
+
+.cal-cell {
+  min-inline-size: 0;
+  min-block-size: 116px;
+  padding: 8px;
+  border-inline-end: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.cal-cell:last-child {
+  border-inline-end: 0;
+}
+
+.cal-cell:hover {
+  background: var(--bg-surface-hover);
+}
+
+.cal-cell.is-outside {
+  background: color-mix(in srgb, var(--bg-surface-hover) 65%, var(--bg-surface));
+}
+
+.cal-cell.is-outside .cal-day-num {
+  color: var(--text-muted);
+  opacity: 0.65;
+}
+
+.cal-cell.is-selected {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.cal-cell:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.cal-shell.is-week .cal-cell {
+  min-block-size: 280px;
+}
+
+.cal-cell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 24px;
+}
+
+.cal-day-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.cal-cell.is-today .cal-day-num {
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.cal-day-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 140ms cubic-bezier(0.23, 1, 0.32, 1), background-color 120ms cubic-bezier(0.23, 1, 0.32, 1), color 120ms cubic-bezier(0.23, 1, 0.32, 1), transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.cal-cell:hover .cal-day-add,
+.cal-cell:focus-within .cal-day-add,
+.cal-cell.is-selected .cal-day-add {
+  opacity: 1;
+}
+
+.cal-day-add:hover {
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.cal-day-add:active {
+  transform: scale(0.95);
+}
+
+.cal-items {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-inline-size: 0;
+}
+
+.cal-more {
+  align-self: flex-start;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.cal-more:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.cal-dots {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  margin-top: auto;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.cal-dot-mark {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.cal-agenda {
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cal-agenda-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cal-agenda-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.cal-agenda-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-block-size: 320px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.cal-agenda-empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+@container cal (inline-size < 680px) {
+  .cal-weekday {
+    padding: 6px 4px;
+    text-align: center;
+    font-size: 10px;
+  }
+
+  .cal-cell,
+  .cal-shell.is-week .cal-cell {
+    min-block-size: 56px;
+    padding: 4px;
+  }
+
+  .cal-cell-head {
+    justify-content: center;
+  }
+
+  .cal-day-add {
+    display: none;
+  }
+
+  .cal-items,
+  .cal-more {
+    display: none;
+  }
+
+  .cal-dots {
+    display: inline-flex;
+    justify-content: center;
+  }
+}

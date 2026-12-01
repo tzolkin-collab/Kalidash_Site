@@ -4,9 +4,9 @@ import { useCrmMode } from '../../../shared/lib/crmMode';
 import { saveTagCategory, useTagCatalog } from '../../tags/lib/tagSync';
 import { categoryOf, knownTags } from '../../tags/lib/tagCatalog';
 import { MAX_TAG_LENGTH } from '../../tags/lib/tags';
-import { pushErro } from '../../../shared/lib/notify';
+import { pushErro, pushNotificacao } from '../../../shared/lib/notify';
 import { useMemo, useRef, useState } from 'react';
-import { Archive, ArchiveRestore, Plus, Trash2, UserPlus } from 'lucide-react';
+import { Archive, ArchiveRestore, Building2, Plus, Trash2, UserPlus } from 'lucide-react';
 import type { Company, Lifecycle, Person, Stakeholder } from '../../../shared/domain';
 import { formatCnpj, formatCpf, isValidCnpj, isValidCpf, stripDoc } from '../lib/documents';
 import { editRecord, manualLifecycle, setArchived } from '../../../shared/lib/edit';
@@ -15,17 +15,16 @@ import { formatDate } from '../../../shared/lib/format';
 import { logChange } from '../lib/history';
 import { useCan } from '../../access/lib/permissions';
 import { newId, useStore } from '../../../shared/lib/store';
-import { revealPersonDocument } from '../lib/crmSync';
+import { createCompanyImmediate, revealPersonDocument } from '../lib/crmSync';
 import { useAllOpportunities } from '../lib/useAllOpportunities';
 import { useViewSettings } from '../../../shared/lib/viewSettings';
-import { leadsStore } from '../mocks/leads';
 import { companiesOf, companiesStore, contactTagsStore, peopleStore } from '../mocks/people';
 import CustomFieldsSection from './CustomFieldsSection';
 import { ContactListField, DocumentField, ReadOnlyField, SelectField, TagsField, TextField } from '../../../shared/components/fields';
-import { HistoryTab, TasksTab } from './RecordTabs';
+import PipelineHistoryTimeline from './PipelineHistoryTimeline';
 import RecordSheet from './RecordSheet';
 import { CustomSelect } from '../../../shared/components/ui';
-import { LeadStatusBadge, LifecycleBadge, StageBadge, StatusBadge } from '../../../shared/components/badges';
+import { LifecycleBadge, StageBadge, StatusBadge } from '../../../shared/components/badges';
 
 export type PartyRef = { kind: 'person' | 'company'; id: string } | null;
 
@@ -95,7 +94,6 @@ function LifecycleRow({ lifecycle, legacy, reason, kind, id }: { lifecycle: Life
 function PersonSheet({ personId, onOpen }: { personId: string; onOpen: (ref: PartyRef) => void }) {
   const [people] = useStore(peopleStore);
   const [companies] = useStore(companiesStore);
-  const [leads] = useStore(leadsStore);
   const [contactTags, setContactTags] = useStore(contactTagsStore);
   const { all: opps } = useAllOpportunities();
   const { settings, update } = useViewSettings();
@@ -106,9 +104,8 @@ function PersonSheet({ personId, onOpen }: { personId: string; onOpen: (ref: Par
   const myCompanies = useMemo(() => companiesOf(companies, personId), [companies, personId]);
   if (!person) return null;
 
-  const ctx = { entity: 'person' as const, entityId: person.id, entityName: person.name, personId: person.id, companyId: myCompanies[0]?.id };
   const save = (patch: Partial<Person>, field: string, from: unknown, to: unknown, fieldKey?: string) =>
-    editRecord(peopleStore, person.id, patch, { entity: 'person', entityName: person.name, field, from, to, fieldKey, ctx: { personId: person.id } });
+    editRecord(peopleStore, person.id, patch, { entity: 'person', entityName: person.name, field, from, to, fieldKey, ctx: { personId: person.id, companyId: myCompanies[0]?.id } });
 
   const others = people.filter((p) => p.id !== person.id && !p.archivedAt);
   const emailTaken = (v: string) => {
@@ -120,8 +117,7 @@ function PersonSheet({ personId, onOpen }: { personId: string; onOpen: (ref: Par
     return hit ? `Este CPF já é de ${hit.name}.` : null;
   };
 
-  const myLeads = leads.filter((l) => l.personId === person.id || emailKey(l.email) === emailKey(person.email));
-  const myOpps = opps.filter((o) => o.contactName === person.name);
+  const myOpps = opps.filter((o) => o.contactName === person.name || o.contactId === person.id);
 
   const setCustom = (key: string, label: string, from: unknown, to: unknown) => {
     const next = { ...(person.customData ?? {}) };
@@ -139,7 +135,7 @@ function PersonSheet({ personId, onOpen }: { personId: string; onOpen: (ref: Par
       onTitle={(v) => save({ name: v }, 'Nome', person.name, v)}
       badges={<><LifecycleBadge value={person.lifecycle} />{person.archivedAt && <StatusBadge tone="danger">Arquivada</StatusBadge>}</>}
       subtitle={person.role}
-      tabs={[{ id: 'overview', label: 'Visão geral' }, { id: 'links', label: 'Vínculos', count: myLeads.length + myOpps.length }, { id: 'tasks', label: 'Tarefas' }, { id: 'history', label: 'Histórico' }]}
+      tabs={[{ id: 'overview', label: 'Visão geral' }, { id: 'links', label: 'Oportunidades', count: myOpps.length }, { id: 'history', label: 'Histórico' }]}
       tab={tab}
       onTab={setTab}
       footer={
@@ -182,38 +178,205 @@ function PersonSheet({ personId, onOpen }: { personId: string; onOpen: (ref: Par
             <TagsField label="Tags" value={person.tags} options={contactTags} allowCreate onCreate={(t) => setContactTags((prev) => [...prev, t])} onCommit={(v) => save({ tags: v }, 'Tags', person.tags, v)} hint="As tags de contato são do time." />
             <LifecycleRow lifecycle={person.lifecycle} legacy={person.legacyClient} reason={person.inactiveReason} kind="person" id={person.id} />
           </div>
-          <div className="sheet-section">
-            <h3 className="sheet-section-title">Empresas</h3>
-            {myCompanies.length === 0 && <p className="text-sm text-muted" style={{ margin: 0 }}>Pessoa física. Para ligar a uma empresa, adicione-a como stakeholder na ficha da empresa.</p>}
-            {myCompanies.map((c) => {
-              const s = c.stakeholders.find((x) => x.personId === person.id);
-              return (
-                <div key={c.id} className="relation-row">
-                  <button type="button" className="link-inline" onClick={() => onOpen({ kind: 'company', id: c.id })}>{c.name}</button>
-                  <span className="text-xs text-muted">{s?.description}</span>
-                  {s && <TagChip name={s.tag} category="ROLE" />}
-                  {c.defaultContactId === person.id && <TagChip name="Contato padrão" category="ROLE" />}
-                </div>
-              );
-            })}
-          </div>
+          <PersonCompaniesField person={person} onOpenCompany={(id) => onOpen({ kind: 'company', id })} />
           <CustomFieldsSection entity="person" values={person.customData} onChange={(f, from, to) => setCustom(f.key, f.label, from, to)} />
         </>
       )}
 
       {tab === 'links' && (
         <div className="sheet-section">
-          <h3 className="sheet-section-title">Leads</h3>
-          {myLeads.length === 0 && <p className="text-sm text-muted">Nenhum lead.</p>}
-          {myLeads.map((l) => <div key={l.id} className="relation-row"><span className="cell-primary">{l.name}</span><LeadStatusBadge status={l.status} />{l.returningClient && <StatusBadge tone="info">Cliente retornando</StatusBadge>}</div>)}
-          <h3 className="sheet-section-title" style={{ marginTop: '20px' }}>Oportunidades</h3>
+          <h3 className="sheet-section-title">Oportunidades</h3>
           {myOpps.length === 0 && <p className="text-sm text-muted">Nenhuma oportunidade.</p>}
           {myOpps.map((o) => <div key={o.id} className="relation-row"><span className="cell-primary">{o.title}</span><StageBadge stage={o.stage} opp={o} />{o.isSample && <StatusBadge tone="warning">Exemplo</StatusBadge>}</div>)}
         </div>
       )}
-      {tab === 'tasks' && <TasksTab entity="person" id={person.id} name={person.name} ctx={ctx} />}
-      {tab === 'history' && <HistoryTab entity="person" id={person.id} createdAt={person.createdAt} />}
+      {tab === 'history' && (
+        <PipelineHistoryTimeline
+          scope={{ kind: 'person', id: person.id }}
+          opportunities={opps}
+          createdAt={person.createdAt}
+          createdLabel="Cadastro criado"
+        />
+      )}
     </RecordSheet>
+  );
+}
+
+/* ------------------ empresas na ficha da pessoa (vincula / cria) ------------------ */
+
+function PersonCompaniesField({ person, onOpenCompany }: { person: Person; onOpenCompany: (id: string) => void }) {
+  const [companies] = useStore(companiesStore);
+  const [tags, setTags] = useStore(contactTagsStore);
+  const [mode, setMode] = useState<'closed' | 'existing' | 'new'>('closed');
+  const [companyId, setCompanyId] = useState('');
+  const [name, setName] = useState('');
+  const [cnpj, setCnpj] = useState('');
+  const [segment, setSegment] = useState('');
+  const [description, setDescription] = useState('');
+  const [tag, setTag] = useState('Stakeholder');
+  const [busy, setBusy] = useState(false);
+  const [roleAnchor, setRoleAnchor] = useState<HTMLButtonElement | null>(null);
+  const catalog = useTagCatalog();
+  const crmMode = useCrmMode();
+  const roleOptions = useMemo(() => knownTags(catalog, tags).filter((n) => categoryOf(n, catalog) === 'ROLE'), [catalog, tags]);
+
+  const linked = useMemo(() => companiesOf(companies, person.id), [companies, person.id]);
+  const available = companies.filter((c) => !c.archivedAt && !linked.some((l) => l.id === c.id));
+
+  const cnpjDup = cnpj ? companies.find((c) => !c.archivedAt && c.document && stripDoc(c.document) === stripDoc(cnpj)) : undefined;
+  const cnpjErr = cnpj && !isValidCnpj(cnpj) ? 'CNPJ inválido.' : cnpjDup ? `Já existe uma empresa com este CNPJ: ${cnpjDup.name}. Use "Vincular empresa".` : '';
+
+  const reset = () => {
+    setMode('closed');
+    setCompanyId('');
+    setName('');
+    setCnpj('');
+    setSegment('');
+    setDescription('');
+    setTag('Stakeholder');
+  };
+
+  const unlink = (c: Company) => {
+    const next = c.stakeholders.filter((s) => s.personId !== person.id);
+    editRecord(
+      companiesStore,
+      c.id,
+      { stakeholders: next, defaultContactId: c.defaultContactId === person.id ? next[0]?.personId : c.defaultContactId },
+      { entity: 'company', entityName: c.name, field: 'Stakeholders', from: person.name, to: 'Removido' },
+    );
+  };
+
+  const addExisting = () => {
+    const target = companies.find((c) => c.id === companyId);
+    if (!target || tag.trim() === '') return;
+    const cleanTag = tag.trim();
+    if (!tags.includes(cleanTag)) setTags((prev) => [...prev, cleanTag]);
+    const next = [...target.stakeholders, { personId: person.id, description: description.trim(), tag: cleanTag }];
+    editRecord(
+      companiesStore,
+      target.id,
+      { stakeholders: next, defaultContactId: target.defaultContactId ?? person.id },
+      { entity: 'company', entityName: target.name, field: 'Stakeholders', from: target.stakeholders.map((s) => s.personId), to: next.map((s) => s.personId) },
+    );
+    pushNotificacao('Empresa vinculada', `${person.name} agora faz parte de ${target.name}.`);
+    reset();
+  };
+
+  const createNew = async () => {
+    if (!name.trim() || cnpjErr || tag.trim() === '' || busy) return;
+    setBusy(true);
+    const cleanTag = tag.trim();
+    if (!tags.includes(cleanTag)) setTags((prev) => [...prev, cleanTag]);
+    const hasCnpj = Boolean(cnpj && isValidCnpj(cnpj));
+    const draft: Company = {
+      id: newId('c'),
+      name: name.trim(),
+      document: hasCnpj ? cnpj : undefined,
+      status: hasCnpj ? 'ACTIVE' : 'REVIEW',
+      defaultContactId: person.id,
+      stakeholders: [{ personId: person.id, description: description.trim() || 'Contato padrão', tag: cleanTag }],
+      lifecycle: 'LEAD',
+      segment: segment.trim() || '—',
+      createdAt: new Date().toISOString(),
+    };
+    const res = await createCompanyImmediate(draft);
+    setBusy(false);
+    if (!res.ok) {
+      pushErro('Não foi possível criar a empresa', res.error);
+      return;
+    }
+    logChange({ entity: 'company', entityId: res.company.id, entityName: res.company.name, kind: 'create', note: `Criada pela ficha de ${person.name}` });
+    emit('empresa.criada', { entity: 'company', entityId: res.company.id, entityName: res.company.name, companyId: res.company.id, personId: person.id });
+    pushNotificacao('Empresa criada', `"${res.company.name}" criada e vinculada a ${person.name}.`);
+    reset();
+  };
+
+  return (
+    <div className="sheet-section">
+      <h3 className="sheet-section-title">Empresas <span className="tab-count">{linked.length}</span></h3>
+      {linked.length === 0 && <p className="text-sm text-muted" style={{ margin: '0 0 10px' }}>Nenhuma empresa vinculada ainda.</p>}
+      <ul className="stake-list">
+        {linked.map((c) => {
+          const s = c.stakeholders.find((x) => x.personId === person.id);
+          return (
+            <li key={c.id} className="stake-item">
+              <div className="cell-stack">
+                <button type="button" className="link-inline" onClick={() => onOpenCompany(c.id)}>{c.name}</button>
+                {s?.description && <span className="text-xs text-muted">{s.description}</span>}
+              </div>
+              <div className="tag-row">
+                {s && <TagChip name={s.tag} category="ROLE" />}
+                {c.defaultContactId === person.id && <TagChip name="Contato padrão" category="ROLE" />}
+              </div>
+              <button type="button" className="icon-btn bare" onClick={() => unlink(c)} aria-label={`Desvincular de ${c.name}`} title={`Desvincular de ${c.name}`}>
+                <Trash2 size={14} />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+
+      {mode === 'closed' ? (
+        <div className="row-actions" style={{ justifyContent: 'flex-start', marginTop: '8px' }}>
+          <button type="button" className="btn btn-sm" onClick={() => setMode('existing')}><Plus size={12} /> Vincular empresa</button>
+          <button type="button" className="btn btn-sm" onClick={() => setMode('new')}><Building2 size={12} /> Nova empresa</button>
+        </div>
+      ) : (
+        <div className="stake-add">
+          {mode === 'existing' ? (
+            <CustomSelect className="select" value={companyId} onChange={(e) => setCompanyId(e.target.value)} aria-label="Empresa">
+              <option value="">Escolha uma empresa…</option>
+              {available.map((c) => <option key={c.id} value={c.id}>{c.name}{c.document ? ` (${c.document})` : ''}</option>)}
+            </CustomSelect>
+          ) : (
+            <>
+              <input autoFocus className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome da empresa" aria-label="Nome da empresa" />
+              <div className="form-grid">
+                <input className="input mono" value={cnpj} onChange={(e) => setCnpj(formatCnpj(e.target.value))} placeholder="CNPJ (opcional)" aria-label="CNPJ" />
+                <input className="input" value={segment} onChange={(e) => setSegment(e.target.value)} placeholder="Segmento (opcional)" aria-label="Segmento" />
+              </div>
+              {cnpjErr && <div className="field-error" role="alert">{cnpjErr}</div>}
+            </>
+          )}
+          <input className="input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Descrição do papel na empresa (ex.: Sócia, Financeiro)" />
+          <div className="stake-role">
+            <button type="button" className="btn btn-sm" aria-haspopup="listbox" aria-expanded={Boolean(roleAnchor)} onClick={(e) => setRoleAnchor((cur) => (cur ? null : e.currentTarget))}>
+              {tag.trim() ? <TagChip name={tag.trim()} category="ROLE" /> : <><Plus size={12} /> Função do contato</>}
+            </button>
+            {roleAnchor && (
+              <TagPicker
+                anchor={roleAnchor}
+                value={[]}
+                options={roleOptions}
+                catalog={catalog}
+                allowCreate
+                fixedCategory="ROLE"
+                onPick={(n) => { setTag(n); setRoleAnchor(null); }}
+                onCreate={(n) => {
+                  const clean = n.trim().slice(0, MAX_TAG_LENGTH);
+                  void saveTagCategory(clean, 'ROLE', crmMode === 'api').then((err) => {
+                    if (err) pushErro('Não foi possível guardar a categoria da tag', `${err} A função foi usada, mas a categoria vale só por palpite.`);
+                  });
+                  setTag(clean);
+                  setRoleAnchor(null);
+                }}
+                onClose={() => setRoleAnchor(null)}
+              />
+            )}
+          </div>
+          <div className="row-actions" style={{ justifyContent: 'flex-start' }}>
+            {mode === 'existing' ? (
+              <button type="button" className="btn btn-sm btn-solid" disabled={!companyId || tag.trim() === ''} onClick={addExisting}>Vincular</button>
+            ) : (
+              <button type="button" className="btn btn-sm btn-solid" disabled={!name.trim() || Boolean(cnpjErr) || tag.trim() === '' || busy} onClick={() => void createNew()}>
+                {busy ? 'Criando…' : 'Criar e vincular'}
+              </button>
+            )}
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={reset}>Cancelar</button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -221,7 +384,6 @@ function PersonSheet({ personId, onOpen }: { personId: string; onOpen: (ref: Par
 
 function CompanySheet({ companyId, onOpen }: { companyId: string; onOpen: (ref: PartyRef) => void }) {
   const [companies] = useStore(companiesStore);
-  const [leads] = useStore(leadsStore);
   const { all: opps } = useAllOpportunities();
   const { settings, update } = useViewSettings();
   const [tab, setTab] = useState('overview');
@@ -230,7 +392,6 @@ function CompanySheet({ companyId, onOpen }: { companyId: string; onOpen: (ref: 
   if (!company) return null;
 
   const inReview = !company.document;
-  const ctx = { entity: 'company' as const, entityId: company.id, entityName: company.name, companyId: company.id, personId: company.defaultContactId };
   const save = (patch: Partial<Company>, field: string, from: unknown, to: unknown, fieldKey?: string) =>
     editRecord(companiesStore, company.id, patch, { entity: 'company', entityName: company.name, field, from, to, fieldKey, ctx: { companyId: company.id, personId: company.defaultContactId } });
 
@@ -239,8 +400,7 @@ function CompanySheet({ companyId, onOpen }: { companyId: string; onOpen: (ref: 
     return hit ? `Este CNPJ já é de ${hit.name}.` : null;
   };
 
-  const myLeads = leads.filter((l) => l.companyId === company.id);
-  const myOpps = opps.filter((o) => o.companyName === company.name);
+  const myOpps = opps.filter((o) => o.companyName === company.name || o.companyId === company.id);
 
   const setCustom = (key: string, label: string, from: unknown, to: unknown) => {
     const next = { ...(company.customData ?? {}) };
@@ -258,7 +418,7 @@ function CompanySheet({ companyId, onOpen }: { companyId: string; onOpen: (ref: 
       onTitle={(v) => save({ name: v }, 'Nome', company.name, v)}
       badges={<><LifecycleBadge value={company.lifecycle} />{inReview ? <StatusBadge tone="warning">Em análise</StatusBadge> : <StatusBadge tone="success">Cadastro completo</StatusBadge>}{company.archivedAt && <StatusBadge tone="danger">Arquivada</StatusBadge>}</>}
       subtitle={company.segment}
-      tabs={[{ id: 'overview', label: 'Visão geral' }, { id: 'links', label: 'Oportunidades e leads', count: myLeads.length + myOpps.length }, { id: 'tasks', label: 'Tarefas' }, { id: 'history', label: 'Histórico' }]}
+      tabs={[{ id: 'overview', label: 'Visão geral' }, { id: 'links', label: 'Oportunidades', count: myOpps.length }, { id: 'history', label: 'Histórico' }]}
       tab={tab}
       onTab={setTab}
       footer={
@@ -271,7 +431,7 @@ function CompanySheet({ companyId, onOpen }: { companyId: string; onOpen: (ref: 
         <>
           {inReview && (
             <div className="task-callout" role="status" style={{ marginBottom: '16px' }}>
-              <span>Em análise: falta o CNPJ. A tarefa "Informar CNPJ" segue aberta e impede a oportunidade de entrar em "Assinatura do contrato". Informar o CNPJ abaixo conclui a tarefa.</span>
+              <span>Em análise: falta o CNPJ. Informe o CNPJ abaixo para completar o cadastro da empresa.</span>
             </div>
           )}
           <div className="sheet-section">
@@ -292,16 +452,19 @@ function CompanySheet({ companyId, onOpen }: { companyId: string; onOpen: (ref: 
 
       {tab === 'links' && (
         <div className="sheet-section">
-          <h3 className="sheet-section-title">Leads</h3>
-          {myLeads.length === 0 && <p className="text-sm text-muted">Nenhum lead.</p>}
-          {myLeads.map((l) => <div key={l.id} className="relation-row"><span className="cell-primary">{l.name}</span><LeadStatusBadge status={l.status} /></div>)}
-          <h3 className="sheet-section-title" style={{ marginTop: '20px' }}>Oportunidades</h3>
+          <h3 className="sheet-section-title">Oportunidades</h3>
           {myOpps.length === 0 && <p className="text-sm text-muted">Nenhuma oportunidade.</p>}
           {myOpps.map((o) => <div key={o.id} className="relation-row"><span className="cell-primary">{o.title}</span><StageBadge stage={o.stage} opp={o} />{o.isSample && <StatusBadge tone="warning">Exemplo</StatusBadge>}</div>)}
         </div>
       )}
-      {tab === 'tasks' && <TasksTab entity="company" id={company.id} name={company.name} ctx={ctx} />}
-      {tab === 'history' && <HistoryTab entity="company" id={company.id} createdAt={company.createdAt} />}
+      {tab === 'history' && (
+        <PipelineHistoryTimeline
+          scope={{ kind: 'company', id: company.id }}
+          opportunities={opps}
+          createdAt={company.createdAt}
+          createdLabel="Cadastro criado"
+        />
+      )}
     </RecordSheet>
   );
 }

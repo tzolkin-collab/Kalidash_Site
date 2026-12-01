@@ -9,6 +9,7 @@ import type { AutomationRow } from '../mocks/automations';
 import { pipelinesStore } from '../../workflow/mocks/pipelines';
 import { templatesStore } from '../mocks/templates';
 import StepsEditor from '../../workflow/components/StepsEditor';
+import FunnelWorkflowGallery from '../../workflow/components/FunnelWorkflowGallery';
 import { EmailFlowsTab } from '../components/EmailFlows';
 import { useEmail } from '../lib/emailApi';
 import { HubspotPanel } from '../components/HubspotPanel';
@@ -16,7 +17,7 @@ import { useHubspotOn } from '../lib/hubspotApi';
 import { CustomSelect, EmptyState, Field, Page, PageHeader, PopupDialog, SampleBanner, SearchBox, SidePanel, Switch, Tabs } from '../../../shared/components/ui';
 import { StatusBadge, LabelBadge, SampleBadge } from '../../../shared/components/badges';
 
-type Tab = 'emails' | 'automations' | 'templates' | 'catalog' | 'runs';
+type Tab = 'emails' | 'workflows' | 'automations' | 'templates' | 'catalog' | 'runs';
 
 /** Uma linha da lista: automação solta ou passo do ciclo de vida de uma pipeline. */
 type Row = AutomationRow & { stepOf?: { pipelineId: string; stepId: string } };
@@ -40,13 +41,13 @@ function stepRow(p: Pipeline, s: Step, runs: { automation: string; at: string }[
   };
 }
 
-export default function Automations() {
+export default function Automations({ initialTab = 'emails' }: { initialTab?: Tab }) {
   const { navigate } = useShell();
   const [automations, setAutomations] = useStore(automationsStore);
   const [pipelines, setPipelines] = useStore(pipelinesStore);
   const [templates] = useStore(templatesStore);
   const [runs] = useStore(runsStore);
-  const [tab, setTab] = useState<Tab>('emails');
+  const [tab, setTab] = useState<Tab>(initialTab);
   const email = useEmail();
   const hubspotOn = useHubspotOn();
   const [category, setCategory] = useState<'' | AutomationCategory>('');
@@ -83,23 +84,33 @@ export default function Automations() {
   if (editingTemplate) return <TemplateEditor template={editingTemplate} onBack={() => setTemplateId(null)} />;
 
   const managedCount = rows.filter((a) => a.origin === 'MANAGED').length;
+  const activeFunnelCount = pipelines.filter((p) => !p.archivedAt).length;
 
   return (
     <Page>
       <PageHeader
         title="Automações"
         subtitle={hubspotOn ? "Os e-mails automáticos saem pelo HubSpot de dois jeitos: fluxos montados no HubSpot, que reagem aos contatos que o Kalidash mantém em dia, e fluxos daqui, em que o Kalidash decide quando enviar um e-mail criado no HubSpot. Tudo roda no servidor, mesmo com o admin fechado. Os passos de ciclo de vida de cada funil e as automações avulsas ainda rodam só neste navegador, com o admin aberto." : "Os e-mails automáticos rodam no servidor, mesmo com o admin fechado. Os passos de ciclo de vida de cada funil e as automações avulsas ainda rodam só neste navegador, com o admin aberto."}
-        actions={tab === 'emails' ? undefined : <button type="button" className="btn btn-solid" onClick={() => setEditing('new')}><Plus size={14} /> Nova automação</button>}
+        actions={tab === 'emails' || tab === 'workflows' ? undefined : <button type="button" className="btn btn-solid" onClick={() => setEditing('new')}><Plus size={14} /> Nova automação</button>}
       />
-      {tab !== 'emails' && <SampleBanner>Nenhuma automação roda no servidor: elas só executam neste navegador, enquanto o admin está aberto, e o que chega por formulário no site não dispara nenhuma. As automações de exemplo somem ao recarregar e não há histórico de execuções do servidor.</SampleBanner>}
+      {tab !== 'emails' && tab !== 'workflows' && <SampleBanner>Nenhuma automação roda no servidor: elas só executam neste navegador, enquanto o admin está aberto, e o que chega por formulário no site não dispara nenhuma. As automações de exemplo somem ao recarregar e não há histórico de execuções do servidor.</SampleBanner>}
 
       <Tabs
-        tabs={[{ id: 'emails' as Tab, label: 'E-mails automáticos', count: email.mode === 'api' ? email.flows.filter((f) => f.active).length : undefined }, { id: 'automations' as Tab, label: 'Automações no navegador', count: rows.length }, { id: 'templates' as Tab, label: 'Templates de ciclo de vida', count: templates.length }, { id: 'catalog' as Tab, label: 'Catálogo' }, { id: 'runs' as Tab, label: 'Execuções', count: runs.length }]}
+        tabs={[
+          { id: 'emails' as Tab, label: 'E-mails automáticos', count: email.mode === 'api' ? email.flows.filter((f) => f.active).length : undefined },
+          { id: 'workflows' as Tab, label: 'Workflows de funil', count: activeFunnelCount },
+          { id: 'automations' as Tab, label: 'Automações no navegador', count: rows.length },
+          { id: 'templates' as Tab, label: 'Templates de ciclo de vida', count: templates.length },
+          { id: 'catalog' as Tab, label: 'Catálogo' },
+          { id: 'runs' as Tab, label: 'Execuções', count: runs.length },
+        ]}
         value={tab}
         onChange={setTab}
       />
 
       {tab === 'emails' && <><HubspotPanel /><h2 className="section-title">Fluxos disparados pelo Kalidash</h2><EmailFlowsTab onEditTemplates={() => navigate('/emails')} /></>}
+
+      {tab === 'workflows' && <FunnelWorkflowGallery />}
 
       {tab === 'automations' && (
         <>
@@ -221,7 +232,7 @@ export default function Automations() {
           onClose={() => setEditing(null)}
           onSave={save}
           onDelete={remove}
-          onOpenPipeline={(id) => navigate(`/oportunidades/pipelines/${id}?tab=lifecycle`)}
+          onOpenPipeline={(id) => navigate(`/oportunidades/pipelines/${id}`)}
         />
       )}
     </Page>

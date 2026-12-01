@@ -461,6 +461,12 @@ func main() {
 		registerAuthRoutes(mux)
 		registerMCPRoutes(mux)      // agentes por MCP, só com login ligado (tokens de API com mcp:use; mcp.go)
 		registerMCPOAuthRoutes(mux) // e por OAuth, de qualquer provedor (mcp_oauth.go)
+	} else {
+		// Com AUTH_API=0 o admin ainda consulta GET /auth/me (credentials: 'include') para confirmar que o login está
+		// desligado: responder 404 com CORS evita que o navegador bloqueie a resposta como erro de rede ("Sem conexão").
+		mux.HandleFunc("/auth/me", enableCORS(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNotFound)
+		}))
 	}
 	if connectEnabled() {
 		registerConnectRoutes(mux)

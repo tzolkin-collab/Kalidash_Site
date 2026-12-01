@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, ChevronDown, Search, Tags } from 'lucide-react';
+import { ArrowRight, ChevronDown, Tags } from 'lucide-react';
 import { request } from '../../../shared/api/http';
 import { useCrmMode } from '../../../shared/lib/crmMode';
 import { editRecord } from '../../../shared/lib/edit';
@@ -7,31 +7,27 @@ import { logChange, show } from '../../crm/lib/history';
 import { pushErro, pushNotificacao } from '../../../shared/lib/notify';
 import { PRIORITY_OPTIONS, updateBody } from '../../crm/lib/opportunityApi';
 import { createStore, useStore } from '../../../shared/lib/store';
-import { CATEGORY_META, CATEGORY_ORDER, categoryOf, groupTags, knownTags, searchTags, tagKey } from '../lib/tagCatalog';
-import type { TagCategory } from '../lib/tagCatalog';
-import { saveTagCategory, useTagCatalog } from '../lib/tagSync';
-import { ENTITY_LABEL, FIELD_KIND_LABEL, buildChanges, fieldKindOf, finalAction, groupPlan, planMigration } from '../lib/tagMigration';
+import { allCategoryIds, knownTags, tagKey } from '../lib/tagCatalog';
+import { loadTagCatalog, loadTagCategories, useTagCatalog, useTagCategories } from '../lib/tagSync';
+import { ENTITY_LABEL, FIELD_KIND_LABEL, buildChanges, finalAction, groupPlan, planMigration } from '../lib/tagMigration';
 import type { Action, Choice, Group, Item, Target } from '../lib/tagMigration';
 import { useOpportunities } from '../../crm/lib/useOpportunities';
 import { leadsStore } from '../../crm/mocks/leads';
 import { companiesStore, contactTagsStore, peopleStore } from '../../crm/mocks/people';
 import { pipelinesStore } from '../../workflow/mocks/pipelines';
 import { tasksStore } from '../../workflow/mocks/tasks';
-import { PopupDialog, SidePanel } from '../../../shared/components/ui';
+import { CustomSelect, PopupDialog, SidePanel } from '../../../shared/components/ui';
+import TagCatalogBoard from './TagCatalogBoard';
 import TagChip from './TagChip';
-
-// Gerenciar tags: abre como painel a partir das telas que usam tag (Leads, Pessoas, Oportunidades), não fica em
-// Configurações. Mostra a lista de tags por categoria, com busca, uso e troca de categoria. Quando há tags que são
-// na verdade campo (Novo, Urgente, Inbound…), aparece uma faixa "Revisar" no topo; nada muda sem confirmar.
 
 /** Um só painel para o admin inteiro: qualquer tela abre com `openTagManager()`. O host fica no App. */
 const openStore = createStore(false);
 export const openTagManager = () => openStore.set(true);
 
 /** Botão da barra de filtros das telas com tag. */
-export function TagManagerButton() {
+export function TagManagerButton({ className = 'btn btn-sm' }: { className?: string } = {}) {
   return (
-    <button type="button" className="btn btn-sm" onClick={openTagManager} title="Ver e organizar as tags por categoria">
+    <button type="button" className={className} onClick={openTagManager} title="Ver e organizar as tags por categoria">
       <Tags size={14} aria-hidden="true" /> Gerenciar tags
     </button>
   );
@@ -39,10 +35,8 @@ export function TagManagerButton() {
 
 export function TagManagerHost() {
   const [open, setOpen] = useStore(openStore);
-  // O painel é da tela que o abriu: trocar de tela (as rotas são por hash, lib/router.ts) fecha.
   useEffect(() => {
     if (!open) return;
-    // Só o caminho conta: mudar o que vem depois do "?" (filtro, aba) não é trocar de tela.
     const screen = () => window.location.hash.split('?')[0];
     const from = screen();
     const close = () => { if (screen() !== from) setOpen(false); };
@@ -63,22 +57,29 @@ const plural = (n: number, entity: Group['entity']) => `${n} ${n === 1 ? ENTITY_
 const priorityName = (p?: string) => PRIORITY_OPTIONS.find((o) => o.value === p)?.label ?? p ?? '';
 
 function TagManagerPanel({ onClose }: { onClose: () => void }) {
-  const crmMode = useCrmMode();
-  const api = crmMode === 'api';
+  const api = useCrmMode() === 'api';
   const { opportunities, loading, reload } = useOpportunities();
   const [leads] = useStore(leadsStore);
   const [people] = useStore(peopleStore);
   const catalog = useTagCatalog();
+  const customCats = useTagCategories();
   const [contactTags] = useStore(contactTagsStore);
   const [tasks] = useStore(tasksStore);
   const [pipelines] = useStore(pipelinesStore);
   const [companies] = useStore(companiesStore);
 
-  const [search, setSearch] = useState('');
   const [reviewing, setReviewing] = useState(false);
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!api) return;
+    void loadTagCatalog();
+    void loadTagCategories();
+  }, [api]);
+
+  const categories = useMemo(() => allCategoryIds(customCats), [customCats]);
 
   const targets = useMemo<Target[]>(() => [
     ...opportunities.filter((o) => !o.isLead).map((o): Target => ({ entity: 'opportunity', id: o.id, name: o.title, tags: o.tags ?? [], priority: o.priority || undefined })),
@@ -86,7 +87,6 @@ function TagManagerPanel({ onClose }: { onClose: () => void }) {
     ...people.filter((p) => !p.archivedAt).map((p): Target => ({ entity: 'person', id: p.id, name: p.name, tags: p.tags })),
   ], [opportunities, leads, people]);
 
-  // ---- tags que parecem campos ----
   const plan = useMemo(() => planMigration(targets), [targets]);
   const groups = useMemo(() => groupPlan(plan), [plan]);
   const groupOf = useMemo(() => {
@@ -132,29 +132,32 @@ function TagManagerPanel({ onClose }: { onClose: () => void }) {
     else pushNotificacao('Tags revisadas', `${ok} ${ok === 1 ? 'registro atualizado' : 'registros atualizados'}.`);
   };
 
-  // ---- lista ----
   const usage = useMemo(() => {
     const m = new Map<string, number>();
     const bump = (tag: string) => { const k = tagKey(tag); if (k) m.set(k, (m.get(k) ?? 0) + 1); };
     for (const t of targets) for (const tag of new Set(t.tags.map(tagKey))) bump(tag);
-    // Tag de tarefa e função do contato não moram em `tags`: contam as tarefas, os requisitos dos funis e os stakeholders.
     for (const t of tasks) bump(t.tag);
     for (const p of pipelines) for (const r of p.requirements) bump(r.tag);
     for (const c of companies) for (const s of c.stakeholders) bump(s.tag);
     return m;
   }, [targets, tasks, pipelines, companies]);
-  const real = useMemo(() => knownTags(catalog, [...targets.flatMap((t) => t.tags), ...contactTags]).filter((n) => fieldKindOf(n) === null), [catalog, targets, contactTags]);
-  const listGroups = useMemo(() => groupTags(searchTags(real, catalog, search), catalog), [real, catalog, search]);
 
-  const setCategory = async (name: string, category: TagCategory) => {
-    const err = await saveTagCategory(name, category, api);
-    if (err) pushErro('Não foi possível guardar a categoria', `${err} Vale só nesta sessão.`);
-  };
+  const allTags = useMemo(
+    () =>
+      knownTags(catalog, [
+        ...targets.flatMap((t) => t.tags),
+        ...contactTags,
+        ...tasks.map((t) => t.tag),
+        ...pipelines.flatMap((p) => [...p.taskTags, ...p.requirements.map((r) => r.tag)]),
+        ...companies.flatMap((c) => c.stakeholders.map((s) => s.tag)),
+      ]),
+    [catalog, targets, contactTags, tasks, pipelines, companies],
+  );
 
   return (
     <SidePanel
-      title="Tags"
-      subtitle={`${real.length} ${real.length === 1 ? 'tag' : 'tags'} em ${CATEGORY_ORDER.length} categorias. A categoria muda o desenho da tag e onde ela aparece no “+ Tag”.`}
+      title="Tags e categorias"
+      subtitle={`${allTags.length} ${allTags.length === 1 ? 'tag' : 'tags'} em ${categories.length} categorias. Crie tags, personalize categorias no estilo Notion e organize todo o CRM.`}
       onClose={onClose}
     >
       <div className="tmg">
@@ -178,8 +181,8 @@ function TagManagerPanel({ onClose }: { onClose: () => void }) {
                         <span className="tmg-field">{FIELD_KIND_LABEL[g.kind]}</span>
                         <span className="text-xs text-muted" title={g.items.map((i) => i.name).join(' · ')}>em {plural(g.items.length, g.entity)}</span>
                       </div>
-                      <select
-                        className="select select-sm"
+                      <CustomSelect
+                        className="select-sm align-end"
                         aria-label={`O que fazer com “${g.tag}” em ${ENTITY_LABEL[g.entity].many}`}
                         title={g.note}
                         value={choices[g.key] ?? 'SUGGESTED'}
@@ -188,7 +191,7 @@ function TagManagerPanel({ onClose }: { onClose: () => void }) {
                         <option value="SUGGESTED">{SUGGESTED_LABEL[g.action]} (sugerido)</option>
                         {g.action !== 'REMOVE' && <option value="REMOVE">Tirar a tag</option>}
                         {g.action !== 'KEEP' && <option value="KEEP">Manter a tag</option>}
-                      </select>
+                      </CustomSelect>
                     </li>
                   ))}
                 </ul>
@@ -203,35 +206,14 @@ function TagManagerPanel({ onClose }: { onClose: () => void }) {
           </section>
         )}
 
-        <label className="tmg-search">
-          <Search size={14} aria-hidden="true" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar tag ou categoria…" aria-label="Buscar tag ou categoria" />
-        </label>
-        {!api && <p className="text-xs text-muted tmg-note">Modo de exemplo: as categorias valem só nesta sessão.</p>}
-
-        {loading && real.length === 0 ? (
-          <p className="text-sm text-muted">Carregando…</p>
-        ) : listGroups.length === 0 ? (
-          <p className="text-sm text-muted tmg-empty">{search ? 'Nenhuma tag com esse nome ou categoria.' : 'Ainda não há tags.'}</p>
-        ) : listGroups.map((g) => (
-          <section key={g.category} className="tmg-group" aria-label={CATEGORY_META[g.category].label}>
-            <h3 className="tmg-group-head" title={CATEGORY_META[g.category].hint}>{CATEGORY_META[g.category].label}<span>{g.tags.length}</span></h3>
-            <ul className="tmg-list">
-              {g.tags.map((name) => {
-                const n = usage.get(tagKey(name)) ?? 0;
-                return (
-                  <li key={name} className="tmg-row">
-                    <TagChip name={name} category={g.category} />
-                    <span className="tmg-use" title={n === 0 ? 'Sem uso' : `Usada ${n} ${n === 1 ? 'vez' : 'vezes'} (registros, tarefas, requisitos dos funis e funções de contato)`}>{n === 0 ? '—' : n}</span>
-                    <select className="tmg-cat" aria-label={`Categoria de “${name}”`} value={categoryOf(name, catalog)} onChange={(e) => void setCategory(name, e.target.value as TagCategory)}>
-                      {CATEGORY_ORDER.map((c) => <option key={c} value={c}>{CATEGORY_META[c].label}</option>)}
-                    </select>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ))}
+        <TagCatalogBoard
+          tags={allTags}
+          catalog={catalog}
+          customCategories={customCats}
+          usage={usage}
+          loading={loading}
+          compact
+        />
       </div>
 
       {confirming && (

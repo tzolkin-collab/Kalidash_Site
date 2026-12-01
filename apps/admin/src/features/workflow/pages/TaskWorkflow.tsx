@@ -34,6 +34,7 @@ import { resolveStage } from '../lib/stages';
 import { formatCurrency } from '../../../shared/lib/format';
 import { pushAviso, pushNotificacao } from '../../../shared/lib/notify';
 import { CustomSelect, DockContext, EmptyState, Field, Page, PageHeader, SidePanel } from '../../../shared/components/ui';
+import ColorPicker from '../../../shared/components/ColorPicker';
 import WorkflowInspector from '../components/WorkflowInspector';
 import type { InspectorSelection } from '../components/WorkflowInspector';
 import { ConnectSourcePanel, RequirementPanel, SourceDetailPanel } from '../components/PipelineEditors';
@@ -316,7 +317,7 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
   if (!pipeline) {
     return (
       <Page>
-        <PageHeader title="Funil não encontrado" back={{ label: 'Tarefas', to: '/tarefas' }} />
+        <PageHeader title="Funil não encontrado" back={{ label: 'Automações', to: '/automacoes/workflows' }} />
         <EmptyState title="Não existe um funil com este endereço">Volte para a galeria e escolha um dos funis.</EmptyState>
       </Page>
     );
@@ -443,7 +444,7 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
       <div className="wf-toolbar" style={{ width: '100%', boxSizing: 'border-box', padding: '0 24px', borderBottom: '1px solid var(--border-subtle)', background: 'var(--bg-app)', flex: 'none', zIndex: 10 }}>
         <style>{`.wf-toolbar .page-header { padding: 12px 0; }`}</style>
         <PageHeader
-          back={{ label: 'Tarefas', to: '/tarefas' }}
+          back={{ label: 'Automações', to: '/automacoes/workflows' }}
           title={pipeline.name}
           subtitle={pipeline.offer || undefined}
           actions={
@@ -675,7 +676,7 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
             </Field>
             <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: '1px solid var(--border-subtle)' }}>
               <button type="button" className="btn" onClick={() => navigate(`/oportunidades/pipelines/${pipeline.id}`)}>
-                <Settings size={14} /> Passos automáticos, campos, tags e arquivar
+                <Settings size={14} /> Etapas, fontes, campos, tags e arquivar
               </button>
               <p className="text-xs text-muted" style={{ margin: '8px 0 16px' }}>O restante da configuração do funil fica nas Configurações das pipelines.</p>
               <span className="text-xs text-muted" style={{ fontWeight: 600, textTransform: 'uppercase', display: 'block', marginBottom: '8px' }}>
@@ -727,7 +728,13 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
               </Field>
               <Field label="Cor de destaque">
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <input type="color" className="color-input" value={cur.color} onChange={(e) => handleUpdateStage(cur.id, { color: e.target.value })} />
+                  <ColorPicker
+                    value={cur.color}
+                    onChange={(next) => handleUpdateStage(cur.id, { color: next })}
+                    swatches={PRESET_COLORS}
+                    ariaLabel="Cor da etapa"
+                    compact
+                  />
                   <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                     {PRESET_COLORS.map((c) => (
                       <button
@@ -828,7 +835,12 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
                 </CustomSelect>
               </Field>
               <Field label="Cor">
-                <input type="color" className="color-input" value={newStageColor} onChange={(e) => setNewStageColor(e.target.value)} />
+                <ColorPicker
+                  value={newStageColor}
+                  onChange={setNewStageColor}
+                  swatches={PRESET_COLORS}
+                  ariaLabel="Cor da nova etapa"
+                />
               </Field>
             </div>
             <Field label="Posição no funil">

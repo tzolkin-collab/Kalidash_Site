@@ -2,7 +2,7 @@ import { TagManagerButton } from '../../tags/components/TagsAdmin';
 import TagChip from '../../tags/components/TagChip';
 import SourceName from '../components/SourceName';
 import { useMemo, useState } from 'react';
-import { ArrowRightCircle, Plus, User, XCircle } from 'lucide-react';
+import { ArrowRightCircle, Building2, Plus, User, XCircle } from 'lucide-react';
 import type { Lead, LeadOrigin } from '../../../shared/domain';
 import { formatCnpj, formatCpf, isValidCnpj, isValidCpf, stripDoc } from '../lib/documents';
 import { formatCurrency, formatDate, parseMoney } from '../../../shared/lib/format';
@@ -13,7 +13,7 @@ import { useAuth } from '../../access/lib/auth';
 import { useLeadActions } from '../lib/useLeadActions';
 import { usePaged } from '../../../shared/lib/usePaged';
 import { leadsStore } from '../mocks/leads';
-import { companiesStore, peopleStore } from '../mocks/people';
+import { companiesOf, companiesStore, peopleStore } from '../mocks/people';
 import { pipelinesStore } from '../../workflow/mocks/pipelines';
 import { teamStore } from '../../access/mocks/team';
 import LeadSheet from '../components/LeadSheet';
@@ -35,6 +35,7 @@ export default function Leads() {
   const crmMode = useCrmMode();
   const [leads] = useStore(leadsStore);
   const [pipelines] = useStore(pipelinesStore);
+  const [companies] = useStore(companiesStore);
   const [team] = useStore(teamStore);
 
   const [status, setStatus] = useState<Status>('ACTIVE');
@@ -61,6 +62,9 @@ export default function Leads() {
     DISCARDED: visible.filter((l) => l.status === 'DISCARDED').length,
   }), [visible]);
 
+  const companyOfLead = (l: Lead) =>
+    companies.find((c) => c.id === l.companyId) ?? (l.personId ? companiesOf(companies, l.personId)[0] : undefined);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return visible.filter((l) => {
@@ -68,9 +72,10 @@ export default function Leads() {
       if (pipelineFilter && l.pipelineId !== pipelineFilter) return false;
       if (originFilter && l.origin !== originFilter) return false;
       if (tagFilter && !l.tags.includes(tagFilter)) return false;
-      return !q || [l.name, l.email, l.sourceName, ownerLabel(l) ?? ''].some((v) => v.toLowerCase().includes(q));
+      const comp = companyOfLead(l)?.name ?? '';
+      return !q || [l.name, comp, l.email, l.sourceName, ownerLabel(l) ?? ''].some((v) => v.toLowerCase().includes(q));
     });
-  }, [visible, status, search, pipelineFilter, originFilter, tagFilter, team]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [visible, status, search, pipelineFilter, originFilter, tagFilter, team, companies]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const paged = usePaged(filtered, 10);
 
@@ -119,11 +124,18 @@ export default function Leads() {
               <tr><th>Lead</th><th>Etapa</th><th>Origem</th><th>Dono</th><th>Valor est.</th><th>Tags</th><th>Entrou em</th><th style={{ width: '150px' }}></th></tr>
             </thead>
             <tbody>
-              {paged.rows.map((l) => (
+              {paged.rows.map((l) => {
+                const leadCompany = companyOfLead(l);
+                return (
                 <tr key={l.id} className={`clickable ${l.archivedAt ? 'is-archived' : ''}`} onClick={() => setOpenLead(l.id)}>
                   <td className="cell-block" data-label="Lead">
                     <div className="cell-stack">
                       <span className="cell-primary">{!l.wasSeen && <span className="unseen-dot" title="Ainda não foi aberto" />}{l.name}</span>
+                      {leadCompany && (
+                        <span className="text-xs text-muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 500 }}>
+                          <Building2 size={11} aria-hidden="true" /> {leadCompany.name}
+                        </span>
+                      )}
                       <span className="text-xs text-muted">{l.email}</span>
                       {(l.returningClient || l.archivedAt) && <span className="tag-row" style={{ marginTop: '2px' }}>{l.returningClient && <StatusBadge tone="info">Cliente retornando</StatusBadge>}{l.archivedAt && <StatusBadge tone="danger">Arquivado</StatusBadge>}</span>}
                     </div>
@@ -155,7 +167,8 @@ export default function Leads() {
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
               {filtered.length === 0 && (
                 <tr><td colSpan={8}><EmptyState title="Nenhum lead aqui">Ajuste os filtros ou clique em "Adicionar lead".</EmptyState></td></tr>
               )}
@@ -185,9 +198,11 @@ function AddLeadPanel({ onClose, onCreated }: { onClose: () => void; onCreated: 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [docKind, setDocKind] = useState<'NONE' | 'CPF' | 'CNPJ'>('NONE');
-  const [document, setDocument] = useState('');
+  const [cpf, setCpf] = useState('');
+  const [companyMode, setCompanyMode] = useState<'none' | 'existing' | 'new'>('none');
+  const [selectedCompanyId, setSelectedCompanyId] = useState('');
   const [companyName, setCompanyName] = useState('');
+  const [compCnpj, setCompCnpj] = useState('');
   const [pipelineId, setPipelineId] = useState(active[0]?.id ?? '');
   const [origin, setOrigin] = useState<LeadOrigin>('OUTBOUND');
   const [sourceName, setSourceName] = useState('');
@@ -202,21 +217,29 @@ function AddLeadPanel({ onClose, onCreated }: { onClose: () => void; onCreated: 
   const pipeline = active.find((p) => p.id === pipelineId);
   const options = origin === 'INBOUND' ? (pipeline?.sources ?? []).map((s) => s.name) : team.map((m) => m.name);
   const effectiveSource = options.includes(sourceName) ? sourceName : '';
+  const activeCompanies = companies.filter((c) => !c.archivedAt);
 
   const emailOk = /^\S+@\S+\.\S+$/.test(email);
   const existingPerson = emailOk ? people.find((p) => !p.archivedAt && [p.email, ...p.extraEmails.map((e) => e.value)].some((e) => e.toLowerCase() === email.trim().toLowerCase())) : undefined;
-  const docError = docKind === 'CPF' && document && !isValidCpf(document) ? 'CPF inválido.' : docKind === 'CNPJ' && document && !isValidCnpj(document) ? 'CNPJ inválido.' : null;
-  const existingCompany = docKind === 'CNPJ' && document && isValidCnpj(document) ? companies.find((c) => !c.archivedAt && c.document && stripDoc(c.document) === stripDoc(document)) : undefined;
+  const cpfError = cpf && !isValidCpf(cpf) ? 'CPF inválido.' : null;
+  const cnpjError = companyMode === 'new' && compCnpj && !isValidCnpj(compCnpj) ? 'CNPJ inválido.' : null;
+  const existingCompany = companyMode === 'new' && compCnpj && isValidCnpj(compCnpj) ? activeCompanies.find((c) => c.document && stripDoc(c.document) === stripDoc(compCnpj)) : undefined;
+  const companyReady = companyMode === 'none' || (companyMode === 'existing' ? selectedCompanyId !== '' : companyName.trim() !== '');
   const parsedValue = value.trim() === '' ? undefined : parseMoney(value);
   const valueError = value.trim() !== '' && parsedValue === null ? 'Valor inválido.' : null;
-  const valid = name.trim() !== '' && emailOk && effectiveSource !== '' && Boolean(pipeline) && !docError && !valueError;
+  const valid = name.trim() !== '' && emailOk && effectiveSource !== '' && Boolean(pipeline) && companyReady && !cpfError && !cnpjError && !valueError;
 
   const save = () => {
     if (!valid) return;
+    const hasCnpj = companyMode === 'new' && Boolean(compCnpj && isValidCnpj(compCnpj));
+    const docKind = hasCnpj ? 'CNPJ' : cpf ? 'CPF' : 'NONE';
+    const docVal = hasCnpj ? compCnpj : cpf || undefined;
     const { lead, notes } = createLead({
       name: name.trim(), email: email.trim(), phone: phone.trim() || undefined, pipelineId, origin, sourceName: effectiveSource,
       owner: ownerLive ? undefined : owner || undefined, ownerId: ownerLive ? owner || undefined : undefined, estimatedValue: parsedValue ?? undefined, tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
-      message: message.trim() || undefined, docKind, document: document || undefined, companyName: companyName.trim() || undefined,
+      message: message.trim() || undefined, docKind, document: docVal,
+      companyId: companyMode === 'existing' ? selectedCompanyId : undefined,
+      companyName: companyMode === 'new' ? companyName.trim() || undefined : undefined,
     });
     onCreated(lead, notes);
   };
@@ -224,7 +247,7 @@ function AddLeadPanel({ onClose, onCreated }: { onClose: () => void; onCreated: 
   return (
     <SidePanel
       title="Adicionar lead"
-      subtitle="Cadastro curto. O sistema acha a pessoa e a empresa pelo e-mail, CPF ou CNPJ; se não existirem, cria. O resto se completa na ficha."
+      subtitle="Cadastro curto. O sistema acha ou cria a pessoa e vincula ou cria a empresa sem duplicar."
       onClose={onClose}
       footer={<><button type="button" className="btn" onClick={onClose}>Cancelar</button><button type="button" className="btn btn-solid" disabled={!valid} onClick={save}>Adicionar</button></>}
     >
@@ -237,23 +260,40 @@ function AddLeadPanel({ onClose, onCreated }: { onClose: () => void; onCreated: 
         {existingPerson && <div className="task-callout" role="status"><span>Já existe <strong>{existingPerson.name}</strong> com este e-mail. O lead será vinculado a ela, sem duplicar.</span></div>}
 
         <div className="form-grid">
-          <Field label="Documento">
-            <CustomSelect className="select" value={docKind} onChange={(e) => { setDocKind(e.target.value as 'NONE' | 'CPF' | 'CNPJ'); setDocument(''); }}>
-              <option value="NONE">Nenhum por enquanto</option>
-              <option value="CPF">CPF (pessoa física)</option>
-              <option value="CNPJ">CNPJ (empresa)</option>
+          <Field label="CPF" hint={cpfError ?? 'Opcional.'}>
+            <input className="input mono" value={cpf} onChange={(e) => setCpf(formatCpf(e.target.value))} placeholder="000.000.000-00" />
+          </Field>
+          <Field label="Empresa">
+            <CustomSelect
+              className="select"
+              value={companyMode === 'existing' ? `existing:${selectedCompanyId}` : companyMode}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === 'none') {
+                  setCompanyMode('none');
+                  setSelectedCompanyId('');
+                } else if (v === 'new') {
+                  setCompanyMode('new');
+                  setSelectedCompanyId('');
+                } else if (v.startsWith('existing:')) {
+                  setCompanyMode('existing');
+                  setSelectedCompanyId(v.slice('existing:'.length));
+                }
+              }}
+            >
+              <option value="none">Nenhuma (pessoa física)</option>
+              {activeCompanies.map((c) => <option key={c.id} value={`existing:${c.id}`}>{c.name}</option>)}
+              <option value="new">+ Criar nova empresa…</option>
             </CustomSelect>
           </Field>
-          {docKind !== 'NONE' && (
-            <Field label={docKind} hint={docError ?? (docKind === 'CNPJ' ? 'Sem CNPJ a empresa fica em análise.' : undefined)}>
-              <input className="input mono" value={document} onChange={(e) => setDocument(docKind === 'CPF' ? formatCpf(e.target.value) : formatCnpj(e.target.value))} placeholder={docKind === 'CPF' ? '000.000.000-00' : '00.000.000/0000-00'} />
-            </Field>
-          )}
         </div>
-        {docKind === 'CNPJ' && (
-          <Field label="Nome da empresa" hint={existingCompany ? `Já existe ${existingCompany.name} com este CNPJ. O lead será vinculado a ela.` : 'Cria a empresa e liga esta pessoa a ela como contato padrão.'}>
-            <input className="input" value={companyName} onChange={(e) => setCompanyName(e.target.value)} />
-          </Field>
+        {companyMode === 'new' && (
+          <div className="form-grid">
+            <Field label="Nome da empresa"><input className="input" value={companyName} onChange={(e) => setCompanyName(e.target.value)} placeholder="Ex.: Acme Ltda" /></Field>
+            <Field label="CNPJ" hint={cnpjError ?? (existingCompany ? `Já existe ${existingCompany.name} com este CNPJ. O lead será vinculado a ela.` : 'Opcional. Sem CNPJ a empresa fica em análise.')}>
+              <input className="input mono" value={compCnpj} onChange={(e) => setCompCnpj(formatCnpj(e.target.value))} placeholder="00.000.000/0000-00" />
+            </Field>
+          </div>
         )}
 
         <Field label="Pipeline">

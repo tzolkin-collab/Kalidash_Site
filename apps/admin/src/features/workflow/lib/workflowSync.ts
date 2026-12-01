@@ -54,6 +54,21 @@ export async function reloadPipelines(): Promise<boolean> {
   return true;
 }
 
+/** Exclui definitivamente uma pipeline não-padrão sem registros vinculados. */
+export async function hardDeletePipeline(id: string): Promise<string | null> {
+  if (syncModeStore.get() === 'api') {
+    try {
+      const res = await apiFetch(`/api/pipelines/${encodeURIComponent(id)}?hard=1`, { method: 'DELETE' });
+      if (!res.ok) return await serverError(res);
+    } catch {
+      return 'Sem conexão com a API para excluir a pipeline.';
+    }
+  }
+  pipeSnap.delete(id);
+  withSilence(() => pipelinesStore.set((prev) => prev.filter((p) => p.id !== id)));
+  return null;
+}
+
 /** Recarrega as tarefas de oportunidades do servidor (ex.: depois de o gate criar as dele). */
 export function reloadTasks(): Promise<boolean> {
   if (syncModeStore.get() !== 'api') return Promise.resolve(false);
@@ -80,7 +95,10 @@ async function applyServerTasks(): Promise<boolean> {
   markTasksSeen(server.map((t) => t.id)); // vieram do servidor: não são "tarefa nova" para as notificações
   // Fica o que é local e ainda não foi gravado (criado enquanto a leitura corria): a próxima gravação o envia.
   const pending = (t: TaskItem) => isSyncableTask(t, crm) && !serverIds.has(t.id) && !known.has(t.id);
-  withSilence(() => tasksStore.set((prev) => [...server, ...prev.filter((t) => !isSyncableTask(t, crm) || pending(t))]));
+  withSilence(() => tasksStore.set((prev) => [
+    ...server,
+    ...prev.filter((t) => !serverIds.has(t.id) && (!isSyncableTask(t, crm) || pending(t))),
+  ]));
   return true;
 }
 

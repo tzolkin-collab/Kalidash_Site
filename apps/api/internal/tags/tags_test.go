@@ -30,7 +30,17 @@ func TestCleanTagName(t *testing.T) {
 }
 
 func TestNormalizeCategory(t *testing.T) {
-	cases := map[string]string{"": tagGeneral, "  ": tagGeneral, "profile": tagProfile, " Event ": tagEvent, "task": tagTask, " Role": tagRole, "GENERAL": tagGeneral}
+	cases := map[string]string{
+		"":              tagGeneral,
+		"  ":            tagGeneral,
+		"profile":       tagProfile,
+		" Event ":       tagEvent,
+		"task":          tagTask,
+		" Role":         tagRole,
+		"GENERAL":       tagGeneral,
+		"cat-vip":       "cat-vip",
+		"CAT-Produto_1": "cat-produto_1",
+	}
 	for in, want := range cases {
 		got, err := normalizeCategory(in)
 		if err != nil || got != want {

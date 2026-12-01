@@ -13,6 +13,9 @@ export function pipelineProjection(p: Pipeline): string {
   return JSON.stringify({ ...rest, sources: writableSources(p.sources), requirements: p.requirements.map(({ blocked: _b, overdue: _o, ...r }) => (void _b, void _o, r)) });
 }
 
+/** Pipeline padrão do site (recebe o formulário principal): não pode ser arquivada ou excluída. */
+export const isDefaultPipeline = (p: Pick<Pipeline, 'id' | 'isDefault'>): boolean => Boolean(p.isDefault || p.id === 'q4');
+
 /** O servidor omite o que está vazio; as telas esperam sempre arrays e mapas. */
 export function normalizePipeline(raw: Partial<Pipeline> & { id: string; name: string }): Pipeline {
   return {
@@ -25,8 +28,10 @@ export function normalizePipeline(raw: Partial<Pipeline> & { id: string; name: s
     customFields: [],
     taskTags: [],
     qualifyRequires: [],
+    ownerIds: [],
     steps: [],
     ...raw,
+    isDefault: Boolean(raw.isDefault || raw.id === 'q4'),
   } as Pipeline;
 }
 
@@ -54,12 +59,14 @@ export const planInitialPipelines = (serverCount: number, seedDemo: boolean): 'a
 export const shouldSeedCrm = (serverCounts: number[], seedDemo: boolean): boolean => seedDemo && serverCounts.every((n) => n === 0);
 
 /**
- * Id de oportunidade real: a API o cria como número (nanossegundos). Exemplos do protótipo (`o1`, `opp-…`) não são.
+ * Id de oportunidade real: a API cria como número (`179000...`, via POST /api/leads) ou como
+ * `opp-<número>` (`opp-17961038244313222001`, via POST /api/crm/leads/{id}/qualify).
+ * Exemplos do protótipo (`o1`, `opp-lz3a`, `opp-x`) não são.
  * Regra (B-10): só as reais sincronizam tarefas com o servidor, então oportunidade de exemplo NUNCA aparece com a API
  * ligada (`withSampleOpportunities`); assim não há ficha com tarefas "mudas" (concluir na tela e o servidor não saber,
  * o que deixaria o gate travado). Em produção a semeadura está desligada (D37) e a lista só tem ids reais.
  */
-export const isRealOpportunityId = (id: string) => /^\d+$/.test(id);
+export const isRealOpportunityId = (id: string) => /^(?:opp-)?\d+$/.test(id);
 /** Oportunidades de exemplo (criadas só na memória, ex.: qualificar lead) só valem fora do modo API. */
 export const withSampleOpportunities = <T>(samples: T[], api: T[], apiMode: boolean): T[] => (apiMode ? api : [...samples, ...api]);
 

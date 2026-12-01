@@ -4,7 +4,11 @@ import { devLogin, startGoogleLogin, useAuth } from '../lib/auth';
 // Tela de entrada (só aparece quando a API está com AUTH_API=1 e não há sessão).
 export default function Login() {
   const auth = useAuth();
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() =>
+    typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+      ? 'brtzolkin@gmail.com'
+      : '',
+  );
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 

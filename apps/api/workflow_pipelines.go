@@ -49,6 +49,8 @@ type pipelineConfig struct {
 	CustomFields       json.RawMessage `json:"customFields,omitempty"`
 	TaskTags           json.RawMessage `json:"taskTags,omitempty"`
 	QualifyRequires    json.RawMessage `json:"qualifyRequires,omitempty"`
+	OwnerIds           json.RawMessage `json:"ownerIds,omitempty"`
+	IsDefault          bool            `json:"isDefault,omitempty"`
 	LostReasons        json.RawMessage `json:"lostReasons,omitempty"` // WP4-2 (D28): motivos de perda do funil, lista de textos
 	Steps              json.RawMessage `json:"steps,omitempty"`
 	TemplateID         json.RawMessage `json:"templateId,omitempty"`
@@ -127,9 +129,10 @@ func validatePipeline(p *PipelineDTO) error {
 		return fmt.Errorf("o funil precisa de 1 a %d etapas", maxStages)
 	}
 	seen := map[string]bool{}
-	hasWon, hasLost := false, false
+	hasLead, hasWon, hasLost := false, false, false
 	for i := range p.Stages {
 		s := &p.Stages[i]
+		hasLead = hasLead || s.Kind == "LEAD"
 		hasWon, hasLost = hasWon || s.Kind == "WON", hasLost || s.Kind == "LOST"
 		s.Name = strings.TrimSpace(s.Name)
 		if s.ID != "" && !idRe.MatchString(s.ID) {
@@ -159,6 +162,9 @@ func validatePipeline(p *PipelineDTO) error {
 	}
 	if !hasWon || !hasLost {
 		return errors.New("o funil precisa de ao menos uma etapa Ganha e uma Perdida")
+	}
+	if p.IsDefault && !hasLead {
+		return errors.New("a pipeline padrão do site precisa manter ao menos uma etapa do tipo Lead")
 	}
 	if len(p.Requirements) > maxReqs {
 		return fmt.Errorf("no máximo %d requisitos por funil", maxReqs)
@@ -607,6 +613,26 @@ func handlePipelineByID(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
 			return
 		}
+		curList, err := loadPipelines(id, true)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if len(curList) == 0 {
+			writeErr(w, errNotFound)
+			return
+		}
+		if curList[0].IsDefault {
+			p.IsDefault = true
+			if p.ArchivedAt != nil {
+				writeJSON(w, http.StatusConflict, map[string]string{"error": "A pipeline padrão do site (Default) não pode ser arquivada porque recebe os leads do site."})
+				return
+			}
+			if err := validatePipeline(p); err != nil {
+				writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+				return
+			}
+		}
 		expected := p.ExpectedUpdatedAt // a versão que quem editou carregou: If-Match (RFC 3339) ou expectedUpdatedAt
 		if h := strings.TrimSpace(r.Header.Get("If-Match")); h != "" {
 			t, err := time.Parse(time.RFC3339Nano, strings.Trim(strings.TrimPrefix(h, "W/"), `"`))
@@ -637,6 +663,42 @@ func handlePipelineByID(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, list[0])
 	case http.MethodDelete:
+		curList, err := loadPipelines(id, true)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if len(curList) == 0 {
+			writeErr(w, errNotFound)
+			return
+		}
+		if curList[0].IsDefault {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "A pipeline padrão do site (Default) não pode ser arquivada nem excluída porque recebe os leads do site."})
+			return
+		}
+		if r.URL.Query().Get("hard") == "1" {
+			var opps, leads int
+			if err := db.QueryRow(`SELECT COUNT(*) FROM Opportunity WHERE pipelineId = ?`, id).Scan(&opps); err != nil {
+				writeErr(w, err)
+				return
+			}
+			if crmEnabled() {
+				if err := db.QueryRow(`SELECT COUNT(*) FROM `+leadTbl+` WHERE pipelineId = ?`, id).Scan(&leads); err != nil {
+					writeErr(w, err)
+					return
+				}
+			}
+			if opps > 0 || leads > 0 {
+				writeJSON(w, http.StatusConflict, map[string]string{"error": "Mova ou remova as oportunidades e leads antes de excluir esta pipeline."})
+				return
+			}
+			if _, err := db.Exec(`DELETE FROM Pipeline WHERE id = ?`, id); err != nil {
+				writeErr(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "deleted": true})
+			return
+		}
 		res, err := db.Exec(`UPDATE Pipeline SET archivedAt = ?, updatedAt = ? WHERE id = ? AND archivedAt IS NULL`, time.Now(), time.Now(), id)
 		if err != nil {
 			writeErr(w, err)

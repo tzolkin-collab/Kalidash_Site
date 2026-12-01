@@ -27,6 +27,11 @@ export type AuthState = {
   notice?: string;
 };
 
+const DEV_ADMIN_EMAIL = ((import.meta.env.VITE_DEV_LOGIN_EMAIL as string | undefined) ?? '').trim() || 'brtzolkin@gmail.com';
+const DEV_LOGOUT_KEY = 'kalidash.devLoggedOut';
+const isLocalhost = () =>
+  typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
 export const authStore = createStore<AuthState>({ status: 'loading', google: false, dev: false });
 export const useAuth = () => useStore(authStore)[0];
 
@@ -73,6 +78,12 @@ export async function initAuth(): Promise<void> {
   } else if (decision === 'anon' && res) {
     installSessionFetch();
     const body = (await res.json().catch(() => ({}))) as { google?: boolean; dev?: boolean };
+    let explicitlyLoggedOut = false;
+    try { explicitlyLoggedOut = Boolean(sessionStorage.getItem(DEV_LOGOUT_KEY)); } catch { /* ignore */ }
+    if (body.dev && isLocalhost() && !explicitlyLoggedOut) {
+      const err = await devLogin(DEV_ADMIN_EMAIL);
+      if (err === null) return;
+    }
     authStore.set({ status: 'anon', google: !!body.google, dev: !!body.dev });
   } else {
     authStore.set({ status: decision, google: false, dev: false });
@@ -92,6 +103,7 @@ export async function devLogin(email: string): Promise<string | null> {
   try {
     const res = await apiFetch(`/auth/dev/login`, { method: 'POST', credentials: 'include', json: { email } });
     if (!res.ok) return res.status === 403 ? 'Este e-mail não está na equipe.' : 'Não foi possível entrar.';
+    try { sessionStorage.removeItem(DEV_LOGOUT_KEY); } catch { /* ignore */ }
     authStore.set({ status: 'in', user: (await res.json()) as SessionUser, google: false, dev: false });
     return null;
   } catch {
@@ -100,6 +112,7 @@ export async function devLogin(email: string): Promise<string | null> {
 }
 
 export async function logout(): Promise<void> {
+  try { sessionStorage.setItem(DEV_LOGOUT_KEY, '1'); } catch { /* ignore */ }
   try {
     await apiFetch(`/auth/logout`, { method: 'POST', credentials: 'include' });
   } finally {

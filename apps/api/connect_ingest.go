@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -253,6 +254,39 @@ func cleanAttribution(in map[string]any, withInterest bool) map[string]string {
 	return attr
 }
 
+var connectCustomKeyRe = regexp.MustCompile(`^[a-zA-Z0-9_]{1,40}$`)
+
+var connectIgnoredLeadKeys = map[string]bool{
+	"nome": true, "name": true, "email": true, "telefone": true, "phone": true,
+	"mensagem": true, "message": true, "website": true, "_hp": true,
+	"projectId": true, "projectName": true, "env": true, "tokenId": true, "via": true,
+	"formId": true, "formName": true, "formSelector": true, "attribution": true, "match": true, "test": true,
+}
+
+func extractConnectCustomFields(lead map[string]any) map[string]string {
+	out := map[string]string{}
+	for _, k := range []string{"empresa", "cargo", "interesse"} {
+		if v := clean(firstOf(lead, k), 255); v != "" {
+			out[k] = v
+		}
+	}
+	for k, raw := range lead {
+		if len(out) >= 25 {
+			break
+		}
+		if connectIgnoredLeadKeys[k] || !connectCustomKeyRe.MatchString(k) {
+			continue
+		}
+		if _, exists := out[k]; exists {
+			continue
+		}
+		if v := clean(strOf(raw), 255); v != "" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
 func handleConnectLead(w http.ResponseWriter, r *http.Request) {
 	if !connectEnabled() {
 		http.NotFound(w, r)
@@ -357,10 +391,8 @@ func handleConnectLead(w http.ResponseWriter, r *http.Request) {
 	} else if formSel != "" {
 		custom["formSelector"] = formSel
 	}
-	for _, k := range []string{"empresa", "cargo", "interesse"} {
-		if v := clean(firstOf(in.Lead, k), 255); v != "" {
-			custom[k] = v
-		}
+	for k, v := range extractConnectCustomFields(in.Lead) {
+		custom[k] = v
 	}
 	attr := cleanAttribution(in.Attribution, false)
 	if len(attr) > 0 {

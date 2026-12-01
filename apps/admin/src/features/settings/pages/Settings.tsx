@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Camera, LogOut, Mail, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { BellRing, Camera, LogOut, Mail, Plus, RotateCcw, Trash2, Upload, Volume2 } from 'lucide-react';
 import type { Role, TeamMember, Webhook } from '../../../shared/domain';
 import { initials } from '../../../shared/lib/format';
 import { newId, useStore } from '../../../shared/lib/store';
-import { pushErro, pushNotificacao, setPush, usePushPref } from '../../../shared/lib/notify';
+import { getPushPermission, playNotificationSound, pushErro, pushNotificacao, setPush, setSound, testBrowserPush, usePushPref, useSoundPref } from '../../../shared/lib/notify';
 import { authStore, logout, useAuth } from '../../access/lib/auth';
 import { useCan } from '../../access/lib/permissions';
 import { changeMemberRole, inviteMember, setMemberActive } from '../../access/lib/teamSync';
@@ -22,6 +22,12 @@ import { McpTab } from '../../access/components/McpTab';
 import { StatusBadge, LabelBadge } from '../../../shared/components/badges';
 
 type Tab = 'profile' | 'team' | 'permissions' | 'tokens' | 'mcp' | 'notifications' | 'webhooks' | 'audit';
+const VALID_TABS = new Set<Tab>(['profile', 'team', 'permissions', 'tokens', 'mcp', 'notifications', 'webhooks', 'audit']);
+const resolveSettingsTab = (raw?: string): Tab => {
+  if (raw === 'notificacoes') return 'notifications';
+  if (raw && VALID_TABS.has(raw as Tab)) return raw as Tab;
+  return 'profile';
+};
 
 const ROLE_LABEL: Record<Role, string> = { ADMIN: 'Admin', MANAGER: 'Gerente', SELLER: 'Vendedor' };
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'Nunca');
@@ -33,10 +39,10 @@ const ROLE_MATRIX: { role: Role; sees: string; does: string }[] = [
   { role: 'SELLER', sees: 'Só os leads e as oportunidades em que é o responsável (escopos leads:own e opportunities:own).', does: 'Opera os próprios leads e oportunidades. Quem cria fica sempre como responsável; trocar o responsável é do Gerente. Não vê Configurações.' },
 ];
 
-export default function Settings() {
+export default function Settings({ initialTab }: { initialTab?: string }) {
   const crmMode = useCrmMode();
   const auth = useAuth();
-  const [tab, setTab] = useState<Tab>('profile');
+  const [tab, setTab] = useState<Tab>(() => resolveSettingsTab(initialTab));
   return (
     <Page>
       <PageHeader title="Configurações" subtitle="Seu perfil, a equipe e os acessos, os agentes conectados por MCP, os webhooks de saída e o registro do que foi feito." />
@@ -368,30 +374,85 @@ function InvitePanel({ onClose, onInvite, existing }: { onClose: () => void; onI
   );
 }
 
+const PERMISSION_META: Record<NotificationPermission | 'unsupported', { tone: 'success' | 'danger' | 'warning' | 'neutral'; label: string }> = {
+  granted: { tone: 'success', label: 'Permitido' },
+  denied: { tone: 'danger', label: 'Bloqueado no navegador' },
+  default: { tone: 'warning', label: 'Aguardando permissão' },
+  unsupported: { tone: 'neutral', label: 'Não suportado' },
+};
+
 function NotificationsTab() {
   const [push] = usePushPref();
+  const [sound] = useSoundPref();
+  const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(() => getPushPermission());
   const [note, setNote] = useState('');
-  const supported = typeof Notification !== 'undefined';
+  const [okNote, setOkNote] = useState('');
+  const supported = permission !== 'unsupported';
+
   const toggle = async (on: boolean) => {
     const ok = await setPush(on);
+    setPermission(getPushPermission());
+    setOkNote(on && ok ? 'Notificações push ativadas neste navegador.' : '');
     setNote(on && !ok ? (supported ? 'O navegador bloqueou as notificações. Libere nas permissões do site e tente de novo.' : 'Este navegador não suporta notificações.') : '');
   };
+
+  const handleTestPush = async () => {
+    const res = await testBrowserPush();
+    setPermission(getPushPermission());
+    if (res.ok) {
+      setNote('');
+      setOkNote('Notificação de teste enviada. Se não apareceu, verifique o "Não perturbe" do sistema.');
+    } else {
+      setOkNote('');
+      setNote(res.reason ?? 'Não foi possível enviar a notificação de teste.');
+    }
+  };
+
+  const permMeta = PERMISSION_META[permission];
+
   return (
     <div className="settings-pane form-stack">
       <section className="panel-card">
-        <h2 className="section-title">Aviso do navegador</h2>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px' }}>
-          <p className="text-sm text-muted" style={{ margin: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
+          <div>
+            <h2 className="section-title" style={{ marginBottom: '4px' }}>Sons de alerta</h2>
+            <p className="text-sm text-muted" style={{ margin: 0 }}>
+              Toca um sinal sonoro curto quando chegam novos erros, avisos de bloqueio ou notificações.
+            </p>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <button type="button" className="btn btn-sm" onClick={() => playNotificationSound('notificacao', true)}>
+              <Volume2 size={14} /> Testar som
+            </button>
+            <Switch checked={sound} onChange={setSound} label="Sons de alerta" />
+          </div>
+        </div>
+      </section>
+
+      <section className="panel-card">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginBottom: '8px' }}>
+          <h2 className="section-title" style={{ margin: 0 }}>Notificações push no navegador</h2>
+          <StatusBadge tone={permMeta.tone}>{permMeta.label}</StatusBadge>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
+          <p className="text-sm text-muted" style={{ margin: 0, flex: '1 1 280px' }}>
             Mostra erros, avisos e notificações como aviso do navegador quando o painel está em segundo plano. Vale só para este navegador: o envio pelo servidor (Web Push, com o painel fechado) entra com o PWA.
           </p>
-          <Switch checked={push} onChange={toggle} label="Aviso do navegador" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <button type="button" className="btn btn-sm" onClick={() => { void handleTestPush(); }} disabled={!supported}>
+              <BellRing size={14} /> Testar notificação
+            </button>
+            <Switch checked={push} onChange={(on) => { void toggle(on); }} label="Notificações push no navegador" />
+          </div>
         </div>
+        {okNote && <p className="text-sm" role="status" style={{ margin: '12px 0 0', color: '#10b981' }}>{okNote}</p>}
         {note && <p className="text-sm" role="alert" style={{ margin: '12px 0 0', color: 'var(--danger, #ef4444)' }}>{note}</p>}
       </section>
+
       <section className="panel-card">
         <h2 className="section-title">O que não se desliga</h2>
         <p className="text-sm text-muted" style={{ margin: 0 }}>
-          A caixa do sino (barra lateral) recebe sempre as três categorias: <strong>erros</strong> (falha de acesso ou de conexão), <strong>avisos</strong> (uma regra do sistema barrou a ação, como mover uma oportunidade com tarefa pendente) e <strong>notificações</strong> (acompanhamento do negócio). Só o aviso do navegador é opcional.
+          A caixa do sino (barra lateral) recebe sempre as três categorias: <strong>erros</strong> (falha de acesso ou de conexão), <strong>avisos</strong> (uma regra do sistema barrou a ação, como mover uma oportunidade com tarefa pendente) e <strong>notificações</strong> (acompanhamento do negócio). Os sons e o push do navegador são opcionais.
         </p>
       </section>
     </div>

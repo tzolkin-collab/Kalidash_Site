@@ -115,3 +115,19 @@ func TestServiceAccountJWT(t *testing.T) {
 		t.Errorf("config base64: %v %v %v", p, a, err)
 	}
 }
+
+func TestMissingGA4SaysWhichVariable(t *testing.T) {
+	t.Setenv("GA4_PROPERTY_ID", "123456789")
+	t.Setenv("GA4_SERVICE_ACCOUNT", "")
+	t.Setenv("GA4_MEASUREMENT_ID", "G-ABC")
+	_, _, err := ga4Config()
+	if err == nil || !strings.Contains(err.Error(), "GA4_SERVICE_ACCOUNT") || strings.Contains(err.Error(), "não encontrou GA4_PROPERTY_ID") || !strings.Contains(err.Error(), "só ENVIAM") {
+		t.Fatalf("got %v", err)
+	}
+	t.Setenv("GA4_PROPERTY_ID", "")
+	rec := httptest.NewRecorder()
+	handleSiteMetrics(rec, httptest.NewRequest(http.MethodGet, "/api/site-metrics", nil))
+	if !strings.Contains(rec.Body.String(), "GA4_PROPERTY_ID nem GA4_SERVICE_ACCOUNT") {
+		t.Fatalf("got %s", rec.Body.String())
+	}
+}

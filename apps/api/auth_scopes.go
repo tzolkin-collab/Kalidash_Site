@@ -236,7 +236,7 @@ func routeScope(r *http.Request) (scope string, public bool) {
 		return pick("pipelines:read", "pipelines:manage"), false
 	case strings.HasPrefix(p, "/api/tasks"):
 		return pick("tasks:read", "tasks:write"), false
-	case strings.HasPrefix(p, "/api/tags"):
+	case strings.HasPrefix(p, "/api/tags"), strings.HasPrefix(p, "/api/tag-categories"):
 		return pick("leads:read", "leads:write"), false // catálogo de categorias das tags (tags.go): quem lê e edita leads
 	case p == "/api/gate/check":
 		return "tasks:read", false // confere requisitos de etapa; consulta pura desde o WP4-1 (não grava tarefa)

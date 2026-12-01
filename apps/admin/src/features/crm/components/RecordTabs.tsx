@@ -2,6 +2,7 @@ import TagChip from '../../tags/components/TagChip';
 import { useMemo, useState } from 'react';
 import { Check, Circle, Pencil, Trash2, X } from 'lucide-react';
 import type { EntityKind, TaskItem } from '../../../shared/domain';
+import { isoToDateKey, toDateKey } from '../../../shared/components/calendar/calendarDates';
 import { emit } from '../../../shared/lib/events';
 import type { EventContext } from '../../../shared/lib/events';
 import { formatDate } from '../../../shared/lib/format';
@@ -56,7 +57,8 @@ export function TasksTab({ entity, id, name, ctx }: { entity: EntityKind; id: st
   const [tag, setTag] = useState(tags[0] ?? 'Geral');
   const [assignee, setAssignee] = useState('');
   const [due, setDue] = useState('');
-  const [now] = useState(() => Date.now());
+  const [todayKey] = useState(() => toDateKey(new Date()));
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const add = () => {
     if (!title.trim()) return;
@@ -83,13 +85,13 @@ export function TasksTab({ entity, id, name, ctx }: { entity: EntityKind; id: st
     editTask(task, { title: draft.title, assignee: draft.assignee || undefined, dueAt: dateToDueAt(draft.due) });
     setEditing(null);
   };
-  const remove = (task: TaskItem) => {
-    if (window.confirm(`Excluir a tarefa "${task.title}"?`)) deleteTask(task);
-  };
 
   const open = tasks.filter((t) => !t.done);
   const closed = tasks.filter((t) => t.done);
-  const overdue = (iso?: string) => iso !== undefined && new Date(iso).getTime() < now;
+  const overdue = (iso?: string) => {
+    const key = isoToDateKey(iso);
+    return key !== null && key < todayKey;
+  };
 
   return (
     <div>
@@ -130,7 +132,16 @@ export function TasksTab({ entity, id, name, ctx }: { entity: EntityKind; id: st
             <div className="tag-row"><TaskStatusPicker task={t} onChange={(s) => setTaskStatus(t, s)} /><TagChip name={t.tag} category="TASK" /><LabelBadge>{t.source === 'passo' ? 'Passo do ciclo' : t.source === 'requisito' ? 'Requisito' : 'Manual'}</LabelBadge>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => startEdit(t)} aria-label="Editar tarefa"><Pencil size={14} /></button>
               {/* Tarefa de requisito não se exclui: o gate a recriaria na próxima checagem. */}
-              {canDeleteTask(t) && <button type="button" className="btn btn-ghost btn-sm" onClick={() => remove(t)} aria-label="Excluir tarefa"><Trash2 size={14} /></button>}
+              {canDeleteTask(t) && (
+                confirmDeleteId === t.id ? (
+                  <span className="task-del-confirm" role="group" aria-label={`Confirmar exclusão de ${t.title}`}>
+                    <button type="button" className="btn btn-sm btn-danger" onClick={() => { setConfirmDeleteId(null); deleteTask(t); }}>Excluir</button>
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => setConfirmDeleteId(null)}>Cancelar</button>
+                  </span>
+                ) : (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmDeleteId(t.id)} aria-label="Excluir tarefa"><Trash2 size={14} /></button>
+                )
+              )}
             </div>
           </li>
         ))}

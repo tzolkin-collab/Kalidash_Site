@@ -1,35 +1,42 @@
-import { useRef } from 'react';
-import { MAX_TAG_LENGTH } from '../../tags/lib/tags';
+import { useMemo, useState } from 'react';
+import {
+  Archive, ArchiveRestore, Bell, BookOpen, Check, Copy, ExternalLink, Globe, Link2, Lock, Pencil, Plus, Radar, ShieldCheck, SlidersHorizontal, Trash2, Users, X, Zap,
+} from 'lucide-react';
+import type { CustomField, CustomFieldType, Pipeline, Requirement, Role, Source, Stage, StageKind } from '../../../shared/domain';
+import { API_URL } from '../../../shared/api/http';
 import { useCrmMode } from '../../../shared/lib/crmMode';
-import { pushErro } from '../../../shared/lib/notify';
-import { categoryOf, tagKey } from '../../tags/lib/tagCatalog';
-import type { TagCategory } from '../../tags/lib/tagCatalog';
-import { saveTagCategory, useKnownTags, useTagCatalog } from '../../tags/lib/tagSync';
-import TagPicker from '../../tags/components/TagPicker';
-import TagChip from '../../tags/components/TagChip';
-import { useEffect, useMemo, useState } from 'react';
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, ExternalLink, Link2, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
-import type { CustomField, CustomFieldType, Pipeline, Requirement, Source, Stage, StageKind, Step } from '../../../shared/domain';
 import { setArchived } from '../../../shared/lib/edit';
-import { newId, useStore } from '../../../shared/lib/store';
-import { useSyncMode } from '../lib/workflowSync';
+import { initials } from '../../../shared/lib/format';
+import { pushErro, pushNotificacao } from '../../../shared/lib/notify';
 import { useShell } from '../../../shared/lib/shell';
-import { applyDiff, diffWithTemplate } from '../lib/pipelineTemplate';
-import type { StepDiff } from '../lib/pipelineTemplate';
+import { newId, useStore } from '../../../shared/lib/store';
+import { LabelBadge, SampleBadge, StatusBadge } from '../../../shared/components/badges';
+import { CustomSelect, EmptyState, Field, Page, PageHeader, PopupDialog, SampleBanner, Switch, Tabs } from '../../../shared/components/ui';
+import { teamStore } from '../../access/mocks/team';
+import { companiesStore, contactTagsStore, peopleStore } from '../../crm/mocks/people';
+import { leadsStore } from '../../crm/mocks/leads';
 import { automationsStore } from '../../email/mocks/automations';
 import { sourcesKnown, useLiveSources, useProjectsLoad } from '../../projects/lib/projectSources';
-import { contactTagsStore } from '../../crm/mocks/people';
-import { pipelinesStore } from '../mocks/pipelines';
-import { templatesStore } from '../../email/mocks/templates';
-import StepsEditor from '../components/StepsEditor';
+import TagCatalogBoard from '../../tags/components/TagCatalogBoard';
+import TagChip from '../../tags/components/TagChip';
+import TagPicker from '../../tags/components/TagPicker';
+import { categoryOf, tagKey } from '../../tags/lib/tagCatalog';
+import type { TagCategory } from '../../tags/lib/tagCatalog';
+import { saveTagCategory, useKnownTags, useTagCatalog, useTagCategories } from '../../tags/lib/tagSync';
+import { MAX_TAG_LENGTH } from '../../tags/lib/tags';
 import { ConnectSourcePanel, DisconnectSourceButton, GATE_LABEL, RequirementPanel, SOURCE_TYPE_LABEL } from '../components/PipelineEditors';
-import { CustomSelect, EmptyState, Field, Page, PageHeader, SampleBanner, Switch, Tabs } from '../../../shared/components/ui';
-import { StatusBadge, LabelBadge, SampleBadge } from '../../../shared/components/badges';
+import StageConfigDialog from '../components/StageConfigDialog';
+import type { StageDraft } from '../components/StageConfigDialog';
+import { isDefaultPipeline } from '../lib/workflowDiff';
+import { hardDeletePipeline, useSyncMode } from '../lib/workflowSync';
+import { pipelinesStore } from '../mocks/pipelines';
+import { tasksStore } from '../mocks/tasks';
 
-type Tab = 'general' | 'stages' | 'sources' | 'tasks' | 'lifecycle' | 'fields' | 'tags';
+type Tab = 'general' | 'stages' | 'fields' | 'tags';
 type Patch = (fn: (p: Pipeline) => Pipeline) => void;
 
 const KIND_LABEL: Record<StageKind, string> = { LEAD: 'Lead', OPEN: 'Aberta', WON: 'Ganha', LOST: 'Perdida' };
+const ROLE_LABEL: Record<Role, string> = { ADMIN: 'Admin', MANAGER: 'Gerente', SELLER: 'Vendedor' };
 const FIELD_TYPE_LABEL: Record<CustomFieldType, string> = { text: 'Texto', number: 'Número', date: 'Data', select: 'Lista de opções', boolean: 'Sim ou não' };
 
 const slugify = (label: string) => label.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
@@ -40,7 +47,7 @@ export default function PipelineSettings({ pipelineId }: { pipelineId?: string }
   const syncMode = useSyncMode();
   const [tab, setTab] = useState<Tab>('general');
   const [showArchived, setShowArchived] = useState(false);
-  /** Campo que veio de "Tornar obrigatório" em Campos personalizados — abre Tarefas já com ele escolhido. */
+  /** Campo que veio de "Tornar obrigatório" em Campos personalizados — abre Etapas já com a criação da tarefa aberta. */
   const [presetField, setPresetField] = useState<string | undefined>(undefined);
 
   const visible = useMemo(() => pipelines.filter((p) => showArchived || !p.archivedAt || p.id === pipelineId), [pipelines, showArchived, pipelineId]);
@@ -51,9 +58,6 @@ export default function PipelineSettings({ pipelineId }: { pipelineId?: string }
     ? [
         { id: 'general', label: 'Geral' },
         { id: 'stages', label: 'Etapas', count: pipeline.stages.length },
-        { id: 'sources', label: 'Fontes', count: pipeline.sources.length },
-        { id: 'tasks', label: 'Tarefas', count: pipeline.requirements.length },
-        { id: 'lifecycle', label: 'Passos automáticos', count: pipeline.steps.length },
         { id: 'fields', label: 'Campos personalizados', count: pipeline.customFields.length },
         { id: 'tags', label: 'Tags' },
       ]
@@ -73,9 +77,14 @@ export default function PipelineSettings({ pipelineId }: { pipelineId?: string }
         <nav className="pipe-list" aria-label="Pipelines">
           {visible.map((p) => {
             const total = Object.values(p.counts).reduce((a, b) => a + b, 0);
+            const isDef = isDefaultPipeline(p);
             return (
               <button key={p.id} type="button" className={`pipe-item ${p.id === pipeline?.id ? 'active' : ''} ${p.archivedAt ? 'is-archived' : ''}`} onClick={() => { navigate(`/oportunidades/pipelines/${p.id}`); setTab('general'); }}>
-                <span className="cell-primary">{p.name}{p.archivedAt && <StatusBadge tone="danger">Arquivada</StatusBadge>}</span>
+                <span className="cell-primary" style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  <span>{p.name}</span>
+                  {isDef && <StatusBadge tone="accent">Default</StatusBadge>}
+                  {p.archivedAt && <StatusBadge tone="danger">Arquivada</StatusBadge>}
+                </span>
                 <span className="text-xs text-muted">{p.offer} · {total} registros</span>
               </button>
             );
@@ -91,11 +100,8 @@ export default function PipelineSettings({ pipelineId }: { pipelineId?: string }
           <section className="settings-detail" key={pipeline.id}>
             <Tabs tabs={tabs} value={tab} onChange={setTab} />
             {tab === 'general' && <GeneralTab pipeline={pipeline} patch={patch} onArchived={() => navigate('/oportunidades/pipelines')} />}
-            {tab === 'stages' && <StagesTab pipeline={pipeline} patch={patch} />}
-            {tab === 'sources' && <SourcesTab pipeline={pipeline} patch={patch} />}
-            {tab === 'tasks' && <TasksTab pipeline={pipeline} patch={patch} presetField={presetField} onConsumePreset={() => setPresetField(undefined)} />}
-            {tab === 'lifecycle' && <LifecycleTab pipeline={pipeline} patch={patch} />}
-            {tab === 'fields' && <FieldsTab pipeline={pipeline} patch={patch} onMarkRequired={(fieldLabel) => { setPresetField(fieldLabel); setTab('tasks'); }} />}
+            {tab === 'stages' && <StagesTab pipeline={pipeline} patch={patch} presetField={presetField} onConsumePreset={() => setPresetField(undefined)} />}
+            {tab === 'fields' && <FieldsTab pipeline={pipeline} patch={patch} onMarkRequired={(fieldLabel) => { setPresetField(fieldLabel); setTab('stages'); }} />}
             {tab === 'tags' && <TagsTab pipeline={pipeline} patch={patch} />}
           </section>
         )}
@@ -104,153 +110,146 @@ export default function PipelineSettings({ pipelineId }: { pipelineId?: string }
   );
 }
 
-/* ------------------------------ Geral ------------------------------ */
+/* ------------------------------ Geral (Identidade + Responsáveis + Fontes + Automações + Arquivar/Excluir) ------------------------------ */
 
 function GeneralTab({ pipeline, patch, onArchived }: { pipeline: Pipeline; patch: Patch; onArchived: () => void }) {
-  const byKind = (kinds: StageKind[]) => pipeline.stages.filter((s) => kinds.includes(s.kind)).reduce((a, s) => a + (pipeline.counts[s.id] ?? 0), 0);
-  const opportunities = byKind(['OPEN', 'WON', 'LOST']);
-  const leads = byKind(['LEAD']);
-
-  return (
-    <div className="form-stack settings-pane">
-      <div className="form-grid">
-        <Field label="Nome da pipeline"><input className="input" value={pipeline.name} onChange={(e) => patch((p) => ({ ...p, name: e.target.value }))} /></Field>
-        <Field label="Oferta" hint="Uma pipeline é um funil, e cada funil vende uma oferta."><input className="input" value={pipeline.offer} onChange={(e) => patch((p) => ({ ...p, offer: e.target.value }))} /></Field>
-      </div>
-
-      <div className="danger-zone">
-        <div>
-          <strong>{pipeline.archivedAt ? 'Pipeline arquivada' : 'Arquivar pipeline'}</strong>
-          <p className="text-sm text-muted" style={{ margin: '4px 0 0' }}>
-            {pipeline.archivedAt
-              ? 'Some do seletor e de Nova Oportunidade. Os registros continuam existindo.'
-              : opportunities > 0 || leads > 0
-                ? `Tem ${opportunities} ${opportunities === 1 ? 'oportunidade' : 'oportunidades'} e ${leads} ${leads === 1 ? 'lead' : 'leads'}. Arquivar não mexe neles, só tira a pipeline do seletor.`
-                : 'Nada está em andamento nesta pipeline.'}
-          </p>
-        </div>
-        <button
-          type="button"
-          className="btn btn-danger"
-          onClick={() => { setArchived(pipelinesStore, 'pipeline', pipeline.id, pipeline.name, !pipeline.archivedAt); if (!pipeline.archivedAt) onArchived(); }}
-        >
-          {pipeline.archivedAt ? <><ArchiveRestore size={14} /> Restaurar</> : <><Archive size={14} /> Arquivar</>}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/* ------------------------------ Etapas ------------------------------ */
-
-function StagesTab({ pipeline, patch }: { pipeline: Pipeline; patch: Patch }) {
-  const setStage = (id: string, change: Partial<Stage>) => patch((p) => ({ ...p, stages: p.stages.map((s) => (s.id === id ? { ...s, ...change } : s)) }));
-
-  const move = (index: number, delta: number) =>
-    patch((p) => {
-      const target = index + delta;
-      if (target < 0 || target >= p.stages.length) return p;
-      const stages = [...p.stages];
-      [stages[index], stages[target]] = [stages[target], stages[index]];
-      return { ...p, stages };
-    });
-
-  const add = () =>
-    patch((p) => {
-      const stage: Stage = { id: `${p.id}:${newId('st')}`, name: 'Nova etapa', kind: 'OPEN', color: '#64748b', probability: 50, alertDays: 7 };
-      const at = p.stages.findIndex((s) => s.kind === 'WON' || s.kind === 'LOST');
-      const stages = [...p.stages];
-      stages.splice(at === -1 ? stages.length : at, 0, stage);
-      return { ...p, stages, counts: { ...p.counts, [stage.id]: 0 } };
-    });
-
-  const remove = (stage: Stage) => patch((p) => ({ ...p, stages: p.stages.filter((s) => s.id !== stage.id), requirements: p.requirements.filter((r) => r.stageId !== stage.id) }));
-
-  const countKind = (k: StageKind) => pipeline.stages.filter((s) => s.kind === k).length;
-
-  return (
-    <div className="settings-pane">
-      <p className="section-sub">As etapas seguem esta ordem no funil. Etapas do tipo Lead formam as colunas de leads.</p>
-      <div className="table-card">
-        <div className="table-scroll">
-          <table className="data-table">
-            <thead><tr><th style={{ width: '70px' }}>Ordem</th><th>Nome</th><th>Tipo</th><th>Cor</th><th>Probabilidade</th><th>Alerta (dias)</th><th>Registros</th><th style={{ width: '48px' }}></th></tr></thead>
-            <tbody>
-              {pipeline.stages.map((s, i) => {
-                const count = pipeline.counts[s.id] ?? 0;
-                const lastOfKind = (s.kind === 'WON' || s.kind === 'LOST') && countKind(s.kind) <= 1;
-                const open = s.kind === 'OPEN';
-                return (
-                  <tr key={s.id}>
-                    <td>
-                      <div className="row-actions" style={{ justifyContent: 'flex-start' }}>
-                        <button type="button" className="icon-btn" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Subir ${s.name}`}><ArrowUp size={13} /></button>
-                        <button type="button" className="icon-btn" disabled={i === pipeline.stages.length - 1} onClick={() => move(i, 1)} aria-label={`Descer ${s.name}`}><ArrowDown size={13} /></button>
-                      </div>
-                    </td>
-                    <td><input className="input" value={s.name} onChange={(e) => setStage(s.id, { name: e.target.value })} aria-label="Nome da etapa" /></td>
-                    <td>
-                      <CustomSelect className="select" value={s.kind} onChange={(e) => setStage(s.id, { kind: e.target.value as StageKind })} aria-label="Tipo da etapa">
-                        {(Object.keys(KIND_LABEL) as StageKind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-                      </CustomSelect>
-                    </td>
-                    <td><input type="color" className="color-input" value={s.color} onChange={(e) => setStage(s.id, { color: e.target.value })} aria-label="Cor da etapa" /></td>
-                    <td>
-                      {open ? (
-                        <div className="prob-cell" title="Chance de ganhar a oportunidade enquanto ela está nesta etapa. Ajuda o time a decidir onde focar.">
-                          <div className="prob-input-wrap">
-                            <input className="input input-narrow" type="number" min={0} max={100} value={s.probability ?? 0} onChange={(e) => setStage(s.id, { probability: Math.min(100, Math.max(0, Number(e.target.value))) })} aria-label="Probabilidade de ganhar, em %" />
-                            <span className="prob-suffix">%</span>
-                          </div>
-                          <div className="prob-bar" aria-hidden="true"><div className="prob-bar-fill" style={{ width: `${Math.min(100, Math.max(0, s.probability ?? 0))}%` }} /></div>
-                        </div>
-                      ) : <span className="text-muted">—</span>}
-                    </td>
-                    <td>{open ? <input className="input input-narrow" type="number" min={1} value={s.alertDays ?? ''} onChange={(e) => setStage(s.id, { alertDays: e.target.value === '' ? undefined : Math.max(1, Number(e.target.value)) })} aria-label="Dias para alerta" /> : <span className="text-muted">—</span>}</td>
-                    <td className="text-muted">{count}</td>
-                    <td>
-                      <button type="button" className="icon-btn bare" disabled={count > 0 || lastOfKind} onClick={() => remove(s)} title={count > 0 ? 'Mova os registros antes de excluir a etapa' : lastOfKind ? 'A pipeline precisa de uma etapa Ganha e uma Perdida' : 'Excluir etapa'} aria-label={`Excluir ${s.name}`}><Trash2 size={14} /></button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-      <button type="button" className="btn" style={{ marginTop: '12px' }} onClick={add}><Plus size={14} /> Adicionar etapa</button>
-    </div>
-  );
-}
-
-/* ------------------------------ Fontes ------------------------------ */
-
-function SourcesTab({ pipeline, patch }: { pipeline: Pipeline; patch: Patch }) {
   const [, setAutomations] = useStore(automationsStore);
+  const [team] = useStore(teamStore);
   const [connecting, setConnecting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const live = useLiveSources();
   const known = sourcesKnown(live, useProjectsLoad().status);
 
+  const isDef = isDefaultPipeline(pipeline);
+  const byKind = (kinds: StageKind[]) => pipeline.stages.filter((s) => kinds.includes(s.kind)).reduce((a, s) => a + (pipeline.counts[s.id] ?? 0), 0);
+  const opportunities = byKind(['OPEN', 'WON', 'LOST']);
+  const leads = byKind(['LEAD']);
+  const totalRecords = opportunities + leads;
+
+  const ownerIds = useMemo(() => pipeline.ownerIds ?? [], [pipeline.ownerIds]);
+  const activeTeam = useMemo(() => team.filter((m) => m.status !== 'DISABLED'), [team]);
+  const ownerMembers = useMemo(
+    () => ownerIds.map((id) => team.find((m) => m.id === id)).filter((m): m is NonNullable<typeof m> => Boolean(m)),
+    [ownerIds, team],
+  );
+  const availableOwners = useMemo(() => activeTeam.filter((m) => !ownerIds.includes(m.id)), [activeTeam, ownerIds]);
+  const addOwner = (id: string) => {
+    if (!id || ownerIds.includes(id)) return;
+    patch((p) => ({ ...p, ownerIds: [...(p.ownerIds ?? []), id] }));
+  };
+  const removeOwner = (id: string) => {
+    patch((p) => ({ ...p, ownerIds: (p.ownerIds ?? []).filter((x) => x !== id) }));
+  };
+
   const managedBy = (s: Source) => `Conectar fonte: ${s.name}`;
-  const remove = (s: Source) => {
+  const removeSource = (s: Source) => {
     patch((p) => ({ ...p, sources: p.sources.filter((x) => x.id !== s.id) }));
     setAutomations((prev) => prev.filter((a) => a.managedBy !== managedBy(s)));
   };
-  const setActive = (s: Source, active: boolean) => patch((p) => ({ ...p, sources: p.sources.map((x) => (x.id === s.id ? { ...x, active } : x)) }));
+  const setSourceActive = (s: Source, active: boolean) => patch((p) => ({ ...p, sources: p.sources.map((x) => (x.id === s.id ? { ...x, active } : x)) }));
+
+  const handleHardDelete = async () => {
+    if (deleting) return;
+    setDeleting(true);
+    const err = await hardDeletePipeline(pipeline.id);
+    setDeleting(false);
+    setConfirmDelete(false);
+    if (err) {
+      pushErro('Não foi possível excluir a pipeline', err);
+      return;
+    }
+    pushNotificacao('Pipeline excluída', `"${pipeline.name}" foi removida definitivamente.`);
+    onArchived();
+  };
 
   return (
-    <div className="settings-pane">
-      <div className="pane-head">
-        <p className="section-sub" style={{ margin: 0 }}>De onde chegam os leads deste funil. Uma pipeline pode ter várias fontes; cada formulário alimenta uma só pipeline.</p>
-        <button type="button" className="btn btn-solid" onClick={() => setConnecting(true)}><Link2 size={14} /> Conectar fonte</button>
-      </div>
+    <div className="form-stack settings-pane">
+      <section className="panel-card">
+        <h3 className="section-title">Dados do funil</h3>
+        <div className="form-grid">
+          <Field label="Nome da pipeline"><input className="input" value={pipeline.name} onChange={(e) => patch((p) => ({ ...p, name: e.target.value }))} /></Field>
+          <Field label="Oferta" hint="Uma pipeline é um funil, e cada funil vende uma oferta."><input className="input" value={pipeline.offer} onChange={(e) => patch((p) => ({ ...p, offer: e.target.value }))} /></Field>
+        </div>
+      </section>
 
-      {pipeline.sources.length === 0 && !known ? (
-        <EmptyState title="Fontes indisponíveis">Não consegui ler os projetos conectados (só Admin e Gerente enxergam). Peça a um deles para conferir.</EmptyState>
-      ) : pipeline.sources.length === 0 ? (
-        <EmptyState title="Este funil está sem fonte">Sem fonte nenhum lead chega sozinho. Conecte um formulário ou cadastre leads à mão.</EmptyState>
-      ) : (
-        <ul className="row-list">
+      <section className="panel-card">
+        <div className="pane-head" style={{ marginBottom: '12px' }}>
+          <div>
+            <h3 className="section-title" style={{ marginBottom: '4px' }}>Responsáveis pelo funil</h3>
+            <p className="section-sub" style={{ margin: 0 }}>
+              Pessoas da equipe que respondem por este funil. Qualquer perfil (Admin, Gerente ou Vendedor) pode ser adicionado.
+            </p>
+          </div>
+          <span className="tab-count" title="Total de responsáveis">{ownerMembers.length}</span>
+        </div>
+
+        <div className="pipe-owners-list">
+          {ownerMembers.length === 0 ? (
+            <span className="text-sm text-muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <Users size={14} aria-hidden="true" /> Nenhum responsável definido ainda.
+            </span>
+          ) : (
+            ownerMembers.map((m) => (
+              <span key={m.id} className="pipe-owner-chip">
+                {m.avatarUrl ? (
+                  <img src={m.avatarUrl} alt={m.name} className="pipe-owner-avatar" />
+                ) : (
+                  <span className="pipe-owner-avatar is-initials">{initials(m.name)}</span>
+                )}
+                <span>{m.name}</span>
+                <LabelBadge>{ROLE_LABEL[m.role]}</LabelBadge>
+                <button type="button" className="pipe-owner-remove" onClick={() => removeOwner(m.id)} aria-label={`Remover ${m.name}`} title={`Remover ${m.name}`}>
+                  <X size={12} />
+                </button>
+              </span>
+            ))
+          )}
+        </div>
+
+        <div className="pipe-owner-add">
+          <CustomSelect
+            className="select"
+            value=""
+            disabled={availableOwners.length === 0}
+            onChange={(e) => addOwner(e.target.value)}
+            aria-label="Adicionar responsável pelo funil"
+          >
+            <option value="">
+              {availableOwners.length === 0 ? 'Toda a equipe já foi adicionada' : 'Adicionar pessoa da equipe…'}
+            </option>
+            {availableOwners.map((m) => (
+              <option key={m.id} value={m.id}>{m.name} ({ROLE_LABEL[m.role]})</option>
+            ))}
+          </CustomSelect>
+        </div>
+      </section>
+
+      <section className="panel-card">
+        <div className="pane-head">
+          <div>
+            <h3 className="section-title" style={{ marginBottom: '4px' }}>Fontes de entrada</h3>
+            <p className="section-sub" style={{ margin: 0 }}>De onde chegam os leads deste funil. Uma pipeline pode ter várias fontes; cada formulário alimenta uma só pipeline.</p>
+          </div>
+          <button type="button" className="btn btn-solid btn-sm" onClick={() => setConnecting(true)}><Link2 size={14} /> Conectar fonte</button>
+        </div>
+
+        <ul className="row-list" style={{ marginBottom: 0 }}>
+          {isDef && (
+            <li className="row-item pipe-source-default">
+              <div className="cell-stack">
+                <span className="cell-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <Globe size={14} aria-hidden="true" style={{ color: 'var(--accent)' }} />
+                  Formulário principal do site (Kalidash)
+                  <StatusBadge tone="accent">Principal · Default</StatusBadge>
+                </span>
+                <span className="text-xs text-muted">
+                  Entrada fixa do site (<code className="mono">/api/public/leads</code>): os leads entram sempre na 1ª etapa de Lead desta pipeline. Mudar ou reordenar etapas aqui atualiza o destino do site automaticamente.
+                </span>
+              </div>
+            </li>
+          )}
+
           {pipeline.sources.map((s) => (
             <li key={s.id} className="row-item">
               <div className="cell-stack">
@@ -265,13 +264,81 @@ function SourcesTab({ pipeline, patch }: { pipeline: Pipeline; patch: Patch }) {
               ) : (
                 <>
                   {s.type !== 'MANUAL' && !live && <SampleBadge title="Exemplo: a automação só existe neste navegador" />}
-                  <Switch checked={s.active} onChange={(v) => setActive(s, v)} label={`Fonte ${s.name} ativa`} />
-                  <button type="button" className="icon-btn bare" onClick={() => remove(s)} aria-label={`Remover ${s.name}`}><Trash2 size={14} /></button>
+                  <Switch checked={s.active} onChange={(v) => setSourceActive(s, v)} label={`Fonte ${s.name} ativa`} />
+                  <button type="button" className="icon-btn bare" onClick={() => removeSource(s)} aria-label={`Remover ${s.name}`}><Trash2 size={14} /></button>
                 </>
               )}
             </li>
           ))}
         </ul>
+
+        {!isDef && pipeline.sources.length === 0 && !known && (
+          <EmptyState title="Fontes indisponíveis">Não consegui ler os projetos conectados (só Admin e Gerente enxergam). Peça a um deles para conferir.</EmptyState>
+        )}
+        {!isDef && pipeline.sources.length === 0 && known && (
+          <EmptyState title="Este funil está sem fonte">Sem fonte nenhum lead chega sozinho. Conecte um formulário ou cadastre leads à mão.</EmptyState>
+        )}
+      </section>
+
+      {isDef ? (
+        <div className="pipe-default-guard" role="note">
+          <span className="pipe-default-icon" aria-hidden="true"><ShieldCheck size={18} /></span>
+          <div>
+            <strong>Pipeline padrão do site (Default)</strong>
+            <p className="text-sm text-muted" style={{ margin: '4px 0 0' }}>
+              Esta é a pipeline fixa ligada ao site principal (Q4). Ela não pode ser arquivada nem excluída, e alterações em suas etapas mantêm o site sincronizado sem quebrar o envio de leads.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="danger-zone">
+          <div>
+            <strong>{pipeline.archivedAt ? 'Pipeline arquivada' : 'Arquivar ou excluir pipeline'}</strong>
+            <p className="text-sm text-muted" style={{ margin: '4px 0 0' }}>
+              {pipeline.archivedAt
+                ? 'Some do seletor e de Nova Oportunidade. Você pode restaurar ou excluir definitivamente se estiver vazia.'
+                : totalRecords > 0
+                  ? `Tem ${opportunities} ${opportunities === 1 ? 'oportunidade' : 'oportunidades'} e ${leads} ${leads === 1 ? 'lead' : 'leads'}. Arquivar tira a pipeline do seletor sem perder registros.`
+                  : 'Nenhum registro vinculado: você pode arquivar ou excluir do zero.'}
+            </p>
+          </div>
+          <div className="row-actions">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => { setArchived(pipelinesStore, 'pipeline', pipeline.id, pipeline.name, !pipeline.archivedAt); if (!pipeline.archivedAt) onArchived(); }}
+            >
+              {pipeline.archivedAt ? <><ArchiveRestore size={14} /> Restaurar</> : <><Archive size={14} /> Arquivar</>}
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              disabled={totalRecords > 0}
+              title={totalRecords > 0 ? 'Mova ou remova oportunidades e leads antes de excluir definitivamente' : 'Excluir pipeline definitivamente'}
+              onClick={() => setConfirmDelete(true)}
+            >
+              <Trash2 size={14} /> Excluir do zero
+            </button>
+          </div>
+        </div>
+      )}
+
+      {confirmDelete && (
+        <PopupDialog
+          eyebrow="EXCLUIR PIPELINE"
+          tone="danger"
+          title={`Excluir "${pipeline.name}"?`}
+          description="A pipeline, suas etapas e requisitos serão apagados definitivamente para que você possa configurar do zero quando quiser."
+          onClose={() => { if (!deleting) setConfirmDelete(false); }}
+          footer={
+            <>
+              <button type="button" className="btn" disabled={deleting} onClick={() => setConfirmDelete(false)}>Cancelar</button>
+              <button type="button" className="btn btn-danger" disabled={deleting} onClick={() => void handleHardDelete()}>
+                {deleting ? 'Excluindo…' : 'Excluir definitivamente'}
+              </button>
+            </>
+          }
+        />
       )}
 
       {connecting && <ConnectSourcePanel pipeline={pipeline} onClose={() => setConnecting(false)} onConnect={(s) => { patch((p) => ({ ...p, sources: [...p.sources, s] })); setConnecting(false); }} />}
@@ -279,81 +346,334 @@ function SourcesTab({ pipeline, patch }: { pipeline: Pipeline; patch: Patch }) {
   );
 }
 
-/* ------------------------------ Tarefas (D9: caminho simples e avançado) ------------------------------ */
+/* ------------------------------ Etapas e Tarefas (timeline horizontal + pop-up) ------------------------------ */
 
-function TasksTab({ pipeline, patch, presetField, onConsumePreset }: { pipeline: Pipeline; patch: Patch; presetField?: string; onConsumePreset?: () => void }) {
+function StagesTab({ pipeline, patch, presetField, onConsumePreset }: {
+  pipeline: Pipeline;
+  patch: Patch;
+  presetField?: string;
+  onConsumePreset?: () => void;
+}) {
   const { navigate } = useShell();
   const [automations, setAutomations] = useStore(automationsStore);
+  const [selectedStageId, setSelectedStageId] = useState<string>(() => pipeline.stages[0]?.id ?? '');
+  const [stageModal, setStageModal] = useState<{ mode: 'create' } | { mode: 'edit'; stageId: string } | null>(null);
+  const [taskScope, setTaskScope] = useState<'stage' | 'all'>('stage');
   const [marking, setMarking] = useState(false);
-  const [markField, setMarkField] = useState<string | undefined>(undefined);
   const [editing, setEditing] = useState<Requirement | null>(null);
-  const stageName = (id: string) => pipeline.stages.find((s) => s.id === id)?.name ?? '—';
 
-  // Veio de "Tornar obrigatório" em Campos personalizados: abre o painel já com o campo escolhido.
-  useEffect(() => {
-    if (!presetField) return;
-    setMarkField(presetField);
-    setMarking(true);
-    onConsumePreset?.();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [presetField]);
+  const isDef = isDefaultPipeline(pipeline);
+  const selectedStage = pipeline.stages.find((s) => s.id === selectedStageId) ?? pipeline.stages[0];
 
-  const remove = (r: Requirement) => {
+  const move = (index: number, delta: number) =>
+    patch((p) => {
+      const target = index + delta;
+      if (target < 0 || target >= p.stages.length) return p;
+      const stages = [...p.stages];
+      [stages[index], stages[target]] = [stages[target], stages[index]];
+      return { ...p, stages };
+    });
+
+  const createStage = (draft: StageDraft) => {
+    const stageId = `${pipeline.id}:${newId('st')}`;
+    patch((p) => {
+      const stage: Stage = { id: stageId, ...draft };
+      const at = p.stages.findIndex((s) => s.kind === 'WON' || s.kind === 'LOST');
+      const stages = [...p.stages];
+      stages.splice(at === -1 ? stages.length : at, 0, stage);
+      return { ...p, stages, counts: { ...p.counts, [stage.id]: 0 } };
+    });
+    setSelectedStageId(stageId);
+    setTaskScope('stage');
+  };
+
+  const updateStage = (stageId: string, draft: StageDraft) => {
+    patch((p) => ({
+      ...p,
+      stages: p.stages.map((s) => (s.id === stageId ? { ...s, ...draft } : s)),
+    }));
+  };
+
+  const removeStage = (stage: Stage) => {
+    const idx = pipeline.stages.findIndex((s) => s.id === stage.id);
+    const remaining = pipeline.stages.filter((s) => s.id !== stage.id);
+    const nextSelected = remaining[Math.min(idx, remaining.length - 1)]?.id ?? '';
+    patch((p) => ({ ...p, stages: p.stages.filter((s) => s.id !== stage.id), requirements: p.requirements.filter((r) => r.stageId !== stage.id) }));
+    setSelectedStageId(nextSelected);
+  };
+
+  const removeReq = (r: Requirement) => {
     patch((p) => ({ ...p, requirements: p.requirements.filter((x) => x.id !== r.id) }));
     if (r.linkedAutomationId) setAutomations((prev) => prev.filter((a) => a.id !== r.linkedAutomationId));
   };
 
-  const linkAutomation = (requirementId: string, automationId: string) => patch((p) => ({ ...p, requirements: p.requirements.map((r) => (r.id === requirementId ? { ...r, linkedAutomationId: automationId } : r)) }));
+  const saveReq = (r: Requirement) => {
+    patch((p) => ({ ...p, requirements: p.requirements.some((x) => x.id === r.id) ? p.requirements.map((x) => (x.id === r.id ? r : x)) : [...p.requirements, r] }));
+    setSelectedStageId(r.stageId);
+  };
+
+  const linkAutomation = (requirementId: string, automationId: string) =>
+    patch((p) => ({ ...p, requirements: p.requirements.map((r) => (r.id === requirementId ? { ...r, linkedAutomationId: automationId } : r)) }));
+
+  const countKind = (k: StageKind) => pipeline.stages.filter((s) => s.kind === k).length;
+  const stageName = (id: string) => pipeline.stages.find((s) => s.id === id)?.name ?? '—';
+
+  const stageRequirements = useMemo(
+    () => (selectedStage ? pipeline.requirements.filter((r) => r.stageId === selectedStage.id) : []),
+    [pipeline.requirements, selectedStage],
+  );
+  const displayedRequirements = taskScope === 'all' ? pipeline.requirements : stageRequirements;
+  const showAllStagesCol = taskScope === 'all';
+  const isTerminalStage = selectedStage?.kind === 'WON' || selectedStage?.kind === 'LOST';
+  const showRequirementPanel = Boolean(presetField || marking || editing);
+
+  const modalStage = stageModal?.mode === 'edit' ? pipeline.stages.find((s) => s.id === stageModal.stageId) : undefined;
+  const modalIndex = modalStage ? pipeline.stages.findIndex((s) => s.id === modalStage.id) : -1;
+  const modalCount = modalStage ? (pipeline.counts[modalStage.id] ?? 0) : 0;
+  const modalLastWonLost = modalStage ? (modalStage.kind === 'WON' || modalStage.kind === 'LOST') && countKind(modalStage.kind) <= 1 : false;
+  const modalLastDefaultLead = Boolean(isDef && modalStage?.kind === 'LEAD' && countKind('LEAD') <= 1);
+  const modalDeleteReason = modalCount > 0
+    ? 'Mova os registros antes de excluir a etapa'
+    : modalLastDefaultLead
+      ? 'A pipeline padrão do site precisa manter ao menos uma etapa Lead'
+      : modalLastWonLost
+        ? 'A pipeline precisa de ao menos uma etapa Ganha e uma Perdida'
+        : undefined;
 
   return (
     <div className="settings-pane">
       <div className="pane-head">
-        <p className="section-sub" style={{ margin: 0 }}>Requisitos de cada etapa. Todo funil nasce com o template padrão (CNPJ e fonte); dá para marcar qualquer campo como tarefa. Tarefa não é automação (D9) — ela só oferece criar uma, já pronta.</p>
+        <div>
+          <h3 className="section-title" style={{ marginBottom: '4px' }}>Jornada do funil</h3>
+          <p className="section-sub" style={{ margin: 0 }}>
+            Clique em qualquer ponto da linha do tempo para abrir sua configuração e visualizar as tarefas abaixo.
+          </p>
+        </div>
         <div className="row-actions">
-          <button type="button" className="btn" onClick={() => navigate(`/tarefas/${pipeline.id}`)}><ExternalLink size={14} /> Ver no workflow</button>
-          <button type="button" className="btn btn-solid" onClick={() => setMarking(true)}><Plus size={14} /> Nova tarefa</button>
+          <button type="button" className="btn" onClick={() => navigate(`/automacoes/workflow/${pipeline.id}`)}>
+            <ExternalLink size={14} /> Ver no workflow
+          </button>
+          <button type="button" className="btn btn-solid" onClick={() => setStageModal({ mode: 'create' })}>
+            <Plus size={14} /> Adicionar etapa
+          </button>
         </div>
       </div>
-      <div className="table-card">
-        <div className="table-scroll">
-          <table className="data-table data-table-cards">
-            <thead><tr><th>Tarefa</th><th>Etapa</th><th>Tag</th><th>Efeito</th><th>Responsável</th><th>Prazo</th><th>Avisos</th><th style={{ width: '48px' }}></th></tr></thead>
-            <tbody>
-              {pipeline.requirements.map((r) => {
-                const linked = automations.find((a) => a.id === r.linkedAutomationId);
-                return (
-                  <tr key={r.id}>
-                    <td className="cell-block" data-label="Tarefa"><span className="cell-primary">{r.label}</span><div className="text-xs text-muted">{r.kind === 'FIELD' ? 'Campo do cadastro' : 'Ação'}</div></td>
-                    <td data-label="Etapa">{stageName(r.stageId)}</td>
-                    <td data-label="Tag"><TagChip name={r.tag} category="TASK" /></td>
-                    <td data-label="Efeito"><LabelBadge tone={r.gate === 'NONE' ? 'neutral' : 'warning'}>{GATE_LABEL[r.gate]}</LabelBadge></td>
-                    <td data-label="Responsável">{r.assignee ?? <span className="text-muted">—</span>}</td>
-                    <td data-label="Prazo">{r.dueDays !== undefined ? `${r.dueDays} d` : <span className="text-muted">—</span>}</td>
-                    <td data-label="Avisos">
-                      <div className="tag-row">
-                        {r.notifyAssignee && <LabelBadge tone="info" title="Notifica o responsável por push quando a tarefa nasce"><Bell size={10} /> Push</LabelBadge>}
-                        {linked && <LabelBadge tone="accent" title={linked.trigger}><Link2 size={10} /> Automação</LabelBadge>}
-                        {!r.notifyAssignee && !linked && <span className="text-muted">—</span>}
-                      </div>
-                    </td>
-                    <td><div className="row-actions"><button type="button" className="icon-btn bare" onClick={() => setEditing(r)} aria-label={`Editar ${r.label}`}><Pencil size={14} /></button><button type="button" className="icon-btn bare" onClick={() => remove(r)} aria-label={`Excluir ${r.label}`}><Trash2 size={14} /></button></div></td>
+
+      <div className="stage-tl-surface">
+        <div className="stage-tl" role="list" aria-label="Linha do tempo das etapas">
+          {pipeline.stages.map((s, idx) => {
+            const reqCount = pipeline.requirements.filter((r) => r.stageId === s.id).length;
+            const hasGate = pipeline.requirements.some((r) => r.stageId === s.id && r.gate !== 'NONE');
+            const regCount = pipeline.counts[s.id] ?? 0;
+            const isSelected = s.id === selectedStage?.id;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                role="listitem"
+                aria-pressed={isSelected}
+                className={`stage-pt ${isSelected ? 'is-selected' : ''}`}
+                style={{ '--stage-color': s.color } as React.CSSProperties}
+                onClick={() => {
+                  setSelectedStageId(s.id);
+                  setStageModal({ mode: 'edit', stageId: s.id });
+                }}
+              >
+                <span className="stage-pt-rail" aria-hidden="true">
+                  <span className="stage-pt-orb">{idx + 1}</span>
+                </span>
+                <span className="stage-pt-card">
+                  <span className="stage-pt-name">{s.name || 'Sem nome'}</span>
+                  <span className="stage-pt-meta">
+                    {KIND_LABEL[s.kind]}
+                    {s.kind === 'OPEN' && s.probability !== undefined ? ` · ${s.probability}%` : ''}
+                  </span>
+                  <span className="stage-pt-foot">
+                    {hasGate && <Lock size={11} aria-hidden="true" />}
+                    <span>{reqCount} {reqCount === 1 ? 'tarefa' : 'tarefas'}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{regCount} reg.</span>
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            className="stage-pt stage-pt-add"
+            onClick={() => setStageModal({ mode: 'create' })}
+            aria-label="Adicionar nova etapa"
+            title="Adicionar ponto à linha do tempo"
+          >
+            <span className="stage-pt-rail" aria-hidden="true">
+              <span className="stage-pt-plus"><Plus size={14} /></span>
+            </span>
+            <span className="stage-pt-card">
+              <span className="stage-pt-name">Nova etapa</span>
+              <span className="stage-pt-meta">Adicionar ponto</span>
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <section className="stage-tasks-section" aria-label="Tarefas da etapa">
+        <div className="stage-tasks-head">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            {selectedStage && <span className="stage-config-dot" style={{ background: selectedStage.color }} aria-hidden="true" />}
+            <h3 className="section-title" style={{ margin: 0 }}>
+              {taskScope === 'all' ? 'Todas as tarefas do funil' : `Tarefas de "${selectedStage?.name ?? 'Etapa'}"`}
+            </h3>
+            {selectedStage && taskScope === 'stage' && <LabelBadge>{KIND_LABEL[selectedStage.kind]}</LabelBadge>}
+            <span className="tab-count">{displayedRequirements.length}</span>
+          </div>
+          <div className="row-actions">
+            {selectedStage && (
+              <button type="button" className="btn btn-sm" onClick={() => setStageModal({ mode: 'edit', stageId: selectedStage.id })}>
+                <SlidersHorizontal size={13} /> Configurar etapa
+              </button>
+            )}
+            <div className="vs-seg" role="group" aria-label="Escopo das tarefas">
+              <button type="button" className={`vs-seg-btn ${taskScope === 'stage' ? 'active' : ''}`} onClick={() => setTaskScope('stage')}>
+                Desta etapa ({stageRequirements.length})
+              </button>
+              <button type="button" className={`vs-seg-btn ${taskScope === 'all' ? 'active' : ''}`} onClick={() => setTaskScope('all')}>
+                Todas ({pipeline.requirements.length})
+              </button>
+            </div>
+            <button type="button" className="btn btn-solid btn-sm" onClick={() => setMarking(true)}>
+              <Plus size={14} /> Nova tarefa
+            </button>
+          </div>
+        </div>
+
+        {isTerminalStage && taskScope === 'stage' && displayedRequirements.length === 0 ? (
+          <EmptyState title="Etapa final">
+            Etapas do tipo {selectedStage?.kind === 'WON' ? 'Ganha' : 'Perdida'} encerram o funil e não exigem tarefas. Escolha uma etapa Lead ou Aberta para configurar tarefas, ou alterne para "Todas".
+          </EmptyState>
+        ) : (
+          <div className="table-card">
+            <div className="table-scroll">
+              <table className="data-table data-table-cards">
+                <thead>
+                  <tr>
+                    <th>Tarefa</th>
+                    {showAllStagesCol && <th>Etapa</th>}
+                    <th>Tag</th>
+                    <th>Efeito</th>
+                    <th>Responsável</th>
+                    <th>Prazo</th>
+                    <th>Avisos</th>
+                    <th style={{ width: '76px' }}></th>
                   </tr>
-                );
-              })}
-              {pipeline.requirements.length === 0 && <tr><td colSpan={8}><EmptyState title="Sem tarefas">Crie a primeira com "Nova tarefa".</EmptyState></td></tr>}
-            </tbody>
-          </table>
+                </thead>
+                <tbody>
+                  {displayedRequirements.map((r) => {
+                    const linked = automations.find((a) => a.id === r.linkedAutomationId);
+                    return (
+                      <tr
+                        key={r.id}
+                        className="stage-task-row"
+                        tabIndex={0}
+                        onClick={() => setEditing(r)}
+                        onKeyDown={(e) => {
+                          if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+                            e.preventDefault();
+                            setEditing(r);
+                          }
+                        }}
+                      >
+                        <td className="cell-block" data-label="Tarefa">
+                          <span className="cell-primary">{r.label}</span>
+                          <div className="text-xs text-muted">{r.kind === 'FIELD' ? 'Campo do cadastro' : 'Ação'}</div>
+                        </td>
+                        {showAllStagesCol && <td data-label="Etapa">{stageName(r.stageId)}</td>}
+                        <td data-label="Tag"><TagChip name={r.tag} category="TASK" /></td>
+                        <td data-label="Efeito"><LabelBadge tone={r.gate === 'NONE' ? 'neutral' : 'warning'}>{GATE_LABEL[r.gate]}</LabelBadge></td>
+                        <td data-label="Responsável">{r.assignee ?? <span className="text-muted">—</span>}</td>
+                        <td data-label="Prazo">{r.dueDays !== undefined ? `${r.dueDays} d` : <span className="text-muted">—</span>}</td>
+                        <td data-label="Avisos">
+                          <div className="tag-row">
+                            {r.notifyAssignee && <LabelBadge tone="info" title="Notifica o responsável por push quando a tarefa nasce"><Bell size={10} /> Push</LabelBadge>}
+                            {linked && <LabelBadge tone="accent" title={linked.trigger}><Link2 size={10} /> Automação</LabelBadge>}
+                            {!r.notifyAssignee && !linked && <span className="text-muted">—</span>}
+                          </div>
+                        </td>
+                        <td>
+                          <div className="row-actions">
+                            <button type="button" className="icon-btn bare" onClick={(e) => { e.stopPropagation(); setEditing(r); }} aria-label={`Editar ${r.label}`}><Pencil size={14} /></button>
+                            <button type="button" className="icon-btn bare" onClick={(e) => { e.stopPropagation(); removeReq(r); }} aria-label={`Excluir ${r.label}`}><Trash2 size={14} /></button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {displayedRequirements.length === 0 && (
+                    <tr>
+                      <td colSpan={showAllStagesCol ? 8 : 7}>
+                        <EmptyState title={taskScope === 'all' ? 'Sem tarefas no funil' : `Sem tarefas em "${selectedStage?.name ?? 'esta etapa'}"`}>
+                          Clique em "Nova tarefa" para exigir ou sugerir ações quando um registro chegar aqui.
+                        </EmptyState>
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="panel-card pipe-auto-card" style={{ marginTop: '20px' }}>
+        <div className="pipe-auto-copy">
+          <span className="pipe-auto-icon" aria-hidden="true"><Zap size={18} /></span>
+          <div>
+            <h3 className="section-title" style={{ marginBottom: '4px' }}>Automações e workflow</h3>
+            <p className="text-sm text-muted" style={{ margin: 0 }}>
+              Automações, disparos e o desenho visual das etapas e tarefas ficam centralizados em Automações.
+            </p>
+          </div>
         </div>
-      </div>
-      {(marking || editing) && (
+        <div className="row-actions">
+          <button type="button" className="btn" onClick={() => navigate(`/automacoes/workflow/${pipeline.id}`)}>
+            <ExternalLink size={14} /> Workflow deste funil
+          </button>
+          <button type="button" className="btn btn-solid" onClick={() => navigate('/automacoes')}>
+            <Zap size={14} /> Abrir Automações
+          </button>
+        </div>
+      </section>
+
+      {stageModal && (stageModal.mode === 'create' || modalStage) && (
+        <StageConfigDialog
+          key={stageModal.mode === 'create' ? 'new-stage' : modalStage?.id}
+          mode={stageModal.mode}
+          stage={modalStage}
+          index={modalIndex}
+          total={pipeline.stages.length}
+          recordCount={modalCount}
+          canDelete={modalCount === 0 && !modalLastWonLost && !modalLastDefaultLead}
+          deleteReason={modalDeleteReason}
+          onClose={() => setStageModal(null)}
+          onSave={(draft) => {
+            if (stageModal.mode === 'create') createStage(draft);
+            else if (modalStage) updateStage(modalStage.id, draft);
+          }}
+          onMove={stageModal.mode === 'edit' && modalIndex >= 0 ? (delta) => move(modalIndex, delta) : undefined}
+          onDelete={stageModal.mode === 'edit' && modalStage ? () => removeStage(modalStage) : undefined}
+        />
+      )}
+
+      {showRequirementPanel && (
         <RequirementPanel
-          key={editing?.id ?? 'new'}
+          key={editing?.id ?? (presetField ? `preset:${presetField}` : `new:${selectedStage?.id ?? ''}`)}
           pipeline={pipeline}
           requirement={editing ?? undefined}
-          initialField={markField}
-          onClose={() => { setMarking(false); setEditing(null); setMarkField(undefined); }}
-          onSave={(r) => { patch((p) => ({ ...p, requirements: p.requirements.some((x) => x.id === r.id) ? p.requirements.map((x) => (x.id === r.id ? r : x)) : [...p.requirements, r] })); }}
-          onDelete={(r) => { remove(r); setEditing(null); }}
+          stageId={!editing && !presetField && selectedStage && (selectedStage.kind === 'LEAD' || selectedStage.kind === 'OPEN') ? selectedStage.id : undefined}
+          initialField={!editing ? presetField : undefined}
+          onClose={() => { setMarking(false); setEditing(null); onConsumePreset?.(); }}
+          onSave={saveReq}
+          onDelete={(r) => { removeReq(r); setEditing(null); }}
           onAutomationCreated={linkAutomation}
         />
       )}
@@ -361,67 +681,24 @@ function TasksTab({ pipeline, patch, presetField, onConsumePreset }: { pipeline:
   );
 }
 
-/* ------------------------------ Ciclo de vida ------------------------------ */
+/* ------------------------------ Campos personalizados (Inspetor + Documentação de fontes) ------------------------------ */
 
-function LifecycleTab({ pipeline, patch }: { pipeline: Pipeline; patch: Patch }) {
-  const [templates] = useStore(templatesStore);
-  const [picked, setPicked] = useState<StepDiff[]>([]);
-  const stageOptions = pipeline.stages.map((s) => ({ value: s.id, label: s.name }));
-
-  const saleTpl = templates.find((t) => t.id === pipeline.templateId);
-  const postTpl = templates.find((t) => t.id === pipeline.postSaleTemplateId);
-  const diffs = useMemo(() => [...(saleTpl ? diffWithTemplate(pipeline.steps, saleTpl) : []), ...(postTpl ? diffWithTemplate(pipeline.steps, postTpl) : [])], [pipeline.steps, saleTpl, postTpl]);
-
-  const toggle = (d: StepDiff) => setPicked((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]));
-
-  const apply = () => {
-    patch((p) => ({ ...p, steps: applyDiff(p.steps, picked, p.stages) }));
-    setPicked([]);
-  };
-
-  return (
-    <div className="settings-pane">
-      <p className="section-sub">Automações que só valem para esta pipeline: quando o evento escolhido acontece (lead criado, mudou de etapa, campo preenchido...), o passo faz as ações em ordem — sem precisar configurar nada na página Automações. Podem notificar, mandar e-mail, mudar o ciclo de vida do lead, criar ou concluir tarefa. Vieram do template como cópia — editar aqui não muda o template.</p>
-
-      {(saleTpl || postTpl) && (
-        <div className="tag-row" style={{ marginBottom: '16px' }}>
-          {saleTpl && <LabelBadge tone="info">Venda: {saleTpl.name} (v{saleTpl.version})</LabelBadge>}
-          {postTpl && <LabelBadge tone="accent">Pós-venda: {postTpl.name} (v{postTpl.version})</LabelBadge>}
-        </div>
-      )}
-
-      {diffs.length > 0 && (
-        <div className="task-callout" role="status" style={{ marginBottom: '16px', alignItems: 'flex-start' }}>
-          <Sparkles size={16} />
-          <div style={{ flex: 1 }}>
-            <strong>O template mudou desde que esta pipeline nasceu ({diffs.length} {diffs.length === 1 ? 'diferença' : 'diferenças'}).</strong>
-            <ul className="diff-list">
-              {diffs.map((d, i) => (
-                <li key={i}>
-                  <label className="check-row" style={{ padding: '6px 8px' }}>
-                    <input type="checkbox" checked={picked.includes(d)} onChange={() => toggle(d)} />
-                    <span className="text-sm">{d.kind === 'added' ? 'Novo passo' : 'Passo mudou'}: <strong>{d.template.name}</strong></span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-            <button type="button" className="btn btn-sm btn-solid" disabled={picked.length === 0} onClick={apply}>Aplicar {picked.length > 0 ? `(${picked.length})` : ''}</button>
-          </div>
-        </div>
-      )}
-
-      <StepsEditor steps={pipeline.steps} onChange={(steps: Step[]) => patch((p) => ({ ...p, steps }))} stageOptions={stageOptions} phases={['sale', 'post-sale']} />
-    </div>
-  );
-}
-
-/* ------------------------------ Campos personalizados ------------------------------ */
+const SYSTEM_CUSTOM_KEYS = new Set([
+  'projectId', 'projectName', 'env', 'tokenId', 'via', 'formId', 'formName', 'formSelector', 'attribution', 'match', 'test',
+]);
 
 function FieldsTab({ pipeline, patch, onMarkRequired }: { pipeline: Pipeline; patch: Patch; onMarkRequired: (fieldLabel: string) => void }) {
+  const { navigate } = useShell();
+  const [leads] = useStore(leadsStore);
   const [label, setLabel] = useState('');
   const [type, setType] = useState<CustomFieldType>('text');
   const [options, setOptions] = useState('');
+  const [connecting, setConnecting] = useState(false);
+  const [docMode, setDocMode] = useState<'connect' | 'api'>('connect');
+  const [copied, setCopied] = useState(false);
 
+  const isDef = isDefaultPipeline(pipeline);
+  const hasSources = isDef || pipeline.sources.length > 0;
   const key = slugify(label);
   const duplicate = pipeline.customFields.some((f) => f.key === key);
   const valid = label.trim() !== '' && key !== '' && !duplicate && (type !== 'select' || options.trim() !== '');
@@ -434,41 +711,150 @@ function FieldsTab({ pipeline, patch, onMarkRequired }: { pipeline: Pipeline; pa
     setType('text');
   };
 
-  // Um campo vira obrigatório de verdade quando alguém o marca como tarefa na aba Tarefas — sem
+  const detectedKeys = useMemo(() => {
+    const existing = new Set(pipeline.customFields.map((f) => f.key));
+    const found = new Map<string, string>();
+    for (const l of leads) {
+      if (l.pipelineId !== pipeline.id || !l.customData) continue;
+      for (const [k, raw] of Object.entries(l.customData)) {
+        if (SYSTEM_CUSTOM_KEYS.has(k) || existing.has(k)) continue;
+        if (!found.has(k)) found.set(k, typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'boolean' ? String(raw) : 'JSON');
+      }
+    }
+    return [...found.entries()].map(([k, sample]) => ({ key: k, sample }));
+  }, [leads, pipeline.id, pipeline.customFields]);
+
+  const importDetected = (k: string) => {
+    const pretty = k.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+    const field: CustomField = { id: newId('cf'), key: k, label: pretty, type: 'text' };
+    patch((p) => ({ ...p, customFields: [...p.customFields, field] }));
+    pushNotificacao('Campo importado', `"${pretty}" (${k}) adicionado aos campos personalizados.`);
+  };
+
+  // Um campo vira obrigatório de verdade quando alguém o marca como tarefa na aba Etapas — sem
   // dado paralelo aqui, é o mesmo requisito que trava etapa (D9: tarefa é requisito, não invente outro).
   const requirementFor = (f: CustomField) => pipeline.requirements.find((r) => r.label === `Informar ${f.label}`);
   const stageName = (id: string) => pipeline.stages.find((s) => s.id === id)?.name ?? '—';
 
+  const exampleFields = useMemo(
+    () => (
+      pipeline.customFields.length > 0
+        ? pipeline.customFields.slice(0, 4).map((f) => ({ key: f.key, label: f.label, example: f.type === 'number' ? '1500' : f.type === 'boolean' ? 'true' : f.options?.[0] ?? `Valor de ${f.label}` }))
+        : [
+            { key: 'empresa', label: 'Empresa', example: 'Acme Ltda' },
+            { key: 'cargo', label: 'Cargo', example: 'Diretora Comercial' },
+            { key: 'interesse', label: 'Interesse', example: 'Diagnóstico' },
+          ]
+    ),
+    [pipeline.customFields],
+  );
+
+  const snippet = useMemo(() => {
+    if (docMode === 'connect') {
+      const inputs = exampleFields
+        .map((f) => `  <input name="${f.key}" placeholder="${f.label}" />`)
+        .join('\n');
+      return `<form id="lead-form">\n  <input name="nome" required />\n  <input name="email" type="email" required />\n  <input name="telefone" />\n${inputs}\n  <button type="submit">Enviar</button>\n</form>\n\n<script src="${API_URL}/connect.js" data-key="kld_live_SUA_CHAVE" async></script>`;
+    }
+    const extraPairs = exampleFields.map((f) => `    "${f.key}": "${f.example}"`).join(',\n');
+    return `POST ${API_URL}/api/connect/leads\nAuthorization: Bearer kld_live_SUA_CHAVE\nContent-Type: application/json\n\n{\n  "form": "LP Diagnóstico",\n  "lead": {\n    "nome": "Ana Silva",\n    "email": "ana@empresa.com",\n    "telefone": "11999990000",\n${extraPairs}\n  }\n}`;
+  }, [docMode, exampleFields]);
+
+  const copySnippet = () => {
+    void navigator.clipboard?.writeText(snippet).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    });
+  };
+
   return (
-    <div className="settings-pane">
-      <p className="section-sub">Perguntas extras só desta pipeline (ex.: um dado que só o funil de Parcerias B2B precisa). Aparecem na seção "Campos personalizados" da ficha de cada lead deste funil, junto dos campos que valem para todo o CRM. Por padrão são opcionais — para travar a etapa até alguém preencher, use "Tornar obrigatório".</p>
-      {pipeline.customFields.length === 0 ? (
-        <EmptyState title="Nenhum campo personalizado">Crie o primeiro abaixo.</EmptyState>
-      ) : (
-        <ul className="row-list">
-          {pipeline.customFields.map((f) => {
-            const req = requirementFor(f);
-            return (
-              <li key={f.id} className="row-item">
-                <div className="cell-stack">
-                  <span className="cell-primary">{f.label}</span>
-                  <span className="text-xs text-muted"><code className="mono">{f.key}</code>{f.options ? ` · ${f.options.join(', ')}` : ''}</span>
-                </div>
-                <LabelBadge>{FIELD_TYPE_LABEL[f.type]}</LabelBadge>
-                {req ? (
-                  <LabelBadge tone={req.gate === 'NONE' ? 'neutral' : 'warning'} title={`Requisito da etapa ${stageName(req.stageId)}${req.assignee ? ` · ${req.assignee}` : ''}`}>
-                    {req.gate === 'NONE' ? 'Vira tarefa' : `Trava em ${stageName(req.stageId)}`}
-                  </LabelBadge>
-                ) : (
-                  <button type="button" className="btn btn-sm" onClick={() => onMarkRequired(f.label)}>Tornar obrigatório</button>
-                )}
-                <button type="button" className="icon-btn bare" onClick={() => patch((p) => ({ ...p, customFields: p.customFields.filter((x) => x.id !== f.id) }))} aria-label={`Excluir ${f.label}`}><Trash2 size={14} /></button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <div className="panel-card add-box">
+    <div className="settings-pane form-stack">
+      <section className={`panel-card cf-inspector ${hasSources ? 'is-ready' : 'is-empty'}`}>
+        <div className="cf-inspector-head">
+          <div className="cf-inspector-copy">
+            <span className="cf-inspector-icon" aria-hidden="true"><Radar size={18} /></span>
+            <div>
+              <h3 className="section-title" style={{ marginBottom: '4px' }}>
+                {hasSources ? 'Inspetor de campos por fonte' : 'Conecte uma fonte para inspecionar campos'}
+              </h3>
+              <p className="text-sm text-muted" style={{ margin: 0 }}>
+                {hasSources
+                  ? 'Inspeciona chaves recebidas das fontes conectadas deste funil para transformar em campos editáveis nas fichas.'
+                  : 'Nenhuma fonte externa está ligada a esta pipeline ainda. Adicione uma fonte para capturar e mapear campos personalizados de formulários.'}
+              </p>
+            </div>
+          </div>
+          <div className="row-actions">
+            <button type="button" className="btn btn-sm" onClick={() => navigate('/projetos')}>
+              <ExternalLink size={13} /> Projetos conectados
+            </button>
+            <button type="button" className="btn btn-solid btn-sm" onClick={() => setConnecting(true)}>
+              <Link2 size={13} /> {hasSources ? 'Adicionar fonte' : 'Conectar fonte'}
+            </button>
+          </div>
+        </div>
+
+        {hasSources && (
+          <div className="cf-inspector-sources">
+            {isDef && <LabelBadge tone="accent">Site principal (/api/public/leads)</LabelBadge>}
+            {pipeline.sources.map((s) => (
+              <LabelBadge key={s.id} tone={s.active ? 'info' : 'neutral'}>{s.name}</LabelBadge>
+            ))}
+          </div>
+        )}
+
+        {detectedKeys.length > 0 && (
+          <div className="cf-detected-box">
+            <span className="text-xs font-semibold">Chaves detectadas em envios recentes (clique para importar):</span>
+            <div className="cf-detected-list">
+              {detectedKeys.map((d) => (
+                <button key={d.key} type="button" className="btn btn-sm" onClick={() => importDetected(d.key)} title={`Exemplo recebido: ${d.sample}`}>
+                  <Plus size={12} /> <code className="mono">{d.key}</code>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="panel-card">
+        <div className="pane-head" style={{ marginBottom: '12px' }}>
+          <div>
+            <h3 className="section-title" style={{ marginBottom: '4px' }}>Campos personalizados deste funil</h3>
+            <p className="section-sub" style={{ margin: 0 }}>Aparecem na seção "Campos personalizados" das fichas deste funil. Use "Tornar obrigatório" para exigir na etapa.</p>
+          </div>
+          <span className="tab-count">{pipeline.customFields.length}</span>
+        </div>
+
+        {pipeline.customFields.length === 0 ? (
+          <EmptyState title="Nenhum campo personalizado">Crie o primeiro abaixo ou importe uma chave detectada acima.</EmptyState>
+        ) : (
+          <ul className="row-list" style={{ marginBottom: 0 }}>
+            {pipeline.customFields.map((f) => {
+              const req = requirementFor(f);
+              return (
+                <li key={f.id} className="row-item">
+                  <div className="cell-stack">
+                    <span className="cell-primary">{f.label}</span>
+                    <span className="text-xs text-muted"><code className="mono">{f.key}</code>{f.options ? ` · ${f.options.join(', ')}` : ''}</span>
+                  </div>
+                  <LabelBadge>{FIELD_TYPE_LABEL[f.type]}</LabelBadge>
+                  {req ? (
+                    <LabelBadge tone={req.gate === 'NONE' ? 'neutral' : 'warning'} title={`Requisito da etapa ${stageName(req.stageId)}${req.assignee ? ` · ${req.assignee}` : ''}`}>
+                      {req.gate === 'NONE' ? 'Vira tarefa' : `Trava em ${stageName(req.stageId)}`}
+                    </LabelBadge>
+                  ) : (
+                    <button type="button" className="btn btn-sm" onClick={() => onMarkRequired(f.label)}>Tornar obrigatório</button>
+                  )}
+                  <button type="button" className="icon-btn bare" onClick={() => patch((p) => ({ ...p, customFields: p.customFields.filter((x) => x.id !== f.id) }))} aria-label={`Excluir ${f.label}`}><Trash2 size={14} /></button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <div className="panel-card">
         <h3 className="section-title">Novo campo</h3>
         <div className="form-grid">
           <Field label="Nome" hint={key ? `Chave no jsonb: ${key}${duplicate ? ' (já existe)' : ''}` : undefined}><input className="input" value={label} onChange={(e) => setLabel(e.target.value)} /></Field>
@@ -477,46 +863,137 @@ function FieldsTab({ pipeline, patch, onMarkRequired }: { pipeline: Pipeline; pa
         {type === 'select' && <div style={{ marginTop: '12px' }}><Field label="Opções" hint="Separe por vírgula."><input className="input" value={options} onChange={(e) => setOptions(e.target.value)} /></Field></div>}
         <button type="button" className="btn btn-solid" style={{ marginTop: '12px' }} disabled={!valid} onClick={add}><Plus size={14} /> Adicionar campo</button>
       </div>
+
+      <section className="panel-card cf-docs">
+        <div className="pane-head" style={{ marginBottom: '12px' }}>
+          <div className="cf-inspector-copy">
+            <span className="cf-docs-icon" aria-hidden="true"><BookOpen size={18} /></span>
+            <div>
+              <h3 className="section-title" style={{ marginBottom: '4px' }}>Como enviar campos personalizados de outras fontes</h3>
+              <p className="section-sub" style={{ margin: 0 }}>
+                Qualquer projeto conectado ou integração via API pode enviar as chaves cadastradas acima dentro do objeto <code className="mono">lead</code>.
+              </p>
+            </div>
+          </div>
+          <div className="row-actions">
+            <div className="vs-seg" role="tablist" aria-label="Formato de integração">
+              <button type="button" role="tab" aria-selected={docMode === 'connect'} className={`vs-seg-btn ${docMode === 'connect' ? 'active' : ''}`} onClick={() => setDocMode('connect')}>
+                connect.js
+              </button>
+              <button type="button" role="tab" aria-selected={docMode === 'api'} className={`vs-seg-btn ${docMode === 'api' ? 'active' : ''}`} onClick={() => setDocMode('api')}>
+                API direta
+              </button>
+            </div>
+            <button type="button" className="btn btn-sm" onClick={copySnippet}>
+              {copied ? <><Check size={13} /> Copiado</> : <><Copy size={13} /> Copiar</>}
+            </button>
+          </div>
+        </div>
+
+        <ol className="cf-docs-steps text-sm text-muted">
+          <li>Cadastre o site ou landing page em <a className="link-inline" href="#/projetos">Projetos conectados</a>, vincule-o a esta pipeline (<strong style={{ color: 'var(--text-primary)' }}>{pipeline.name}</strong>) e gere uma chave publicável <code className="mono">kld_live_...</code>.</li>
+          <li>Use exatamente a chave do campo (<code className="mono">{exampleFields.map((f) => f.key).join(', ')}</code>) no atributo <code className="mono">name</code> do formulário ou no JSON de <code className="mono">lead</code>.</li>
+          <li>O servidor salva os valores extras em <code className="mono">customData</code> (chaves alfanuméricas com <code className="mono">_</code>, até 255 caracteres por valor) para aparecerem automaticamente nas fichas e colunas.</li>
+        </ol>
+
+        <pre className="cf-docs-code"><code>{snippet}</code></pre>
+      </section>
+
+      {connecting && (
+        <ConnectSourcePanel
+          pipeline={pipeline}
+          onClose={() => setConnecting(false)}
+          onConnect={(s) => {
+            patch((p) => ({ ...p, sources: [...p.sources, s] }));
+            setConnecting(false);
+          }}
+        />
+      )}
     </div>
   );
 }
 
-/* ------------------------------ Tags ------------------------------ */
+/* ------------------------------ Tags (Catálogo visual + Funil + Contato) ------------------------------ */
 
 function TagsTab({ pipeline, patch }: { pipeline: Pipeline; patch: Patch }) {
   const [contactTags, setContactTags] = useStore(contactTagsStore);
+  const [leads] = useStore(leadsStore);
+  const [people] = useStore(peopleStore);
+  const [tasks] = useStore(tasksStore);
+  const [companies] = useStore(companiesStore);
+  const catalog = useTagCatalog();
+  const customCats = useTagCategories();
+  const known = useKnownTags([...pipeline.taskTags, ...contactTags]);
   const usedTags = new Set(pipeline.requirements.map((r) => r.tag));
+
+  const usage = useMemo(() => {
+    const m = new Map<string, number>();
+    const bump = (tag: string) => { const k = tagKey(tag); if (k) m.set(k, (m.get(k) ?? 0) + 1); };
+    for (const l of leads) for (const tag of new Set(l.tags.map(tagKey))) bump(tag);
+    for (const p of people) for (const tag of new Set(p.tags.map(tagKey))) bump(tag);
+    for (const t of tasks) bump(t.tag);
+    for (const r of pipeline.requirements) bump(r.tag);
+    for (const c of companies) for (const s of c.stakeholders) bump(s.tag);
+    return m;
+  }, [leads, people, tasks, pipeline.requirements, companies]);
 
   return (
     <div className="settings-pane form-stack">
-      <TagList
-        title="Tags de tarefa"
-        hint="Classificam as tarefas deste funil (ex.: adicionar detalhes do cliente, coletar dados da empresa)."
-        tags={pipeline.taskTags}
-        category="TASK"
-        locked={usedTags}
-        lockedHint="Em uso por uma tarefa"
-        onChange={(tags) => patch((p) => ({ ...p, taskTags: tags }))}
-      />
-      <TagList
-        title="Tags de contato"
-        hint="Criadas pelo time, cada uma com a função da pessoa (valem para todas as pipelines)."
-        tags={contactTags}
-        onChange={setContactTags}
-      />
+      <section className="panel-card">
+        <div className="pane-head" style={{ marginBottom: '14px' }}>
+          <div>
+            <h3 className="section-title" style={{ marginBottom: '4px' }}>Catálogo de tags e categorias</h3>
+            <p className="section-sub" style={{ margin: 0 }}>
+              Crie tags, personalize categorias com ícones, cores, bordas e tamanhos, e organize todas as tags do CRM.
+            </p>
+          </div>
+          <span className="tab-count">{known.length}</span>
+        </div>
+
+        <TagCatalogBoard
+          tags={known}
+          catalog={catalog}
+          customCategories={customCats}
+          usage={usage}
+          onTagCreated={(name, cat) => {
+            if (cat === 'TASK' && !pipeline.taskTags.some((x) => tagKey(x) === tagKey(name))) {
+              patch((p) => ({ ...p, taskTags: [...p.taskTags, name] }));
+            } else if (cat === 'ROLE' && !contactTags.some((x) => tagKey(x) === tagKey(name))) {
+              setContactTags([...contactTags, name]);
+            }
+          }}
+        />
+      </section>
+
+      <div className="form-grid">
+        <TagList
+          title="Tags de tarefa deste funil"
+          hint="Opções exibidas ao criar ou editar tarefas deste funil."
+          tags={pipeline.taskTags}
+          category="TASK"
+          locked={usedTags}
+          lockedHint="Em uso por uma tarefa"
+          onChange={(tags) => patch((p) => ({ ...p, taskTags: tags }))}
+        />
+        <TagList
+          title="Tags de contato"
+          hint="Funções de pessoas nas empresas (valem para todas as pipelines)."
+          tags={contactTags}
+          category="ROLE"
+          onChange={setContactTags}
+        />
+      </div>
     </div>
   );
 }
 
 function TagList({ title, hint, tags, category, locked, lockedHint, onChange }: { title: string; hint: string; tags: string[]; category?: TagCategory; locked?: Set<string>; lockedHint?: string; onChange: (tags: string[]) => void }) {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const [anchorEl, setAnchorEl] = useState<HTMLButtonElement | null>(null);
   const catalog = useTagCatalog();
   const crmMode = useCrmMode();
   const known = useKnownTags(tags);
-  // Com categoria definida (Tarefa), só oferece as tags dela; sem categoria (contato), as que não são campo.
   const options = known.filter((n) => (category ? categoryOf(n, catalog) === category : true));
-  const close = () => { setOpen(false); trigger.current?.focus(); };
+  const close = () => setAnchorEl(null);
   const add = (name: string) => {
     if (!tags.some((x) => tagKey(x) === tagKey(name))) onChange([...tags, name]);
     close();
@@ -531,12 +1008,12 @@ function TagList({ title, hint, tags, category, locked, lockedHint, onChange }: 
     <div className="panel-card">
       <h3 className="section-title">{title}</h3>
       <p className="section-sub">{hint}</p>
-      <div className="tag-row" style={{ marginBottom: '12px' }}>
+      <div className="tag-row" style={{ marginBottom: '4px' }}>
         {tags.map((t) => (
           <TagChip key={t} name={t} category={category} removeDisabled={locked?.has(t)} removeTitle={locked?.has(t) ? lockedHint : `Remover ${t}`} onRemove={() => onChange(tags.filter((x) => x !== t))} />
         ))}
-        <button ref={trigger} type="button" className="chip-add" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((v) => !v)}><Plus size={12} /> Tag</button>
-        {open && <TagPicker anchor={trigger.current} value={tags} options={options} catalog={catalog} allowCreate fixedCategory={category} onPick={add} onCreate={create} onClose={close} />}
+        <button type="button" className="chip-add" aria-haspopup="listbox" aria-expanded={Boolean(anchorEl)} onClick={(e) => setAnchorEl((cur) => (cur ? null : e.currentTarget))}><Plus size={12} /> Tag</button>
+        {anchorEl && <TagPicker anchor={anchorEl} value={tags} options={options} catalog={catalog} allowCreate fixedCategory={category} onPick={add} onCreate={create} onClose={close} />}
       </div>
     </div>
   );

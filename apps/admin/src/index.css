@@ -35,6 +35,9 @@
   --pipe-triage: #0073e6;
   --pipe-progress: #f59e0b;
   --pipe-won: #008a52;
+
+  --scrollbar-thumb: #4b5563;
+  --scrollbar-track: #f1f5f9;
 }
 
 /* DARK THEME - Minimalist Seamless */
@@ -59,6 +62,9 @@
   --shadow-md: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 4px 6px -1px rgba(0, 0, 0, 0.5);
   --shadow-lg: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 10px 15px -3px rgba(0, 0, 0, 0.5);
   --shadow-modal: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 25px 50px -12px rgba(0, 0, 0, 0.7);
+
+  --scrollbar-thumb: #9ca3af;
+  --scrollbar-track: #1f1f1f;
 }
 
 /* EDITOR DE E-MAIL: sempre claro, mesmo com o app em modo escuro.
@@ -130,6 +136,8 @@ body {
   margin: 0;
   padding: 0;
   overflow: hidden;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
 }
 
 /* App Wrapper */
@@ -255,8 +263,7 @@ body {
   gap: 20px;
   padding: 24px 40px;
   overflow: auto;
-  scroll-snap-type: x mandatory; /* Para mobile */
-  scroll-padding-inline: 40px; /* o snap respeita a margem lateral em vez de colar a coluna na borda */
+  scroll-padding-inline: 40px; /* o snap no mobile respeita a margem lateral */
 }
 
 .column {
@@ -265,7 +272,6 @@ body {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  scroll-snap-align: start; /* Para mobile */
 }
 
 .column-header {
@@ -309,11 +315,38 @@ body {
 }
 .avatar-stack img:first-child { margin-left: 0; }
 
-/* Scrollbar */
-::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--border-subtle); border-radius: 4px; }
-::-webkit-scrollbar-thumb:hover { background: var(--border-focus); }
+/* Scrollbar global: substitui barras padrão pelo trilho de luz sutil nas bordas; em prefers-contrast: more volta o padrão acessível */
+html, body, * { scrollbar-width: none; }
+*::-webkit-scrollbar { width: 0; height: 0; }
+.email-editor-light * { scrollbar-width: thin; scrollbar-color: var(--border-focus) transparent; }
+
+.scroll-light-layer { position: fixed; inset: 0; z-index: 99990; pointer-events: none; }
+.scroll-light-clip { position: fixed; overflow: hidden; pointer-events: none; display: none; }
+.scroll-light-beam {
+  position: absolute;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 72%, var(--text-primary));
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 65%, transparent);
+  opacity: 0.45;
+  will-change: transform, opacity;
+  transition: opacity 180ms ease;
+}
+.scroll-light-beam.is-x { width: 4px; height: 1.25px; left: 0; bottom: -0.25px; }
+.scroll-light-beam.is-y { width: 1.25px; height: 4px; top: 0; right: -0.25px; }
+.scroll-light-beam.is-scrolling { opacity: 1; background: var(--accent); box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 85%, transparent); }
+
+@media (prefers-contrast: more) {
+  :root { --scrollbar-thumb: #000000; --scrollbar-track: #ffffff; }
+  .dark { --scrollbar-thumb: #ffffff; --scrollbar-track: #000000; }
+  html, body, * { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track); }
+  .scroll-light-layer { display: none !important; }
+  @supports not (scrollbar-color: auto) {
+    * { scrollbar-width: auto; }
+    *::-webkit-scrollbar { width: 8px; height: 8px; }
+    *::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); }
+    *::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+  }
+}
 
 
 /* ==========================================================================
@@ -520,6 +553,18 @@ body {
   .modal-close-btn {
     top: 12px;
     right: 12px;
+  }
+
+  .board {
+    padding: 16px;
+    gap: 12px;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 16px;
+  }
+
+  .column {
+    width: 280px;
+    scroll-snap-align: start;
   }
 }
 
