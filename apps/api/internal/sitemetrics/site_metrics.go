@@ -97,8 +97,11 @@ func ga4Config() (property string, acc *ga4Account, err error) {
 	property = strings.TrimSpace(os.Getenv("GA4_PROPERTY_ID"))
 	property = strings.TrimPrefix(property, "properties/")
 	raw := strings.TrimSpace(os.Getenv("GA4_SERVICE_ACCOUNT"))
-	if property == "" || raw == "" {
+	if property == "" && raw == "" {
 		return "", nil, nil
+	}
+	if property == "" || raw == "" {
+		return "", nil, errors.New(missingGA4(property, raw))
 	}
 	if _, convErr := strconv.ParseUint(property, 10, 64); convErr != nil {
 		return "", nil, errors.New("GA4_PROPERTY_ID deve ser o número da propriedade (Admin → Detalhes da propriedade), não o ID de medição G-…")
@@ -116,6 +119,23 @@ func ga4Config() (property string, acc *ga4Account, err error) {
 		a.TokenURI = "https://oauth2.googleapis.com/token"
 	}
 	return property, &a, nil
+}
+
+// missingGA4 diz quais variáveis de LEITURA do GA4 a API não vê. As do envio de conversões (GA4_MEASUREMENT_ID e
+// GA4_API_SECRET, Measurement Protocol) não servem para ler relatórios: é a confusão mais comum.
+func missingGA4(property, raw string) string {
+	var miss []string
+	if property == "" {
+		miss = append(miss, "GA4_PROPERTY_ID")
+	}
+	if raw == "" {
+		miss = append(miss, "GA4_SERVICE_ACCOUNT")
+	}
+	msg := "A API não encontrou " + strings.Join(miss, " nem ") + "."
+	if os.Getenv("GA4_MEASUREMENT_ID") != "" || os.Getenv("GA4_API_SECRET") != "" {
+		msg += " GA4_MEASUREMENT_ID e GA4_API_SECRET estão configurados, mas eles só ENVIAM conversões ao GA4; para LER os relatórios são outras duas variáveis."
+	}
+	return msg + " Depois de salvar no EasyPanel, reimplante a API."
 }
 
 var ga4Token struct {
@@ -416,7 +436,7 @@ func handleSiteMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if acc == nil {
-		httpx.JSON(w, http.StatusOK, map[string]any{"configured": false})
+		httpx.JSON(w, http.StatusOK, map[string]any{"configured": false, "error": missingGA4("", "")})
 		return
 	}
 	period := validSitePeriod(r.URL.Query().Get("period"))
