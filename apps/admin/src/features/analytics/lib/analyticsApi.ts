@@ -4,6 +4,8 @@ import type { SignupFact } from './acquisitionMetrics';
 import type { MetaRow } from '../../traffic/lib/paidJoin';
 import type { AdAccountInfo } from '../../traffic/lib/paidMedia';
 import type { OtherVisit, SiteSession } from './sessions';
+import type { ClarityReport } from './clarity';
+import type { SiteMetrics } from '../../dashboard/components/widgets';
 
 // Leituras do Analytics e do Tráfego pela API, todas pelo cliente único (shared/api/http.ts: erro da API, limite de
 // espera). Antes cada função repetia o fetch e a leitura do erro.
@@ -42,3 +44,11 @@ export const loadLiveSessions = () => request<SessionsReport>('/api/analytics/se
 // GET /api/analytics/sessions/{id}: a ficha da visita, com todos os eventos e as outras visitas do mesmo navegador.
 export const loadSessionDetail = (id: string) =>
   request<{ session: SiteSession; otherVisits: OtherVisit[] }>(`/api/analytics/sessions/${encodeURIComponent(id)}`);
+
+// GET /api/site-metrics (apps/api/internal/sitemetrics): relatórios do GA4 no período (o mesmo da Dashboard). Sem as
+// variáveis do GA4 na API responde {configured:false}, com o motivo quando a variável existe mas está errada.
+export type SiteMetricsRead = { configured: false; error?: string } | SiteMetrics;
+export const loadSiteMetrics = (period: string) => request<SiteMetricsRead>(`/api/site-metrics?period=${period}`, { timeoutMs: 45_000 });
+
+// GET /api/analytics/clarity (apps/api/clarity.go): as fotos diárias do Microsoft Clarity no período.
+export const loadClarity = (from: string, to: string) => request<ClarityReport>(`/api/analytics/clarity?from=${from}&to=${to}`);
