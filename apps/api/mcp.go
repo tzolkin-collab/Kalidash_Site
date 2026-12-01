@@ -578,8 +578,11 @@ func handleMCPInfo(w http.ResponseWriter, r *http.Request) {
 	calls := append([]mcpCall{}, mcpCalls...)
 	mcpCallsMu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"enabled":         authEnabled(),
-		"path":            "/api/mcp",
+		"enabled": authEnabled(),
+		"path":    "/api/mcp",
+		// url: o endereço que o agente usa. É o mesmo de onde saem o resource, o issuer e o iss do OAuth; montado no
+		// admin a partir de VITE_API_URL, ele divergia quando PUBLIC_API_URL aponta para outro host.
+		"url":             mcpResourceURL(r),
 		"protocolVersion": mcpProtocolLatest,
 		"serverVersion":   mcpServerVersion,
 		"tools":           tools,

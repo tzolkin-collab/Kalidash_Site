@@ -275,3 +275,24 @@ agora" do **Tempo real**. Os leads continuam na Dashboard e no CRM.
 - **Lead ↔ visita**: o envio leva `session_id` na atribuição e a sessão guarda o `event_id` do envio; a ficha mostra
   o lead quando ele está carregado no admin.
 - Robôs e pré-visualizações de link (user-agent) não viram sessão. `/preview` e `/admin` ficam fora, como as tags.
+
+## 11. GA4 e Clarity lidos no admin (Visão geral do Analytics)
+
+A Visão geral do Analytics é o site primeiro: visitas e origem, comportamento nas páginas, até onde a visita chega e,
+no fim, o que cada canal gerou. Três fontes, cada uma lida por conta própria (`pages/analytics/useSiteSources.ts`):
+
+| Fonte | O que traz | Desde quando | Liga com |
+|---|---|---|---|
+| Google Analytics 4 (`/api/site-metrics`, `internal/sitemetrics`) | visitas, visitantes, engajamento, tempo médio, canais, páginas mais vistas | todo o histórico da propriedade | `GA4_PROPERTY_ID` + `GA4_SERVICE_ACCOUNT` na API (conta de serviço como Leitor da propriedade) |
+| Microsoft Clarity (`/api/analytics/clarity`, `clarity.go`) | rolagem, tempo ativo, cliques de raiva e sem efeito, voltas rápidas, erros de script, por página | o dia em que o token entrou | `CLARITY_API_TOKEN` na API |
+| Rastreador de sessões (seção 10) | funil visita → CTA → formulário → envio, leads parciais | 01/12/2026 | já ligado |
+
+- Sem o GA4, o painel de visitas usa o rastreador de sessões e diz isso na tela, com o passo a passo para ligar.
+- **Clarity só entrega as últimas 72 h e 10 leituras por dia por projeto.** A API guarda uma foto por dia em
+  `ClarityDay`: logo depois da meia-noite de Brasília lê as últimas 24 h três vezes (total, por URL, por canal) e grava
+  como o dia que terminou. Teto nosso de 6 leituras por dia; 401/403/429 param as tentativas até o dia seguinte. Dias
+  anteriores ao token não voltam pela API (ficam no painel do Clarity).
+- A resposta do Clarity é gravada como veio e lida no admin (`lib/clarity.ts`), tolerante a número em texto e a nomes
+  de campo diferentes. Os percentuais (`sessionsWithMetricPercentage`) vêm de 0 a 100. 🟡 HIPÓTESE: os nomes dos campos
+  de rolagem, tempo e páginas populares seguem o padrão do exemplo da documentação; conferir com a primeira foto real.
+- Rastreamento › Fontes do site mostra se cada fonte está conectada.

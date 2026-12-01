@@ -11,6 +11,8 @@ Versão nova não troca sozinha: aparece o aviso "Há uma versão nova do Kalida
 ## O que é cacheado
 Só o app shell e os assets estáticos gerados no build (precache: HTML, JS, CSS, fontes, ícones, manifesto). Rotas profundas sem rede abrem o `index.html` (SPA). O chunk do editor de e-mail (`Emails-*`) não é pré-cacheado: a tela de e-mails não abre offline.
 
+As rotas que o `vercel.json` repassa à API (`/api/`, `/auth/`, `/oauth/`, `/.well-known/` e `/connect.js`) nunca abrem o `index.html`. A lista fica em `apps/admin/pwaRoutes.ts`, e `tests/pwaRoutes.test.ts` confere que toda rota repassada à API está nela. Uma rota fora da lista abre "Não existe nada em …" no navegador de quem já tem o admin instalado. Foi o que aconteceu com o `/oauth/authorize` do conector MCP em 01/12.
+
 ## O que nunca é cacheado
 Qualquer resposta de outra origem (a API em Go) e de `/api/*` e `/auth/*`: regra `NetworkOnly`. Nenhum dado de CRM, sessão ou token entra no Cache Storage. No logout, `clearUserCaches()` apaga qualquer cache que não seja o precache.
 

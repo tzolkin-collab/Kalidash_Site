@@ -35,7 +35,8 @@ var apiTables = []string{
 	"CampaignLink", "CampaignLinkClickDay", // campaign_links.go, campaign_link_stats.go
 	"HubspotJob",                   // hubspot.go
 	"Material", "MaterialSettings", // internal/materials
-	"SiteSession",                  // site_sessions.go
+	"SiteSession", // site_sessions.go
+	"ClarityDay",  // clarity.go
 }
 
 var collationName = regexp.MustCompile(`^[a-z0-9_]+$`)

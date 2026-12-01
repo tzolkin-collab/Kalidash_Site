@@ -23,7 +23,7 @@ import './analytics/analytics.css';
 type View = '' | 'sessoes' | 'tempo-real' | 'campanhas' | 'funil' | 'rastreamento';
 
 const VIEWS: { id: View; label: string; subtitle: string }[] = [
-  { id: '', label: 'Visão geral', subtitle: 'Qual canal gera pipeline e receita.' },
+  { id: '', label: 'Visão geral', subtitle: 'Quem visita o site, de onde vem, como usa as páginas e o que vira resultado.' },
   { id: 'sessoes', label: 'Sessões', subtitle: 'As visitas ao site: canais, até onde cada uma chegou e quem parou no formulário.' },
   { id: 'tempo-real', label: 'Tempo real', subtitle: 'Quem está no site e o que está entrando agora.' },
   { id: 'campanhas', label: 'Campanhas', subtitle: 'Compare campanhas, canais, peças e páginas.' },

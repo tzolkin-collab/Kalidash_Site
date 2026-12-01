@@ -8,10 +8,14 @@ import { pt as blockNoteLocalePt } from '@blocknote/core/locales';
 import '@blocknote/mantine/style.css';
 import '@blocknote/core/fonts/inter.css';
 import { AlertTriangle, Plus, Star, Trash2, ImagePlus, Divide, Globe, Tag, Link2, Clock, Columns, Crop, Layout, ArrowUp, ArrowDown, Eye, EyeOff, Edit2, Gift } from 'lucide-react';
-import { PhotoCropModal } from '../../../shared/components/PhotoCropModal';
+import { ImageEditor } from '../../../shared/components/ImageEditor';
+import { ImageDropZone } from '../../../shared/components/ImageDropZone';
+import { COVER_GUIDES, COVER_MIN_WIDTH, COVER_PRESETS } from '../../../shared/lib/imagePresets';
+import { useImagePicker } from '../../../shared/lib/useImagePicker';
+import { FormattingToolbarWithCrop } from './ImageCropToolbar';
 import type { Article, BlogCategory } from '../../../shared/domain';
 import { formatDate } from '../../../shared/lib/format';
-import { createArticle, deleteArticle, listArticles, updateArticle, uploadImage, uploadImageNotifying, getBlogSettings, updateBlogSettings, checkSlugAvailable, listBlogCategories, createBlogCategory, updateBlogCategory, deleteBlogCategory, reorderBlogCategories } from '../lib/blog';
+import { createArticle, deleteArticle, listArticles, updateArticle, uploadImageNotifying, getBlogSettings, updateBlogSettings, checkSlugAvailable, listBlogCategories, createBlogCategory, updateBlogCategory, deleteBlogCategory, reorderBlogCategories } from '../lib/blog';
 import type { ArticleInput, BlogSettings, BlogCategoryInput } from '../lib/blog';
 import { teamStore } from '../../access/mocks/team';
 import { listMaterials } from '../../materials/lib/materials';
@@ -743,11 +747,10 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
   // Destino de quem tentou sair com alterações não salvas (Voltar, menu lateral, voltar do navegador); null = sem diálogo.
   const [leaveTarget, setLeaveTarget] = useState<string | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [imageDialog, setImageDialog] = useState<'cover' | null>(null);
-  const [coverCropOpen, setCoverCropOpen] = useState(false);
-  const [imageUrl, setImageUrl] = useState('');
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  // Capa no editor de imagem: arquivo/endereço novo ('new') ou a capa atual para reenquadrar ('edit').
+  const [coverEdit, setCoverEdit] = useState<{ source: File | string; mode: 'new' | 'edit' } | null>(null);
+  const coverPicker = useImagePicker((file) => setCoverEdit({ source: file, mode: 'new' }));
+  const [coverDropOver, setCoverDropOver] = useState(false);
   const [tick, setTick] = useState(0); // a cada edição: reenvia o rascunho pro preview
   const [view, setView] = useState<'edit' | 'split' | 'preview'>('split');
   const [seoModalOpen, setSeoModalOpen] = useState(false);
@@ -1017,7 +1020,8 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
   };
 
   const editorView = (
-    <BlockNoteView editor={editor} theme={shell.dark ? 'dark' : 'light'} slashMenu={false}>
+    <BlockNoteView editor={editor} theme={shell.dark ? 'dark' : 'light'} slashMenu={false} formattingToolbar={false}>
+      <FormattingToolbarWithCrop />
       <SuggestionMenuController
         triggerCharacter="/"
         getItems={async (query) => filterSuggestionItems([
@@ -1069,23 +1073,6 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
       />
     </BlockNoteView>
   );
-
-  const addImageFromDialog = () => {
-    const url = imageUrl.trim();
-    if (!url) return;
-    setCoverImageUrl(url);
-    touch();
-    setImageDialog(null);
-  };
-
-  const handleFileUpload = (file: File) => {
-    setUploading(true);
-    setUploadError(null);
-    uploadImage(file)
-      .then((url) => { setCoverImageUrl(url); touch(); setImageDialog(null); })
-      .catch((e) => setUploadError(e instanceof Error ? e.message : 'Não foi possível subir a imagem.'))
-      .finally(() => setUploading(false));
-  };
 
   const togglePublished = () => {
     setPublished((p) => !p);
@@ -1444,75 +1431,89 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
                       {/* 5. Imagem de Capa (exatamente onde fica no site: logo após o autor e antes do corpo) */}
                       <div id="field-cover" className="canvas-cover-container">
                         {coverImageUrl ? (
-                          <div className="canvas-cover-card">
+                          <div
+                            className={`canvas-cover-card${coverDropOver ? ' is-drop-over' : ''}`}
+                            onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setCoverDropOver(true); } }}
+                            onDragLeave={() => setCoverDropOver(false)}
+                            onDrop={(e) => {
+                              const file = e.dataTransfer.files[0];
+                              setCoverDropOver(false);
+                              if (!file) return;
+                              e.preventDefault();
+                              setCoverEdit({ source: file, mode: 'new' });
+                            }}
+                          >
                             <img
                               src={resolveAssetUrl(coverImageUrl)}
                               alt={title || 'Capa do artigo'}
                               style={{ objectPosition: `50% ${coverImagePos}%` }}
+                              onDoubleClick={() => setCoverEdit({ source: coverImageUrl, mode: 'edit' })}
                             />
+                            {coverDropOver && <div className="canvas-cover-drop-hint">Solte para trocar a capa</div>}
                             <div className="canvas-cover-floating-tools">
                               <button
                                 type="button"
                                 className="btn btn-xs btn-solid"
-                                onClick={() => setCoverCropOpen(true)}
-                                title="Abrir estúdio de enquadramento e corte real da foto de capa"
+                                onClick={() => setCoverEdit({ source: coverImageUrl, mode: 'edit' })}
+                                title="Cortar, dar zoom e girar a capa (ou dois cliques na foto)"
                               >
-                                <Crop size={12} /> Cortar e Enquadrar
+                                <Crop size={12} /> Enquadrar
                               </button>
-                              <span className="canvas-cover-slider" title="Ajuste vertical fino (0% topo, 100% base)">
-                                <span>Ajuste:</span>
+                              <span className="canvas-cover-slider" title="Que faixa da foto aparece no artigo (0% topo, 100% base)">
+                                <span>Faixa visível</span>
                                 <input
                                   type="range"
                                   min="0"
                                   max="100"
                                   value={coverImagePos}
+                                  aria-label="Faixa visível da capa"
                                   onChange={(e) => { setCoverImagePos(Number(e.target.value)); touch(); }}
                                 />
                               </span>
-                              <button
-                                type="button"
-                                className="btn btn-xs"
-                                onClick={() => { setImageUrl(''); setUploadError(null); setImageDialog('cover'); }}
-                              >
-                                Trocar foto
+                              <button type="button" className="btn btn-xs" onClick={coverPicker.open}>
+                                <ImagePlus size={12} /> Trocar foto
                               </button>
                               <button
                                 type="button"
                                 className="btn btn-xs btn-danger"
-                                onClick={() => { setCoverImageUrl(''); touch(); }}
+                                onClick={() => { setCoverImageUrl(''); setCoverImagePos(50); touch(); }}
                               >
-                                Remover capa
+                                <Trash2 size={12} /> Remover
                               </button>
                             </div>
-
-                            {coverCropOpen && coverImageUrl && (
-                              <PhotoCropModal
-                                isOpen={coverCropOpen}
-                                imageUrl={coverImageUrl}
-                                initialPos={coverImagePos}
-                                aspectRatio="16:9"
-                                title="Cortar e Enquadrar Capa do Artigo"
-                                onClose={() => setCoverCropOpen(false)}
-                                onApply={(newUrl, meta) => {
-                                  setCoverImageUrl(newUrl);
-                                  if (meta?.pos !== undefined) setCoverImagePos(meta.pos);
-                                  touch();
-                                  setCoverCropOpen(false);
-                                }}
-                              />
-                            )}
                           </div>
                         ) : (
-                          <div className="canvas-cover-empty">
-                            <button
-                              type="button"
-                              className="btn-add-cover-canvas"
-                              onClick={() => { setImageUrl(''); setUploadError(null); setImageDialog('cover'); }}
-                            >
-                              <ImagePlus size={16} />
-                              <span>+ Adicionar foto de capa do artigo</span>
-                            </button>
-                          </div>
+                          <ImageDropZone
+                            label="Adicionar foto de capa"
+                            onFile={(file) => setCoverEdit({ source: file, mode: 'new' })}
+                            onUrl={(url) => setCoverEdit({ source: url, mode: 'new' })}
+                          />
+                        )}
+                        {coverPicker.input}
+                        {coverEdit && (
+                          <ImageEditor
+                            source={coverEdit.source}
+                            mode={coverEdit.mode}
+                            title="Capa do artigo"
+                            presets={COVER_PRESETS}
+                            guides={COVER_GUIDES}
+                            frameLabel="Lista do blog e e-mail"
+                            initialFocusY={coverImagePos}
+                            minWidth={COVER_MIN_WIDTH}
+                            onClose={() => setCoverEdit(null)}
+                            onDone={({ url, focusY }) => {
+                              setCoverImageUrl(url);
+                              setCoverImagePos(focusY);
+                              touch();
+                              setCoverEdit(null);
+                            }}
+                            onUseUrlAsIs={(url) => {
+                              setCoverImageUrl(url);
+                              setCoverImagePos(50);
+                              touch();
+                              setCoverEdit(null);
+                            }}
+                          />
                         )}
                       </div>
 
@@ -1633,31 +1634,6 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
         footer={<><button type="button" className="btn" onClick={() => setDeleteDialogOpen(false)}>Cancelar</button><button type="button" className="btn btn-danger" onClick={() => { setDeleteDialogOpen(false); remove(); }}>Excluir</button></>}
       />}
 
-      {imageDialog && <PopupDialog
-        eyebrow="IMAGEM DE CAPA"
-        title="Adicionar capa"
-        description="Escolha um arquivo do computador — a API redimensiona e comprime sozinha antes de subir pro storage — ou cole o endereço de uma imagem já publicada em outro lugar."
-        onClose={() => setImageDialog(null)}
-        footer={<button type="button" className="btn" onClick={() => setImageDialog(null)}>Cancelar</button>}
-      >
-        <div className="form-stack">
-          <label className="btn btn-solid" style={{ justifyContent: 'center', opacity: uploading ? 0.6 : 1, cursor: uploading ? 'default' : 'pointer' }}>
-            <input
-              type="file" accept="image/*" style={{ display: 'none' }} disabled={uploading}
-              onChange={(e) => { const file = e.target.files?.[0]; if (file) handleFileUpload(file); e.target.value = ''; }}
-            />
-            {uploading ? 'Enviando…' : <><ImagePlus size={14} /> Escolher arquivo do computador</>}
-          </label>
-          {uploadError && <p className="text-xs" style={{ color: '#ef4444', margin: 0 }}>{uploadError}</p>}
-          <div className="text-xs text-muted" style={{ textAlign: 'center' }}>ou</div>
-          <Field label="Colar uma URL">
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <input className="input" type="url" value={imageUrl} onChange={(event) => setImageUrl(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') addImageFromDialog(); }} placeholder="https://exemplo.com/imagem.webp" style={{ flex: 1 }} />
-              <button type="button" className="btn" disabled={!imageUrl.trim()} onClick={addImageFromDialog}>Usar</button>
-            </div>
-          </Field>
-        </div>
-      </PopupDialog>}
     </Page>
   );
 }

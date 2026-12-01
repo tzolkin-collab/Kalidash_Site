@@ -1,0 +1,197 @@
+/* Editor de imagem (ImageEditor.tsx) e área de soltar foto (ImageDropZone.tsx).
+ * O palco é sempre escuro, como em qualquer editor de foto (a cor da foto não briga com o tema); a moldura em volta
+ * segue o tema do admin. */
+
+.img-editor-overlay { z-index: 100001; }
+.img-editor {
+  display: flex;
+  flex-direction: column;
+  width: min(1000px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: 0 24px 64px rgba(10, 6, 16, 0.32);
+  outline: none;
+}
+
+.img-editor-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 16px 20px 14px; }
+.img-editor-head h2 { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.3; }
+.img-editor-head p { margin: 3px 0 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.45; }
+
+.img-editor-stage {
+  position: relative;
+  height: min(62vh, 600px);
+  min-height: 260px;
+  overflow: hidden;
+  background: #121016;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.img-editor-stage.is-dragging { cursor: grabbing; }
+.img-editor-canvas { position: absolute; inset: 0; display: block; pointer-events: none; }
+
+/* O quadro: fora dele a foto fica escurecida (sombra gigante), dentro, terços e guias. */
+.img-editor-frame {
+  position: absolute;
+  pointer-events: none;
+  outline: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 0 100vmax rgba(14, 10, 18, 0.66);
+}
+.img-editor-thirds {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  background:
+    linear-gradient(to right, transparent calc(33.333% - 0.5px), rgba(255, 255, 255, 0.45) calc(33.333% - 0.5px), rgba(255, 255, 255, 0.45) calc(33.333% + 0.5px), transparent calc(33.333% + 0.5px), transparent calc(66.666% - 0.5px), rgba(255, 255, 255, 0.45) calc(66.666% - 0.5px), rgba(255, 255, 255, 0.45) calc(66.666% + 0.5px), transparent calc(66.666% + 0.5px)),
+    linear-gradient(to bottom, transparent calc(33.333% - 0.5px), rgba(255, 255, 255, 0.45) calc(33.333% - 0.5px), rgba(255, 255, 255, 0.45) calc(33.333% + 0.5px), transparent calc(33.333% + 0.5px), transparent calc(66.666% - 0.5px), rgba(255, 255, 255, 0.45) calc(66.666% - 0.5px), rgba(255, 255, 255, 0.45) calc(66.666% + 0.5px), transparent calc(66.666% + 0.5px));
+}
+.img-editor-stage.is-dragging .img-editor-thirds { opacity: 1; }
+.img-editor-guide { position: absolute; border: 1px dashed rgba(255, 255, 255, 0.78); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.18); }
+.img-editor-tag {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(14, 10, 18, 0.72);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.img-editor-tag.is-frame { top: auto; bottom: 6px; left: auto; right: 6px; }
+.img-editor-guide + .img-editor-guide .img-editor-tag { top: auto; bottom: 6px; }
+
+.img-editor-status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 13px;
+  text-align: center;
+  cursor: default;
+}
+.img-editor-status:not(.is-error):not(.is-drop) { flex-direction: row; gap: 8px; }
+.img-editor-status.is-busy { background: rgba(14, 10, 18, 0.55); }
+.img-editor-status.is-drop { background: rgba(14, 10, 18, 0.72); outline: 2px dashed var(--accent); outline-offset: -14px; font-size: 15px; font-weight: 600; }
+.img-editor-status.is-error p { max-width: 46ch; margin: 0; line-height: 1.5; }
+.img-editor-status.is-error > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.img-editor-spin { animation: img-editor-spin 0.9s linear infinite; }
+@keyframes img-editor-spin { to { transform: rotate(360deg); } }
+
+.img-editor-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.img-editor-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.img-editor-chips button {
+  padding: 5px 11px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.img-editor-chips button:hover:not(:disabled) { border-color: var(--border-focus); color: var(--text-primary); }
+.img-editor-chips button.is-on { border-color: var(--accent); background: var(--accent); color: var(--accent-text, #fff); }
+.img-editor-zoom { display: flex; flex: 1 1 240px; align-items: center; gap: 8px; max-width: 380px; }
+.img-editor-zoom input[type="range"] { flex: 1; min-width: 80px; accent-color: var(--accent); cursor: pointer; }
+.img-editor-pct { min-width: 44px; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+.img-editor-more { display: flex; align-items: center; gap: 4px; }
+.img-editor-more .btn { margin-left: 6px; }
+.img-editor-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.img-editor-icon:hover:not(:disabled) { border-color: var(--border-subtle); background: var(--bg-surface-hover); color: var(--text-primary); }
+.img-editor-icon:disabled, .img-editor-chips button:disabled { opacity: 0.45; cursor: default; }
+
+.img-editor-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 20px 14px; }
+.img-editor-info { flex: 1 1 260px; color: var(--text-muted); font-size: 12px; line-height: 1.45; }
+.img-editor-info.is-warn { color: #b26b00; }
+.img-editor-info.is-error { color: #c34252; font-weight: 600; }
+.img-editor-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.img-editor-buttons .btn-solid { min-width: 140px; justify-content: center; }
+
+@media (max-width: 640px) {
+  .popup-overlay.img-editor-overlay { padding: 0; align-items: stretch; }
+  .img-editor { max-height: none; height: 100%; border: 0; border-radius: 0; }
+  .img-editor-stage { flex: 1; height: auto; }
+  .img-editor-tools { padding: 10px 14px; }
+  .img-editor-zoom { max-width: none; }
+  .img-editor-foot { padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); }
+  .img-editor-buttons { width: 100%; }
+  .img-editor-buttons .btn { flex: 1; justify-content: center; }
+}
+
+/* Área de soltar foto: clicar, arrastar um arquivo ou colar (Ctrl+V) com ela em foco. */
+.img-drop { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.img-drop-target {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 150px;
+  padding: 24px;
+  border: 2px dashed var(--border-subtle);
+  border-radius: 14px;
+  background: var(--bg-surface-hover);
+  color: var(--text-muted);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.img-drop-target strong { color: var(--text-primary); font-size: 14px; font-weight: 650; }
+.img-drop-target span { max-width: 52ch; font-size: 12.5px; line-height: 1.45; }
+.img-drop-target:hover, .img-drop-target:focus-visible, .img-drop.is-over .img-drop-target {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg-surface-hover));
+  color: var(--accent);
+  outline: none;
+}
+.img-drop.is-compact .img-drop-target { min-height: 110px; padding: 16px; }
+.img-drop-link {
+  align-self: center;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.img-drop-link:hover { color: var(--text-primary); }
+.img-drop-url { display: flex; gap: 8px; }
+.img-drop-url .input { flex: 1; min-width: 0; }

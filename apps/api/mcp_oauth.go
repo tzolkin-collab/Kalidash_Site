@@ -551,7 +551,7 @@ func handleAuthServerMeta(w http.ResponseWriter, r *http.Request) {
 		"code_challenge_methods_supported":      []string{"S256"},
 		"token_endpoint_auth_methods_supported": []string{"none", "client_secret_post", "client_secret_basic"},
 		"scopes_supported":                      []string{oauthScope},
-		"service_documentation":                 adminBase() + "/configuracoes",
+		"service_documentation":                 adminBase() + "/#/configuracoes", // o admin roteia por hash: /configuracoes dá 404 no Vercel
 	})
 }
 

@@ -219,3 +219,65 @@ button.an-bar[aria-pressed="true"] .an-bar-label { font-weight: 700; color: var(
   .an-sheet-facts > div { grid-template-columns: 1fr; gap: 2px; }
   .an-visitor { flex-wrap: wrap; }
 }
+
+/* Visão geral (Overview.tsx): o painel de visitas é a única caixa; o resto se separa por fio e tipografia. */
+.an-panel + .an-panel { margin-top: 16px; }
+.an-source { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--border-subtle); color: var(--text-muted); font-size: 13.5px; }
+.an-source-off { display: block; }
+.an-source-off > p { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--text-secondary); font-size: 14px; }
+.an-source-off > p > :first-child { flex: none; margin-top: 2px; }
+.an-setup { margin-top: 10px; }
+.an-setup summary { width: fit-content; color: var(--accent); font-weight: 600; cursor: pointer; }
+.an-setup ol, .an-setup-panel ol { display: grid; gap: 6px; margin: 10px 0 0; padding-left: 20px; color: var(--text-secondary); line-height: 1.5; }
+.an-setup code, .an-setup-panel code { padding: 1px 5px; border-radius: 4px; background: var(--bg-surface-hover); font-size: 12.5px; }
+
+.an-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.an-split > div { min-width: 0; padding: 18px 20px 14px; }
+.an-split > div + div { border-left: 1px solid var(--border-subtle); }
+.an-split-title { margin: 0 0 10px; font-size: 15.5px; font-weight: 600; letter-spacing: -0.01em; }
+
+.an-journey { margin-top: 40px; }
+.an-journey header, .an-block-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 24px; }
+.an-journey h2, .an-block-head h2 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: -0.015em; }
+.an-block-head p { max-width: 72ch; margin: 4px 0 0; font-size: 14px; line-height: 1.5; color: var(--text-secondary); text-wrap: pretty; }
+.an-journey ol { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 14px 0 10px; padding: 0; list-style: none; border-top: 2px solid var(--text-primary); }
+.an-journey li { display: grid; gap: 2px; min-width: 0; padding: 14px 16px 0 0; }
+.an-journey li + li { padding-left: 16px; border-left: 1px solid var(--border-subtle); }
+.an-journey-label { font-size: 13.5px; color: var(--text-muted); }
+.an-journey strong { font-size: 30px; font-weight: 600; line-height: 1.15; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.an-journey li .an-sub { margin: 0; }
+
+.an-block { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--border-subtle); }
+.an-block-wait { height: 160px; margin-top: 16px; }
+.an-block .an-none { margin-top: 12px; }
+.an-block .table-scroll { margin-top: 18px; }
+.an-block-foot { max-width: 90ch; margin-top: 12px !important; line-height: 1.5; }
+.an-setup-panel { max-width: 76ch; margin-top: 14px; font-size: 14px; color: var(--text-secondary); }
+.an-setup-panel > p { margin: 0; line-height: 1.5; }
+.an-setup-panel .an-sub { margin-top: 12px; }
+
+.an-facts { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 18px 0 0; }
+.an-facts-compact { grid-template-columns: repeat(3, minmax(0, max-content)); gap: 0; }
+.an-facts > div { min-width: 0; padding: 2px 20px 2px 0; }
+.an-facts > div + div { padding-left: 20px; border-left: 1px solid var(--border-subtle); }
+.an-facts dt { font-size: 13.5px; color: var(--text-muted); }
+.an-facts dd { margin: 4px 0 0; font-size: 26px; font-weight: 600; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.an-facts-compact dd { font-size: 20px; }
+.an-facts dd.an-sub { margin: 2px 0 0; font-size: 13px; font-weight: 400; letter-spacing: 0; }
+.an-facts > div[data-warn] dd:not(.an-sub) { color: var(--dash-warn-ink); }
+
+@media (max-width: 1100px) {
+  .an-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 18px; }
+  .an-facts > div:nth-child(3n + 1) { padding-left: 0; border-left: 0; }
+}
+@media (max-width: 760px) {
+  .an-split { grid-template-columns: minmax(0, 1fr); }
+  .an-split > div + div { border-left: 0; border-top: 1px solid var(--border-subtle); }
+  .an-journey ol { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 14px; }
+  .an-journey li:nth-child(3) { padding-left: 0; border-left: 0; }
+  .an-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .an-facts > div:nth-child(n) { padding-left: 20px; border-left: 1px solid var(--border-subtle); }
+  .an-facts > div:nth-child(2n + 1) { padding-left: 0; border-left: 0; }
+  .an-facts-compact { grid-template-columns: minmax(0, 1fr); }
+  .an-facts-compact > div:nth-child(n) { padding-left: 0; border-left: 0; }
+}
