@@ -1,6 +1,7 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { API_PATHS } from './pwaRoutes.ts';
 
 // A função de runtimeCaching abaixo é serializada para dentro do service worker, onde `self` existe.
 declare const self: { location: { origin: string } };
@@ -43,9 +44,9 @@ export default defineConfig({
         // recusa pré-cachear qualquer coisa acima de 2 MB. A tela já carrega sob demanda
         // (lazy) e é pouco usada — sem isto o build inteiro quebra por causa de um só chunk.
         globIgnores: ['**/Emails-*.js'],
-        // Rota profunda sem rede abre o index.html (SPA), mas nunca para API/login: essas rotas
-        // não são páginas do app.
-        navigateFallbackDenylist: [/^\/api\//, /^\/auth\//],
+        // Rota profunda sem rede abre o index.html (SPA), mas nunca as rotas que a Vercel repassa
+        // à API (login, OAuth do MCP, connect.js): essas não são páginas do app (pwaRoutes.ts).
+        navigateFallbackDenylist: API_PATHS,
         // SEGURANÇA: dado de CRM, sessão e tokens nunca ficam no cache. Tudo que é de outra origem
         // (a API em Go) e tudo em /api/* e /auth/* vai direto à rede, sem gravar nada. Só o
         // app shell e os assets estáticos (precache) existem no Cache Storage.
