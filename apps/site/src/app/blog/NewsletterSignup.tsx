@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { config } from "../home/content";
 import { getAttribution, newEventId, trackSignup } from "@/lib/tracking";
+import { trackFormError } from "@/lib/sessionTracker";
 import type { NewsletterCta } from "@/lib/newsletterCtas";
 import styles from "./newsletter.module.css";
 
@@ -51,7 +52,10 @@ export default function NewsletterSignup({ placement, variant = "band", origem, 
     if (name.split(/\s+/).filter(Boolean).length < 2) next.name = "Informe nome e sobrenome.";
     if (!emailOk(email)) next.email = "Informe um e-mail válido.";
     setErrors(next);
-    if (Object.keys(next).length) return;
+    if (Object.keys(next).length) {
+      trackFormError(`newsletter_${placement}`, Object.keys(next));
+      return;
+    }
 
     setStatus("sending");
     const eventId = (eventIdRef.current ??= newEventId());
@@ -88,7 +92,7 @@ export default function NewsletterSignup({ placement, variant = "band", origem, 
         {feito ?? cta?.done ?? "Inscrição feita. Os próximos conteúdos chegam no seu e-mail."}
       </p>
     ) : (
-      <form className={styles.form} onSubmit={onSubmit} noValidate>
+      <form className={styles.form} onSubmit={onSubmit} noValidate data-track-form={`newsletter_${placement}`}>
         <label className={styles.field}>
           <span>Nome e sobrenome</span>
           <input name="name" autoComplete="name" placeholder="Nome e sobrenome" aria-invalid={!!errors.name} />

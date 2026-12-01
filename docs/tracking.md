@@ -197,7 +197,7 @@ visitas de `localhost` entram nos relatórios reais.
 
 ## 9. Analytics (admin, `/analytics`)
 
-Página só de leitura: nenhuma tabela nova e nenhum evento ou página vista gravado. Canais, campanhas e receita são
+Página só de leitura. Canais, campanhas e receita são
 calculados no admin a partir dos leads e oportunidades (`apps/admin/src/features/analytics/lib/channels.ts` e
 `acquisitionMetrics.ts`; o Dashboard, os gráficos configuráveis e o Tráfego usam as mesmas funções);
 a saúde das conversões vem de `GET /api/analytics/tracking-health` (SELECT agregado em `TrackingEvent`, escopo
@@ -249,3 +249,29 @@ outra.
 
 **Próxima etapa**: o campo opcional "Como você conheceu a Kalidash?" para comparar a origem declarada com a
 rastreada.
+
+## 10. Sessões do site (primeira parte, no nosso banco)
+
+Desde 01/12 o site grava cada visita na tabela `SiteSession`, no modelo do rastreamento do Natal: páginas vistas e o
+tempo em cada uma, CTAs clicados, etapas de formulário, rolagem e conversão. É o que alimenta **Analytics > Sessões**
+(canais, campanhas, funil visita → CTA → formulário → envio, leads parciais e a ficha de cada visita) e o "No site
+agora" do **Tempo real**. Os leads continuam na Dashboard e no CRM.
+
+- **Caminho**: `apps/site/src/lib/sessionTracker.ts` → `POST /api/track` (Next, mesma origem) → `POST
+  /api/public/track` (`apps/api/site_sessions.go`, pública, limite de 120 lotes/min por IP, 16 KB). Leitura:
+  `GET /api/analytics/sessions?from&to` (até 3000 por período, `?live=1` para os últimos 5 minutos) e
+  `GET /api/analytics/sessions/{id}`, escopo `analytics:read`.
+- **Ids**: visitante aleatório em `localStorage` (`kld_vid`) e sessão em `localStorage` (`kld_sess`), nova depois de
+  30 minutos parada. Sem cookie e sem IP gravado (o IP só passa pelo limite de taxa).
+- **Formulários**: entram com `data-track-form="nome"` no `<form>`; o foco no primeiro campo marca `form_start`.
+  Etapas de formulário longo: `trackFormStep(form, etapa)`; erros de validação: `trackFormError(form, campos)`.
+  **Nunca** o que foi digitado: só o nome do formulário, da etapa e dos campos com erro. Lead parcial = começou e
+  não enviou.
+- **CTAs** contados sozinhos: links para `/diagnostico` (ou `#diagnostico`), WhatsApp (menos o compartilhar), e-mail
+  e download. Outro botão entra com `data-cta="rótulo"`.
+- **Origem da visita**: UTMs e ids de clique (só "teve clique") da primeira página com campanha e o site que mandou
+  (sem a busca). O canal é calculado no admin com a mesma regra dos leads (`lib/sessions.ts` → `channels.ts`), no
+  último toque da visita.
+- **Lead ↔ visita**: o envio leva `session_id` na atribuição e a sessão guarda o `event_id` do envio; a ficha mostra
+  o lead quando ele está carregado no admin.
+- Robôs e pré-visualizações de link (user-agent) não viram sessão. `/preview` e `/admin` ficam fora, como as tags.

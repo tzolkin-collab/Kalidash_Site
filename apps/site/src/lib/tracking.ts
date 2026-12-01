@@ -15,6 +15,7 @@
 
 import { cookieValue, gaClientIdFrom, gaSessionIdFrom, normalizeUTM } from "./trackingCore";
 import type { ShareMethod } from "./trackingCore";
+import { currentSessionId, trackSessionEvent } from "./sessionTracker";
 
 const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"] as const;
 const CLICK_KEYS = ["gclid", "gbraid", "wbraid", "fbclid"] as const;
@@ -112,6 +113,9 @@ export function getAttribution(): Record<string, string> {
     page_url: window.location.href.split("#")[0],
     device: window.innerWidth < 768 ? "mobile" : "desktop",
   };
+  // Sessão do site em que o formulário foi enviado (lib/sessionTracker.ts): o lead abre a ficha da visita no admin.
+  const sessionId = currentSessionId();
+  if (sessionId) attr.session_id = sessionId;
   for (const k of LAST_KEYS) if (last[k]) attr[k] = last[k] as string;
   if (last.fbclid && last.fbclid_at) attr.fbclid_at = String(last.fbclid_at);
 
@@ -209,6 +213,7 @@ export function trackLead(eventId: string, formName: string, res: LeadResponse, 
   if (typeof window === "undefined" || res.duplicate || res.pending) return;
   const w = window as Win;
   const id = res.eventId || eventId;
+  trackSessionEvent("lead", { form: formName, event_id: id }, true);
   try {
     w.fbq?.("track", "Lead", { content_name: formName }, { eventID: id });
   } catch {
@@ -245,6 +250,7 @@ export function trackSignup(eventId: string, kind: "newsletter" | "material", so
   if (typeof window === "undefined" || res.duplicate || res.pending) return;
   const w = window as Win;
   const id = res.eventId || eventId;
+  trackSessionEvent("signup", { form: source, event_id: id }, true);
   try {
     w.fbq?.("track", "CompleteRegistration", { content_category: kind, content_name: source }, { eventID: id });
   } catch {

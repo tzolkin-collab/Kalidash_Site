@@ -185,6 +185,10 @@ func routeScope(r *http.Request) (scope string, public bool) {
 	case p == "/api/public/leads":
 		// Captura de lead pelos formulários das LPs. Tem origem permitida, limite por IP e honeypot próprios.
 		return "", true
+	case p == "/api/public/track":
+		// Sessões do site (site_sessions.go): o site manda páginas vistas, CTAs e etapas de formulário, sem o que a
+		// pessoa digitou. Só grava na própria sessão, com origem permitida, limite por IP e corpo de 16 KB.
+		return "", true
 	case read && strings.HasPrefix(p, "/api/public/links/"):
 		// Link curto /l/<código>: o site pergunta o destino servidor a servidor. Só devolve caminho do site e UTMs
 		// (campaign_links.go). A gestão dos links fica em /api/blog/links (blog:read / blog:write).

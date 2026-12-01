@@ -4,6 +4,7 @@ import Script from "next/script";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { captureAttribution, tagClarityAttribution } from "@/lib/tracking";
+import { startSessionTracking, trackPageView } from "@/lib/sessionTracker";
 import { isUntracked } from "@/lib/untracked";
 
 /* Todas as tags do site num lugar só (docs/tracking.md, decisão de 26/11):
@@ -50,6 +51,15 @@ export default function Analytics(props: Props) {
     if (untracked) return;
     captureAttribution();
     tagClarityAttribution();
+  }, [pathname, untracked]);
+
+  // Sessões do site no nosso banco (lib/sessionTracker.ts): a página vista abre ou continua a visita. O título da
+  // rota nova chega logo depois da troca; a espera curta faz a ficha mostrar o título certo.
+  useEffect(() => {
+    if (untracked) return;
+    startSessionTracking();
+    const t = setTimeout(trackPageView, 150);
+    return () => clearTimeout(t);
   }, [pathname, untracked]);
 
   // PageView do Pixel nas trocas de rota do Next (a primeira já sai no script de init).

@@ -16,9 +16,15 @@ import type { CampaignLink } from '../../../traffic/lib/campaignLinks';
 import { ErrorBanner } from '../../../../shared/components/ui';
 import { BarList, Card } from '../../components/parts';
 import { LoadingState } from '../../../../shared/components/LoadingState';
+import { SEED_DEMO } from '../../../../shared/lib/seedDemo';
+import { loadLiveSessions } from '../../lib/analyticsApi';
+import { demoSessions, duration, sessionChannel } from '../../lib/sessions';
+import type { SiteSession } from '../../lib/sessions';
+import SessionSheet from './SessionSheet';
+import { StepBadge } from './StepBadge';
 
-// Tempo real: o que o CRM e os links curtos registram, relido a cada 15 s enquanto a aba está visível. Não há
-// visitantes ao vivo: o CRM não coleta pageview (isso mora no GA4 e no Clarity).
+// Tempo real, relido a cada 15 s enquanto a aba está visível: quem está no site agora (sessões do nosso rastreador,
+// lib/sessions.ts: mexeu no site nos últimos 5 minutos), os leads que o CRM registra e os cliques nos links curtos.
 
 const EVERY = 15_000;
 
@@ -46,9 +52,23 @@ export default function Realtime({ touch, go }: { touch: Touch; go: (path: strin
   const [error, setError] = useState<string | null>(null);
   const base = useRef<Map<string, number> | null>(null);
   const [clicks, setClicks] = useState<Map<string, number>>(new Map());
+  // null: não deu para ler (API sem a rota de sessões ou sem permissão); a tela segue com leads e links.
+  const [visitors, setVisitors] = useState<SiteSession[] | null>(null);
+  const [visitorsDemo, setVisitorsDemo] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
+      // Visitantes à parte: uma falha nos leads não esconde quem está no site.
+      void loadLiveSessions().then((r) => r.sessions ?? []).catch(() => null).then((liveRead) => {
+        if (liveRead === null && SEED_DEMO) {
+          setVisitors(demoSessions().filter((x) => x.live));
+          setVisitorsDemo(true);
+        } else {
+          setVisitors(liveRead);
+        }
+        setAt(Date.now());
+      });
       const [l, read] = await Promise.all([fetchLeads(), listLinks({ counts: false }).catch(() => null)]);
       setLinksFailed(read === null);
       const k = read ?? [];
@@ -71,10 +91,51 @@ export default function Realtime({ touch, go }: { touch: Touch; go: (path: strin
     return () => { window.clearTimeout(first); window.clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
   }, [load]);
 
+  const visitorsPanel = (
+      <section className="an-panel an-visitors" aria-label="Pessoas no site agora">
+        <div className="an-visitors-head">
+          <div>
+            <div className="an-metric-label">No site agora</div>
+            <div className="an-live-value">{visitors ? visitors.length : '—'}</div>
+          </div>
+          <p className="an-sub">
+            {visitors === null ? 'Não consegui ler as sessões do site (a API ainda sem a rota de sessões, ou sem permissão).'
+              : visitorsDemo ? 'Exemplo: sem a API aqui.'
+              : 'Quem mexeu no site nos últimos 5 minutos. Clique para ver a visita.'}
+          </p>
+        </div>
+        {visitors && visitors.length > 0 && (
+          <ul className="an-feed an-visitors-list">
+            {visitors.map((v) => {
+              const c = sessionChannel(v);
+              const page = v.pages?.[v.pages.length - 1];
+              return (
+                <li key={v.id}>
+                  <button type="button" className="an-visitor" onClick={() => setOpenId(v.id)}>
+                    <ChannelLogo channel={c.key} name={c.label} size={28} />
+                    <span className="an-feed-name">{page?.title || page?.path || v.landingPath || '/'}<small>{page?.path} · {c.label} · {v.device}</small></span>
+                    <StepBadge s={v} />
+                    <time dateTime={v.startedAt}>há {duration(Math.max(0, (at - Date.parse(v.startedAt)) / 1000))}</time>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+  );
+  const sheet = openId && <SessionSheet id={openId} demo={visitorsDemo && visitors ? demoSessions() : undefined} onOpen={setOpenId} onClose={() => setOpenId(null)} />;
+
   if (!leads) {
-    return error
-      ? <ErrorBanner title="Não consegui ler o tempo real" onRetry={() => void load()}>{error}</ErrorBanner>
-      : <LoadingState prefix="Lendo" items={['os últimos registros', 'os leads de agora']} compact />;
+    return (
+      <>
+        {visitors !== null && visitorsPanel}
+        {error
+          ? <ErrorBanner title="Não consegui ler os leads de agora" onRetry={() => void load()}>{error}</ErrorBanner>
+          : <LoadingState prefix="Lendo" items={['os últimos registros', 'os leads de agora']} compact />}
+        {sheet}
+      </>
+    );
   }
 
   const dates = leads.map((l) => l.createdAt);
@@ -103,6 +164,8 @@ export default function Realtime({ touch, go }: { touch: Touch; go: (path: strin
     <>
       {error && <ErrorBanner title="A última leitura falhou" onRetry={() => void load()}>Mostrando os dados das {new Date(at).toLocaleTimeString('pt-BR')}.</ErrorBanner>}
       <p className="an-live"><span className="an-live-dot" data-off={!!error || undefined} />Atualiza a cada 15 segundos · última leitura às {new Date(at).toLocaleTimeString('pt-BR')}</p>
+
+      {visitorsPanel}
 
       <section className="an-panel an-live-panel" aria-label="Leads nos últimos 30 minutos">
         <div>
@@ -156,7 +219,8 @@ export default function Realtime({ touch, go }: { touch: Touch; go: (path: strin
           />
         </Card>
       </div>
-      <p className="an-note">Aqui aparece o que o CRM registra: leads e cliques nos links curtos. Visitantes no site neste momento ficam no GA4 e no Clarity; o admin ainda não coleta esse dado.</p>
+      <p className="an-note">Visitantes: as sessões do site gravadas pelo nosso rastreador (aba Sessões). Leads e cliques: o que o CRM e os links curtos registram.</p>
+      {sheet}
     </>
   );
 }

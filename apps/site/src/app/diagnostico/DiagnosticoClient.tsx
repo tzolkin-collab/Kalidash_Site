@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { getAttribution, newEventId, trackLead } from "@/lib/tracking";
+import { trackFormError, trackFormStep, trackSessionEvent } from "@/lib/sessionTracker";
 import type { FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -31,6 +32,8 @@ interface FormDataState {
 }
 
 const TOTAL_STEPS = 3;
+/* Nome de cada etapa na sessão do site (lib/sessionTracker.ts): diz até onde foi quem não enviou. */
+const STEP_NAMES = ["", "contato", "empresa", "objetivos"] as const;
 
 export default function DiagnosticoClient() {
   const router = useRouter();
@@ -128,12 +131,15 @@ export default function DiagnosticoClient() {
     }
 
     setErrors(nextErrors);
+    if (Object.keys(nextErrors).length) trackFormError("diagnostico", Object.keys(nextErrors));
     return Object.keys(nextErrors).length === 0;
   }
 
   function handleNext() {
     if (validateStep(step)) {
-      setStep((prev) => Math.min(prev + 1, TOTAL_STEPS));
+      const next = Math.min(step + 1, TOTAL_STEPS);
+      trackFormStep("diagnostico", STEP_NAMES[next]);
+      setStep(next);
     }
   }
 
@@ -145,6 +151,7 @@ export default function DiagnosticoClient() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!validateStep(3)) return;
+    trackSessionEvent("form_submit", { form: "diagnostico" }, true);
 
     const attribution = getAttribution();
     if (interest) attribution.interest = interest;
@@ -311,7 +318,7 @@ export default function DiagnosticoClient() {
                 </div>
               </div>
             ) : (
-              <form onSubmit={step === TOTAL_STEPS ? handleSubmit : (e) => { e.preventDefault(); handleNext(); }} noValidate>
+              <form onSubmit={step === TOTAL_STEPS ? handleSubmit : (e) => { e.preventDefault(); handleNext(); }} noValidate data-track-form="diagnostico" data-track-multistep>
                 {/* Honeypot anti-spam */}
                 <div aria-hidden="true" style={{ position: "absolute", left: "-9999px", width: 1, height: 1, overflow: "hidden" }}>
                   <label>

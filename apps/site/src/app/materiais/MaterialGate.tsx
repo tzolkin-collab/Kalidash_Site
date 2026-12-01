@@ -100,7 +100,7 @@ export function CodeScreen({ settings, wanted }: { settings: MaterialSettings; w
   }
 
   return (
-    <form className={styles.codeCard} onSubmit={submit}>
+    <form className={styles.codeCard} onSubmit={submit} data-track-form="material_codigo">
       <p className={styles.codeEyebrow}>{wanted ? "Material com código" : "Materiais Kalidash"}</p>
       <h1 className={styles.codeTitle}>{settings.gateTitle}</h1>
       <p className={styles.codeText}>{settings.gateText}</p>

@@ -115,6 +115,7 @@ func initDB() {
 	ensureCreativeSchema()          // tabela nova Creative (criativos orgânicos, creatives.go)
 	ensureOrganicPlaceSchema()      // lugares de divulgação cadastrados pela equipe (organic_places.go)
 	ensureTrackingSchema()          // tabela nova TrackingEvent (idempotência da captura de lead); não altera nada existente
+	ensureSiteSessionSchema()       // sessões do site: páginas, eventos, origem e funil de cada visita (site_sessions.go)
 	alignCollations()               // tabelas da API na mesma collation das do Prisma (collation.go)
 	initStorage()
 }
@@ -438,6 +439,7 @@ func main() {
 	mux.HandleFunc("/api/public/leads", handlePublicLead)           // pública: CORS e limites próprios (public_leads.go)
 	sitemetrics.Register(mux, enableCORS)                           // relatórios do GA4 na Dashboard (internal/sitemetrics)
 	registerAnalyticsRoutes(mux)                                    // página Analytics do admin, só leitura (analytics.go)
+	registerSiteSessionRoutes(mux)                                  // sessões do site: coleta pública e leitura no Analytics (site_sessions.go)
 	newsletterModule().RegisterList(mux)                            // lista da newsletter, com ou sem as edições (internal/newsletter)
 	newsletterModule().RegisterCTAs(mux)                            // textos e liga/desliga dos CTAs de inscrição do site (internal/newsletter)
 	registerAnalyticsSpendRoutes(mux)                               // investimento em mídia da Meta e do Google Ads (analytics_spend.go)

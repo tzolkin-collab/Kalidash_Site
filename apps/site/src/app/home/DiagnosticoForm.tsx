@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { getAttribution, newEventId, trackLead } from "@/lib/tracking";
+import { trackFormError } from "@/lib/sessionTracker";
 import styles from "./home.module.css";
 import { config, diagnostico } from "./content";
 
@@ -51,7 +52,10 @@ export default function DiagnosticoForm() {
     if (!teamSize) next.teamSize = "Informe o tamanho da operação.";
     if (!goals.length) next.goals = "Selecione pelo menos uma opção.";
     setErrors(next);
-    if (Object.keys(next).length) return;
+    if (Object.keys(next).length) {
+      trackFormError("home_diagnostico", Object.keys(next));
+      return;
+    }
 
     setStatus("sending");
     const eventId = (eventIdRef.current ??= newEventId());
@@ -77,7 +81,7 @@ export default function DiagnosticoForm() {
   }
 
   return (
-    <form className={styles.form} onSubmit={onSubmit} noValidate data-block="diagnostico-form">
+    <form className={styles.form} onSubmit={onSubmit} noValidate data-block="diagnostico-form" data-track-form="home_diagnostico">
       <div className={styles.formGrid}>
         <label className={styles.field}>
           <span className={styles.srOnly}>{f.name}</span>

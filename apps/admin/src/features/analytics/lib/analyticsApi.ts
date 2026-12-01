@@ -3,6 +3,7 @@ import type { SpendReport } from './spend';
 import type { SignupFact } from './acquisitionMetrics';
 import type { MetaRow } from '../../traffic/lib/paidJoin';
 import type { AdAccountInfo } from '../../traffic/lib/paidMedia';
+import type { OtherVisit, SiteSession } from './sessions';
 
 // Leituras do Analytics e do Tráfego pela API, todas pelo cliente único (shared/api/http.ts: erro da API, limite de
 // espera). Antes cada função repetia o fetch e a leitura do erro.
@@ -32,3 +33,12 @@ export const loadAds = (from: string, to: string) =>
     timeoutMs: 75_000,
     timeoutMessage: 'A leitura passou de 75 segundos. Tente de novo ou escolha um período menor.',
   });
+
+// GET /api/analytics/sessions (apps/api/site_sessions.go): visitas ao site que começaram no período (dias AAAA-MM-DD,
+// "to" entra), da mais nova para a mais antiga, até 3000. live: só quem mexeu no site nos últimos 5 minutos.
+export type SessionsReport = { sessions: SiteSession[]; truncated: boolean; now: string };
+export const loadSessions = (from: string, to: string) => request<SessionsReport>(`/api/analytics/sessions?from=${from}&to=${to}`, { timeoutMs: 45_000 });
+export const loadLiveSessions = () => request<SessionsReport>('/api/analytics/sessions?live=1');
+// GET /api/analytics/sessions/{id}: a ficha da visita, com todos os eventos e as outras visitas do mesmo navegador.
+export const loadSessionDetail = (id: string) =>
+  request<{ session: SiteSession; otherVisits: OtherVisit[] }>(`/api/analytics/sessions/${encodeURIComponent(id)}`);

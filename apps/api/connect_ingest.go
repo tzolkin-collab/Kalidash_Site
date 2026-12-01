@@ -211,6 +211,8 @@ var attributionKeys = map[string]bool{
 	"first_utm_content": true, "first_utm_term": true, "first_click": true, "first_referrer": true,
 	"landing_page": true, "first_seen_at": true,
 	"ga_client_id": true, "ga_session_id": true, "fbclid_at": true,
+	// Sessão do site em que o formulário foi enviado (site_sessions.go): liga o lead à ficha da visita no Analytics.
+	"session_id": true,
 }
 
 // utmKeys: os parâmetros de campanha que seguem a convenção (minúsculas, sem espaço). Ids de clique (gclid, fbclid…)
