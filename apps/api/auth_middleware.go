@@ -131,7 +131,7 @@ func isWrite(method string) bool {
 }
 
 // withAuth envolve TODO o mux. Ordem: CORS → preflight → anti-CSRF → credencial → escopo.
-// Credencial: "Authorization: Bearer kld_live_…" (token de API) ou o cookie de sessão (pessoa logada).
+// Credencial: "Authorization: Bearer kld_live_…" (token de API) ou o cookie de sessão (pessoa logada). O /api/mcp só aceita Bearer.
 func withAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		scope, public := routeScope(r)
@@ -139,21 +139,32 @@ func withAuth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r) // CORS e autenticação próprios (public_leads.go, connect_ingest.go)
 			return
 		}
-		setAuthCORS(w, r)
-		if origin := r.Header.Get("Origin"); origin != "" && !authOriginOK(origin) && !public {
-			// requisição de navegador vinda de fora da lista (inclui preflight)
-			writeAuthErr(w, http.StatusForbidden, "origem não permitida")
-			return
-		}
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		// Anti-CSRF além do SameSite: escrita com cookie só de origem conhecida (também nas rotas /auth).
-		if isWrite(r.Method) {
-			if origin := r.Header.Get("Origin"); origin != "" && !authOriginOK(origin) {
+		// /api/mcp só aceita "Authorization: Bearer" (nunca o cookie). Sem cookie não há CSRF, então qualquer origem
+		// passa e o 401 com resource_metadata chega ao cliente MCP, que só começa o OAuth quando recebe esse 401.
+		isMCP := r.URL.Path == "/api/mcp"
+		if isMCP {
+			mcpCORS(w)
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		} else {
+			setAuthCORS(w, r)
+			if origin := r.Header.Get("Origin"); origin != "" && !authOriginOK(origin) && !public {
+				// requisição de navegador vinda de fora da lista (inclui preflight)
 				writeAuthErr(w, http.StatusForbidden, "origem não permitida")
 				return
+			}
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			// Anti-CSRF além do SameSite: escrita com cookie só de origem conhecida (também nas rotas /auth).
+			if isWrite(r.Method) {
+				if origin := r.Header.Get("Origin"); origin != "" && !authOriginOK(origin) {
+					writeAuthErr(w, http.StatusForbidden, "origem não permitida")
+					return
+				}
 			}
 		}
 		if public {
@@ -178,7 +189,9 @@ func withAuth(next http.Handler) http.Handler {
 		} else if has {
 			var err error
 			if m, _, err = tokenPrincipal(r, secret); err != nil {
-				if errors.Is(err, errTokenInvalid) {
+				if errors.Is(err, errTokenInvalid) && isMCP {
+					mcpUnauthorized(w, r, "invalid_token", "token inválido, expirado ou revogado")
+				} else if errors.Is(err, errTokenInvalid) {
 					w.Header().Set("WWW-Authenticate", `Bearer realm="kalidash"`)
 					writeAuthErr(w, http.StatusUnauthorized, "token inválido, expirado ou revogado")
 				} else {
@@ -190,13 +203,13 @@ func withAuth(next http.Handler) http.Handler {
 				writeAuthErr(w, http.StatusForbidden, "tokens de API não alcançam esta rota")
 				return
 			}
+		} else if isMCP {
+			// Sem Bearer: 401 mesmo com cookie de sessão válido (quem está logado no admin não abre o MCP pelo navegador).
+			mcpUnauthorized(w, r, "", "conecte o agente pelo OAuth ou use um token de API")
+			return
 		} else {
 			var ok bool
 			if m, ok = sessionMember(w, r); !ok {
-				if r.URL.Path == "/api/mcp" {
-					mcpUnauthorized(w, r, "", "conecte o agente pelo OAuth ou use um token de API")
-					return
-				}
 				writeAuthErr(w, http.StatusUnauthorized, "faça login")
 				return
 			}

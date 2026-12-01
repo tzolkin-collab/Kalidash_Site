@@ -262,6 +262,40 @@ func TestOAuthDescoberta(t *testing.T) {
 	}
 }
 
+// O /api/mcp só aceita Bearer: cookie de sessão, origem de fora e token inválido levam ao 401 que dispara o OAuth.
+func TestMCPSemBearerSempre401(t *testing.T) {
+	e := setupOAuth(t)
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	meta := `resource_metadata="` + testAPIOrigin + `/.well-known/oauth-protected-resource"`
+	casos := map[string]func(r *http.Request){
+		"cookie de sessão válido": func(r *http.Request) { e.asPerson(r) },
+		"origem claude.ai":        func(r *http.Request) { r.Header.Set("Origin", "https://claude.ai") },
+		"token de API inválido":   func(r *http.Request) { r.Header.Set("Authorization", "Bearer kld_live_naoexiste") },
+	}
+	for nome, prep := range casos {
+		r := httptest.NewRequest(http.MethodPost, "/api/mcp", strings.NewReader(body))
+		prep(r)
+		w := e.do(r)
+		if w.Code != http.StatusUnauthorized || !strings.Contains(w.Header().Get("WWW-Authenticate"), meta) {
+			t.Errorf("%s: queria 401 com %s, veio %d %q %s", nome, meta, w.Code, w.Header().Get("WWW-Authenticate"), w.Body.String())
+		}
+		if strings.Contains(w.Body.String(), "tools") {
+			t.Errorf("%s: vazou a lista de ferramentas: %s", nome, w.Body.String())
+		}
+	}
+	r := httptest.NewRequest(http.MethodOptions, "/api/mcp", nil)
+	r.Header.Set("Origin", "https://claude.ai")
+	r.Header.Set("Access-Control-Request-Method", "POST")
+	w := e.do(r)
+	if w.Code != http.StatusNoContent || w.Header().Get("Access-Control-Allow-Origin") != "*" || !strings.Contains(w.Header().Get("Access-Control-Expose-Headers"), "WWW-Authenticate") {
+		t.Errorf("preflight do claude.ai: %d %v", w.Code, w.Header())
+	}
+	// as outras rotas continuam com cookie e CORS fechado
+	if w := e.do(e.asPerson(httptest.NewRequest(http.MethodGet, "/api/mcp/info", nil))); w.Code != http.StatusOK {
+		t.Errorf("/api/mcp/info com cookie: %d %s", w.Code, w.Body.String())
+	}
+}
+
 func TestOAuthFluxoCompletoComPKCE(t *testing.T) {
 	e := setupOAuth(t)
 	access, refresh, _ := e.connect("Claude", "https://claude.ai/api/mcp/auth_callback")
