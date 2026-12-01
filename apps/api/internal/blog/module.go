@@ -56,6 +56,7 @@ func (mod *Module) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/blog/article", mod.deps.Wrap(mod.handleBlogArticleBySlug))
 	mux.HandleFunc("/api/blog/slug-available", mod.deps.Wrap(mod.handleBlogSlugAvailable))
 	mux.HandleFunc("/api/blog/upload", mod.deps.Wrap(mod.handleBlogUpload))
+	mux.HandleFunc("/api/blog/image-source", mod.deps.Wrap(mod.handleBlogImageSource))
 	mux.HandleFunc("/api/blog/settings", mod.deps.Wrap(mod.handleBlogSettings))
 	mux.HandleFunc("/api/blog/categories", mod.deps.Wrap(mod.handleBlogCategories))
 }

@@ -2,6 +2,7 @@ import type { Article, BlogCategory } from '../../../shared/domain';
 import { apiFetch } from '../../../shared/api/http';
 import { pushErro } from '../../../shared/lib/notify';
 import { checkUploadFile } from '../../../shared/lib/uploadCheck';
+import { prepareImageForUpload } from '../../../shared/lib/imageFile';
 
 // Cliente do blog real (Go + MySQL) — substitui o mocks/posts.ts. Sem Sanity.
 
@@ -61,8 +62,16 @@ export async function checkSlugAvailable(slug: string, exceptId?: string): Promi
   return res.json();
 }
 
-/** Sobe a imagem pro R2 (a API redimensiona e comprime) e devolve a URL pública. */
+/**
+ * Sobe a imagem pro R2 e devolve a URL pública. Antes o navegador reduz a foto grande e converte o formato que
+ * souber abrir (imageFile.ts); a API ainda redimensiona e comprime.
+ */
 export async function uploadImage(file: File): Promise<string> {
+  return uploadPreparedImage(await prepareImageForUpload(file));
+}
+
+/** Sobe um arquivo que já saiu pronto do editor de imagem (sem abrir e reduzir de novo). */
+export async function uploadPreparedImage(file: File): Promise<string> {
   const problem = checkUploadFile(file);
   if (problem) throw new Error(problem);
   const form = new FormData();

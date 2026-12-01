@@ -5,9 +5,14 @@ import { createReactBlockSpec } from '@blocknote/react';
 import { Columns, Crop, ImagePlus, Layout, Trash2 } from 'lucide-react';
 import type { Article, BlogCategory } from '../../../shared/domain';
 import { formatDate } from '../../../shared/lib/format';
-import { uploadImageNotifying } from '../lib/blog';
 import { resolveAssetUrl } from '../../../shared/lib/site';
-import { PhotoCropModal } from '../../../shared/components/PhotoCropModal';
+import { ImageEditor } from '../../../shared/components/ImageEditor';
+import { ImageDropZone } from '../../../shared/components/ImageDropZone';
+import { BODY_PRESETS, COVER_GUIDES, COVER_MIN_WIDTH, COVER_PRESETS } from '../../../shared/lib/imagePresets';
+import { useImagePicker } from '../../../shared/lib/useImagePicker';
+
+/** Foto em edição dentro de um bloco: arquivo/endereço novo ou a atual para reenquadrar. */
+type Editing = { source: File | string; mode: 'new' | 'edit' } | null;
 
 /* Cartão de artigo da Galeria Principal.
  *
@@ -63,11 +68,14 @@ const createArticleCard = createReactBlockSpec(
     },
   },
   {
-    render: ({ block, editor }) => {
+    // Função nomeada (componente): o BlockNote renderiza como componente e os hooks abaixo dependem disso.
+    render: function ArticleCardView({ block, editor }) {
       const { articles, categories = [], flashId } = useContext(ArticleCardsContext);
       const index = useCardIndex(editor as never, block.id);
       const p = block.props;
       const patch = (props: Partial<typeof p>) => editor.updateBlock(block, { props });
+      const [editing, setEditing] = useState<Editing>(null);
+      const picker = useImagePicker((file) => setEditing({ source: file, mode: 'new' }));
 
       if (!p.articleId) {
         const taken = new Set(editor.document.filter((b) => b.type === CARD_TYPE).map((b) => (b.props as { articleId: string }).articleId));
@@ -88,7 +96,7 @@ const createArticleCard = createReactBlockSpec(
         <div className={`gcard ${flashId === block.id ? 'block-flash' : ''}`} contentEditable={false}>
           {p.coverImageUrl
             ? <img className="gcard-cover" src={resolveAssetUrl(p.coverImageUrl)} alt="" style={{ objectPosition: `50% ${p.coverImagePos}%` }} />
-            : <div className="gcard-cover gcard-cover-empty">sem capa</div>}
+            : <button type="button" className="gcard-cover gcard-cover-empty" onClick={picker.open}><ImagePlus size={14} /> Adicionar capa</button>}
           <div className="gcard-main">
             <div className="gcard-meta" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               {index === 0 && <em>Destaque</em>}
@@ -122,26 +130,34 @@ const createArticleCard = createReactBlockSpec(
             <input className="gcard-title" value={p.title} placeholder="Título" onChange={(e) => patch({ title: e.target.value })} />
             <textarea className="gcard-excerpt" value={p.excerpt} rows={2} placeholder="Resumo" onChange={(e) => patch({ excerpt: e.target.value })} />
             <div className="gcard-tools">
-              <label>
-                {p.coverImageUrl ? 'Trocar capa' : 'Adicionar capa'}
-                <input
-                  type="file" accept="image/*" hidden
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) uploadImageNotifying(file).then((url) => patch({ coverImageUrl: url })).catch(() => undefined);
-                    e.target.value = '';
-                  }}
-                />
-              </label>
               {p.coverImageUrl && (
-                <span className="gcard-pos-tool" title="Ajustar corte vertical (0% topo, 100% base)">
-                  <span>Corte:</span>
-                  <input type="range" min={0} max={100} value={p.coverImagePos} onChange={(e) => patch({ coverImagePos: Number(e.target.value) })} />
+                <button type="button" onClick={() => setEditing({ source: p.coverImageUrl, mode: 'edit' })}><Crop size={12} /> Enquadrar</button>
+              )}
+              <button type="button" onClick={picker.open}><ImagePlus size={12} /> {p.coverImageUrl ? 'Trocar capa' : 'Adicionar capa'}</button>
+              {picker.input}
+              {p.coverImageUrl && (
+                <span className="gcard-pos-tool" title="Que faixa da foto aparece (0% topo, 100% base)">
+                  <span>Faixa:</span>
+                  <input type="range" min={0} max={100} value={p.coverImagePos} aria-label="Faixa visível da capa" onChange={(e) => patch({ coverImagePos: Number(e.target.value) })} />
                 </span>
               )}
               <button type="button" onClick={() => editor.removeBlocks([block])}>Tirar da galeria</button>
             </div>
           </div>
+          {editing && (
+            <ImageEditor
+              source={editing.source}
+              mode={editing.mode}
+              title={`Capa de “${p.title || 'artigo'}”`}
+              presets={COVER_PRESETS}
+              guides={COVER_GUIDES}
+              frameLabel="Lista do blog e e-mail"
+              initialFocusY={p.coverImagePos}
+              minWidth={COVER_MIN_WIDTH}
+              onClose={() => setEditing(null)}
+              onDone={({ url, focusY }) => { patch({ coverImageUrl: url, coverImagePos: focusY }); setEditing(null); }}
+            />
+          )}
         </div>
       );
     },
@@ -167,9 +183,10 @@ const createSplitMediaBlock = createReactBlockSpec(
     },
   },
   {
-    render: ({ block, editor }) => {
+    render: function SplitMediaView({ block, editor }) {
       const p = block.props;
-      const [cropOpen, setCropOpen] = useState(false);
+      const [editing, setEditing] = useState<Editing>(null);
+      const picker = useImagePicker((file) => setEditing({ source: file, mode: 'new' }));
       const patch = (props: Partial<typeof p>) => editor.updateBlock(block, { props });
 
       return (
@@ -240,46 +257,33 @@ const createSplitMediaBlock = createReactBlockSpec(
             <div className="split-col-media">
               {p.imageUrl ? (
                 <div className="split-image-preview-box">
-                  <img src={resolveAssetUrl(p.imageUrl)} alt={p.imageAlt || ''} />
+                  <img src={resolveAssetUrl(p.imageUrl)} alt={p.imageAlt || ''} onDoubleClick={() => setEditing({ source: p.imageUrl, mode: 'edit' })} />
                   <div className="split-image-actions">
                     <button
                       type="button"
                       className="btn btn-xs btn-solid"
-                      onClick={() => setCropOpen(true)}
-                      title="Cortar e enquadrar foto com proporção"
+                      onClick={() => setEditing({ source: p.imageUrl, mode: 'edit' })}
+                      title="Cortar, dar zoom e girar a foto (ou dois cliques nela)"
                     >
                       <Crop size={11} /> Cortar
                     </button>
-                    <label className="btn btn-xs" style={{ cursor: 'pointer' }}>
-                      Trocar
-                      <input
-                        type="file"
-                        accept="image/*"
-                        hidden
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) uploadImageNotifying(file).then((url) => patch({ imageUrl: url })).catch(() => undefined);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
+                    <button type="button" className="btn btn-xs" onClick={picker.open}>
+                      <ImagePlus size={11} /> Trocar
+                    </button>
+                    <button type="button" className="btn btn-xs" onClick={() => patch({ imageUrl: '' })} title="Tirar a foto do bloco">
+                      <Trash2 size={11} />
+                    </button>
                   </div>
+                  {picker.input}
                 </div>
               ) : (
-                <label className="split-image-placeholder">
-                  <ImagePlus size={22} className="text-muted" />
-                  <span>+ Adicionar foto do bloco</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    hidden
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) uploadImageNotifying(file).then((url) => patch({ imageUrl: url })).catch(() => undefined);
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
+                <ImageDropZone
+                  compact
+                  label="Adicionar foto"
+                  hint="Arraste, cole (Ctrl+V) ou clique"
+                  onFile={(file) => setEditing({ source: file, mode: 'new' })}
+                  onUrl={(url) => setEditing({ source: url, mode: 'new' })}
+                />
               )}
 
               <input
@@ -318,18 +322,15 @@ const createSplitMediaBlock = createReactBlockSpec(
             </div>
           </div>
 
-          {/* Modal de Corte Integrado */}
-          {cropOpen && p.imageUrl && (
-            <PhotoCropModal
-              isOpen={cropOpen}
-              imageUrl={p.imageUrl}
-              aspectRatio="4:3"
-              title="Cortar Foto do Bloco Lado a Lado"
-              onClose={() => setCropOpen(false)}
-              onApply={(newUrl) => {
-                patch({ imageUrl: newUrl });
-                setCropOpen(false);
-              }}
+          {editing && (
+            <ImageEditor
+              source={editing.source}
+              mode={editing.mode}
+              title="Foto do bloco lado a lado"
+              presets={BODY_PRESETS}
+              onClose={() => setEditing(null)}
+              onDone={({ url }) => { patch({ imageUrl: url }); setEditing(null); }}
+              onUseUrlAsIs={(url) => { patch({ imageUrl: url }); setEditing(null); }}
             />
           )}
         </div>
