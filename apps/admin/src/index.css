@@ -237,6 +237,19 @@ body {
   color: var(--text-primary);
 }
 
+/* Selo "Beta" das telas ainda em teste (NavItem.beta em nav.ts). */
+.nav-beta {
+  margin-left: auto;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--tc-warning) 45%, transparent);
+  border-radius: 999px;
+  color: var(--tc-warning);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.02em;
+}
+
 .btn-primary {
   background-color: var(--accent);
   color: var(--accent-text);

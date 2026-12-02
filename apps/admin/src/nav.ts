@@ -1,7 +1,8 @@
 import type { LucideIcon } from 'lucide-react';
 import { BookOpen, ChartLine, ClipboardList, FolderDown, Inbox, Kanban, LayoutDashboard, ListChecks, Mail, MailOpen, Megaphone, Newspaper, Plug, UserCheck, Users, Zap } from 'lucide-react';
 
-export type NavItem = { path: string; label: string; Icon: LucideIcon };
+/** beta: tela ainda em teste (mostra o selo "Beta" na barra lateral). Tirar quando ela salvar e rodar no servidor de verdade. */
+export type NavItem = { path: string; label: string; Icon: LucideIcon; beta?: boolean };
 export type NavGroup = { title?: string; items: NavItem[] };
 
 // Ordem e agrupamento da barra lateral. Ver docs/dominio.md §10.
@@ -29,10 +30,10 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { path: '/blog', label: 'Blog', Icon: Newspaper },
       { path: '/materiais', label: 'Materiais', Icon: FolderDown },
-      { path: '/formularios', label: 'Formulários', Icon: ClipboardList },
+      { path: '/formularios', label: 'Formulários', Icon: ClipboardList, beta: true },
       { path: '/newsletter', label: 'Newsletter', Icon: MailOpen },
-      { path: '/automacoes', label: 'Automações', Icon: Zap },
-      { path: '/projetos', label: 'Projetos conectados', Icon: Plug },
+      { path: '/automacoes', label: 'Automações', Icon: Zap, beta: true },
+      { path: '/projetos', label: 'Projetos conectados', Icon: Plug, beta: true },
     ],
   },
   {

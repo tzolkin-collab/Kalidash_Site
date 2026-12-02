@@ -240,11 +240,12 @@ export default function App() {
               {NAV_GROUPS.map((group, i) => (
                 <div key={group.title ?? i}>
                   {group.title && <div className="nav-group-title">{group.title}</div>}
-                  {group.items.filter((it) => (it.path !== '/blog' && it.path !== '/trafego' && it.path !== '/materiais' && it.path !== '/formularios') || can.manageBlog).map(({ path: to, label, Icon }) => {
+                  {group.items.filter((it) => (it.path !== '/blog' && it.path !== '/trafego' && it.path !== '/materiais' && it.path !== '/formularios') || can.manageBlog).map(({ path: to, label, Icon, beta }) => {
                     const active = isActive(path === '/' ? '/dashboard' : path, to);
                     return (
                       <a key={to} href={`#${to}`} className={`nav-link ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined} onClick={() => setIsMobileMenuOpen(false)}>
                         <Icon size={18} className="nav-icon" strokeWidth={active ? 2.5 : 2} /> {label}
+                        {beta && <span className="nav-beta" title="Em teste: pode mudar e ainda não faz tudo no servidor">Beta</span>}
                       </a>
                     );
                   })}
