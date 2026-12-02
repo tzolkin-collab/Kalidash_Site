@@ -15,6 +15,8 @@ import ArticleToc from "./ArticleToc";
 import ArticleEnhancer from "./ArticleEnhancer";
 import type { BannerMaterial } from "@/lib/materials";
 import { DEFAULT_NEWSLETTER_CTAS, type NewsletterCtas } from "@/lib/newsletterCtas";
+import { DEFAULT_BLOG_TEXTS, fillText, type BlogTexts } from "@/lib/blogTexts";
+import { DEFAULT_FORMS, type SiteForm } from "@/lib/siteForms";
 import { SITE_URL } from "@/lib/siteUrl";
 
 /* Views do blog — UMA implementação só, usada pelas páginas reais (/blog, /blog/[slug]) e
@@ -99,6 +101,8 @@ export function BlogGalleryView({
   categoriesCatalog,
   initialCategorySlug = null,
   ctas = DEFAULT_NEWSLETTER_CTAS,
+  texts = DEFAULT_BLOG_TEXTS,
+  newsletterForm = DEFAULT_FORMS.newsletter,
 }: {
   heroHtml?: string | null;
   items: GalleryItem[];
@@ -106,6 +110,10 @@ export function BlogGalleryView({
   initialCategorySlug?: string | null;
   /** textos e liga/desliga dos CTAs de inscrição (admin > Newsletter > CTAs do site) */
   ctas?: NewsletterCtas;
+  /** textos e blocos do blog (admin > Blog > Textos e blocos) */
+  texts?: BlogTexts;
+  /** campos do formulário de inscrição (admin > Formulários) */
+  newsletterForm?: SiteForm;
 }) {
   const [active, setActive] = useState<string | null>(
     initialCategorySlug ? categorySlug(initialCategorySlug) : null,
@@ -235,7 +243,7 @@ export function BlogGalleryView({
   const renderFilterButtons = (inHeader: boolean) => (
     <div className={inHeader ? styles.headerFiltersInner : styles.filtersInner}>
       <button type="button" aria-pressed={active === null} onClick={() => select(null)}>
-        <span>Todos</span>
+        <span>{texts.filterAll}</span>
         <span className={styles.filterBadge}>{counts.get("all") ?? items.length}</span>
       </button>
       {categories.map((category) => {
@@ -364,9 +372,9 @@ export function BlogGalleryView({
                       <Link href={item.href}>{item.title}</Link>
                     </h2>
                     <div>{item.excerpt}</div>
-                    <span>{item.authorName || "Equipe Kalidash"}</span>
+                    <span>{item.authorName || texts.defaultAuthor}</span>
                     <Link data-role="read-more" href={item.href}>
-                      Ler artigo <span aria-hidden="true">→</span>
+                      {texts.readMore} <span aria-hidden="true">→</span>
                     </Link>
                   </article>
                 );
@@ -376,14 +384,14 @@ export function BlogGalleryView({
             <section className={styles.posts} data-block="gallery">
               <article data-block="article-card" data-variant="default">
                 <p>{activeLabel ?? "Kalidash"}</p>
-                <h2>{active ? "Ainda não há conteúdo nesta categoria." : "Os primeiros artigos estão a caminho."}</h2>
-                <div>{active ? "Veja todos os conteúdos do blog ou volte em breve." : "Nenhum artigo publicado ainda — volte em breve."}</div>
+                <h2>{active ? texts.emptyCategoryTitle : texts.emptyTitle}</h2>
+                <div>{active ? texts.emptyCategoryText : texts.emptyText}</div>
               </article>
             </section>
           )}
         </div>
 
-        <NewsletterSignup placement="blog" cta={ctas.blog} />
+        <NewsletterSignup placement="blog" cta={ctas.blog} form={newsletterForm} />
       </main>
 
       <ScrollMotion />
@@ -397,6 +405,8 @@ export function ArticleView({
   relatedArticles = [],
   shareUrl,
   ctas = DEFAULT_NEWSLETTER_CTAS,
+  texts = DEFAULT_BLOG_TEXTS,
+  newsletterForm = DEFAULT_FORMS.newsletter,
 }: {
   article: ArticleViewData;
   relatedArticles?: GalleryItem[];
@@ -404,6 +414,10 @@ export function ArticleView({
   ctas?: NewsletterCtas;
   /** URL absoluta do artigo (montada no servidor com SITE_URL + slug); sem ela, vale a do blog */
   shareUrl?: string;
+  /** textos e blocos do blog (admin > Blog > Textos e blocos) */
+  texts?: BlogTexts;
+  /** campos do formulário de inscrição (admin > Formulários) */
+  newsletterForm?: SiteForm;
 }) {
   const url = shareUrl ?? `${SITE_URL}/blog`;
   const readingTime = estimateReadingTime(article.body || article.excerpt);
@@ -418,7 +432,7 @@ export function ArticleView({
     article.contentUpdatedAt && formatDay(article.contentUpdatedAt) !== formatDay(article.publishedAt)
       ? new Date(article.contentUpdatedAt).toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" })
       : "";
-  const primaryCategory = article.categories?.[0] || "AI Culture";
+  const primaryCategory = article.categories?.[0] || texts.defaultCategory;
 
   return (
     <div className={`${articleStyles.page} ${fraunces.variable}`}>
@@ -436,7 +450,7 @@ export function ArticleView({
               <line x1="19" y1="12" x2="5" y2="12" />
               <polyline points="12 19 5 12 12 5" />
             </svg>
-            Voltar ao Blog
+            {texts.backLabel}
           </Link>
           <div className={articleStyles.breadcrumbTrail}>
             <Link href="/">Início</Link>
@@ -461,12 +475,12 @@ export function ArticleView({
             {updatedDate && (
               <>
                 <span className={articleStyles.metaDot}>·</span>
-                <time className={articleStyles.dateText} dateTime={article.contentUpdatedAt ?? undefined}>Atualizado em {updatedDate}</time>
+                <time className={articleStyles.dateText} dateTime={article.contentUpdatedAt ?? undefined}>{texts.updatedPrefix} {updatedDate}</time>
               </>
             )}
             <span className={articleStyles.metaDot}>·</span>
             <span className={articleStyles.readingBadge}>
-              {readingTime} min de leitura
+              {fillText(texts.readingTime, { min: readingTime })}
             </span>
           </div>
 
@@ -486,17 +500,17 @@ export function ArticleView({
               </div>
               <div className={articleStyles.authorDetails}>
                 <span data-focus="author" className={articleStyles.authorName}>
-                  {article.authorName || "Equipe Kalidash"}
+                  {article.authorName || texts.defaultAuthor}
                 </span>
-                <small className={articleStyles.authorRole}>Kalidash</small>
+                <small className={articleStyles.authorRole}>{texts.authorRole}</small>
               </div>
             </div>
 
-            <ShareButtons title={article.title} url={url} slug={article.slug ?? ""} className={articleStyles.shareTop} />
+            {texts.showShare && <ShareButtons title={article.title} url={url} slug={article.slug ?? ""} className={articleStyles.shareTop} />}
           </div>
 
           {/* CTA curto de e-mail logo abaixo do autor (pedido da Carol, referência: o quadro ao lado do título no blog da HubSpot) */}
-          <NewsletterSignup placement="topo" variant="compact" cta={ctas.topo} />
+          <NewsletterSignup placement="topo" variant="compact" cta={ctas.topo} form={newsletterForm} />
           </header>
 
           {article.coverImageUrl && (
@@ -524,41 +538,42 @@ export function ArticleView({
             dangerouslySetInnerHTML={{ __html: article.body }}
           />
           <ArticleToc watch={article.body} />
-          <ArticleEnhancer slug={article.slug ?? ""} watch={article.body} material={article.bannerMaterial ?? null} cta={ctas.material} />
+          <ArticleEnhancer slug={article.slug ?? ""} watch={article.body} material={article.bannerMaterial ?? null} cta={ctas.material} texts={texts} form={newsletterForm} />
 
           {/* Rodapé do artigo com compartilhamento */}
-          <div className={articleStyles.articleFooterShare}>
-            <ShareButtons title={article.title} url={url} slug={article.slug ?? ""} />
-          </div>
+          {texts.showShare && (
+            <div className={articleStyles.articleFooterShare}>
+              <ShareButtons title={article.title} url={url} slug={article.slug ?? ""} />
+            </div>
+          )}
 
-          {/* Bloco de Conversão Kalidash */}
-          <section className={articleStyles.conversionCta} data-tone="dark">
-            <div className={articleStyles.ctaCopy}>
-              <p className={articleStyles.ctaEyebrow}>Consultoria e Educação em IA</p>
-              <h2 className={articleStyles.ctaTitle}>
-                Prepare sua operação para trabalhar com agentes de IA.
-              </h2>
-              <p className={articleStyles.ctaDescription}>
-                Conectamos cultura, método e execução técnica à rotina real da sua empresa
-                para gerar produtividade, previsibilidade e escala.
-              </p>
-            </div>
-            <div className={articleStyles.ctaActions}>
-              <Link href="/diagnostico" className={articleStyles.ctaPrimaryBtn}>
-                Fazer diagnóstico gratuito ↗︎
-              </Link>
-              <Link href="/sobre-nos" className={articleStyles.ctaSecondaryBtn}>
-                Conhecer a Kalidash
-              </Link>
-            </div>
-          </section>
+          {/* Bloco de Conversão Kalidash (textos e links: admin > Blog > Textos e blocos) */}
+          {texts.conversionEnabled && (
+            <section className={articleStyles.conversionCta} data-tone="dark">
+              <div className={articleStyles.ctaCopy}>
+                {texts.conversionEyebrow && <p className={articleStyles.ctaEyebrow}>{texts.conversionEyebrow}</p>}
+                <h2 className={articleStyles.ctaTitle}>{texts.conversionTitle}</h2>
+                {texts.conversionText && <p className={articleStyles.ctaDescription}>{texts.conversionText}</p>}
+              </div>
+              <div className={articleStyles.ctaActions}>
+                <CtaLink href={texts.conversionPrimaryHref} className={articleStyles.ctaPrimaryBtn}>
+                  {texts.conversionPrimaryLabel}
+                </CtaLink>
+                {texts.conversionSecondaryEnabled && (
+                  <CtaLink href={texts.conversionSecondaryHref} className={articleStyles.ctaSecondaryBtn}>
+                    {texts.conversionSecondaryLabel}
+                  </CtaLink>
+                )}
+              </div>
+            </section>
+          )}
 
           {/* Artigos recomendados */}
-          {relatedArticles.length > 0 && (
+          {texts.relatedEnabled && relatedArticles.length > 0 && (
             <section className={articleStyles.relatedSection}>
               <div className={articleStyles.relatedHeader}>
-                <span className={articleStyles.relatedEyebrow}>Leitura complementar</span>
-                <h2 className={articleStyles.relatedTitle}>Continue explorando</h2>
+                {texts.relatedEyebrow && <span className={articleStyles.relatedEyebrow}>{texts.relatedEyebrow}</span>}
+                <h2 className={articleStyles.relatedTitle}>{texts.relatedTitle}</h2>
               </div>
               <div className={articleStyles.relatedGrid}>
                 {relatedArticles.map((item) => {
@@ -582,7 +597,7 @@ export function ArticleView({
                       <span className={articleStyles.relatedMeta}>{item.meta}</span>
                       <h3 className={articleStyles.relatedCardTitle}>{item.title}</h3>
                       <p className={articleStyles.relatedExcerpt}>{item.excerpt}</p>
-                      <span className={articleStyles.relatedReadMore}>Ler artigo ↗︎</span>
+                      <span className={articleStyles.relatedReadMore}>{texts.relatedReadMore}</span>
                     </Link>
                   );
                 })}
@@ -590,12 +605,28 @@ export function ArticleView({
             </section>
           )}
 
-          <NewsletterSignup placement="artigo" cta={ctas.artigo} />
+          <NewsletterSignup placement="artigo" cta={ctas.artigo} form={newsletterForm} />
         </article>
       </main>
 
       <ScrollMotion />
       <SiteFooter />
     </div>
+  );
+}
+
+/** Link de um botão configurável: caminho do site vai pelo Link do Next; endereço de fora abre em outra aba. */
+function CtaLink({ href, className, children }: { href: string; className?: string; children: string }) {
+  if (/^https?:\/\//.test(href)) {
+    return (
+      <a href={href} className={className} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
+    );
+  }
+  return (
+    <Link href={href} className={className}>
+      {children}
+    </Link>
   );
 }

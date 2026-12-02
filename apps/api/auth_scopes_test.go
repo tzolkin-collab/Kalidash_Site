@@ -107,7 +107,7 @@ func TestRotaExigeEscopo(t *testing.T) {
 			t.Errorf("o escopo %s não protege nenhuma rota (marque Reserved se for gancho)", s.ID)
 		}
 	}
-	for _, c := range [][2]string{{"POST", "/api/public/leads"}, {"POST", "/api/connect/leads"}, {"GET", "/api/connect/config"}, {"OPTIONS", "/api/connect/leads"}, {"GET", "/connect.js"}, {"GET", "/api/blog/article"}, {"GET", "/api/blog/settings"}, {"GET", "/api/blog/categories"}, {"GET", "/api/blog/articles?published=true"}, {"GET", "/api/public/materials/guia"}, {"POST", "/api/public/materials/unlock"}, {"GET", "/api/public/materials/settings"}, {"GET", "/auth/me"}} {
+	for _, c := range [][2]string{{"POST", "/api/public/leads"}, {"POST", "/api/connect/leads"}, {"GET", "/api/connect/config"}, {"OPTIONS", "/api/connect/leads"}, {"GET", "/connect.js"}, {"GET", "/api/blog/article"}, {"GET", "/api/blog/settings"}, {"GET", "/api/blog/categories"}, {"GET", "/api/blog/articles?published=true"}, {"GET", "/api/public/materials/guia"}, {"POST", "/api/public/materials/unlock"}, {"GET", "/api/public/materials/settings"}, {"GET", "/api/blog/texts"}, {"GET", "/api/public/forms/diagnostico"}, {"GET", "/auth/me"}} {
 		if _, pub := routeScope(httptest.NewRequest(c[0], c[1], nil)); !pub {
 			t.Errorf("%s %s deveria seguir pública", c[0], c[1])
 		}

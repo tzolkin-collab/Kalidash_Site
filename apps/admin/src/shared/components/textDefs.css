@@ -1,0 +1,27 @@
+/* Editor de textos do site (TextDefsEditor.tsx) e barra de salvar. Mesmos tokens de Newsletter > CTAs do site. */
+
+.tdx { display: flex; flex-direction: column; gap: 16px; }
+.tdx-group {
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  padding: 16px 20px 20px;
+  margin: 0;
+  min-width: 0;
+}
+.tdx-legend { padding: 0 6px; margin-left: -6px; font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.tdx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; margin-top: 8px; }
+@media (max-width: 900px) { .tdx-grid { grid-template-columns: 1fr; } }
+.tdx-wide { grid-column: 1 / -1; }
+.tdx-grid textarea { resize: vertical; min-height: 56px; font: inherit; }
+.tdx-switch { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; color: var(--text-primary); padding-top: 4px; }
+.tdx-switch small { display: block; margin-top: 2px; font-size: 12px; }
+
+.tdx-bar {
+  position: sticky; bottom: 0; z-index: 5;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 12px 16px; border: 1px solid var(--border-subtle); border-radius: 10px;
+  background: var(--bg-surface); box-shadow: var(--shadow-md); font-size: 13px;
+}
+.tdx-bar.is-dirty { border-color: var(--accent); }
+.tdx-bar-actions { display: flex; gap: 8px; flex-wrap: wrap; }

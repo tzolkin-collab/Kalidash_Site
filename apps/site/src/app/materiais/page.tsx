@@ -4,6 +4,7 @@ import HomeHeader from "../home/HomeHeader";
 import { fraunces } from "../solucoes/kit-font";
 import { CodeScreen } from "./MaterialGate";
 import { fetchMaterialSettings } from "@/lib/materials";
+import { fetchSiteForm } from "@/lib/siteForms";
 import styles from "./materiais.module.css";
 
 export const revalidate = 60;
@@ -18,12 +19,12 @@ type PageProps = { searchParams: Promise<{ material?: string }> };
 
 // Tela de código: uma tela só para todos os materiais, separada da página do material.
 export default async function MateriaisPage({ searchParams }: PageProps) {
-  const [{ material }, settings] = await Promise.all([searchParams, fetchMaterialSettings()]);
+  const [{ material }, settings, form] = await Promise.all([searchParams, fetchMaterialSettings(), fetchSiteForm("material-codigo")]);
   return (
     <div className={`${articleStyles.page} ${fraunces.variable} ${styles.codePage}`}>
       <HomeHeader />
       <main className={styles.codeScreen}>
-        <CodeScreen settings={settings} wanted={material} />
+        <CodeScreen settings={settings} wanted={material} form={form} />
       </main>
     </div>
   );

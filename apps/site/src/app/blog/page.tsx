@@ -12,6 +12,8 @@ import { SITE_URL } from "@/lib/siteUrl";
 import { DEFAULT_OG_IMAGE, absoluteUrl } from "@/lib/blogSeo";
 import { sanitizeArticleHtml } from "@/lib/sanitizeHtml";
 import { fetchNewsletterCtas } from "@/lib/newsletterCtas";
+import { fetchBlogTexts } from "@/lib/blogTexts";
+import { fetchSiteForm } from "@/lib/siteForms";
 import { BlogGalleryView } from "./views";
 import type { GalleryCategory, GalleryItem } from "./views";
 
@@ -46,7 +48,7 @@ export async function generateMetadata(): Promise<Metadata> {
 	};
 }
 
-const toItem = (a: Article): GalleryItem => {
+const toItem = (a: Article, defaultAuthor: string): GalleryItem => {
 	const words = (a.body || a.excerpt || "").replace(/<[^>]+>/g, " ").trim().split(/\s+/).filter(Boolean).length;
 	const readMins = Math.max(1, Math.ceil(words / 200));
 	const category = a.categories?.[0] || "Kalidash";
@@ -62,7 +64,7 @@ const toItem = (a: Article): GalleryItem => {
 		coverImagePos: a.coverImagePos,
 		categories: a.categories ?? [],
 		meta: `${category} · ${readMins} min · ${dateStr}`,
-		authorName: a.authorName || "Equipe Kalidash",
+		authorName: a.authorName || defaultAuthor,
 		href: `/blog/${a.slug}`,
 	};
 };
@@ -70,11 +72,13 @@ const toItem = (a: Article): GalleryItem => {
 export default async function BlogPage() {
 	// A API já devolve a lista na ordem final (Q14): cartões curados primeiro, depois todo artigo
 	// publicado fora da curadoria, por data; o blog-global vem por último e não entra na grade.
-	const [list, globalArticle, catalog, ctas] = await Promise.all([
+	const [list, globalArticle, catalog, ctas, texts, newsletterForm] = await Promise.all([
 		fetchPublishedArticles(),
 		fetchArticleBySlug(GALLERY_SLUG),
 		fetchBlogCategories(false),
 		fetchNewsletterCtas(),
+		fetchBlogTexts(),
+		fetchSiteForm("newsletter"),
 	]);
 	const items = list.filter(
 		(a) => !isReservedArticleSlug(a.slug) && a.slug !== "artigo-teste-template",
@@ -89,9 +93,11 @@ export default async function BlogPage() {
 	return (
 		<BlogGalleryView
 			heroHtml={globalArticle?.body ? sanitizeArticleHtml(globalArticle.body) : null}
-			items={items.map(toItem)}
+			items={items.map((a) => toItem(a, texts.defaultAuthor))}
 			categoriesCatalog={categoriesCatalog}
 			ctas={ctas}
+			texts={texts}
+			newsletterForm={newsletterForm}
 		/>
 	);
 }

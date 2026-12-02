@@ -204,8 +204,9 @@ func routeScope(r *http.Request) (scope string, public bool) {
 		return "analytics:read", false
 	case strings.HasPrefix(p, "/api/projects"):
 		return "keys:manage", false // projetos conectados e formulários rastreados: Admin/Gerente
-	case read && (p == "/api/blog/article" || p == "/api/blog/settings" || p == "/api/blog/categories"):
-		// O site (Next) lê o artigo publicado por slug, as categorias e os textos da galeria sem login.
+	case read && (p == "/api/blog/article" || p == "/api/blog/settings" || p == "/api/blog/categories" || p == "/api/blog/texts"):
+		// O site (Next) lê o artigo publicado por slug, as categorias, os textos da galeria e os textos e blocos do
+		// blog (internal/blog/texts.go) sem login.
 		return "", true
 	case read && p == "/api/public/newsletter/ctas":
 		// Textos e liga/desliga dos CTAs de inscrição: o site lê sem login (internal/newsletter/ctas.go).
@@ -213,6 +214,11 @@ func routeScope(r *http.Request) (scope string, public bool) {
 	case strings.HasPrefix(p, "/api/public/materials/"):
 		// Materiais publicados (o site lê sem login) e a conferência do código, com limite por IP (materials.go).
 		return "", true
+	case read && strings.HasPrefix(p, "/api/public/forms/"):
+		// Perguntas e textos dos formulários do site: o site lê sem login (internal/siteforms).
+		return "", true
+	case strings.HasPrefix(p, "/api/forms"):
+		return pick("blog:read", "blog:write"), false // Formulários do site: conteúdo do site, como o blog
 	case strings.HasPrefix(p, "/api/materials"):
 		return pick("blog:read", "blog:write"), false // Materiais: mesmos escopos do blog (conteúdo do site)
 	case read && p == "/api/blog/articles" && r.URL.Query().Get("published") == "true":

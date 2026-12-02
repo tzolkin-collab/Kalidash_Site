@@ -1,0 +1,174 @@
+{
+  "diagnostico": {
+    "id": "diagnostico",
+    "steps": 3,
+    "fields": [
+      {
+        "key": "name",
+        "type": "text",
+        "label": "Nome e sobrenome",
+        "placeholder": "Seu nome completo",
+        "error": "Informe seu nome e sobrenome.",
+        "required": true,
+        "hidden": false,
+        "step": 1,
+        "core": true
+      },
+      {
+        "key": "email",
+        "type": "email",
+        "label": "E-mail corporativo",
+        "placeholder": "voce@suaempresa.com.br",
+        "error": "Informe um e-mail corporativo válido.",
+        "required": true,
+        "hidden": false,
+        "step": 1,
+        "core": true
+      },
+      {
+        "key": "phone",
+        "type": "tel",
+        "label": "WhatsApp com DDD",
+        "placeholder": "(11) 99999-9999",
+        "error": "Informe o WhatsApp com DDD (mínimo 10 dígitos).",
+        "required": true,
+        "hidden": false,
+        "step": 1,
+        "core": true
+      },
+      {
+        "key": "company",
+        "type": "text",
+        "label": "Nome da empresa",
+        "placeholder": "Ex: Kalidash Tecnologia",
+        "error": "Informe o nome da empresa.",
+        "short": "Empresa",
+        "required": true,
+        "hidden": false,
+        "step": 2
+      },
+      {
+        "key": "role",
+        "type": "text",
+        "label": "Seu cargo",
+        "placeholder": "Ex: Diretor de Operações / Head de TI",
+        "error": "Informe o seu cargo.",
+        "short": "Cargo",
+        "required": true,
+        "hidden": false,
+        "step": 2
+      },
+      {
+        "key": "teamSize",
+        "type": "text",
+        "label": "Nº de pessoas na equipe ou operação",
+        "placeholder": "Ex: 15 pessoas (ou 50 a 100)",
+        "error": "Informe o tamanho da equipe/operação.",
+        "short": "Colaboradores na operação",
+        "required": true,
+        "hidden": false,
+        "step": 2
+      },
+      {
+        "key": "goals",
+        "type": "checkboxes",
+        "label": "",
+        "error": "Selecione pelo menos um objetivo.",
+        "short": "Objetivos",
+        "required": true,
+        "hidden": false,
+        "options": [
+          "Capacitar meu time em IA",
+          "Estruturar uma agenda de IA e eficiência",
+          "Acompanhar uma transformação em andamento",
+          "Transformar um processo ou operação",
+          "Conhecer a Kalidash"
+        ],
+        "step": 3
+      },
+      {
+        "key": "challenge",
+        "type": "textarea",
+        "label": "Conte um pouco sobre o momento ou principal desafio",
+        "placeholder": "Ex: Queremos reduzir gargalos de atendimento e automatizar relatórios manuais...",
+        "short": "Desafio informado",
+        "required": false,
+        "hidden": false,
+        "step": 3
+      }
+    ],
+    "texts": {
+      "back": "Voltar",
+      "error": "Não foi possível enviar sua solicitação no momento. Por favor, tente novamente ou fale pelo WhatsApp.",
+      "eyebrow": "Diagnóstico Operacional",
+      "lead": "Conte um pouco sobre o momento da sua empresa e vamos entender o desafio antes de propor qualquer solução.",
+      "next": "Continuar",
+      "sending": "Enviando solicitação…",
+      "step1Text": "Informe onde podemos enviar o diagnóstico e alinhar os próximos passos da sua operação.",
+      "step1Title": "Seus dados de contato",
+      "step2Text": "Entendemos o porte e o contexto da sua empresa antes de qualquer conversa.",
+      "step2Title": "Sobre a sua operação",
+      "step3Text": "Selecione as frentes de inteligência e processos prioritárias para o seu momento.",
+      "step3Title": "O que sua empresa busca hoje?",
+      "submit": "Solicitar diagnóstico",
+      "successHome": "Voltar para o início",
+      "successText": "Nossa equipe entrará em contato em até **24 horas úteis** para confirmar os detalhes e agendar a sessão de diagnóstico.",
+      "successTitle": "Solicitação enviada com sucesso!",
+      "successWhatsapp": "Falar agora no WhatsApp",
+      "title": "Existe uma oportunidade de eficiência na sua operação.",
+      "whatsappDirect": "Prefere falar direto? Iniciar WhatsApp"
+    }
+  },
+  "material-codigo": {
+    "id": "material-codigo",
+    "steps": 0,
+    "fields": [
+      {
+        "key": "code",
+        "type": "text",
+        "label": "Código",
+        "placeholder": "Seu código",
+        "required": true,
+        "hidden": false,
+        "core": true
+      }
+    ],
+    "texts": {
+      "eyebrow": "Materiais Kalidash",
+      "eyebrowLocked": "Material com código",
+      "sending": "Conferindo…"
+    }
+  },
+  "newsletter": {
+    "id": "newsletter",
+    "steps": 0,
+    "fields": [
+      {
+        "key": "name",
+        "type": "text",
+        "label": "Nome e sobrenome",
+        "placeholder": "Nome e sobrenome",
+        "error": "Informe nome e sobrenome.",
+        "required": true,
+        "hidden": false,
+        "core": true
+      },
+      {
+        "key": "email",
+        "type": "email",
+        "label": "E-mail corporativo",
+        "placeholder": "voce@empresa.com.br",
+        "error": "Informe um e-mail válido.",
+        "required": true,
+        "hidden": false,
+        "core": true
+      }
+    ],
+    "texts": {
+      "error": "Não deu para concluir agora. Tente de novo em instantes.",
+      "note": "Sem spam; você sai quando quiser. Veja a {privacidade}.",
+      "privacyLabel": "Política de Privacidade",
+      "sending": "Enviando…"
+    }
+  }
+}

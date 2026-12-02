@@ -1,4 +1,6 @@
 import { fetchNewsletterCtas } from "@/lib/newsletterCtas";
+import { fetchBlogTexts } from "@/lib/blogTexts";
+import { fetchSiteForm } from "@/lib/siteForms";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import {
@@ -103,7 +105,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 	};
 }
 
-const toItem = (a: Article): GalleryItem => {
+const toItem = (a: Article, defaultAuthor: string): GalleryItem => {
 	const words = (a.body || a.excerpt || "").replace(/<[^>]+>/g, " ").trim().split(/\s+/).filter(Boolean).length;
 	const readMins = Math.max(1, Math.ceil(words / 200));
 	const category = a.categories?.[0] || "Kalidash";
@@ -119,7 +121,7 @@ const toItem = (a: Article): GalleryItem => {
 		coverImagePos: a.coverImagePos,
 		categories: a.categories ?? [],
 		meta: `${category} · ${readMins} min · ${dateStr}`,
-		authorName: a.authorName || "Equipe Kalidash",
+		authorName: a.authorName || defaultAuthor,
 		href: `/blog/${a.slug}`,
 	};
 };
@@ -150,15 +152,17 @@ export default async function BlogCategoryPage({ params }: PageProps) {
 		category.name,
 	)}<span>.</span></h1><div>${escapeHtml(category.description)}</div>`;
 
-	const ctas = await fetchNewsletterCtas();
+	const [ctas, texts, newsletterForm] = await Promise.all([fetchNewsletterCtas(), fetchBlogTexts(), fetchSiteForm("newsletter")]);
 
 	return (
 		<BlogGalleryView
 			heroHtml={categoryHeroHtml}
-			items={articles.map(toItem)}
+			items={articles.map((a) => toItem(a, texts.defaultAuthor))}
 			categoriesCatalog={managedCategories}
 			initialCategorySlug={category.slug}
 			ctas={ctas}
+			texts={texts}
+			newsletterForm={newsletterForm}
 		/>
 	);
 }

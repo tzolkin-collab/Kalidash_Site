@@ -11,55 +11,44 @@ import styles from "./diagnostico.module.css";
 import BrandLogo from "../components/BrandLogo";
 import CasesCarousel from "./CasesCarousel";
 import { fraunces } from "../solucoes/kit-font";
-import { config, diagnostico } from "../home/content";
+import { config } from "../home/content";
 import { ArrowLeft, ArrowRight, WhatsApp } from "../home/icons";
 import { INTERESTS } from "../institucional/interests";
+import { DEFAULT_FORMS, answersMessage, fieldError, type Answers, type FormField, type SiteForm } from "@/lib/siteForms";
 
 type Status = "idle" | "sending" | "sent" | "error";
 
-const emailOk = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
-
-interface FormDataState {
-  goals: string[];
-  challenge: string;
-  company: string;
-  role: string;
-  teamSize: string;
-  name: string;
-  email: string;
-  phone: string;
-  website: string;
-}
-
-const TOTAL_STEPS = 3;
-/* Nome de cada etapa na sessão do site (lib/sessionTracker.ts): diz até onde foi quem não enviou. */
+/* Nome de cada etapa na sessão do site (lib/sessionTracker.ts): diz até onde foi quem não enviou. Etapa a mais
+ * (formulário com mais etapas no futuro) entra como "etapa-N". */
 const STEP_NAMES = ["", "contato", "empresa", "objetivos"] as const;
+const stepName = (n: number) => STEP_NAMES[n] ?? `etapa-${n}`;
 
-export default function DiagnosticoClient() {
+/* autocomplete dos campos conhecidos (as perguntas novas ficam sem) */
+const AUTOCOMPLETE: Record<string, string> = { name: "name", email: "email", phone: "tel", company: "organization", role: "organization-title" };
+
+/* Formulário do diagnóstico em etapas. As perguntas, a ordem, as etapas e os textos vêm do admin (Formulários >
+ * Diagnóstico, apps/api/internal/siteforms); sem a API, o padrão de lib/siteForms.ts. Nome, e-mail e WhatsApp vão
+ * para a pessoa; o resto entra na mensagem do lead, uma resposta por bloco ("Empresa: ..."), como antes. */
+export default function DiagnosticoClient({ form = DEFAULT_FORMS.diagnostico }: { form?: SiteForm }) {
   const router = useRouter();
   /* Id deste envio: o mesmo nas novas tentativas (a API não duplica o lead), um novo depois do sucesso. */
   const eventIdRef = useRef<string | null>(null);
+  const totalSteps = Math.max(1, form.steps || 1);
+  const t = (k: string) => form.texts[k] ?? DEFAULT_FORMS.diagnostico.texts[k] ?? "";
   const [step, setStep] = useState<number>(1);
   const [status, setStatus] = useState<Status>("idle");
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [answers, setAnswers] = useState<Answers>({});
+  const [website, setWebsite] = useState("");
   /* Assunto vindo do CTA da página (?interesse=spectra). Só chaves conhecidas; o resto é ignorado. */
   const [interest, setInterest] = useState<string | null>(null);
   useEffect(() => {
     const key = new URLSearchParams(window.location.search).get("interesse");
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (key && key in INTERESTS) setInterest(key);
   }, []);
 
-  const [formData, setFormData] = useState<FormDataState>({
-    goals: [],
-    challenge: "",
-    company: "",
-    role: "",
-    teamSize: "",
-    name: "",
-    email: "",
-    phone: "",
-    website: "",
-  });
+  const fieldsOf = (n: number) => form.fields.filter((f) => (totalSteps > 1 ? (f.step ?? 1) === n : true));
 
   function handleBackNav(e: React.MouseEvent) {
     e.preventDefault();
@@ -70,66 +59,35 @@ export default function DiagnosticoClient() {
     }
   }
 
-  function handleGoalToggle(goal: string) {
-    setFormData((prev) => {
-      const exists = prev.goals.includes(goal);
-      const nextGoals = exists
-        ? prev.goals.filter((g) => g !== goal)
-        : [...prev.goals, goal];
-      return { ...prev, goals: nextGoals };
+  function clearError(key: string) {
+    if (!errors[key]) return;
+    setErrors((prev) => {
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
     });
-    if (errors.goals) {
-      setErrors((prev) => {
-        const copy = { ...prev };
-        delete copy.goals;
-        return copy;
-      });
-    }
   }
 
-  function handleInputChange(
-    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
-  ) {
-    const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
-    if (errors[name]) {
-      setErrors((prev) => {
-        const copy = { ...prev };
-        delete copy[name];
-        return copy;
-      });
+  function setAnswer(key: string, value: string | string[]) {
+    setAnswers((prev) => ({ ...prev, [key]: value }));
+    clearError(key);
+  }
+
+  function toggleOption(f: FormField, option: string) {
+    if (f.type === "radio") {
+      setAnswer(f.key, answers[f.key] === option ? "" : option);
+      return;
     }
+    const cur = Array.isArray(answers[f.key]) ? (answers[f.key] as string[]) : [];
+    setAnswer(f.key, cur.includes(option) ? cur.filter((o) => o !== option) : [...cur, option]);
   }
 
   function validateStep(currentStep: number): boolean {
     const nextErrors: Record<string, string> = {};
-
-    if (currentStep === 1) {
-      if (formData.name.trim().split(/\s+/).filter(Boolean).length < 2) {
-        nextErrors.name = "Informe seu nome e sobrenome.";
-      }
-      if (!emailOk(formData.email.trim())) {
-        nextErrors.email = "Informe um e-mail corporativo válido.";
-      }
-      if (formData.phone.replace(/\D/g, "").length < 10) {
-        nextErrors.phone = "Informe o WhatsApp com DDD (mínimo 10 dígitos).";
-      }
-    } else if (currentStep === 2) {
-      if (!formData.company.trim()) {
-        nextErrors.company = "Informe o nome da empresa.";
-      }
-      if (!formData.role.trim()) {
-        nextErrors.role = "Informe o seu cargo.";
-      }
-      if (!formData.teamSize.trim()) {
-        nextErrors.teamSize = "Informe o tamanho da equipe/operação.";
-      }
-    } else if (currentStep === 3) {
-      if (!formData.goals.length) {
-        nextErrors.goals = "Selecione pelo menos um objetivo.";
-      }
+    for (const f of fieldsOf(currentStep)) {
+      const msg = fieldError(f, answers[f.key]);
+      if (msg) nextErrors[f.key] = msg;
     }
-
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length) trackFormError("diagnostico", Object.keys(nextErrors));
     return Object.keys(nextErrors).length === 0;
@@ -137,8 +95,8 @@ export default function DiagnosticoClient() {
 
   function handleNext() {
     if (validateStep(step)) {
-      const next = Math.min(step + 1, TOTAL_STEPS);
-      trackFormStep("diagnostico", STEP_NAMES[next]);
+      const next = Math.min(step + 1, totalSteps);
+      trackFormStep("diagnostico", stepName(next));
       setStep(next);
     }
   }
@@ -150,31 +108,21 @@ export default function DiagnosticoClient() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!validateStep(3)) return;
+    if (!validateStep(step)) return;
     trackSessionEvent("form_submit", { form: "diagnostico" }, true);
 
     const attribution = getAttribution();
     if (interest) attribution.interest = interest;
     const eventId = (eventIdRef.current ??= newEventId());
+    const text = (k: string) => (typeof answers[k] === "string" ? (answers[k] as string).trim() : "");
     const payload = {
       event_id: eventId,
-      name: formData.name.trim(),
-      email: formData.email.trim(),
-      phone: formData.phone.trim(),
-      challenge: [
-        interest ? `Assunto: ${INTERESTS[interest]}` : "",
-        `Empresa: ${formData.company.trim()}`,
-        `Cargo: ${formData.role.trim()}`,
-        `Colaboradores na operação: ${formData.teamSize.trim()}`,
-        `Objetivos:\n- ${formData.goals.join("\n- ")}`,
-        formData.challenge.trim()
-          ? `Desafio informado:\n${formData.challenge.trim()}`
-          : "",
-      ]
-        .filter(Boolean)
-        .join("\n\n"),
+      name: text("name"),
+      email: text("email"),
+      phone: text("phone"),
+      challenge: [interest ? `Assunto: ${INTERESTS[interest]}` : "", answersMessage(form.fields, answers)].filter(Boolean).join("\n\n"),
       source: "site-pagina-diagnostico",
-      website: formData.website,
+      website,
       attribution,
     };
 
@@ -191,16 +139,126 @@ export default function DiagnosticoClient() {
       eventIdRef.current = null;
       trackLead(eventId, "diagnostico", out, {
         lead_source: "site-pagina-diagnostico",
-        goals: formData.goals,
-        team_size: formData.teamSize,
+        goals: Array.isArray(answers.goals) ? answers.goals : [],
+        team_size: text("teamSize"),
       });
     } catch {
       setStatus("error");
     }
   }
 
-  const progressPercent = Math.round((step / TOTAL_STEPS) * 100);
-  const progressSegments = Array.from({ length: TOTAL_STEPS }, (_, i) => i + 1);
+  /* Campos de uma etapa: os de texto em sequência ficam juntos (fieldsStack); caixas e botões de opção usam a lista
+   * de objetivos; texto longo fica com o espaço do antigo campo "desafio". */
+  function renderFields(fields: FormField[]) {
+    const blocks: React.ReactNode[] = [];
+    let stack: React.ReactNode[] = [];
+    const flush = () => {
+      if (stack.length) blocks.push(<div key={`stack-${blocks.length}`} className={styles.fieldsStack}>{stack}</div>);
+      stack = [];
+    };
+    for (const f of fields) {
+      const id = `f-${f.key}`;
+      const err = errors[f.key];
+      const label = f.label ? (
+        <label htmlFor={id} className={styles.fieldLabel}>
+          {f.label}{" "}
+          {f.required ? <span className={styles.requiredMark}>*</span> : <span className={styles.optionalTag}>(opcional)</span>}
+        </label>
+      ) : null;
+      if (f.type === "checkboxes" || f.type === "radio") {
+        flush();
+        const value = answers[f.key];
+        blocks.push(
+          <div key={f.key}>
+            {f.label && (
+              <p id={id} className={styles.fieldLabel} style={{ marginTop: "var(--s-5)" }}>
+                {f.label} {f.required ? <span className={styles.requiredMark}>*</span> : <span className={styles.optionalTag}>(opcional)</span>}
+              </p>
+            )}
+            <div
+              className={`${styles.goalsList} ${err ? styles.goalsListError : ""}`}
+              role="group"
+              aria-label={f.label || f.short || f.key}
+              style={f.label ? { marginTop: 12 } : undefined}
+            >
+              {(f.options ?? []).map((option) => {
+                const isSelected = Array.isArray(value) ? value.includes(option) : value === option;
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() => toggleOption(f, option)}
+                    className={`${styles.goalItem} ${isSelected ? styles.goalSelected : ""}`}
+                    aria-pressed={isSelected}
+                  >
+                    <span className={styles.goalBox} aria-hidden="true" />
+                    <span>{option}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {err && <p className={`${styles.fieldError} ${styles.goalsFieldError}`}>{err}</p>}
+          </div>,
+        );
+        continue;
+      }
+      if (f.type === "textarea") {
+        flush();
+        blocks.push(
+          <div key={f.key} className={`${styles.fieldWrap} ${styles.challengeField}`}>
+            {label}
+            <textarea
+              id={id}
+              name={f.key}
+              rows={3}
+              value={typeof answers[f.key] === "string" ? (answers[f.key] as string) : ""}
+              onChange={(e) => setAnswer(f.key, e.target.value)}
+              placeholder={f.placeholder}
+              aria-invalid={Boolean(err)}
+              aria-describedby={err ? `${id}-error` : undefined}
+              className={`${styles.textareaInput} ${err ? styles.inputError : ""}`}
+            />
+            {err && <p id={`${id}-error`} className={styles.fieldError}>{err}</p>}
+          </div>,
+        );
+        continue;
+      }
+      const common = {
+        id,
+        name: f.key,
+        value: typeof answers[f.key] === "string" ? (answers[f.key] as string) : "",
+        "aria-invalid": Boolean(err),
+        "aria-describedby": err ? `${id}-error` : undefined,
+        className: `${styles.textInput} ${err ? styles.inputError : ""}`,
+      };
+      stack.push(
+        <div key={f.key} className={styles.fieldWrap}>
+          {label}
+          {f.type === "select" ? (
+            <select {...common} onChange={(e) => setAnswer(f.key, e.target.value)}>
+              <option value="">{f.placeholder || "Selecione"}</option>
+              {(f.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          ) : (
+            <input
+              {...common}
+              type={f.type}
+              inputMode={f.type === "number" ? "numeric" : undefined}
+              onChange={(e) => setAnswer(f.key, e.target.value)}
+              placeholder={f.placeholder}
+              autoComplete={AUTOCOMPLETE[f.key]}
+            />
+          )}
+          {err && <p id={`${id}-error`} className={styles.fieldError}>{err}</p>}
+        </div>,
+      );
+    }
+    flush();
+    return blocks;
+  }
+
+  const progressPercent = Math.round((step / totalSteps) * 100);
+  const progressSegments = Array.from({ length: totalSteps }, (_, i) => i + 1);
 
   return (
     <div className={`${styles.splitLayout} ${fraunces.variable}`}>
@@ -220,13 +278,9 @@ export default function DiagnosticoClient() {
           </div>
 
           <div className={styles.editorialBody}>
-            <span className={styles.eyebrow}>Diagnóstico Operacional</span>
-            <h1 className={styles.editorialTitle}>
-              Existe uma oportunidade de eficiência na sua operação.
-            </h1>
-            <p className={styles.editorialLead}>
-              Conte um pouco sobre o momento da sua empresa e vamos entender o desafio antes de propor qualquer solução.
-            </p>
+            <span className={styles.eyebrow}>{t("eyebrow")}</span>
+            <h1 className={styles.editorialTitle}>{t("title")}</h1>
+            <p className={styles.editorialLead}>{t("lead")}</p>
           </div>
           </div>
 
@@ -241,7 +295,7 @@ export default function DiagnosticoClient() {
                 className={styles.whatsappDirect}
               >
                 <WhatsApp />
-                <span>Prefere falar direto? Iniciar WhatsApp</span>
+                <span>{t("whatsappDirect")}</span>
               </a>
             )}
           </div>
@@ -260,7 +314,7 @@ export default function DiagnosticoClient() {
               <BrandLogo tone="dark" markOnly />
             </Link>
             <span className={styles.stepBadge}>
-              Etapa {step} de {TOTAL_STEPS}
+              Etapa {step} de {totalSteps}
             </span>
           </div>
 
@@ -296,13 +350,11 @@ export default function DiagnosticoClient() {
           <div className={styles.formContainer}>
             {status === "sent" ? (
               <div className={styles.successScreen}>
-                <h2 className={styles.successHeading}>Solicitação enviada com sucesso!</h2>
-                <p className={styles.successBody}>
-                  Nossa equipe entrará em contato em até <strong>24 horas úteis</strong> para confirmar os detalhes e agendar a sessão de diagnóstico.
-                </p>
+                <h2 className={styles.successHeading}>{t("successTitle")}</h2>
+                <p className={styles.successBody}>{withBold(t("successText"))}</p>
                 <div className={styles.successActions}>
                   <Link href="/" className={styles.successHomeButton}>
-                    Voltar para o início
+                    {t("successHome")}
                   </Link>
                   {config.whatsappUrl && (
                     <a
@@ -312,231 +364,41 @@ export default function DiagnosticoClient() {
                       className={styles.successWhatsAppButton}
                     >
                       <WhatsApp />
-                      <span>Falar agora no WhatsApp</span>
+                      <span>{t("successWhatsapp")}</span>
                     </a>
                   )}
                 </div>
               </div>
             ) : (
-              <form onSubmit={step === TOTAL_STEPS ? handleSubmit : (e) => { e.preventDefault(); handleNext(); }} noValidate data-track-form="diagnostico" data-track-multistep>
+              <form onSubmit={step === totalSteps ? handleSubmit : (e) => { e.preventDefault(); handleNext(); }} noValidate data-track-form="diagnostico" data-track-multistep>
                 {/* Honeypot anti-spam */}
                 <div aria-hidden="true" style={{ position: "absolute", left: "-9999px", width: 1, height: 1, overflow: "hidden" }}>
                   <label>
                     Não preencha este campo
-                    <input
-                      name="website"
-                      value={formData.website}
-                      onChange={handleInputChange}
-                      tabIndex={-1}
-                      autoComplete="off"
-                    />
+                    <input name="website" value={website} onChange={(e) => setWebsite(e.target.value)} tabIndex={-1} autoComplete="off" />
                   </label>
                 </div>
 
-                {/* ---------------- ETAPA 1: DADOS DE CONTATO ---------------- */}
-                {step === 1 && (
-                  <div className={styles.stepBlock}>
-                    <div>
-                      <span className={styles.stepSubtitle}>Passo 1 de 3</span>
-                      <h2 className={styles.stepHeading}>Seus dados de contato</h2>
-                      {interest && (
-                        <p className={styles.interestChip}>
-                          Assunto: <strong>{INTERESTS[interest]}</strong>
-                          <button type="button" onClick={() => setInterest(null)} aria-label="Remover assunto">×</button>
-                        </p>
-                      )}
-                      <p className={styles.stepDesc}>
-                        Informe onde podemos enviar o diagnóstico e alinhar os próximos passos da sua operação.
+                {/* Etapa atual: textos e perguntas vêm do admin (Formulários > Diagnóstico) */}
+                <div key={step} className={styles.stepBlock}>
+                  <div>
+                    {totalSteps > 1 && <span className={styles.stepSubtitle}>Passo {step} de {totalSteps}</span>}
+                    {t(`step${step}Title`) && <h2 className={styles.stepHeading}>{t(`step${step}Title`)}</h2>}
+                    {step === 1 && interest && (
+                      <p className={styles.interestChip}>
+                        Assunto: <strong>{INTERESTS[interest]}</strong>
+                        <button type="button" onClick={() => setInterest(null)} aria-label="Remover assunto">×</button>
                       </p>
-                    </div>
-
-                    <div className={styles.fieldsStack}>
-                      <div className={styles.fieldWrap}>
-                        <label htmlFor="name" className={styles.fieldLabel}>
-                          Nome e sobrenome <span className={styles.requiredMark}>*</span>
-                        </label>
-                        <input
-                          id="name"
-                          name="name"
-                          type="text"
-                          value={formData.name}
-                          onChange={handleInputChange}
-                          placeholder="Seu nome completo"
-                          autoComplete="name"
-                          aria-invalid={Boolean(errors.name)}
-                          aria-describedby={errors.name ? "name-error" : undefined}
-                          className={`${styles.textInput} ${errors.name ? styles.inputError : ""}`}
-                        />
-                        {errors.name && <p id="name-error" className={styles.fieldError}>{errors.name}</p>}
-                      </div>
-
-                      <div className={styles.fieldWrap}>
-                        <label htmlFor="email" className={styles.fieldLabel}>
-                          E-mail corporativo <span className={styles.requiredMark}>*</span>
-                        </label>
-                        <input
-                          id="email"
-                          name="email"
-                          type="email"
-                          value={formData.email}
-                          onChange={handleInputChange}
-                          placeholder="voce@suaempresa.com.br"
-                          autoComplete="email"
-                          aria-invalid={Boolean(errors.email)}
-                          aria-describedby={errors.email ? "email-error" : undefined}
-                          className={`${styles.textInput} ${errors.email ? styles.inputError : ""}`}
-                        />
-                        {errors.email && <p id="email-error" className={styles.fieldError}>{errors.email}</p>}
-                      </div>
-
-                      <div className={styles.fieldWrap}>
-                        <label htmlFor="phone" className={styles.fieldLabel}>
-                          WhatsApp com DDD <span className={styles.requiredMark}>*</span>
-                        </label>
-                        <input
-                          id="phone"
-                          name="phone"
-                          type="tel"
-                          value={formData.phone}
-                          onChange={handleInputChange}
-                          placeholder="(11) 99999-9999"
-                          autoComplete="tel"
-                          aria-invalid={Boolean(errors.phone)}
-                          aria-describedby={errors.phone ? "phone-error" : undefined}
-                          className={`${styles.textInput} ${errors.phone ? styles.inputError : ""}`}
-                        />
-                        {errors.phone && <p id="phone-error" className={styles.fieldError}>{errors.phone}</p>}
-                      </div>
-                    </div>
+                    )}
+                    {t(`step${step}Text`) && <p className={styles.stepDesc}>{t(`step${step}Text`)}</p>}
                   </div>
-                )}
-
-                {/* ---------------- ETAPA 2: DADOS DA EMPRESA ---------------- */}
-                {step === 2 && (
-                  <div className={styles.stepBlock}>
-                    <div>
-                      <span className={styles.stepSubtitle}>Passo 2 de 3</span>
-                      <h2 className={styles.stepHeading}>Sobre a sua operação</h2>
-                      <p className={styles.stepDesc}>
-                        Entendemos o porte e o contexto da sua empresa antes de qualquer conversa.
-                      </p>
-                    </div>
-
-                    <div className={styles.fieldsStack}>
-                      <div className={styles.fieldWrap}>
-                        <label htmlFor="company" className={styles.fieldLabel}>
-                          Nome da empresa <span className={styles.requiredMark}>*</span>
-                        </label>
-                        <input
-                          id="company"
-                          name="company"
-                          type="text"
-                          value={formData.company}
-                          onChange={handleInputChange}
-                          placeholder="Ex: Kalidash Tecnologia"
-                          autoComplete="organization"
-                          aria-invalid={Boolean(errors.company)}
-                          aria-describedby={errors.company ? "company-error" : undefined}
-                          className={`${styles.textInput} ${errors.company ? styles.inputError : ""}`}
-                        />
-                        {errors.company && <p id="company-error" className={styles.fieldError}>{errors.company}</p>}
-                      </div>
-
-                      <div className={styles.fieldWrap}>
-                        <label htmlFor="role" className={styles.fieldLabel}>
-                          Seu cargo <span className={styles.requiredMark}>*</span>
-                        </label>
-                        <input
-                          id="role"
-                          name="role"
-                          type="text"
-                          value={formData.role}
-                          onChange={handleInputChange}
-                          placeholder="Ex: Diretor de Operações / Head de TI"
-                          autoComplete="organization-title"
-                          aria-invalid={Boolean(errors.role)}
-                          aria-describedby={errors.role ? "role-error" : undefined}
-                          className={`${styles.textInput} ${errors.role ? styles.inputError : ""}`}
-                        />
-                        {errors.role && <p id="role-error" className={styles.fieldError}>{errors.role}</p>}
-                      </div>
-
-                      <div className={styles.fieldWrap}>
-                        <label htmlFor="teamSize" className={styles.fieldLabel}>
-                          Nº de pessoas na equipe ou operação <span className={styles.requiredMark}>*</span>
-                        </label>
-                        <input
-                          id="teamSize"
-                          name="teamSize"
-                          type="text"
-                          value={formData.teamSize}
-                          onChange={handleInputChange}
-                          placeholder="Ex: 15 pessoas (ou 50 a 100)"
-                          aria-invalid={Boolean(errors.teamSize)}
-                          aria-describedby={errors.teamSize ? "teamSize-error" : undefined}
-                          className={`${styles.textInput} ${errors.teamSize ? styles.inputError : ""}`}
-                        />
-                        {errors.teamSize && <p id="teamSize-error" className={styles.fieldError}>{errors.teamSize}</p>}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* ---------------- ETAPA 3: OBJETIVOS & DESAFIO ---------------- */}
-                {step === 3 && (
-                  <div className={styles.stepBlock}>
-                    <div>
-                      <span className={styles.stepSubtitle}>Passo 3 de 3</span>
-                      <h2 className={styles.stepHeading}>O que sua empresa busca hoje?</h2>
-                      <p className={styles.stepDesc}>
-                        Selecione as frentes de inteligência e processos prioritárias para o seu momento.
-                      </p>
-                    </div>
-
-                    <div
-                      className={`${styles.goalsList} ${errors.goals ? styles.goalsListError : ""}`}
-                      role="group"
-                      aria-label="Objetivos"
-                    >
-                      {diagnostico.goals.map((goal) => {
-                        const isSelected = formData.goals.includes(goal);
-                        return (
-                          <button
-                            key={goal}
-                            type="button"
-                            onClick={() => handleGoalToggle(goal)}
-                            className={`${styles.goalItem} ${isSelected ? styles.goalSelected : ""}`}
-                            aria-pressed={isSelected}
-                          >
-                            <span className={styles.goalBox} aria-hidden="true" />
-                            <span>{goal}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {errors.goals && <p className={`${styles.fieldError} ${styles.goalsFieldError}`}>{errors.goals}</p>}
-
-                    <div className={`${styles.fieldWrap} ${styles.challengeField}`}>
-                      <label htmlFor="challenge" className={styles.fieldLabel}>
-                        Conte um pouco sobre o momento ou principal desafio <span className={styles.optionalTag}>(opcional)</span>
-                      </label>
-                      <textarea
-                        id="challenge"
-                        name="challenge"
-                        rows={3}
-                        value={formData.challenge}
-                        onChange={handleInputChange}
-                        placeholder="Ex: Queremos reduzir gargalos de atendimento e automatizar relatórios manuais..."
-                        className={styles.textareaInput}
-                      />
-                    </div>
-                  </div>
-                )}
+                  {renderFields(fieldsOf(step))}
+                </div>
 
                 {/* Feedback de envio / erro de API */}
                 {status === "error" && (
                   <div className={styles.alertMessage} role="alert">
-                    Não foi possível enviar sua solicitação no momento. Por favor, tente novamente ou fale pelo WhatsApp.
+                    {t("error")}
                   </div>
                 )}
 
@@ -550,17 +412,17 @@ export default function DiagnosticoClient() {
                       disabled={status === "sending"}
                     >
                       <ArrowLeft />
-                      <span>Voltar</span>
+                      <span>{t("back")}</span>
                     </button>
                   ) : <div />}
 
-                  {step < TOTAL_STEPS ? (
+                  {step < totalSteps ? (
                     <button
                       type="button"
                       onClick={handleNext}
                       className={styles.nextButton}
                     >
-                      <span>Continuar</span>
+                      <span>{t("next")}</span>
                       <ArrowRight />
                     </button>
                   ) : (
@@ -569,7 +431,7 @@ export default function DiagnosticoClient() {
                       disabled={status === "sending"}
                       className={styles.submitButton}
                     >
-                      <span>{status === "sending" ? "Enviando solicitação…" : "Solicitar diagnóstico"}</span>
+                      <span>{status === "sending" ? t("sending") : t("submit")}</span>
                       {status !== "sending" && <ArrowRight />}
                     </button>
                   )}
@@ -581,4 +443,9 @@ export default function DiagnosticoClient() {
       </main>
     </div>
   );
+}
+
+/** "**texto**" vira negrito (o texto de sucesso, editado no admin); o resto sai como texto puro. */
+function withBold(text: string) {
+  return text.split(/\*\*(.+?)\*\*/g).map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part));
 }

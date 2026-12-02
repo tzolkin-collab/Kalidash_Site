@@ -14,6 +14,7 @@ import (
 	"kalidash-logs/internal/newsletter"
 	kmail "kalidash-logs/internal/platform/mail"
 	"kalidash-logs/internal/platform/storage"
+	"kalidash-logs/internal/siteforms"
 )
 
 // Módulos que já saíram do pacote main (internal/<módulo>). Aqui o main entrega a cada um o que ele precisa
@@ -34,7 +35,13 @@ func materialsModule() *materials.Module {
 
 func blogModule() *blog.Module {
 	wrap, allow, up := appDeps()
-	return blog.New(db, blog.Deps{Wrap: wrap, Actor: actorOf, NotifySite: notifySite, Allow: allow, Uploader: up})
+	return blog.New(db, blog.Deps{Wrap: wrap, Actor: actorOf, NotifySite: notifySite, NotifySiteTags: notifySiteTags, Allow: allow, Uploader: up})
+}
+
+// siteFormsModule: perguntas e textos dos formulários do site (internal/siteforms).
+func siteFormsModule() *siteforms.Module {
+	wrap, _, _ := appDeps()
+	return siteforms.New(db, siteforms.Deps{Wrap: wrap, Actor: actorOf, NotifySiteTags: notifySiteTags})
 }
 
 // resendJobMailer envia pelo resendSendJob (o mesmo envio das automações, trocável nos testes do main).

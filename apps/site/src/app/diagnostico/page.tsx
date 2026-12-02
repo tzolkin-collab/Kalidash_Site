@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import DiagnosticoClient from "./DiagnosticoClient";
+import { fetchSiteForm } from "@/lib/siteForms";
+
+export const revalidate = 60;
 
 export const metadata: Metadata = {
   title: "Sessão de Diagnóstico Estratégico",
@@ -12,6 +15,8 @@ export const metadata: Metadata = {
   },
 };
 
-export default function DiagnosticoPage() {
-  return <DiagnosticoClient />;
+// Perguntas e textos do formulário: admin > Formulários > Diagnóstico (sem a API, o padrão de lib/siteForms.ts).
+export default async function DiagnosticoPage() {
+  const form = await fetchSiteForm("diagnostico");
+  return <DiagnosticoClient form={form} />;
 }

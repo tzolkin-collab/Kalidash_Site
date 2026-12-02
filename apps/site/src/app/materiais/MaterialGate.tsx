@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MaterialContent, MaterialHead } from "./MaterialView";
 import { MATERIAL_ACCESS_HASH, materialAccessKey, type MaterialSettings, type PublicMaterial } from "@/lib/materials";
+import { DEFAULT_FORMS, fieldOf, type SiteForm } from "@/lib/siteForms";
 import styles from "./materiais.module.css";
 
 // O código liberado fica salvo no navegador, por material, para a pessoa não digitar de novo ao voltar.
@@ -78,7 +79,11 @@ export function LockedMaterial({ slug }: { slug: string }) {
 }
 
 // Tela de código (/materiais): o código sozinho já leva ao material dono dele.
-export function CodeScreen({ settings, wanted }: { settings: MaterialSettings; wanted?: string }) {
+// Os textos de cima, o rótulo e o exemplo do campo vêm de admin > Formulários > Código do material; título, texto e
+// botão, de Materiais > Tela de código.
+export function CodeScreen({ settings, wanted, form = DEFAULT_FORMS["material-codigo"] }: { settings: MaterialSettings; wanted?: string; form?: SiteForm }) {
+  const field = fieldOf(form, "code") ?? DEFAULT_FORMS["material-codigo"].fields[0];
+  const text = (k: string) => form.texts[k] || DEFAULT_FORMS["material-codigo"].texts[k];
   const router = useRouter();
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
@@ -101,16 +106,16 @@ export function CodeScreen({ settings, wanted }: { settings: MaterialSettings; w
 
   return (
     <form className={styles.codeCard} onSubmit={submit} data-track-form="material_codigo">
-      <p className={styles.codeEyebrow}>{wanted ? "Material com código" : "Materiais Kalidash"}</p>
+      <p className={styles.codeEyebrow}>{wanted ? text("eyebrowLocked") : text("eyebrow")}</p>
       <h1 className={styles.codeTitle}>{settings.gateTitle}</h1>
       <p className={styles.codeText}>{settings.gateText}</p>
-      <label className={styles.srOnly} htmlFor="material-code">Código</label>
+      <label className={styles.srOnly} htmlFor="material-code">{field.label}</label>
       <input
         id="material-code"
         className={styles.codeInput}
         value={code}
         onChange={(e) => setCode(e.target.value)}
-        placeholder="Seu código"
+        placeholder={field.placeholder}
         autoComplete="off"
         autoCapitalize="none"
         spellCheck={false}
@@ -120,7 +125,7 @@ export function CodeScreen({ settings, wanted }: { settings: MaterialSettings; w
         aria-describedby={error ? "material-code-error" : undefined}
       />
       <button className={styles.codeButton} type="submit" disabled={busy || !code.trim()}>
-        {busy ? "Conferindo…" : settings.buttonLabel}
+        {busy ? text("sending") : settings.buttonLabel}
       </button>
       {error && <p id="material-code-error" className={styles.codeError} role="alert">{error}</p>}
     </form>

@@ -105,6 +105,7 @@ func initDB() {
 	}
 	blogModule().EnsureSchema()      // Blog (internal/blog)
 	materialsModule().EnsureSchema() // Materiais (internal/materials)
+	siteFormsModule().EnsureSchema() // Formulários do site (internal/siteforms)
 	// Lista da newsletter (internal/newsletter): sempre, a inscrição do site grava nela. As inscrições que ainda estão
 	// só no CRM (leads de antes de 30/11) são copiadas agora e de novo a cada leitura da lista.
 	newsletterModule().EnsureSubscriberSchema()
@@ -437,6 +438,7 @@ func main() {
 	mux.HandleFunc("/api/emails/test", enableCORS(handleTestEmail)) // só para o e-mail de quem está logado (emails.go)
 	blogModule().Register(mux)                                      // Blog: artigos, categorias, textos do topo e upload (internal/blog)
 	materialsModule().Register(mux)                                 // Materiais: páginas de entrega no site (internal/materials)
+	siteFormsModule().Register(mux)                                 // Formulários do site: perguntas e textos (internal/siteforms)
 	mux.HandleFunc("/api/public/leads", handlePublicLead)           // pública: CORS e limites próprios (public_leads.go)
 	sitemetrics.Register(mux, enableCORS)                           // relatórios do GA4 na Dashboard (internal/sitemetrics)
 	registerAnalyticsRoutes(mux)                                    // página Analytics do admin, só leitura (analytics.go)

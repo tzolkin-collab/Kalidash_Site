@@ -6,6 +6,7 @@ import { config } from "../home/content";
 import { getAttribution, newEventId, trackSignup } from "@/lib/tracking";
 import { trackFormError } from "@/lib/sessionTracker";
 import type { NewsletterCta } from "@/lib/newsletterCtas";
+import { DEFAULT_FORMS, fieldError, fieldOf, type SiteForm } from "@/lib/siteForms";
 import styles from "./newsletter.module.css";
 
 /* CTA "receber os conteúdos por e-mail" (jornada J3 do mapa de CTAs). Pede só nome e e-mail e envia pela mesma captura
@@ -13,8 +14,6 @@ import styles from "./newsletter.module.css";
  * (não vira lead no CRM), aceita sem WhatsApp e não conta como conversão Lead da mídia paga. A inscrição tem conversão própria (trackSignup):
  * CompleteRegistration na Meta e sign_up no GA4, com content_category "material" no bloco de material gratuito e
  * "newsletter" nos demais, e o mesmo event_id da API de Conversões. */
-
-const emailOk = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
 type Status = "idle" | "sending" | "sent" | "error";
 
@@ -35,12 +34,18 @@ type Props = {
   feito?: ReactNode;
   /* resposta da API depois da inscrição (o banner de material lê o comprovante em `access`) */
   onSent?: (out: Record<string, unknown>) => void;
+  /** rótulos, exemplos e mensagens dos campos (admin > Formulários > Inscrição na newsletter) */
+  form?: SiteForm;
 };
 
-export default function NewsletterSignup({ placement, variant = "band", origem, cta, titulo, botao, feito, onSent }: Props) {
+export default function NewsletterSignup({ placement, variant = "band", origem, cta, titulo, botao, feito, onSent, form: formConfig = DEFAULT_FORMS.newsletter }: Props) {
   const [status, setStatus] = useState<Status>("idle");
   const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
   const eventIdRef = useRef<string | null>(null);
+  const nameField = fieldOf(formConfig, "name") ?? DEFAULT_FORMS.newsletter.fields[0];
+  const emailField = fieldOf(formConfig, "email") ?? DEFAULT_FORMS.newsletter.fields[1];
+  const text = (k: string) => formConfig.texts[k] ?? DEFAULT_FORMS.newsletter.texts[k] ?? "";
+  const [noteBefore, noteAfter = ""] = text("note").split("{privacidade}");
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -49,8 +54,10 @@ export default function NewsletterSignup({ placement, variant = "band", origem, 
     const name = String(form.get("name") ?? "").trim();
     const email = String(form.get("email") ?? "").trim();
     const next: typeof errors = {};
-    if (name.split(/\s+/).filter(Boolean).length < 2) next.name = "Informe nome e sobrenome.";
-    if (!emailOk(email)) next.email = "Informe um e-mail válido.";
+    const nameError = fieldError(nameField, name);
+    const emailError = fieldError(emailField, email);
+    if (nameError) next.name = nameError;
+    if (emailError) next.email = emailError;
     setErrors(next);
     if (Object.keys(next).length) {
       trackFormError(`newsletter_${placement}`, Object.keys(next));
@@ -94,26 +101,28 @@ export default function NewsletterSignup({ placement, variant = "band", origem, 
     ) : (
       <form className={styles.form} onSubmit={onSubmit} noValidate data-track-form={`newsletter_${placement}`}>
         <label className={styles.field}>
-          <span>Nome e sobrenome</span>
-          <input name="name" autoComplete="name" placeholder="Nome e sobrenome" aria-invalid={!!errors.name} />
+          <span>{nameField.label}</span>
+          <input name="name" autoComplete="name" placeholder={nameField.placeholder} aria-invalid={!!errors.name} />
           {errors.name && <small role="alert">{errors.name}</small>}
         </label>
         <label className={styles.field}>
-          <span>E-mail corporativo</span>
-          <input name="email" type="email" inputMode="email" autoComplete="email" placeholder="voce@empresa.com.br" aria-invalid={!!errors.email} />
+          <span>{emailField.label}</span>
+          <input name="email" type="email" inputMode="email" autoComplete="email" placeholder={emailField.placeholder} aria-invalid={!!errors.email} />
           {errors.email && <small role="alert">{errors.email}</small>}
         </label>
         {/* honeypot: fica fora da tela, só robô preenche */}
         <input className={styles.trap} name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />
         <button type="submit" className={styles.submit} disabled={status === "sending"}>
-          {status === "sending" ? "Enviando…" : (botao ?? cta?.button ?? "Quero receber")}
+          {status === "sending" ? text("sending") : (botao ?? cta?.button ?? "Quero receber")}
         </button>
         <p className={styles.note}>
           {status === "error" ? (
-            <span role="alert">Não deu para concluir agora. Tente de novo em instantes.</span>
+            <span role="alert">{text("error")}</span>
           ) : (
             <>
-              Sem spam; você sai quando quiser. Veja a <Link href="/privacidade">Política de Privacidade</Link>.
+              {noteBefore}
+              {text("note").includes("{privacidade}") && <Link href="/privacidade">{text("privacyLabel")}</Link>}
+              {noteAfter}
             </>
           )}
         </p>
