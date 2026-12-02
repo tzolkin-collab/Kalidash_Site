@@ -1,0 +1,55 @@
+/* Formulários (Forms.tsx). Mesmos tokens das outras telas de conteúdo (Newsletter > CTAs do site). */
+
+.fx-list { display: flex; flex-direction: column; gap: 12px; }
+.fx-card {
+  position: relative; display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-surface); padding: 16px 44px 16px 20px;
+  transition: border-color 120ms ease;
+}
+.fx-card:hover, .fx-card:focus-visible { border-color: var(--border-focus); }
+.fx-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fx-card-head h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.fx-card-where { margin: 6px 0 0; font-size: 13px; color: var(--text-secondary); max-width: 90ch; }
+.fx-card-meta { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: 12px; color: var(--text-muted); }
+.fx-card-meta strong { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.fx-card-go { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); color: var(--text-muted); }
+
+.fx-outside { margin-top: 8px; padding: 14px 20px; border: 1px dashed var(--border-subtle); border-radius: 10px; font-size: 13px; }
+.fx-outside h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+.fx-outside ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; color: var(--text-secondary); }
+
+.fx-editor { display: flex; flex-direction: column; gap: 20px; padding-bottom: 24px; }
+.fx-info { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-secondary); max-width: 100ch; }
+.fx-info p { margin: 0; }
+
+.fx-section { display: flex; flex-direction: column; gap: 12px; }
+.fx-section-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.fx-section-head h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--text-primary); }
+.fx-section-head span { font-size: 13px; }
+
+.fx-step { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.fx-step > * { align-self: stretch; }
+.fx-step > .btn { align-self: flex-start; }
+.fx-step-title { margin: 6px 0 0; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+
+.fx-fields { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.fx-field { border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-surface); }
+.fx-field.is-open { border-color: var(--border-focus); }
+.fx-field.is-hidden .fx-field-title { opacity: 0.6; }
+.fx-field-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; flex-wrap: wrap; }
+.fx-move { display: flex; gap: 2px; }
+.fx-field-title {
+  flex: 1 1 240px; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 6px 4px;
+  border: 0; background: transparent; font: inherit; font-size: 14px; color: var(--text-primary); text-align: left; cursor: pointer;
+}
+.fx-field-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx-badges { display: flex; gap: 4px; flex-wrap: wrap; }
+
+.fx-field-form { border-top: 1px solid var(--border-subtle); padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 14px; }
+.fx-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }
+@media (max-width: 900px) { .fx-field-grid { grid-template-columns: 1fr; } }
+.fx-wide { grid-column: 1 / -1; }
+.fx-field-grid textarea { resize: vertical; font: inherit; }
+.fx-field-switches { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.fx-switch { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-primary); }
+.fx-field-switches .btn { margin-left: auto; }

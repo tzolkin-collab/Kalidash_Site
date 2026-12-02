@@ -45,6 +45,8 @@ const TaskWorkflow = lazy(() => import('./features/workflow/pages/TaskWorkflow')
 const Blog = lazy(() => import('./features/blog/pages/Blog'));
 // Materiais usam o mesmo editor do blog.
 const Materials = lazy(() => import('./features/materials/pages/Materials'));
+// Formulários do site (perguntas e textos de cada formulário).
+const Forms = lazy(() => import('./features/forms/pages/Forms'));
 // Analytics usa recharts e as métricas de aquisição: só carrega quando a página abre.
 const Analytics = lazy(() => import('./features/analytics/pages/Analytics'));
 // Documentação extensa (equipe + devs): carregada sob demanda.
@@ -178,6 +180,9 @@ export default function App() {
     case 'materiais':
       page = can.manageBlog ? <Materials materialId={second} /> : <NotFound path={`${path} (sem permissão)`} />;
       break;
+    case 'formularios':
+      page = can.manageBlog ? <Forms key={second ?? 'lista'} formId={second} /> : <NotFound path={`${path} (sem permissão)`} />;
+      break;
     case 'newsletter':
       page = <Newsletter />;
       break;
@@ -235,7 +240,7 @@ export default function App() {
               {NAV_GROUPS.map((group, i) => (
                 <div key={group.title ?? i}>
                   {group.title && <div className="nav-group-title">{group.title}</div>}
-                  {group.items.filter((it) => (it.path !== '/blog' && it.path !== '/trafego' && it.path !== '/materiais') || can.manageBlog).map(({ path: to, label, Icon }) => {
+                  {group.items.filter((it) => (it.path !== '/blog' && it.path !== '/trafego' && it.path !== '/materiais' && it.path !== '/formularios') || can.manageBlog).map(({ path: to, label, Icon }) => {
                     const active = isActive(path === '/' ? '/dashboard' : path, to);
                     return (
                       <a key={to} href={`#${to}`} className={`nav-link ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined} onClick={() => setIsMobileMenuOpen(false)}>

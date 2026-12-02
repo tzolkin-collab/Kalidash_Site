@@ -15,6 +15,8 @@ type Deps struct {
 	Actor func(*http.Request) string
 	// NotifySite pede ao site para regenerar estas páginas.
 	NotifySite func(paths []string)
+	// NotifySiteTags pede ao site para buscar de novo os dados com estas tags (ex.: os textos do blog).
+	NotifySiteTags func(tags []string)
 	// Allow aplica o limite de requisições por chave (ex.: "upload:"+IP) por minuto.
 	Allow func(key string, perMinute int) bool
 	// Uploader devolve onde subir as imagens; nil = upload desligado.
@@ -38,6 +40,9 @@ func New(db *sql.DB, deps Deps) *Module {
 	if deps.NotifySite == nil {
 		deps.NotifySite = func([]string) {}
 	}
+	if deps.NotifySiteTags == nil {
+		deps.NotifySiteTags = func([]string) {}
+	}
 	if deps.Allow == nil {
 		deps.Allow = func(string, int) bool { return true }
 	}
@@ -48,7 +53,10 @@ func New(db *sql.DB, deps Deps) *Module {
 }
 
 // EnsureSchema cria as tabelas do blog e os padrões (textos do topo, categorias iniciais).
-func (mod *Module) EnsureSchema() { mod.ensureBlogSchema() }
+func (mod *Module) EnsureSchema() {
+	mod.ensureBlogSchema()
+	mod.ensureTextsSchema()
+}
 
 // Register liga as rotas do blog.
 func (mod *Module) Register(mux *http.ServeMux) {
@@ -59,7 +67,8 @@ func (mod *Module) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/blog/image-source", mod.deps.Wrap(mod.handleBlogImageSource))
 	mux.HandleFunc("/api/blog/settings", mod.deps.Wrap(mod.handleBlogSettings))
 	mux.HandleFunc("/api/blog/categories", mod.deps.Wrap(mod.handleBlogCategories))
+	mux.HandleFunc("/api/blog/texts", mod.deps.Wrap(mod.handleBlogTexts))
 }
 
 // Tables são as tabelas do módulo (para alinhar a collation com as do Prisma).
-var Tables = []string{"Article", "BlogSettings", "BlogCategory", "ArticleSlugHistory"}
+var Tables = []string{"Article", "BlogSettings", "BlogCategory", "ArticleSlugHistory", "BlogTextSettings"}

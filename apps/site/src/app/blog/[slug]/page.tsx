@@ -5,6 +5,8 @@ import type { GalleryItem } from "../views";
 import { articleModifiedAt, fetchArticleBySlug, fetchPublishedArticles, isReservedArticleSlug } from "@/lib/blog";
 import { fetchPublicMaterial } from "@/lib/materials";
 import { fetchNewsletterCtas } from "@/lib/newsletterCtas";
+import { fetchBlogTexts } from "@/lib/blogTexts";
+import { fetchSiteForm } from "@/lib/siteForms";
 import { SITE_URL } from "@/lib/siteUrl";
 import { DEFAULT_OG_IMAGE, absoluteUrl, articleJsonLd, jsonLd } from "@/lib/blogSeo";
 import { sanitizeArticleHtml } from "@/lib/sanitizeHtml";
@@ -76,7 +78,7 @@ export default async function ArticlePage({ params }: PageProps) {
   if (article.slug !== slug) permanentRedirect(`/blog/${encodeURIComponent(article.slug)}`);
 
   // Busca outros artigos publicados para recomendação (priorizando a mesma categoria)
-  const all = await fetchPublishedArticles();
+  const [all, texts, newsletterForm] = await Promise.all([fetchPublishedArticles(), fetchBlogTexts(), fetchSiteForm("newsletter")]);
   const primaryCat = article.categories?.[0];
   const relatedArticles: GalleryItem[] = all
     .filter(
@@ -92,17 +94,17 @@ export default async function ArticlePage({ params }: PageProps) {
       const bCover = b.coverImageUrl ? 1 : 0;
       return bMatch + bCover - (aMatch + aCover);
     })
-    .slice(0, 2)
+    .slice(0, texts.relatedCount)
     .map((a) => ({
       id: a.id,
       title: a.title,
       excerpt: a.excerpt,
       coverImageUrl: a.coverImageUrl,
       coverImagePos: a.coverImagePos,
-      meta: `${a.categories?.[0] || "AI Culture"} · ${
+      meta: `${a.categories?.[0] || texts.defaultCategory} · ${
         a.publishedAt ? new Date(a.publishedAt).toLocaleDateString("pt-BR") : ""
       }`,
-      authorName: a.authorName || "Equipe Kalidash",
+      authorName: a.authorName || texts.defaultAuthor,
       href: `/blog/${a.slug}`,
     }));
 
@@ -123,6 +125,8 @@ export default async function ArticlePage({ params }: PageProps) {
         relatedArticles={relatedArticles}
         shareUrl={`${SITE_URL}/blog/${article.slug}`}
         ctas={ctas}
+        texts={texts}
+        newsletterForm={newsletterForm}
       />
     </>
   );

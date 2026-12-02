@@ -6,6 +6,8 @@ import Link from "next/link";
 import NewsletterSignup from "./NewsletterSignup";
 import { MATERIAL_ACCESS_HASH, materialAccessKey, type BannerMaterial } from "@/lib/materials";
 import type { NewsletterCta } from "@/lib/newsletterCtas";
+import { DEFAULT_BLOG_TEXTS, fillText, type BlogTexts } from "@/lib/blogTexts";
+import type { SiteForm } from "@/lib/siteForms";
 import styles from "./newsletter.module.css";
 
 /* Os guias longos do blog foram escritos como páginas prontas (HTML com o próprio script). O filtro de HTML tira os scripts
@@ -114,9 +116,9 @@ function materialLink(material: BannerMaterial, out: Record<string, unknown>): s
   }
 }
 
-type Props = { slug: string; watch: string; material: BannerMaterial | null; cta?: NewsletterCta };
+type Props = { slug: string; watch: string; material: BannerMaterial | null; cta?: NewsletterCta; texts?: BlogTexts; form?: SiteForm };
 
-export default function ArticleEnhancer({ slug, watch, material, cta }: Props) {
+export default function ArticleEnhancer({ slug, watch, material, cta, texts = DEFAULT_BLOG_TEXTS, form }: Props) {
   const [gate, setGate] = useState<{ el: HTMLElement; titulo: string } | null>(null);
   const [link, setLink] = useState("");
 
@@ -155,13 +157,14 @@ export default function ArticleEnhancer({ slug, watch, material, cta }: Props) {
         placement="material"
         variant="material"
         origem={material.slug}
+        form={form}
         botao={cta?.button ?? "Quero o material"}
         onSent={(out) => setLink(materialLink(material, out))}
         feito={
           <>
             {cta?.done ?? "Pronto. O material já está liberado para você."}{" "}
             <Link className={styles.doneLink} href={link || `/materiais/${encodeURIComponent(material.slug)}`}>
-              Abrir “{material.title}”
+              {fillText(texts.materialOpenLabel, { material: material.title })}
             </Link>
           </>
         }
@@ -171,8 +174,9 @@ export default function ArticleEnhancer({ slug, watch, material, cta }: Props) {
         placement="material"
         variant="material"
         origem={slug}
-        botao="Quero receber o material"
-        feito={`Pronto. A equipe da Kalidash vai mandar "${gate.titulo}" para o seu e-mail.`}
+        form={form}
+        botao={texts.materialFallbackButton}
+        feito={fillText(texts.materialFallbackDone, { titulo: gate.titulo })}
       />
     ),
     gate.el,

@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { BookOpen, ChartLine, FolderDown, Inbox, Kanban, LayoutDashboard, ListChecks, Mail, MailOpen, Megaphone, Newspaper, Plug, UserCheck, Users, Zap } from 'lucide-react';
+import { BookOpen, ChartLine, ClipboardList, FolderDown, Inbox, Kanban, LayoutDashboard, ListChecks, Mail, MailOpen, Megaphone, Newspaper, Plug, UserCheck, Users, Zap } from 'lucide-react';
 
 export type NavItem = { path: string; label: string; Icon: LucideIcon };
 export type NavGroup = { title?: string; items: NavItem[] };
@@ -29,6 +29,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { path: '/blog', label: 'Blog', Icon: Newspaper },
       { path: '/materiais', label: 'Materiais', Icon: FolderDown },
+      { path: '/formularios', label: 'Formulários', Icon: ClipboardList },
       { path: '/newsletter', label: 'Newsletter', Icon: MailOpen },
       { path: '/automacoes', label: 'Automações', Icon: Zap },
       { path: '/projetos', label: 'Projetos conectados', Icon: Plug },

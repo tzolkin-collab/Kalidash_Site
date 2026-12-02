@@ -179,6 +179,26 @@ func mcpContentTools() []mcpTool {
 			"/api/blog/settings", http.MethodPut, "/api/blog/settings",
 			opt("preTitle", "string", "Pré-título."), opt("titlePrefix", "string", "Começo do título."), opt("titleSpan", "string", "Parte destacada do título."),
 		).needs("blog:read"),
+		api("ver_textos_do_blog", "Ver textos e blocos do blog", "Textos fixos de /blog e dos artigos (rótulos, estados vazios, bloco de conversão do fim do artigo, artigos relacionados, banner de material sem material), com os padrões e a lista de campos (defs).",
+			http.MethodGet, "/api/blog/texts").needs("blog:read"),
+		merge("editar_textos_do_blog", "Editar textos e blocos do blog", "Muda só os textos enviados em \"campos\" (chaves de ver_textos_do_blog). Vai ao ar no site. Texto vazio volta ao padrão.",
+			"/api/blog/texts", http.MethodPut, "/api/blog/texts",
+			need("campos", "object", "Textos a mudar, ex.: {\"conversionTitle\": \"...\", \"relatedEnabled\": false}."),
+		).fixing(textsFromCampos("texts")).needs("blog:read").openWorld(),
+
+		// ---- formulários do site ----
+		api("listar_formularios", "Listar formulários do site", "Formulários que o site desenha (diagnóstico, newsletter, código do material), com perguntas, textos, onde aparecem e para onde vão as respostas.",
+			http.MethodGet, "/api/forms"),
+		api("ver_formulario", "Ver um formulário", "Abre um formulário pelo id, com as perguntas (fields), os textos, os padrões e os tipos de campo aceitos.",
+			http.MethodGet, "/api/forms/{id}", need("id", "string", "Id do formulário (de listar_formularios).")),
+		merge("editar_formulario", "Editar formulário", "Muda as perguntas e/ou os textos de um formulário. Vai ao ar no site. \"perguntas\" substitui a lista inteira, na ordem do site (pegue a atual em ver_formulario e mude); pergunta nova vai sem key. \"textos\" muda só as chaves enviadas.",
+			"/api/forms/{id}", http.MethodPut, "/api/forms/{id}",
+			need("id", "string", "Id do formulário."),
+			listOf("perguntas", "object", "Lista inteira de perguntas: {key, type, label, placeholder, error, short, required, hidden, options, step}."),
+			opt("textos", "object", "Textos a mudar (chaves de textDefs em ver_formulario)."),
+		).fixing(formFromArgs).openWorld(),
+		api("restaurar_formulario", "Voltar formulário ao padrão", "Apaga a personalização de um formulário: perguntas e textos voltam ao padrão do site.",
+			http.MethodDelete, "/api/forms/{id}", need("id", "string", "Id do formulário.")).destructive(),
 
 		// ---- links de campanha ----
 		api("listar_links", "Listar links de campanha", "Links curtos (/l/<código>) com destino, UTMs, cliques, leads e inscrições.",
@@ -256,6 +276,59 @@ func mcpContentTools() []mcpTool {
 			"/api/materials/settings", http.MethodPut, "/api/materials/settings",
 			need("campos", "object", "Campos a mudar, com os nomes de ver_config_de_materiais."),
 		).fixing(spreadCampos),
+	}
+}
+
+// textsFromCampos: a rota de textos recebe {key: {...}} com tudo o que foi personalizado. Junta os textos atuais
+// com os de "campos" e manda só o que difere do padrão (o resto segue o padrão do código).
+func textsFromCampos(key string) func(cur, a map[string]any) {
+	return func(cur, a map[string]any) {
+		texts := changedTexts(cur[key], cur["defaults"], a["campos"])
+		for k := range cur {
+			delete(cur, k)
+		}
+		cur[key] = texts
+	}
+}
+
+func changedTexts(current, defaults, patch any) map[string]any {
+	texts := map[string]any{}
+	if m, ok := current.(map[string]any); ok {
+		for k, v := range m {
+			texts[k] = v
+		}
+	}
+	if m, ok := patch.(map[string]any); ok {
+		for k, v := range m {
+			texts[k] = v
+		}
+	}
+	if d, ok := defaults.(map[string]any); ok {
+		for k, v := range texts {
+			if dv, ok := d[k]; ok && fmt.Sprint(dv) == fmt.Sprint(v) {
+				delete(texts, k)
+			}
+		}
+	}
+	return texts
+}
+
+// formFromArgs monta o corpo de PUT /api/forms/{id} a partir do formulário atual: perguntas (se vierem) e textos
+// (os atuais com os enviados por cima, só o que difere do padrão).
+func formFromArgs(cur, a map[string]any) {
+	var defaults any
+	if d, ok := cur["defaults"].(map[string]any); ok {
+		defaults = d["texts"]
+	}
+	body := map[string]any{"texts": changedTexts(cur["texts"], defaults, a["textos"])}
+	if p, ok := a["perguntas"].([]any); ok {
+		body["fields"] = p
+	}
+	for k := range cur {
+		delete(cur, k)
+	}
+	for k, v := range body {
+		cur[k] = v
 	}
 }
 

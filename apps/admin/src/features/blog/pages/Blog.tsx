@@ -20,6 +20,7 @@ import type { ArticleInput, BlogSettings, BlogCategoryInput } from '../lib/blog'
 import { teamStore } from '../../access/mocks/team';
 import { listMaterials } from '../../materials/lib/materials';
 import type { Material } from '../../materials/lib/materials';
+import { BlogTextsPanel } from '../components/BlogTextsPanel';
 import { EmptyState, ErrorBanner, Field, Page, PageHeader, Pagination, PopupDialog, SearchBox, Tabs } from '../../../shared/components/ui';
 import { useStore } from '../../../shared/lib/store';
 import { usePaged } from '../../../shared/lib/usePaged';
@@ -32,7 +33,7 @@ import { useLeaveGuard } from '../../../shared/lib/router';
 import { oneLine } from '../lib/text';
 import { StatusBadge, LabelBadge } from '../../../shared/components/badges';
 
-type Filter = 'SETTINGS' | 'CATEGORIES' | 'ALL' | 'PUBLISHED' | 'DRAFT';
+type Filter = 'SETTINGS' | 'TEXTS' | 'CATEGORIES' | 'ALL' | 'PUBLISHED' | 'DRAFT';
 
 const blank = (authorName: string): Article => ({
   id: 'novo', title: '', slug: '', excerpt: '', body: '', coverImagePos: 50, featured: false, published: false,
@@ -160,6 +161,7 @@ export default function Blog({ postId }: { postId?: string }) {
           <Tabs
             tabs={[
               { id: 'SETTINGS' as Filter, label: 'Galeria principal' },
+              { id: 'TEXTS' as Filter, label: 'Textos e blocos' },
               { id: 'CATEGORIES' as Filter, label: 'Categorias', count: blogCategories.length },
               { id: 'ALL' as Filter, label: 'Todos', count: counts.ALL },
               { id: 'PUBLISHED' as Filter, label: 'Publicados', count: counts.PUBLISHED },
@@ -168,7 +170,7 @@ export default function Blog({ postId }: { postId?: string }) {
             value={filter}
             onChange={setFilter}
           />
-          {filter !== 'SETTINGS' && filter !== 'CATEGORIES' && (
+          {filter !== 'SETTINGS' && filter !== 'TEXTS' && filter !== 'CATEGORIES' && (
             <div className="toolbar" style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
               <SearchBox value={search} onChange={setSearch} placeholder="Buscar por título, endereço ou categoria…" />
               {blogCategories.length > 0 && (
@@ -195,7 +197,9 @@ export default function Blog({ postId }: { postId?: string }) {
             </div>
           )}
 
-          {filter === 'CATEGORIES' ? (
+          {filter === 'TEXTS' ? (
+            <BlogTextsPanel canEdit />
+          ) : filter === 'CATEGORIES' ? (
             <BlogCategoriesManager
               categories={blogCategories}
               articles={contentArticles ?? []}

@@ -1,15 +1,20 @@
 import { timingSafeEqual } from "node:crypto";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { NEWSLETTER_CTAS_TAG } from "@/lib/newsletterCtas";
+import { BLOG_TEXTS_TAG } from "@/lib/blogTexts";
+import { SITE_FORMS_TAG } from "@/lib/siteForms";
 
 // Chamado pela API em Go quando um artigo é criado/editado/excluído, pra /blog e /blog/[slug]
 // regenerarem na hora (em vez de esperar o revalidate de 60s). Protegido por REVALIDATE_SECRET
 // (o mesmo valor está no .env da API); sem o segredo configurado, o endpoint fica desligado.
 export const dynamic = "force-dynamic";
 
-const ALLOWED = /^(\/blog(\/categoria\/[a-z0-9-]+|\/[a-z0-9-]+)?|\/sitemap\.xml)$/;
-// Tags de dados que várias páginas usam (fetch com next.tags): os CTAs da newsletter (lib/newsletterCtas.ts).
-const ALLOWED_TAGS = new Set([NEWSLETTER_CTAS_TAG]);
+// /materiais e /materiais/<slug>: a API avisa ao salvar um material (internal/materials); antes o aviso era descartado
+// aqui e a página esperava o revalidate de 60 s.
+const ALLOWED = /^(\/blog(\/categoria\/[a-z0-9-]+|\/[a-z0-9-]+)?|\/materiais(\/[a-z0-9-]+)?|\/sitemap\.xml)$/;
+// Tags de dados que várias páginas usam (fetch com next.tags): os CTAs da newsletter (lib/newsletterCtas.ts), os textos
+// do blog (lib/blogTexts.ts) e os formulários do site (lib/siteForms.ts).
+const ALLOWED_TAGS = new Set([NEWSLETTER_CTAS_TAG, BLOG_TEXTS_TAG, SITE_FORMS_TAG]);
 
 function sameSecret(received: string | null, expected: string): boolean {
   if (!received) return false;
