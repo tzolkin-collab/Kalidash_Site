@@ -20,6 +20,17 @@ Todas as tags, GTM inclusive, saem do mesmo componente (`Analytics.tsx`), que é
 remarketing nem é gravado. Os ids só entram nos scripts se estiverem no formato da ferramenta (`G-…`, `GTM-…`, números
 do Pixel, id do Clarity).
 
+**Quem é medido** (`apps/site/src/lib/trackingScope.ts`):
+
+- **`*.vercel.app` fica fora de tudo.** Produção também responde em `kalidash-site-one.vercel.app`, e essas visitas
+  (quase sempre a equipe, vinda do painel da Vercel) apareciam no GA4 como `vercel.com / referral` e no Clarity. O
+  endereço continua no ar, porque a pré-visualização do admin e a revalidação usam ele; só não é medido.
+- **Tráfego da equipe.** Abra o site uma vez com `?interno=1` em cada navegador da equipe (ex.:
+  `https://www.kalidash.com/?interno=1`); `?interno=0` desmarca. O navegador fica marcado por um ano (cookie
+  `kld_internal`). Marcado, só o GA4 carrega, com `traffic_type=internal`; Pixel, Clarity, GTM e as sessões do nosso
+  banco não rodam. Para o GA4 tirar essas visitas dos relatórios, ative o filtro em **Administrador → Filtros de dados →
+  Tráfego interno** (ele nasce em "Teste": troque para "Ativo"). O filtro só vale dali para frente.
+
 ## 2. Convenção de UTMs
 
 Todos os links de campanha seguem esta convenção. A API grava as UTMs já normalizadas (minúsculas, sem acento,
