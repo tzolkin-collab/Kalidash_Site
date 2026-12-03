@@ -26,6 +26,8 @@ export type Material = {
   seoTitle?: string | null;
   seoDescription?: string | null;
   noindex: boolean;
+  /** pedir nome, e-mail e WhatsApp (formulário "Material") antes de abrir; o envio vira lead */
+  requireForm: boolean;
   createdAt: string;
   updatedAt: string;
   publishedAt?: string | null;
@@ -130,6 +132,6 @@ export function emptyMaterial(): Material {
   return {
     id: '', title: '', slug: '', excerpt: '', body: '', bodyJson: null, coverImageUrl: null, coverImagePos: 50, published: false,
     access: 'CODE', codes: [generateCode()], files: [], links: [], gateTitle: '', gateText: '', buttonLabel: '', seoTitle: null, seoDescription: null,
-    noindex: false, createdAt: now, updatedAt: now,
+    noindex: false, requireForm: true, createdAt: now, updatedAt: now,
   };
 }

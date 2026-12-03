@@ -6,7 +6,7 @@ import type { PartialBlock } from '@blocknote/core';
 import { pt as blockNoteLocalePt } from '@blocknote/core/locales';
 import '@blocknote/mantine/style.css';
 import '@blocknote/core/fonts/inter.css';
-import { ArrowDown, ArrowLeft, ArrowUp, Columns, Crop, Divide, ExternalLink, FileText, ImagePlus, KeyRound, Layout, Link2, Plus, Trash2, Unlock, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, ClipboardList, Columns, Crop, Divide, ExternalLink, FileText, ImagePlus, KeyRound, Layout, Link2, Plus, Trash2, Unlock, Upload, X } from 'lucide-react';
 import { blogSchema, SPLIT_MEDIA_TYPE, TWO_COLUMNS_TYPE } from '../../blog/pages/articleCardBlock';
 import { FormattingToolbarWithCrop } from '../../blog/pages/ImageCropToolbar';
 import { uploadImageNotifying } from '../../blog/lib/blog';
@@ -102,6 +102,7 @@ function MaterialList() {
                       {m.access === 'CODE'
                         ? <span className="material-codes"><LabelBadge tone="info" icon={<KeyRound size={11} aria-hidden="true" className="tagc-icon" />}>Código</LabelBadge> <span className="text-xs text-muted">{(m.codes ?? []).slice(0, 3).join(', ')}{(m.codes ?? []).length > 3 ? ` +${(m.codes ?? []).length - 3}` : ''}</span></span>
                         : <LabelBadge tone="neutral" icon={<Unlock size={11} aria-hidden="true" className="tagc-icon" />}>Livre</LabelBadge>}
+                      {m.requireForm && <> <LabelBadge tone="neutral" icon={<ClipboardList size={11} aria-hidden="true" className="tagc-icon" />} title="Pede nome, e-mail e WhatsApp antes de abrir">Pede dados</LabelBadge></>}
                     </td>
                     <td data-label="Arquivos">{m.files.length || <span className="text-muted">—</span>}</td>
                     <td data-label="Status"><StatusBadge tone={m.published ? 'success' : 'neutral'}>{m.published ? 'Publicado' : 'Rascunho'}</StatusBadge></td>
@@ -311,7 +312,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
         title: m.title, slug: m.slug, excerpt: m.excerpt, body: editor.blocksToHTMLLossy(editor.document), bodyJson: JSON.stringify(editor.document),
         coverImageUrl: m.coverImageUrl ?? '', coverImagePos: m.coverImagePos, published: m.published, access: m.access, codes: pendingCodes,
         files: m.files, links: m.links.filter((l) => l.url.trim()), gateTitle: m.gateTitle, gateText: m.gateText, buttonLabel: m.buttonLabel,
-        seoTitle: m.seoTitle ?? '', seoDescription: m.seoDescription ?? '', noindex: m.noindex,
+        seoTitle: m.seoTitle ?? '', seoDescription: m.seoDescription ?? '', noindex: m.noindex, requireForm: m.requireForm !== false,
       });
       setDirty(false);
       setNotice(saved.published ? 'Salvo e publicado no site.' : 'Rascunho salvo. Ele só aparece no site quando publicado.');
@@ -443,6 +444,18 @@ function MaterialEditor({ initial }: { initial: Material }) {
                 <p className="material-gate-note">Sem o código, quem abre o link cai na tela de código do site, que é a mesma para todos os materiais (em Materiais → Tela de código).</p>
               </>
             )}
+            <label className="material-check material-require-form">
+              <Switch checked={m.requireForm !== false} onChange={(v) => set('requireForm', v)} label="Pedir dados antes de abrir" />
+              <span>
+                Pedir dados antes de abrir
+                <small>
+                  {m.requireForm !== false
+                    ? `A pessoa ${m.access === 'CODE' ? 'digita o código e depois ' : ''}preenche nome, e-mail e WhatsApp para ver o material. Cada envio vira um lead em Leads. Quem já preencheu não vê o formulário de novo.`
+                    : 'Desligado: o material abre sem pedir nada.'}
+                  {' '}As perguntas e os textos ficam em <a href="#/formularios/material" target="_blank" rel="noreferrer">Formulários → Material</a>.
+                </small>
+              </span>
+            </label>
           </section>
 
           <section className="panel-card">

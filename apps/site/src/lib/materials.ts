@@ -1,7 +1,8 @@
 import { API_URL } from "./api";
 
-// Espelha o struct Material do Go (apps/api/materials.go). Na rota pública os códigos nunca vêm, e um material por
-// código ainda não liberado vem com locked = true, sem corpo, arquivos e links.
+// Espelha o struct Material do Go (apps/api/internal/materials). Na rota pública os códigos nunca vêm. Um material por
+// código ainda não liberado vem com locked = true, e um que pede os dados antes de abrir (formulário "Material") vem
+// com needsForm = true enquanto a pessoa não envia; nos dois casos, sem corpo, arquivos e links.
 export type MaterialFile = { name: string; url: string; size: number; type: string };
 export type MaterialLink = { label: string; url: string };
 export type PublicMaterial = {
@@ -21,10 +22,16 @@ export type PublicMaterial = {
   publishedAt?: string | null;
   updatedAt: string;
   locked?: boolean;
+  requireForm?: boolean;
+  needsForm?: boolean;
 };
 
-// Link do banner "Material gratuito" do blog: quem se cadastra no banner recebe um comprovante (token) que abre o
-// material direto, sem a tela de código, porque os dados já foram coletados. Fica salvo no navegador, por material.
+// Origem do envio do formulário de um material: vira lead no CRM com esta origem (apps/api/public_leads.go).
+export const materialLeadSource = (slug: string) => `site-material-${slug}`;
+
+// Comprovante (token) que abre o material direto, sem código e sem formulário, porque os dados já foram coletados:
+// vem do formulário "Material" da própria página ou do banner "Material gratuito" do blog. Fica salvo no navegador,
+// por material, e quem já enviou não preenche de novo.
 export const materialAccessKey = (slug: string) => `kalidash-material-acesso:${slug}`;
 // Sem armazenamento no navegador, o comprovante vai no fragmento do link (#acesso=...), que não sai para o servidor.
 export const MATERIAL_ACCESS_HASH = "acesso";

@@ -119,6 +119,52 @@
       "whatsappDirect": "Prefere falar direto? Iniciar WhatsApp"
     }
   },
+  "material": {
+    "id": "material",
+    "steps": 0,
+    "fields": [
+      {
+        "key": "name",
+        "type": "text",
+        "label": "Nome e sobrenome",
+        "placeholder": "Seu nome completo",
+        "error": "Informe seu nome e sobrenome.",
+        "required": true,
+        "hidden": false,
+        "core": true
+      },
+      {
+        "key": "email",
+        "type": "email",
+        "label": "E-mail corporativo",
+        "placeholder": "voce@suaempresa.com.br",
+        "error": "Informe um e-mail corporativo válido.",
+        "required": true,
+        "hidden": false,
+        "core": true
+      },
+      {
+        "key": "phone",
+        "type": "tel",
+        "label": "WhatsApp com DDD",
+        "placeholder": "(11) 99999-9999",
+        "error": "Informe o WhatsApp com DDD (mínimo 10 dígitos).",
+        "required": true,
+        "hidden": false,
+        "core": true
+      }
+    ],
+    "texts": {
+      "error": "Não deu para enviar agora. Tente de novo em instantes.",
+      "eyebrow": "Material gratuito",
+      "note": "Usamos seus dados só para falar com você sobre a Kalidash. Veja a {privacidade}.",
+      "privacyLabel": "Política de Privacidade",
+      "sending": "Abrindo…",
+      "submit": "Abrir o material",
+      "text": "Deixe seus dados e o material abre na hora, aqui mesmo.",
+      "title": "Preencha para abrir o material"
+    }
+  },
   "material-codigo": {
     "id": "material-codigo",
     "steps": 0,

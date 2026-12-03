@@ -57,11 +57,11 @@ func New(db *sql.DB, deps Deps) *Module {
 	return &Module{db: db, deps: deps, unlockFails: ratelimit.New(time.Minute), now: time.Now}
 }
 
-// EnsureSchema cria as tabelas Material e MaterialSettings se não existirem.
+// EnsureSchema cria as tabelas Material, MaterialSettings e MaterialGrant se não existirem.
 func (mod *Module) EnsureSchema() { mod.ensureMaterialSchema() }
 
 // Register liga as rotas do admin e as públicas.
 func (mod *Module) Register(mux *http.ServeMux) { mod.registerMaterialRoutes(mux) }
 
 // Tables são as tabelas do módulo (para alinhar a collation com as do Prisma).
-var Tables = []string{"Material", "MaterialSettings"}
+var Tables = []string{"Material", "MaterialSettings", "MaterialGrant"}

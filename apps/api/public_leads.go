@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"time"
 	"unicode"
 
+	"kalidash-logs/internal/materials"
 	"kalidash-logs/internal/newsletter"
 	"kalidash-logs/internal/platform/httpx"
 	"kalidash-logs/internal/platform/ratelimit"
@@ -46,6 +48,9 @@ type leadInput struct {
 	// UserAgent do navegador de quem enviou (cabeçalho, nunca o corpo). Fica no lead (customData.match) para as
 	// conversões offline das etapas do CRM saírem com os mesmos dados de correspondência do envio.
 	UserAgent string `json:"-"`
+	// MaterialCode: no formulário de um material por código (origem "site-material-<slug>"), o código que a pessoa
+	// digitou antes. Sem ele o envio não ganha o comprovante que abre o material (materials.CanGrant).
+	MaterialCode string `json:"materialCode,omitempty"`
 	// Signup é a leitura de Source (newsletter.ParseSource), feita uma vez em validateLead.
 	Signup newsletter.Signup `json:"-"`
 }
@@ -95,6 +100,7 @@ func validateLead(in leadInput) (leadInput, string) {
 	in.Phone = clean(in.Phone, 40)
 	in.Challenge = clean(in.Challenge, leadMaxMessage)
 	in.Source = clean(in.Source, leadMaxSource)
+	in.MaterialCode = clean(in.MaterialCode, 80)
 	in.Signup = newsletter.ParseSource(in.Source)
 	switch {
 	case len(strings.Fields(in.Name)) < 2:
@@ -221,9 +227,36 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Formulário de um material (origem "site-material-<slug>"): vira lead como o Diagnóstico e devolve o
+	// comprovante que abre o material. Material fora do ar ou código errado: nada é gravado.
+	materialSlug, isMaterial := materials.SlugFromSource(in.Source)
+	if isMaterial {
+		if err := siteMaterials().CanGrant(materialSlug, in.MaterialCode); err != nil {
+			var ge *materials.GrantError
+			if errors.As(err, &ge) {
+				writeJSON(w, ge.Status, map[string]string{"error": ge.Message})
+				return
+			}
+			log.Println("❌ formulário de material:", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "não foi possível registrar agora"})
+			return
+		}
+	}
+
 	// Idempotência por event_id (tracking.go): o mesmo envio nunca grava 2 leads nem dispara 2 conversões.
 	eventID := normalizeEventID(in.EventID)
 	resp := map[string]any{"ok": true, "eventId": eventID, "serverSide": loadTrackingConfig().serverSide()}
+	grant := func() {
+		if !isMaterial {
+			return
+		}
+		token, err := siteMaterials().Grant(materialSlug, eventID)
+		if err != nil {
+			log.Println("⚠️ comprovante do material:", err)
+			return
+		}
+		resp["access"] = token // abre o material no site (internal/materials, unlock com token)
+	}
 	if !acquireEvent(eventID) {
 		resp["pending"] = true
 		writeJSON(w, http.StatusAccepted, resp)
@@ -237,6 +270,7 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 		claim = claimNew
 	}
 	if claim == claimDone {
+		grant() // mesma pessoa reenviando: o lead já está gravado, o material abre de novo
 		resp["duplicate"] = true
 		writeJSON(w, http.StatusOK, resp)
 		return
@@ -267,6 +301,7 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 	if err := tracking.MarkLeadSaved(eventID); err != nil {
 		log.Println("⚠️ TrackingEvent:", err)
 	}
+	grant()
 	if in.Signup.Newsletter {
 		dispatchNewsletter(in) // contato no Resend, segmento da newsletter (newsletter_resend.go)
 		dispatchConversion(buildSignupConversion(in, eventID, ip, ua))
