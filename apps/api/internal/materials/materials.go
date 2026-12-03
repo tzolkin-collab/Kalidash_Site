@@ -9,6 +9,7 @@ import (
 	"io"
 	"kalidash-logs/internal/platform/dbx"
 	"kalidash-logs/internal/platform/httpx"
+	"kalidash-logs/internal/platform/migrate"
 	"kalidash-logs/internal/platform/storage"
 	"kalidash-logs/internal/platform/text"
 	"log"
@@ -28,6 +29,12 @@ import (
 //   CODE  a pessoa digita um código (o que aparece no vídeo ou no post) para liberar; sem o código a API só
 //         devolve título, resumo, capa e os textos da tela de código
 //
+// Pedir dados antes de abrir (requireForm, ligado por padrão): vale para os dois acessos. O site mostra o formulário
+// "Material" (internal/siteforms) antes do conteúdo; o envio vira lead no CRM (POST /api/public/leads com a origem
+// site-material-<slug>, como o Diagnóstico) e a API devolve um comprovante (MaterialGrant) que abre o material. Sem
+// o comprovante, a API devolve o material sem corpo, arquivos e links (needsForm), como faz com o código. No material
+// por código, a pessoa digita o código primeiro; o envio do formulário leva o código e só ganha comprovante com ele.
+//
 // O blog também entrega materiais: o banner "Material gratuito" de um artigo escolhe um material (internal/blog,
 // GateMaterial). Quem se cadastra no banner recebe um link que abre o material direto, mesmo o de código: os dados
 // já foram coletados (unlock com token, conferido na lista da newsletter).
@@ -38,9 +45,11 @@ import (
 // Rotas do admin (escopos do blog: ler = blog:read, gravar = blog:write):
 //   GET/POST /api/materials · GET/PUT/DELETE /api/materials/{id} · POST /api/materials/upload
 // Rotas públicas (o site, sem login): GET /api/public/materials/{slug} · POST /api/public/materials/unlock
+// O comprovante do formulário sai em POST /api/public/leads (public_leads.go, CanGrant e Grant).
 //
 // Limite: os arquivos ficam no R2 com endereço público (nome aleatório, impossível de adivinhar). Quem tiver o
-// endereço baixa sem código. Para o nível 1 isso basta; links com prazo de validade ficam para depois.
+// endereço baixa sem código e sem preencher o formulário. Para o nível 1 isso basta; links com prazo de validade
+// ficam para depois.
 
 type MaterialFile struct {
 	Name string `json:"name"` // nome mostrado no botão
@@ -78,8 +87,12 @@ type Material struct {
 	UpdatedAt      time.Time      `json:"updatedAt"`
 	PublishedAt    *time.Time     `json:"publishedAt,omitempty"`
 	UpdatedBy      string         `json:"updatedBy,omitempty"`
+	// RequireForm: pedir nome, e-mail e WhatsApp (formulário "Material") antes de abrir. Ligado por padrão.
+	RequireForm bool `json:"requireForm"`
 	// Locked: na rota pública, o material pede código e ainda não foi liberado (corpo, arquivos e links vazios).
 	Locked bool `json:"locked,omitempty"`
+	// NeedsForm: na rota pública, falta enviar o formulário (corpo, arquivos e links vazios).
+	NeedsForm bool `json:"needsForm,omitempty"`
 }
 
 const materialSchema = `
@@ -106,13 +119,32 @@ CREATE TABLE IF NOT EXISTS Material (
 	createdAt DATETIME NOT NULL,
 	updatedAt DATETIME NOT NULL,
 	publishedAt DATETIME NULL,
-	updatedBy VARCHAR(160) NULL
+	updatedBy VARCHAR(160) NULL,
+	requireForm TINYINT(1) NOT NULL DEFAULT 1
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+`
+
+// grantSchema: os comprovantes do formulário "Material". Um por envio; abre só o material dele.
+const grantSchema = `
+CREATE TABLE IF NOT EXISTS MaterialGrant (
+	token VARCHAR(64) NOT NULL PRIMARY KEY,
+	slug VARCHAR(255) NOT NULL,
+	eventId VARCHAR(64) NULL,
+	createdAt DATETIME NOT NULL,
+	INDEX idx_material_grant_slug (slug)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 `
 
 func (mod *Module) ensureMaterialSchema() {
 	if _, err := mod.db.Exec(materialSchema); err != nil {
 		log.Fatal("❌ Erro ao criar tabela Material:", err)
+	}
+	// Materiais criados antes do formulário também passam a pedir os dados (decisão do dono, 03/12).
+	if err := migrate.AddColumns(mod.db, migrate.Column{Table: "Material", Name: "requireForm", DDL: "TINYINT(1) NOT NULL DEFAULT 1"}); err != nil {
+		log.Fatal("❌ Erro ao atualizar a tabela Material:", err)
+	}
+	if _, err := mod.db.Exec(grantSchema); err != nil {
+		log.Fatal("❌ Erro ao criar tabela MaterialGrant:", err)
 	}
 	mod.ensureMaterialSettingsSchema()
 }
@@ -150,7 +182,7 @@ var materialCodeRe = regexp.MustCompile(fmt.Sprintf(`^[a-z0-9_-]{%d,40}$`, minCo
 // ---- leitura ----
 
 const materialCols = `id, title, slug, COALESCE(excerpt, ''), COALESCE(body, ''), bodyJson, coverImageUrl, coverImagePos, published, access,
-	codes, files, links, gateTitle, gateText, buttonLabel, seoTitle, seoDescription, noindex, createdAt, updatedAt, publishedAt, COALESCE(updatedBy, '')`
+	codes, files, links, gateTitle, gateText, buttonLabel, seoTitle, seoDescription, noindex, createdAt, updatedAt, publishedAt, COALESCE(updatedBy, ''), requireForm`
 
 func scanMaterial(sc interface{ Scan(...any) error }) (Material, error) {
 	var m Material
@@ -158,7 +190,7 @@ func scanMaterial(sc interface{ Scan(...any) error }) (Material, error) {
 	var codes, files, links []byte
 	var pub sql.NullTime
 	err := sc.Scan(&m.ID, &m.Title, &m.Slug, &m.Excerpt, &m.Body, &bodyJSON, &cover, &m.CoverImagePos, &m.Published, &m.Access,
-		&codes, &files, &links, &m.GateTitle, &m.GateText, &m.ButtonLabel, &seoT, &seoD, &m.Noindex, &m.CreatedAt, &m.UpdatedAt, &pub, &m.UpdatedBy)
+		&codes, &files, &links, &m.GateTitle, &m.GateText, &m.ButtonLabel, &seoT, &seoD, &m.Noindex, &m.CreatedAt, &m.UpdatedAt, &pub, &m.UpdatedBy, &m.RequireForm)
 	if err != nil {
 		return m, err
 	}
@@ -187,14 +219,16 @@ func (mod *Module) getMaterial(cond string, arg any) (Material, error) {
 	return scanMaterial(mod.db.QueryRow(`SELECT `+materialCols+` FROM Material WHERE `+cond, arg))
 }
 
-// publicView: o que o site pode ver. Material com código e ainda não liberado perde corpo, arquivos e links. Os
-// códigos nunca saem na rota pública.
-func publicView(m Material, unlocked bool) Material {
+// publicView: o que o site pode ver. codeOK = a pessoa deu o código certo (ou um comprovante); formOK = mandou os
+// dados (comprovante do formulário ou do banner do blog). Falta código ou falta formulário: o material perde corpo,
+// arquivos e links. Os códigos nunca saem na rota pública.
+func publicView(m Material, codeOK, formOK bool) Material {
 	m.Codes = nil
 	m.BodyJSON = nil
 	m.UpdatedBy = ""
-	if m.Access == "CODE" && !unlocked {
-		m.Locked = true
+	m.Locked = m.Access == "CODE" && !codeOK
+	m.NeedsForm = m.RequireForm && !formOK
+	if m.Locked || m.NeedsForm {
 		m.Body = ""
 		m.Files = []MaterialFile{}
 		m.Links = []MaterialLink{}
@@ -223,6 +257,8 @@ type materialInput struct {
 	SeoTitle       string         `json:"seoTitle"`
 	SeoDescription string         `json:"seoDescription"`
 	Noindex        bool           `json:"noindex"`
+	// RequireForm: nil (quem não manda o campo) = ligado, o padrão.
+	RequireForm *bool `json:"requireForm"`
 }
 
 // validateMaterial normaliza a entrada e devolve uma mensagem para a pessoa quando algo não serve.
@@ -492,19 +528,20 @@ func (mod *Module) saveMaterial(w http.ResponseWriter, r *http.Request, id strin
 	}
 	publishedAt := firstPublishedAt(prev, in.Published, now)
 	actor := mod.deps.Actor(r)
+	requireForm := in.RequireForm == nil || *in.RequireForm
 	args := []any{in.Title, in.Slug, in.Excerpt, in.Body, in.BodyJSON, dbx.NullStr(in.CoverImageURL), pos, in.Published, in.Access,
 		dbx.JSONOrNull(in.Codes), dbx.JSONOrNull(in.Files), dbx.JSONOrNull(in.Links), in.GateTitle, in.GateText, in.ButtonLabel,
-		dbx.NullStr(in.SeoTitle), dbx.NullStr(in.SeoDescription), in.Noindex, now, publishedAt, actor}
+		dbx.NullStr(in.SeoTitle), dbx.NullStr(in.SeoDescription), in.Noindex, requireForm, now, publishedAt, actor}
 	var err error
 	if id == "" {
 		id = dbx.NewID("mat")
 		_, err = mod.db.Exec(`INSERT INTO Material (title, slug, excerpt, body, bodyJson, coverImageUrl, coverImagePos, published, access, codes, files, links,
-			gateTitle, gateText, buttonLabel, seoTitle, seoDescription, noindex, updatedAt, publishedAt, updatedBy, id, createdAt)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, append(args, id, now)...)
+			gateTitle, gateText, buttonLabel, seoTitle, seoDescription, noindex, requireForm, updatedAt, publishedAt, updatedBy, id, createdAt)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, append(args, id, now)...)
 	} else {
 		_, err = mod.db.Exec(`UPDATE Material SET title = ?, slug = ?, excerpt = ?, body = ?, bodyJson = ?, coverImageUrl = ?, coverImagePos = ?, published = ?,
 			access = ?, codes = ?, files = ?, links = ?, gateTitle = ?, gateText = ?, buttonLabel = ?, seoTitle = ?, seoDescription = ?, noindex = ?,
-			updatedAt = ?, publishedAt = ?, updatedBy = ? WHERE id = ?`, append(args, id)...)
+			requireForm = ?, updatedAt = ?, publishedAt = ?, updatedBy = ? WHERE id = ?`, append(args, id)...)
 	}
 	if httpx.IsDuplicateKey(err) {
 		httpx.JSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("já existe um material no endereço /materiais/%s", in.Slug)})
@@ -560,7 +597,7 @@ func (mod *Module) handlePublicMaterial(w http.ResponseWriter, r *http.Request) 
 		httpx.Err(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, publicView(m, false))
+	httpx.JSON(w, http.StatusOK, publicView(m, false, false))
 }
 
 // unlocksPerMinute limita tentativas de código por IP (evita adivinhar código na força bruta).
@@ -631,14 +668,15 @@ func (mod *Module) handleMaterialUnlock(w http.ResponseWriter, r *http.Request) 
 		if in.Slug != "" && m.Slug != in.Slug {
 			continue
 		}
-		httpx.JSON(w, http.StatusOK, publicView(m, true))
+		httpx.JSON(w, http.StatusOK, publicView(m, true, false)) // o código abre; o formulário, se pedido, ainda falta
 		return
 	}
 	wrong()
 }
 
-// mod.unlockByToken abre o material para quem se cadastrou no banner de um artigo que o entrega. O comprovante é
-// aleatório (48 caracteres) e não entra no teto de códigos errados.
+// mod.unlockByToken abre o material com um comprovante: o do formulário "Material" (MaterialGrant, só sai com o
+// código certo no material por código) ou o do banner de um artigo que o entrega (lista da newsletter). O
+// comprovante é aleatório (48 caracteres) e não entra no teto de códigos errados.
 func (mod *Module) unlockByToken(w http.ResponseWriter, token, slug string) {
 	notFound := func() {
 		httpx.JSON(w, http.StatusNotFound, map[string]string{"error": "Link de acesso inválido. Peça o material de novo no artigo."})
@@ -656,7 +694,10 @@ func (mod *Module) unlockByToken(w http.ResponseWriter, token, slug string) {
 		httpx.Err(w, err)
 		return
 	}
-	ok, err := mod.deps.Granted(token, m.Slug)
+	ok, err := mod.granted(token, m.Slug)
+	if err == nil && !ok {
+		ok, err = mod.deps.Granted(token, m.Slug)
+	}
 	if err != nil {
 		httpx.Err(w, err)
 		return
@@ -665,7 +706,77 @@ func (mod *Module) unlockByToken(w http.ResponseWriter, token, slug string) {
 		notFound()
 		return
 	}
-	httpx.JSON(w, http.StatusOK, publicView(m, true))
+	httpx.JSON(w, http.StatusOK, publicView(m, true, true))
+}
+
+// ---- comprovante do formulário "Material" ----
+
+// GrantError é uma recusa de CanGrant, com a mensagem para a pessoa e o status HTTP.
+type GrantError struct {
+	Status  int
+	Message string
+}
+
+func (e *GrantError) Error() string { return e.Message }
+
+// SourcePrefix é o começo da origem do envio do formulário de um material: "site-material-<slug>".
+const SourcePrefix = "site-material-"
+
+// SlugFromSource devolve o slug do material quando a origem é a do formulário "Material".
+func SlugFromSource(source string) (string, bool) {
+	slug, ok := strings.CutPrefix(strings.TrimSpace(source), SourcePrefix)
+	if !ok || slug == "" {
+		return "", false
+	}
+	return slug, true
+}
+
+// CanGrant confere, antes de gravar o lead, se o envio pode abrir o material: ele existe, está publicado e, se for
+// por código, o código enviado é dele. Código errado conta no mesmo teto da tela de código.
+func (mod *Module) CanGrant(slug, code string) error {
+	m, err := mod.getMaterial("slug = ? AND published = 1", slug)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &GrantError{http.StatusNotFound, "Este material não está mais no ar."}
+	}
+	if err != nil {
+		return err
+	}
+	if m.Access != "CODE" {
+		return nil
+	}
+	now := mod.now()
+	if mod.unlockFails.Full("", unlockFailuresPerMinute, now) {
+		return &GrantError{http.StatusTooManyRequests, "Muitas tentativas de código no site agora. Espere um minuto e tente de novo."}
+	}
+	n := normalizeCode(code)
+	for _, c := range m.Codes {
+		if n != "" && c == n {
+			return nil
+		}
+	}
+	mod.unlockFails.Add("", now)
+	return &GrantError{http.StatusForbidden, "O código deste material não confere. Digite o código de novo."}
+}
+
+// Grant cria o comprovante que abre o material (chame depois de CanGrant e de gravar o lead).
+func (mod *Module) Grant(slug, eventID string) (string, error) {
+	token := storage.RandomToken(24)
+	if len(token) < 32 {
+		return "", errors.New("não consegui gerar o comprovante")
+	}
+	_, err := mod.db.Exec(`INSERT INTO MaterialGrant (token, slug, eventId, createdAt) VALUES (?, ?, ?, ?)`,
+		token, slug, dbx.NullStr(text.Trunc(eventID, 64)), mod.now())
+	return token, err
+}
+
+// mod.granted diz se o comprovante é de um envio do formulário deste material.
+func (mod *Module) granted(token, slug string) (bool, error) {
+	if len(token) < 32 {
+		return false, nil
+	}
+	var n int
+	err := mod.db.QueryRow(`SELECT COUNT(*) FROM MaterialGrant WHERE token = ? AND slug = ?`, token, slug).Scan(&n)
+	return n > 0, err
 }
 
 func must[T any](v T, err error) T {

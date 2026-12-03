@@ -21,7 +21,7 @@ export type FormField = {
 
 export type SiteForm = { id: string; steps: number; fields: FormField[]; texts: Record<string, string> };
 
-export type SiteFormId = "diagnostico" | "newsletter" | "material-codigo";
+export type SiteFormId = "diagnostico" | "newsletter" | "material-codigo" | "material";
 
 const GOALS = [
   "Capacitar meu time em IA",
@@ -86,6 +86,25 @@ export const DEFAULT_FORMS: Record<SiteFormId, SiteForm> = {
     steps: 0,
     fields: [{ key: "code", type: "text", required: true, core: true, label: "Código", placeholder: "Seu código" }],
     texts: { eyebrow: "Materiais Kalidash", eyebrowLocked: "Material com código", sending: "Conferindo…" },
+  },
+  material: {
+    id: "material",
+    steps: 0,
+    fields: [
+      { key: "name", type: "text", required: true, core: true, label: "Nome e sobrenome", placeholder: "Seu nome completo", error: "Informe seu nome e sobrenome." },
+      { key: "email", type: "email", required: true, core: true, label: "E-mail corporativo", placeholder: "voce@suaempresa.com.br", error: "Informe um e-mail corporativo válido." },
+      { key: "phone", type: "tel", required: true, core: true, label: "WhatsApp com DDD", placeholder: "(11) 99999-9999", error: "Informe o WhatsApp com DDD (mínimo 10 dígitos)." },
+    ],
+    texts: {
+      eyebrow: "Material gratuito",
+      title: "Preencha para abrir o material",
+      text: "Deixe seus dados e o material abre na hora, aqui mesmo.",
+      submit: "Abrir o material",
+      sending: "Abrindo…",
+      error: "Não deu para enviar agora. Tente de novo em instantes.",
+      note: "Usamos seus dados só para falar com você sobre a Kalidash. Veja a {privacidade}.",
+      privacyLabel: "Política de Privacidade",
+    },
   },
 };
 

@@ -1,6 +1,7 @@
 package materials
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -54,17 +55,60 @@ func TestPublicViewEscondeConteudoSemCodigo(t *testing.T) {
 	j := `{"x":1}`
 	m := Material{Access: "CODE", Body: "<p>segredo</p>", BodyJSON: &j, Codes: []string{"138dr"},
 		Files: []MaterialFile{{URL: "https://x/a.pdf"}}, Links: []MaterialLink{{URL: "https://x"}}, UpdatedBy: "Ana"}
-	locked := publicView(m, false)
+	locked := publicView(m, false, false)
 	if !locked.Locked || locked.Body != "" || len(locked.Files) != 0 || len(locked.Links) != 0 || locked.Codes != nil || locked.BodyJSON != nil || locked.UpdatedBy != "" {
 		t.Fatalf("vazou conteúdo: %+v", locked)
 	}
-	open := publicView(m, true)
+	open := publicView(m, true, false)
 	if open.Locked || open.Body == "" || len(open.Files) != 1 || open.Codes != nil {
 		t.Fatalf("liberado: %+v", open)
 	}
-	free := publicView(Material{Access: "FREE", Body: "<p>oi</p>"}, false)
+	free := publicView(Material{Access: "FREE", Body: "<p>oi</p>"}, false, false)
 	if free.Locked || free.Body == "" {
 		t.Fatal("material livre não pode vir trancado")
+	}
+}
+
+func TestPublicViewPedeOsDadosAntes(t *testing.T) {
+	m := Material{Access: "FREE", RequireForm: true, Body: "<p>guia</p>", Files: []MaterialFile{{URL: "https://x/a.pdf"}}, Links: []MaterialLink{{URL: "https://x"}}}
+	v := publicView(m, false, false)
+	if !v.NeedsForm || v.Locked || v.Body != "" || len(v.Files) != 0 || len(v.Links) != 0 {
+		t.Fatalf("sem o formulário, nada do conteúdo: %+v", v)
+	}
+	if v := publicView(m, true, true); v.NeedsForm || v.Body == "" || len(v.Files) != 1 {
+		t.Fatalf("com o comprovante, abre: %+v", v)
+	}
+	// Por código: o código certo ainda não basta, falta o formulário.
+	m.Access, m.Codes = "CODE", []string{"agente7"}
+	if v := publicView(m, true, false); v.Locked || !v.NeedsForm || v.Body != "" {
+		t.Fatalf("código certo, formulário pendente: %+v", v)
+	}
+	// Desligado: abre como antes.
+	m.Access, m.RequireForm = "FREE", false
+	if v := publicView(m, false, false); v.NeedsForm || v.Body == "" {
+		t.Fatalf("sem pedir dados, abre direto: %+v", v)
+	}
+}
+
+func TestSlugFromSource(t *testing.T) {
+	for in, want := range map[string]string{"site-material-guia-ia": "guia-ia", " site-material-x ": "x", "site-material-": "", "site-pagina-diagnostico": "", "blog-newsletter-material-guia": ""} {
+		got, ok := SlugFromSource(in)
+		if got != want || ok != (want != "") {
+			t.Errorf("%q → %q %v, quero %q", in, got, ok, want)
+		}
+	}
+}
+
+func TestRequireFormLigadoPorPadrao(t *testing.T) {
+	var in materialInput
+	if err := json.Unmarshal([]byte(`{"title":"Guia"}`), &in); err != nil {
+		t.Fatal(err)
+	}
+	if in.RequireForm != nil {
+		t.Fatal("sem o campo, fica nil (o save grava ligado)")
+	}
+	if err := json.Unmarshal([]byte(`{"title":"Guia","requireForm":false}`), &in); err != nil || in.RequireForm == nil || *in.RequireForm {
+		t.Fatalf("false explícito desliga: %v %v", in.RequireForm, err)
 	}
 }
 

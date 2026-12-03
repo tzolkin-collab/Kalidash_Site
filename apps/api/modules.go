@@ -33,6 +33,17 @@ func materialsModule() *materials.Module {
 		Granted: func(token, material string) (bool, error) { return newsletterModule().Granted(token, material) }})
 }
 
+// siteMaterialsMod: o módulo das rotas, o mesmo para o envio do formulário de material (public_leads.go), para o teto
+// de códigos errados ser um só. Nos testes que não sobem as rotas, cada chamada monta um novo.
+var siteMaterialsMod *materials.Module
+
+func siteMaterials() *materials.Module {
+	if siteMaterialsMod != nil {
+		return siteMaterialsMod
+	}
+	return materialsModule()
+}
+
 func blogModule() *blog.Module {
 	wrap, allow, up := appDeps()
 	return blog.New(db, blog.Deps{Wrap: wrap, Actor: actorOf, NotifySite: notifySite, NotifySiteTags: notifySiteTags, Allow: allow, Uploader: up})

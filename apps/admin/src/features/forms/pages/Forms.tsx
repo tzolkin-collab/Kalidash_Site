@@ -13,8 +13,9 @@ import './forms.css';
 
 /* Formulários: todos os formulários que o site desenha, com as perguntas (texto, tipo, obrigatória, ordem, etapa,
  * opções) e os textos de cada um. Os dados vêm da API (apps/api/internal/siteforms), que diz também o que cada
- * formulário aceita: campos do envio (nome, e-mail, WhatsApp) não somem nem ficam opcionais, e só o diagnóstico
- * aceita perguntas novas, que entram na mensagem do lead. Salvar avisa o site (próxima visita já mostra). */
+ * formulário aceita: as perguntas fixas (nome, e-mail, WhatsApp) não somem nem ficam opcionais, e só os formulários
+ * que viram lead (Diagnóstico e Material) aceitam perguntas novas, que entram na mensagem do lead. Os textos são para
+ * quem não é técnico: dizem onde o formulário aparece e o que acontece com as respostas, sem nome de sistema. */
 
 export default function Forms({ formId }: { formId?: string }) {
   return formId ? <FormEditor id={formId} /> : <FormList />;
@@ -38,7 +39,7 @@ function FormList() {
     <Page>
       <PageHeader
         title="Formulários"
-        subtitle="As perguntas e os textos de cada formulário do site. Salvar vai ao ar na próxima visita da página."
+        subtitle="Aqui você muda as perguntas e os textos dos formulários do site. O que você salvar já aparece para quem abrir a página depois."
       />
       {error && <ErrorBanner title="Não consegui ler os formulários." onRetry={() => setAttempt((n) => n + 1)}>{error}</ErrorBanner>}
       {!forms && !error && <LoadingState prefix="Lendo" items={['os formulários do site']} />}
@@ -51,13 +52,13 @@ function FormList() {
               <button key={f.id} type="button" className="fx-card" onClick={() => navigate(`/formularios/${f.id}`)}>
                 <div className="fx-card-head">
                   <h3>{f.name}</h3>
-                  <LabelBadge tone={f.customized ? 'info' : 'neutral'}>{f.customized ? 'Personalizado' : 'Padrão'}</LabelBadge>
+                  <LabelBadge tone={f.customized ? 'info' : 'neutral'}>{f.customized ? 'Alterado' : 'Original'}</LabelBadge>
                 </div>
                 <p className="fx-card-where">{f.where}</p>
                 <div className="fx-card-meta">
-                  <span><strong>{shown}</strong> {shown === 1 ? 'pergunta' : 'perguntas'} no site</span>
+                  <span><strong>{shown}</strong> {shown === 1 ? 'pergunta' : 'perguntas'} à mostra</span>
                   {f.steps > 1 && <span><strong>{f.steps}</strong> etapas</span>}
-                  {custom > 0 && <span><strong>{custom}</strong> {custom === 1 ? 'pergunta nova' : 'perguntas novas'}</span>}
+                  {custom > 0 && <span><strong>{custom}</strong> {custom === 1 ? 'pergunta criada por você' : 'perguntas criadas por você'}</span>}
                   <span className="mono">{f.pages.join(' · ')}</span>
                   {f.updatedAt && <span>Editado {formatDateTime(f.updatedAt)}{f.updatedBy ? ` por ${f.updatedBy}` : ''}</span>}
                 </div>
@@ -67,15 +68,15 @@ function FormList() {
           })}
 
           <section className="fx-outside" aria-labelledby="fx-outside-title">
-            <h3 id="fx-outside-title">Fora desta tela</h3>
+            <h3 id="fx-outside-title">Formulários que não aparecem aqui</h3>
             <ul>
               <li>
-                <strong>Formulários dos sites dos clientes (connect.js).</strong> Ficam no site de cada cliente; o Kalidash só
-                recebe os envios. Quais formulários entram e de onde: <a href="#/projetos" onClick={(e) => { e.preventDefault(); navigate('/projetos'); }}>Projetos conectados</a>.
+                <strong>Formulários dos sites dos clientes.</strong> Ficam no site de cada cliente, e o Kalidash só recebe as
+                respostas. Para ver quais formulários chegam e de onde: <a href="#/projetos" onClick={(e) => { e.preventDefault(); navigate('/projetos'); }}>Projetos conectados</a>.
               </li>
               <li>
-                <strong>Diagnóstico da home.</strong> Existe no código do site (home/DiagnosticoForm.tsx), mas não aparece em
-                nenhuma página: os botões da home levam para /diagnostico, que é o formulário Diagnóstico acima.
+                <strong>Formulário antigo da home.</strong> Não aparece mais no site: os botões da home levam para a página
+                /diagnostico, que usa o formulário Diagnóstico acima.
               </li>
             </ul>
           </section>
@@ -167,7 +168,7 @@ function FormEditor({ id }: { id: string }) {
       const saved = await saveForm(form.id, { fields, texts: changedFrom(texts, form.defaults.texts) });
       apply(saved);
       setOpen(null);
-      setMessage({ tone: 'ok', text: 'Salvo. O site mostra o formulário novo na próxima visita da página.' });
+      setMessage({ tone: 'ok', text: 'Salvo. Quem abrir a página a partir de agora já vê o formulário novo.' });
     } catch (e) {
       setMessage({ tone: 'error', text: e instanceof Error ? e.message : 'Não consegui salvar.' });
     } finally {
@@ -180,7 +181,7 @@ function FormEditor({ id }: { id: string }) {
     setSaving(true);
     try {
       apply(await resetForm(form.id));
-      setMessage({ tone: 'ok', text: 'Formulário de volta ao padrão.' });
+      setMessage({ tone: 'ok', text: 'Pronto: o formulário voltou ao original.' });
     } catch (e) {
       setMessage({ tone: 'error', text: e instanceof Error ? e.message : 'Não consegui voltar ao padrão.' });
     } finally {
@@ -204,8 +205,8 @@ function FormEditor({ id }: { id: string }) {
 
       <div className="fx-editor">
         <div className="fx-info">
-          <p><strong>Para onde vão as respostas:</strong> {form.destination}</p>
-          {form.editedElsewhere && <p><strong>Em outra tela:</strong> {form.editedElsewhere.label}</p>}
+          <p><strong>O que acontece com as respostas:</strong> {form.destination}</p>
+          {form.editedElsewhere && <p><strong>Também neste formulário:</strong> {form.editedElsewhere.label}</p>}
           {form.updatedAt && <p className="text-muted">Editado {formatDateTime(form.updatedAt)}{form.updatedBy ? ` por ${form.updatedBy}` : ''}.</p>}
         </div>
 
@@ -213,10 +214,10 @@ function FormEditor({ id }: { id: string }) {
           <div className="fx-section-head">
             <h2 id="fx-q">Perguntas</h2>
             <span className="text-muted">
-              Na ordem do site.{' '}
+              Na mesma ordem do site.{' '}
               {form.allowCustom
-                ? 'Perguntas novas entram na mensagem do lead com o "nome no CRM".'
-                : 'Este formulário não aceita perguntas novas: as respostas não teriam para onde ir.'}
+                ? 'As perguntas que você criar aparecem na mensagem do lead.'
+                : 'Aqui não dá para criar perguntas, porque este formulário não guarda outras respostas.'}
             </span>
           </div>
 
@@ -230,7 +231,7 @@ function FormEditor({ id }: { id: string }) {
                     {texts[`step${step}Title`] ? <span className="text-muted"> · {String(texts[`step${step}Title`])}</span> : null}
                   </h3>
                 )}
-                {inStep.length === 0 && <EmptyState title="Nenhuma pergunta nesta etapa">O site não mostra etapa vazia: adicione ou traga uma pergunta.</EmptyState>}
+                {inStep.length === 0 && <EmptyState title="Nenhuma pergunta nesta etapa">Uma etapa precisa de pelo menos uma pergunta à mostra. Crie uma ou traga de outra etapa.</EmptyState>}
                 <ol className="fx-fields">
                   {inStep.map((f, i) => {
                     const key = idOf(f);
@@ -248,8 +249,8 @@ function FormEditor({ id }: { id: string }) {
                           </button>
                           <div className="fx-badges">
                             <LabelBadge>{typeLabel(f.type)}</LabelBadge>
-                            {f.core && <LabelBadge tone="info" icon={<Lock size={11} />} title="O envio precisa deste campo">Do envio</LabelBadge>}
-                            {f.custom && <LabelBadge tone="success">Nova</LabelBadge>}
+                            {f.core && <LabelBadge tone="info" icon={<Lock size={11} />} title="O formulário precisa desta pergunta para funcionar: ela não pode ser apagada, escondida nem ficar opcional">Fixa</LabelBadge>}
+                            {f.custom && <LabelBadge tone="success">Criada por você</LabelBadge>}
                             <LabelBadge tone={f.required ? 'warning' : 'neutral'}>{f.required ? 'Obrigatória' : 'Opcional'}</LabelBadge>
                             {f.hidden && <LabelBadge icon={<EyeOff size={11} />}>Escondida</LabelBadge>}
                           </div>
@@ -260,7 +261,7 @@ function FormEditor({ id }: { id: string }) {
                   })}
                 </ol>
                 {form.allowCustom && (
-                  <button type="button" className="btn btn-sm" onClick={() => add(step || undefined)}><Plus size={13} /> Adicionar pergunta{step ? ` na etapa ${step}` : ''}</button>
+                  <button type="button" className="btn btn-sm" onClick={() => add(step || undefined)}><Plus size={13} /> Criar pergunta{step ? ` na etapa ${step}` : ''}</button>
                 )}
               </div>
             );
@@ -271,7 +272,7 @@ function FormEditor({ id }: { id: string }) {
           <section className="fx-section" aria-labelledby="fx-t">
             <div className="fx-section-head">
               <h2 id="fx-t">Textos</h2>
-              <span className="text-muted">Campo apagado volta ao texto padrão (o que aparece dentro do campo).</span>
+              <span className="text-muted">Deixe um campo em branco para usar o texto original (o que aparece em cinza dentro dele).</span>
             </div>
             <TextDefsEditor defs={form.textDefs} values={texts} defaults={form.defaults.texts} onChange={(k, v) => { setMessage(null); setTexts((t) => ({ ...t, [k]: v })); }} />
           </section>
@@ -284,21 +285,21 @@ function FormEditor({ id }: { id: string }) {
           onDiscard={() => { setFields(form.fields); setTexts(form.texts); setMessage(null); }}
           onSave={() => void onSave()}
           extra={form.customized && (
-            <button type="button" className="btn btn-ghost" disabled={saving} onClick={() => setConfirmReset(true)}><RotateCcw size={13} /> Voltar ao padrão</button>
+            <button type="button" className="btn btn-ghost" disabled={saving} onClick={() => setConfirmReset(true)}><RotateCcw size={13} /> Voltar ao original</button>
           )}
         />
       </div>
 
       {confirmReset && (
         <PopupDialog
-          title="Voltar este formulário ao padrão?"
-          description="As perguntas novas somem e textos, ordem e etapas voltam ao que o site tinha antes da personalização. As respostas já recebidas não mudam."
+          title="Voltar este formulário ao original?"
+          description="As perguntas que você criou somem, e os textos, a ordem e as etapas voltam a ser como eram. As respostas que já chegaram continuam guardadas."
           tone="warning"
           onClose={() => setConfirmReset(false)}
           footer={
             <>
               <button type="button" className="btn" onClick={() => setConfirmReset(false)}>Cancelar</button>
-              <button type="button" className="btn btn-solid" onClick={() => void onReset()}>Voltar ao padrão</button>
+              <button type="button" className="btn btn-solid" onClick={() => void onReset()}>Voltar ao original</button>
             </>
           }
         />
@@ -320,10 +321,10 @@ function FieldForm({ form, field: f, onChange, onRemove }: {
   return (
     <div className="fx-field-form">
       <div className="fx-field-grid">
-        <Field label="Texto da pergunta" hint={f.core ? 'Em branco volta ao padrão.' : f.type === 'checkboxes' || f.type === 'radio' ? 'Pode ficar em branco quando o título da etapa já pergunta.' : undefined}>
+        <Field label="Texto da pergunta" hint={f.core ? 'Em branco, volta ao texto original.' : f.type === 'checkboxes' || f.type === 'radio' ? 'Pode ficar em branco se o título da etapa já faz a pergunta.' : undefined}>
           <input className="input" maxLength={200} value={f.label} placeholder={def?.label} onChange={(e) => onChange({ label: e.target.value })} />
         </Field>
-        <Field label="Tipo" hint={f.core ? 'Campo do envio: o tipo é fixo.' : undefined}>
+        <Field label="Tipo de resposta" hint={f.core ? 'Pergunta fixa: o tipo não muda.' : undefined}>
           <select className="input" value={f.type} disabled={f.core} onChange={(e) => {
             const type = e.target.value as FieldType;
             onChange(withOptions(type) ? { type, options: f.options?.length ? f.options : ['Opção 1', 'Opção 2'] } : { type, options: undefined });
@@ -333,15 +334,15 @@ function FieldForm({ form, field: f, onChange, onRemove }: {
           </select>
         </Field>
         {!options || f.type === 'select' ? (
-          <Field label={f.type === 'select' ? 'Texto antes de escolher' : 'Exemplo dentro do campo'}>
+          <Field label={f.type === 'select' ? 'Texto antes de escolher' : 'Exemplo em cinza dentro do campo'}>
             <input className="input" maxLength={160} value={f.placeholder ?? ''} placeholder={def?.placeholder} onChange={(e) => onChange({ placeholder: e.target.value })} />
           </Field>
         ) : null}
-        <Field label="Mensagem quando falta ou está errada" hint={f.required || f.type === 'email' || f.type === 'tel' ? undefined : 'Só aparece se a pergunta for obrigatória.'}>
+        <Field label="Aviso quando a resposta falta ou está errada" hint={f.required || f.type === 'email' || f.type === 'tel' ? undefined : 'Só aparece se a pergunta for obrigatória.'}>
           <input className="input" maxLength={160} value={f.error ?? ''} placeholder={def?.error || 'Responda esta pergunta.'} onChange={(e) => onChange({ error: e.target.value })} />
         </Field>
         {form.allowCustom && !f.core && (
-          <Field label="Nome no CRM" hint='Como a resposta aparece na mensagem do lead, ex.: "Empresa: Kalidash". Em branco: o texto da pergunta.'>
+          <Field label="Nome na mensagem do lead" hint='Como a resposta aparece no lead, ex.: "Empresa: Kalidash". Em branco, usa o texto da pergunta.'>
             <input className="input" maxLength={60} value={f.short ?? ''} onChange={(e) => onChange({ short: e.target.value })} />
           </Field>
         )}
@@ -354,7 +355,7 @@ function FieldForm({ form, field: f, onChange, onRemove }: {
         )}
         {options && (
           <div className="fx-wide">
-            <Field label="Opções" hint="Uma por linha, na ordem do site.">
+            <Field label="Opções" hint="Uma por linha, na ordem em que aparecem no site.">
               <textarea
                 className="input"
                 rows={Math.min(8, Math.max(3, optionsText.split('\n').length))}
@@ -371,11 +372,11 @@ function FieldForm({ form, field: f, onChange, onRemove }: {
       <div className="fx-field-switches">
         <label className="fx-switch">
           <Switch checked={f.required} onChange={(v) => !f.core && onChange({ required: v })} label="Obrigatória" />
-          <span>Obrigatória{f.core && <small className="text-muted"> (o envio precisa)</small>}</span>
+          <span>Obrigatória{f.core && <small className="text-muted"> (pergunta fixa)</small>}</span>
         </label>
         <label className="fx-switch">
           <Switch checked={!f.hidden} onChange={(v) => !f.core && onChange({ hidden: !v })} label="Mostrar no site" />
-          <span>Mostrar no site{!f.core && !f.custom && <small className="text-muted"> (escondida, volta quando quiser)</small>}</span>
+          <span>Mostrar no site{!f.core && !f.custom && <small className="text-muted"> (se esconder, dá para mostrar de novo depois)</small>}</span>
         </label>
         {f.custom && (
           <button type="button" className="btn btn-sm btn-ghost text-danger" onClick={onRemove}><Trash2 size={13} /> Apagar pergunta</button>

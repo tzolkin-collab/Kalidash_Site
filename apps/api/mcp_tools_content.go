@@ -46,6 +46,7 @@ func materialFields() []arg {
 		opt("seoTitle", "string", "Título para o Google."),
 		opt("seoDescription", "string", "Descrição para o Google."),
 		opt("noindex", "boolean", "Fora do Google."),
+		opt("requireForm", "boolean", "Pedir nome, e-mail e WhatsApp (formulário \"material\") antes de abrir; o envio vira lead. Ligado por padrão."),
 	}
 }
 
@@ -187,7 +188,7 @@ func mcpContentTools() []mcpTool {
 		).fixing(textsFromCampos("texts")).needs("blog:read").openWorld(),
 
 		// ---- formulários do site ----
-		api("listar_formularios", "Listar formulários do site", "Formulários que o site desenha (diagnóstico, newsletter, código do material), com perguntas, textos, onde aparecem e para onde vão as respostas.",
+		api("listar_formularios", "Listar formulários do site", "Formulários que o site desenha (diagnóstico, newsletter, código do material e o formulário que pede os dados antes de abrir um material), com perguntas, textos, onde aparecem e para onde vão as respostas.",
 			http.MethodGet, "/api/forms"),
 		api("ver_formulario", "Ver um formulário", "Abre um formulário pelo id, com as perguntas (fields), os textos, os padrões e os tipos de campo aceitos.",
 			http.MethodGet, "/api/forms/{id}", need("id", "string", "Id do formulário (de listar_formularios).")),

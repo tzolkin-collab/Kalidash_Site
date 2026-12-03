@@ -1,5 +1,5 @@
 // Package siteforms guarda as perguntas e os textos dos formulários que o site desenha (diagnóstico, inscrição na
-// newsletter, código do material). O admin edita em Formulários; o site lê a rota pública de cada formulário e cai
+// newsletter, código do material, dados antes de abrir um material). O admin edita em Formulários; o site lê a rota pública de cada formulário e cai
 // nos padrões do catálogo (catalog.go) quando a API não responde, então um formulário nunca some por falha de
 // leitura.
 //

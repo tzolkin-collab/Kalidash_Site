@@ -2274,6 +2274,9 @@ textarea.inline-input { resize: vertical; }
 .material-input-sm { padding: 5px 8px; font-size: 13px; height: auto; }
 .material-check { display: flex; align-items: center; gap: 10px; font-size: 13px; }
 .material-check small { color: var(--text-muted); }
+.material-require-form { align-items: flex-start; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.material-require-form > span { display: grid; gap: 4px; }
+.material-require-form small { font-size: 12px; line-height: 1.45; }
 .material-delete { justify-self: start; }
 
 /* Materiais: código gerado e textos opcionais da tela de código */
