@@ -1,9 +1,10 @@
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Scatter, ScatterChart, SunburstChart, Tooltip, Treemap, XAxis, YAxis } from 'recharts';
 import type { TreemapNode } from 'recharts';
 import { formatCurrency } from '../../../shared/lib/format';
-import type { BoxResult, ChartResult, GoalResult, MatrixResult, PointsResult, RowsResult, SeriesResult, StackedResult, StagesResult, TreeResult } from '../lib/chartData';
+import type { BoxResult, ChartResult, GoalResult, MatrixResult, MultiResult, PointsResult, RowsResult, SeriesResult, StackedResult, StagesResult, TreeResult } from '../lib/chartData';
 import { OTHERS } from '../lib/chartData';
 import { FunnelShape } from './FunnelShape';
+import { SERIES_COLORS } from '../lib/chartSpec';
 import type { ChartConfig, Unit } from '../lib/chartSpec';
 
 // Desenha o resultado de runChart (lib/chartData.ts) no visual escolhido. Um só lugar para cores, formatação e
@@ -63,6 +64,34 @@ function Series({ cfg, r, height }: { cfg: ChartConfig; r: SeriesResult; height:
           <Line dataKey="value" name="Período atual" stroke={CURRENT} strokeWidth={2.5} dot={false} isAnimationActive={false} />
         </LineChart>
       )}
+    </ResponsiveContainer>
+  );
+}
+
+// Várias medidas no mesmo gráfico. Unidades diferentes (R$ e quantidade) ganham um eixo de cada lado, para uma não
+// achatar a outra.
+function Multi({ cfg, r, height }: { cfg: ChartConfig; r: MultiResult; height: number }) {
+  const units = [...new Set(r.series.map((s) => s.unit))];
+  const unitOf = new Map<string, Unit>(r.series.map((s) => [s.key, s.unit]));
+  const kind = cfg.visual === 'line' ? 'line' : cfg.visual === 'area' ? 'area' : 'bar';
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <ComposedChart data={r.points} margin={{ top: 8, right: units.length > 1 ? 0 : 8, bottom: 0, left: 0 }} barCategoryGap="22%">
+        <CartesianGrid vertical={false} stroke="var(--border-subtle)" />
+        <XAxis dataKey="label" axisLine={false} tickLine={false} tick={TICK} interval={r.by === 'time' ? 'preserveStartEnd' : 0} minTickGap={18} />
+        {units.map((u, i) => (
+          <YAxis key={u} yAxisId={u} orientation={i === 0 ? 'left' : 'right'} axisLine={false} tickLine={false} tick={TICK} width={u === 'money' ? 64 : 40} allowDecimals={false} tickFormatter={(v: number) => axis(v, u)} />
+        ))}
+        <Tooltip contentStyle={TOOLTIP} formatter={(v, name, item) => [fmt(Number(v), unitOf.get(String(item?.dataKey)) ?? 'count'), name]} cursor={kind === 'bar' ? { fill: 'var(--bg-surface-hover)' } : { stroke: 'var(--border-focus)' }} />
+        <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
+        {r.series.map((s, i) => {
+          const color = SERIES_COLORS[i % SERIES_COLORS.length];
+          const name = units.length > 1 ? `${s.label} (${s.unit === 'money' ? 'R$' : 'qtd.'})` : s.label;
+          if (kind === 'bar') return <Bar key={s.key} yAxisId={s.unit} dataKey={s.key} name={name} fill={color} radius={[3, 3, 0, 0]} isAnimationActive={false} />;
+          if (kind === 'area') return <Area key={s.key} yAxisId={s.unit} dataKey={s.key} name={name} stroke={color} fill={color} fillOpacity={0.12} strokeWidth={2} isAnimationActive={false} />;
+          return <Line key={s.key} yAxisId={s.unit} dataKey={s.key} name={name} stroke={color} strokeWidth={2.5} dot={false} isAnimationActive={false} />;
+        })}
+      </ComposedChart>
     </ResponsiveContainer>
   );
 }
@@ -286,6 +315,7 @@ function Goal({ r }: { r: GoalResult }) {
 
 export default function ChartView({ cfg, result, height = 240 }: { cfg: ChartConfig; result: ChartResult; height?: number }) {
   switch (result.kind) {
+    case 'multi': return <Multi cfg={cfg} r={result} height={height} />;
     case 'series': return <Series cfg={cfg} r={result} height={height} />;
     case 'stacked': return <Stacked r={result} height={height} />;
     case 'stages': return <Stages r={result} />;

@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { AlignHorizontalSpaceAround, AreaChart, BarChart3, BarChartHorizontal, Filter, Grid3x3, Layers, LayoutGrid, LineChart, PieChart, ScatterChart, Sun, Target, TrendingUp } from 'lucide-react';
+import { AlignHorizontalSpaceAround, AreaChart, BarChart3, BarChartHorizontal, Filter, Grid3x3, Layers, LayoutGrid, LineChart, PieChart, ScatterChart, Sun, Target, TrendingUp, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { CATEGORIES, MEASURE_BY_ID, TOP_N_OPTIONS, VISUALS, VISUAL_BY_ID, chartTitle, compatibleMeasures, normalizeChart, withVisual } from '../lib/chartSpec';
+import { CATEGORIES, COMPARE_VISUALS, MAX_EXTRAS, MEASURE_BY_ID, SERIES_COLORS, TOP_N_OPTIONS, VISUALS, VISUAL_BY_ID, canCompare, chartTitle, comparableMeasures, compatibleMeasures, normalizeChart, withExtra, withVisual, withoutMeasure } from '../lib/chartSpec';
 import type { ChartConfig, DimId, Granularity, MeasureId, VisualId } from '../lib/chartSpec';
 import type { ChartCtx } from '../lib/chartData';
 import { CustomSelect, Field, SidePanel, Switch } from '../../../shared/components/ui';
 import { ChartBody, chartScope } from './ChartWidget';
+import MetricChip from './MetricChip';
 
 // Interface padrão para criar e editar gráficos da Dashboard. O visual vem primeiro; os campos que aparecem são
-// os que aquele visual pede (lib/chartSpec.ts), e a lista de medidas só traz o que ele sabe mostrar. Prévia ao vivo.
+// os que aquele visual pede (lib/chartSpec.ts), e a lista de medidas só traz o que ele sabe mostrar. A prévia fica
+// no topo, ao vivo, e é onde se soltam as métricas puxadas para comparar (linha, área, colunas e barras).
 
 const ICON: Record<VisualId, LucideIcon> = {
   line: LineChart, area: AreaChart, columns: BarChart3, stacked: Layers, donut: PieChart, bars: BarChartHorizontal, pareto: TrendingUp, funnel: Filter,
@@ -29,6 +31,10 @@ export default function ChartBuilder({ initial, ctx, onSave, onClose }: { initia
   const measures = compatibleMeasures(cfg.visual);
   // Prévia sem o título digitado, para o título automático acompanhar as escolhas.
   const auto = chartTitle({ ...cfg, title: undefined });
+  const series = [cfg.measure, ...(cfg.extras ?? [])];
+  const comparable = COMPARE_VISUALS.includes(cfg.visual);
+  const candidates = comparableMeasures(cfg).filter((m) => !cfg.extras?.includes(m.id));
+  const full = (cfg.extras?.length ?? 0) >= MAX_EXTRAS;
 
   return (
     <SidePanel
@@ -43,6 +49,41 @@ export default function ChartBuilder({ initial, ctx, onSave, onClose }: { initia
       )}
     >
       <div className="form-stack">
+        <section aria-label="Prévia" className="cb-preview" data-metric-drop="builder" data-metric-accepts={candidates.filter((m) => canCompare(cfg, m.id)).map((m) => m.id).join(' ')}>
+          <div className="cb-preview-head"><strong>{chartTitle(cfg)}</strong><span className="text-xs text-muted">{chartScope(cfg, ctx)}</span></div>
+          {comparable && (
+            <ul className="cb-series" aria-label="Métricas no gráfico">
+              {series.map((id, i) => (
+                <li key={id} className="cb-series-pill">
+                  <i style={{ background: SERIES_COLORS[i % SERIES_COLORS.length] }} />
+                  {MEASURE_BY_ID.get(id)?.label}
+                  {series.length > 1 && <button type="button" aria-label={`Tirar ${MEASURE_BY_ID.get(id)?.label} do gráfico`} title="Tirar do gráfico" onClick={() => setCfg((c) => withoutMeasure(c, id))}><X size={12} /></button>}
+                </li>
+              ))}
+            </ul>
+          )}
+          <ChartBody cfg={cfg} ctx={ctx} height={200} />
+          <div className="cb-drop-hint" aria-hidden="true">Solte aqui para comparar</div>
+        </section>
+
+        <section aria-label="Comparar métricas" className="cb-compare">
+          <h3 className="section-title">Comparar métricas</h3>
+          {!comparable ? (
+            <p className="text-xs text-muted">Linha, área, colunas e barras aceitam mais de uma métrica no mesmo gráfico. Escolha um desses em "Como ver".</p>
+          ) : full ? (
+            <p className="text-xs text-muted">Este gráfico já tem {MAX_EXTRAS + 1} métricas. Tire uma para pôr outra.</p>
+          ) : candidates.length === 0 ? (
+            <p className="text-xs text-muted">Nenhuma outra métrica combina com este gráfico{visual.shape === 'ranking' ? ` dividido por ${measure.dims.find((d) => d.id === cfg.dimension)?.label.toLowerCase() ?? 'este corte'}` : ''}.</p>
+          ) : (
+            <>
+              <p className="text-xs text-muted">Arraste uma métrica para o gráfico acima, ou clique nela. Valores em R$ e quantidades ganham um eixo de cada lado.</p>
+              <div className="metric-chips">
+                {candidates.map((m) => <MetricChip key={m.id} measure={m} title={`${m.group} · ${m.label}`} onPick={() => setCfg((c) => withExtra(c, m.id))} onDrop={() => setCfg((c) => withExtra(c, m.id))} />)}
+              </div>
+            </>
+          )}
+        </section>
+
         <section aria-label="Como ver">
           <h3 className="section-title">Como ver</h3>
           {CATEGORIES.map((cat) => (
@@ -64,7 +105,7 @@ export default function ChartBuilder({ initial, ctx, onSave, onClose }: { initia
           <p className="text-xs text-muted cb-visual-note">{visual.description}</p>
         </section>
 
-        <Field label="O que medir" hint="Só aparecem as medidas que este gráfico sabe mostrar.">
+        <Field label="O que medir" hint={series.length > 1 ? 'A métrica principal. As outras ficam ao lado dela no gráfico.' : 'Só aparecem as medidas que este gráfico sabe mostrar.'}>
           <CustomSelect className="select" value={cfg.measure} onChange={(e) => patch({ measure: e.target.value as MeasureId })} aria-label="O que medir">
             {measures.map((m) => <option key={m.id} value={m.id}>{m.group} · {m.label}</option>)}
           </CustomSelect>
@@ -110,7 +151,7 @@ export default function ChartBuilder({ initial, ctx, onSave, onClose }: { initia
           </Field>
         )}
 
-        {has('compare') && (
+        {has('compare') && series.length === 1 && (
           <div className="cb-switch">
             <div className="cell-stack"><span className="cell-primary">Comparar com o período anterior</span><span className="text-xs text-muted">Mostra uma segunda linha, do mesmo tamanho, logo antes.</span></div>
             <Switch checked={cfg.compare} onChange={(v) => patch({ compare: v })} label="Comparar com o período anterior" />
@@ -129,10 +170,6 @@ export default function ChartBuilder({ initial, ctx, onSave, onClose }: { initia
           <input className="input" value={cfg.title ?? ''} maxLength={60} placeholder={auto} onChange={(e) => setCfg((c) => ({ ...c, title: e.target.value || undefined }))} aria-label="Título" />
         </Field>
 
-        <section aria-label="Prévia" className="cb-preview">
-          <div className="cb-preview-head"><strong>{chartTitle(cfg)}</strong><span className="text-xs text-muted">{chartScope(cfg, ctx)}</span></div>
-          <ChartBody cfg={cfg} ctx={ctx} height={200} />
-        </section>
       </div>
     </SidePanel>
   );

@@ -33,7 +33,10 @@ export type PointsResult = { kind: 'points'; unit: Unit; points: ScatterPoint[] 
 export type BoxRow = { label: string; n: number; min: number; q1: number; median: number; q3: number; max: number };
 export type BoxResult = { kind: 'box'; unit: Unit; rows: BoxRow[] };
 export type GoalResult = { kind: 'goal'; unit: Unit; value: number; goal: number; rate: number };
-export type ChartResult = SeriesResult | StackedResult | RowsResult | StagesResult | TreeResult | MatrixResult | PointsResult | BoxResult | GoalResult;
+/** Várias medidas lado a lado: no tempo (um ponto por dia ou semana) ou por grupo (um ponto por responsável, funil…). */
+export type MultiSeries = { key: MeasureId; label: string; unit: Unit };
+export type MultiResult = { kind: 'multi'; by: 'time' | 'category'; series: MultiSeries[]; points: ({ label: string } & Record<string, number | string>)[] };
+export type ChartResult = MultiResult | SeriesResult | StackedResult | RowsResult | StagesResult | TreeResult | MatrixResult | PointsResult | BoxResult | GoalResult;
 
 const DAY = 86_400_000;
 export const OTHERS = 'Outros';
@@ -162,6 +165,8 @@ export function runChart(cfg: ChartConfig, c: ChartCtx): ChartResult {
   if (shape === 'points') return pointsResult(c);
   if (shape === 'distribution') return boxResult(cfg.dimension!, c);
 
+  if (cfg.extras?.length && (shape === 'series' || shape === 'ranking')) return multiResult(cfg, c, shape === 'series' ? 'time' : 'category', now);
+
   const recs = records(cfg.measure, c);
 
   if (shape === 'series') {
@@ -263,6 +268,60 @@ export function runChart(cfg: ChartConfig, c: ChartCtx): ChartResult {
   return { kind: 'rows', unit, rows, total: rows.reduce((a, r) => a + r.value, 0) };
 }
 
+/** Comparação de medidas: cada uma vira uma série, sobre os mesmos baldes de tempo ou os mesmos grupos. */
+function multiResult(cfg: ChartConfig, c: ChartCtx, by: 'time' | 'category', now: Date): MultiResult {
+  const nowMs = now.getTime();
+  const metas = [cfg.measure, ...(cfg.extras ?? [])].map((id) => MEASURE_BY_ID.get(id)!);
+  const series: MultiSeries[] = metas.map((m) => ({ key: m.id, label: m.label, unit: m.unit }));
+  if (by === 'time') {
+    const starts = bucketStarts(now, cfg.granularity, BUCKETS[cfg.granularity]);
+    const points = starts.map((s) => ({ label: label(s) }) as MultiResult['points'][number]);
+    for (const m of metas) {
+      const sums = new Array<number>(starts.length).fill(0);
+      for (const r of records(m.id, c)) {
+        if (r.at === null) continue;
+        const i = bucketIndex(starts, r.at, nowMs);
+        if (i >= 0) sums[i] += r.v;
+      }
+      sums.forEach((v, i) => { points[i][m.id] = toUnit(v, m.unit); });
+    }
+    return { kind: 'multi', by, series, points };
+  }
+  const dim = cfg.dimension!;
+  const sums = new Map<string, Record<string, number>>();
+  for (const m of metas) {
+    const from = m.hasDate ? periodStart(c.period, now) : null;
+    for (const r of records(m.id, c)) {
+      const g = r.d[dim];
+      if (g == null) continue;
+      if (from !== null && (r.at === null || r.at < from || r.at > nowMs)) continue;
+      const row = sums.get(g) ?? {};
+      row[m.id] = (row[m.id] ?? 0) + r.v;
+      sums.set(g, row);
+    }
+  }
+  // Quem entra é decidido pela medida principal; empate, pelas outras em ordem. O resto vira "Outros".
+  const rank = (row: Record<string, number>) => metas.map((m) => row[m.id] ?? 0);
+  const ranked = [...sums.entries()].sort((a, b) => {
+    const [x, y] = [rank(a[1]), rank(b[1])];
+    for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return y[i] - x[i];
+    return a[0].localeCompare(b[0]);
+  });
+  const toPoint = (name: string, row: Record<string, number>) => {
+    const p: MultiResult['points'][number] = { label: name };
+    for (const m of metas) p[m.id] = toUnit(row[m.id] ?? 0, m.unit);
+    return p;
+  };
+  const points = ranked.slice(0, cfg.topN).map(([name, row]) => toPoint(name, row));
+  const rest = ranked.slice(cfg.topN);
+  if (rest.length) {
+    const others: Record<string, number> = {};
+    for (const [, row] of rest) for (const m of metas) others[m.id] = (others[m.id] ?? 0) + (row[m.id] ?? 0);
+    points.push(toPoint(OTHERS, others));
+  }
+  return { kind: 'multi', by, series, points };
+}
+
 function stagesResult(id: MeasureId, c: ChartCtx, unit: Unit): StagesResult {
   const rows = funnelRows(pickFunnelPipeline(c.pipelines, c.funnelPipelineId), c.opps, c.leads, c.pipelines);
   const money = id === 'stage-value';
@@ -272,6 +331,7 @@ function stagesResult(id: MeasureId, c: ChartCtx, unit: Unit): StagesResult {
 /** Resultado sem nada para mostrar (tudo zero ou vazio): o visual mostra o estado vazio em vez de um gráfico em branco. */
 export function isEmptyResult(r: ChartResult): boolean {
   switch (r.kind) {
+    case 'multi': return r.points.every((p) => r.series.every((s) => !p[s.key]));
     case 'series': return r.points.every((p) => !p.value && !p.prev);
     case 'stacked': return r.groups.length === 0;
     case 'rows': return r.rows.length === 0 || r.total === 0;

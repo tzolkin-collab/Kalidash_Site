@@ -132,7 +132,52 @@ export type ChartConfig = {
   topN: number;
   /** Título escolhido pela pessoa; sem ele vale o automático (chartTitle). */
   title?: string;
+  /** Outras medidas no mesmo gráfico, para comparar com a principal (linha, área, colunas e barras). */
+  extras?: MeasureId[];
 };
+
+/** Cor de cada medida numa comparação, pela posição (a principal é sempre o roxo da marca). */
+export const SERIES_COLORS = ['#6755DE', '#0EA5A4', '#F59E0B', '#EC4899'];
+/** Quantas medidas a mais cabem em um gráfico de comparação. */
+export const MAX_EXTRAS = 3;
+/** Visuais que aceitam mais de uma medida. */
+export const COMPARE_VISUALS: VisualId[] = ['line', 'area', 'columns', 'bars'];
+
+/**
+ * Medidas que dá para pôr ao lado da principal neste gráfico: no tempo, as que têm data; em barras, as que
+ * aceitam o mesmo corte ("por responsável"). Não repete a principal nem as que já estão lá.
+ */
+export function comparableMeasures(cfg: ChartConfig): MeasureMeta[] {
+  const v = VISUAL_BY_ID.get(cfg.visual);
+  if (!v || !COMPARE_VISUALS.includes(cfg.visual)) return [];
+  return MEASURES.filter((m) => m.id !== cfg.measure && measureSupports(m, v.shape) && (v.shape !== 'ranking' || m.dims.some((d) => d.id === cfg.dimension)));
+}
+
+export const canCompare = (cfg: ChartConfig, id: MeasureId): boolean =>
+  (cfg.extras?.length ?? 0) < MAX_EXTRAS && !cfg.extras?.includes(id) && comparableMeasures(cfg).some((m) => m.id === id);
+
+/** Põe mais uma medida no gráfico (sem efeito se não for compatível). */
+export const withExtra = (cfg: ChartConfig, id: MeasureId): ChartConfig =>
+  canCompare(cfg, id) ? normalizeChart({ ...cfg, extras: [...(cfg.extras ?? []), id] }) ?? cfg : cfg;
+
+/** Tira uma medida; se for a principal, a primeira comparada assume o lugar. A última nunca sai. */
+export function withoutMeasure(cfg: ChartConfig, id: MeasureId): ChartConfig {
+  const extras = cfg.extras ?? [];
+  if (id !== cfg.measure) return normalizeChart({ ...cfg, extras: extras.filter((e) => e !== id) }) ?? cfg;
+  if (extras.length === 0) return cfg;
+  return normalizeChart({ ...cfg, measure: extras[0], extras: extras.slice(1) }) ?? cfg;
+}
+
+/** Gráfico inicial de uma medida solta na grade: linha por semana se ela tem data, senão barras pelo primeiro corte. */
+export function chartForMeasure(id: MeasureId): ChartConfig | null {
+  const m = MEASURE_BY_ID.get(id);
+  if (!m) return null;
+  for (const visual of (m.hasDate ? ['line', 'bars'] : ['bars', 'funnel', 'scatter', 'boxplot']) as VisualId[]) {
+    const v = VISUAL_BY_ID.get(visual)!;
+    if (measureSupports(m, v.shape)) return normalizeChart({ visual, measure: id });
+  }
+  return null;
+}
 
 export const TOP_N_OPTIONS = [3, 4, 5, 6, 8, 10];
 
@@ -153,17 +198,29 @@ export function normalizeChart(raw: unknown): ChartConfig | null {
   const goal = typeof r.goal === 'number' && Number.isFinite(r.goal) && r.goal > 0 ? r.goal : measure.unit === 'money' ? 10000 : 10;
   const topN = typeof r.topN === 'number' && Number.isInteger(r.topN) && r.topN >= 3 && r.topN <= 12 ? r.topN : 6;
   const title = typeof r.title === 'string' && r.title.trim() ? r.title.trim().slice(0, 60) : undefined;
+  const dimension = ['parts', 'ranking', 'distribution', 'hierarchy'].includes(visual.shape) ? pick(r.dimension) : undefined;
+  const extras: MeasureId[] = [];
+  if (COMPARE_VISUALS.includes(visual.id) && Array.isArray(r.extras)) {
+    for (const id of r.extras) {
+      const m = MEASURE_BY_ID.get(id as MeasureId);
+      if (!m || m.id === measure.id || extras.includes(m.id) || !measureSupports(m, visual.shape)) continue;
+      if (visual.shape === 'ranking' && !m.dims.some((d) => d.id === dimension)) continue;
+      extras.push(m.id);
+      if (extras.length >= MAX_EXTRAS) break;
+    }
+  }
   return {
     visual: visual.id,
     measure: measure.id,
-    dimension: ['parts', 'ranking', 'distribution', 'hierarchy'].includes(visual.shape) ? pick(r.dimension) : undefined,
+    dimension,
     dimension2: visual.shape === 'hierarchy' ? dimIds.find((d) => d === r.dimension2 && d !== pick(r.dimension)) ?? dimIds.find((d) => d !== pick(r.dimension)) : undefined,
     stackBy: visual.shape === 'stacked' ? pick(r.stackBy) : undefined,
     goal: visual.shape === 'goal' ? goal : undefined,
     granularity: r.granularity === 'day' ? 'day' : 'week',
-    compare: visual.shape === 'series' && r.compare === true,
+    compare: visual.shape === 'series' && r.compare === true && extras.length === 0,
     topN,
     title,
+    ...(extras.length ? { extras } : {}),
   };
 }
 
@@ -177,6 +234,10 @@ export function chartTitle(cfg: ChartConfig): string {
   const v = VISUAL_BY_ID.get(cfg.visual);
   if (!m || !v) return 'Gráfico';
   const dimLabel = (id?: DimId) => m.dims.find((d) => d.id === id)?.label.toLowerCase();
+  if (cfg.extras?.length) {
+    const names = [m.label, ...cfg.extras.map((e) => MEASURE_BY_ID.get(e)?.label ?? e)].join(' × ');
+    return v.shape === 'series' ? `${names} por ${cfg.granularity === 'day' ? 'dia' : 'semana'}` : `${names} por ${dimLabel(cfg.dimension) ?? 'grupo'}`;
+  }
   switch (v.shape) {
     case 'series': return `${m.label} por ${cfg.granularity === 'day' ? 'dia' : 'semana'}`;
     case 'stacked': return `${m.label} por ${cfg.granularity === 'day' ? 'dia' : 'semana'}, por ${dimLabel(cfg.stackBy) ?? 'grupo'}`;

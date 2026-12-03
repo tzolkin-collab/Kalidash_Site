@@ -21,5 +21,12 @@ Contas em `lib/dashboardMetrics.ts` (puro, `tests/dashboardMetrics.test.ts`). O 
 
 **Galeria de demonstração (removida em 30/11/2026):** os widgets "Exemplos" e a rota `#/dashboard/demonstracao` tinham números inventados e repetiam visuais que o gráfico configurável (ChartBuilder) já faz com dado do CRM. Saíram na auditoria de 30/11; layouts salvos com esses widgets passam a ignorá-los.
 
+**Grade livre e comparação de métricas (03/12/2026):** o modo "Personalizar" deixou de ser uma lista com largura fixa.
+- **Posição:** cada bloco é arrastado (pelo corpo inteiro) para qualquer célula de uma grade de 12 colunas. Solto em cima de outro, toma o lugar de quem começa na mesma linha ou abaixo; depois tudo sobe até encostar no de cima (não ficam buracos verticais). No teclado, com o foco na alça: setas movem, Shift + setas mudam o tamanho.
+- **Tamanho:** puxa-se a borda direita (largura), a de baixo (altura) ou o canto (os dois). Cada bloco tem um mínimo; o gráfico configurável ocupa a altura do bloco. Bloco cuja altura nunca foi mexida cresce sozinho se o conteúdo não couber; depois que a pessoa define a altura, o conteúdo rola dentro dele.
+- **Métricas:** no modo Personalizar aparece a bandeja "Métricas". Soltar uma métrica em um espaço da grade cria um gráfico ali (linha por semana se a métrica tem data, senão barras); soltar em cima de um gráfico de linha, área, colunas ou barras põe a métrica ao lado da que já está, para comparar (até 4 por gráfico; R$ e quantidade ganham um eixo de cada lado). No tempo só entram métricas com data; em barras, só as que aceitam o mesmo corte. O construtor de gráfico tem a mesma coisa: prévia no topo e métricas para arrastar ou clicar.
+- **Tela estreita** (menos de 760px de Dashboard): os blocos empilham em uma coluna, na ordem de leitura, e mover/redimensionar fica desligado.
+- Layouts, visões salvas e modelos prontos no formato antigo (só largura, em ordem) são convertidos ao abrir. Geometria em `lib/dashboardGrid.ts` (`tests/dashboardGrid.test.ts`), layout em `lib/dashboardLayout.ts`, tela em `components/DashGrid.tsx` e `components/MetricChip.tsx`; a comparação está em `lib/chartSpec.ts` (`extras`) e `lib/chartData.ts` (`multiResult`). O layout continua só no navegador de cada pessoa.
+
 ## 🧩 Requisitos
 - O Dashboard só mostra dado da API.

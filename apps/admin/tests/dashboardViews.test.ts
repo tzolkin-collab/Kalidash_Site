@@ -7,7 +7,7 @@ const CATALOG: WidgetSpec[] = [
   { id: 'a', defaultSpan: 6, spans: [6, 12], inDefault: true },
   { id: 'b', defaultSpan: 6, spans: [6, 12] },
 ];
-const items = [{ id: 'a', span: 6 as const }, { id: 'b', span: 12 as const }];
+const items = [{ id: 'a', x: 0, y: 0, w: 6, h: 10 }, { id: 'b', x: 6, y: 0, w: 6, h: 10 }];
 
 test('salvar visão: nome limpo e cortado, cópia do layout (não compartilha referência)', () => {
   const r = addView([], '  Reunião de segunda  ', items);
@@ -36,7 +36,7 @@ test('apagar visão', () => {
   assert.equal(removeView(v, 'nada').length, 1);
 });
 
-test('normalizar: tira visões inválidas, repetidas e widgets que não existem mais', () => {
+test('normalizar: tira visões inválidas, repetidas e widgets que não existem mais (aceita a forma antiga, só com largura)', () => {
   const out = normalizeViews([
     { id: '1', name: 'Boa', items: [{ id: 'a', span: 6 }, { id: 'fantasma', span: 6 }] },
     { id: '2', name: 'boa', items: items }, // repetida
