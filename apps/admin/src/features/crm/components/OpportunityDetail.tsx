@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Activity, AppWindow, Building2, CheckSquare, Columns3, EyeOff, FileText, Mail, MessageSquare, PanelRight, Pencil, Phone, Plus, Send, X } from 'lucide-react';
+import { Activity, AppWindow, Building2, CheckSquare, Columns3, EyeOff, FileText, Mail, MessageSquare, PanelRight, Paperclip, Pencil, Phone, Plus, Send, Trash2, Upload, X } from 'lucide-react';
 import type { Note, Opportunity } from '../../../shared/types';
 import type { Company } from '../../../shared/domain';
 import { apiFetch } from '../../../shared/api/http';
@@ -13,7 +13,9 @@ import { logChange } from '../lib/history';
 import PipelineHistoryTimeline from './PipelineHistoryTimeline';
 import { TasksTab } from './RecordTabs';
 import { SelectField, TagsField, TextField } from '../../../shared/components/fields';
-import { PRIORITY_OPTIONS, changeNote, mergeSaved, updateBody } from '../lib/opportunityApi';
+import { MAX_PROPOSAL_MB, PRIORITY_OPTIONS, apiErrorText, canEditOpportunity, changeNote, mergeSaved, proposalFileError, updateBody } from '../lib/opportunityApi';
+import { fileSize } from '../../materials/lib/materials';
+import { PopupDialog } from '../../../shared/components/ui';
 import type { OpportunityChanges } from '../lib/opportunityApi';
 import { useCrmMode } from '../../../shared/lib/crmMode';
 import { useAuth } from '../../access/lib/auth';
@@ -37,6 +39,8 @@ type Props = {
   /** Chamado depois que o título ou o valor foram salvos. */
   onChange: (updated: Opportunity) => void;
   onMove: (id: string, stage: string) => void;
+  /** Pede para excluir a oportunidade (a tela confirma e chama a API). Sem ele, não há lixeira. */
+  onDelete?: (opp: Opportunity) => void;
   onSwitchMode: () => void;
   /** Propriedades exibidas: as colunas visíveis da Lista, sem o título. */
   properties: ColumnDef[];
@@ -68,7 +72,7 @@ const TABS: { id: Tab; label: string; Icon: typeof Activity }[] = [
 ];
 
 export default function OpportunityDetail({
-  opp, allOpportunities, variant, initialTab, onClose, onChange, onMove, onSwitchMode, properties, hiddenColumns, editColumns, onHideColumn, onAddColumn, onToggleEditColumns,
+  opp, allOpportunities, variant, initialTab, onClose, onChange, onMove, onDelete, onSwitchMode, properties, hiddenColumns, editColumns, onHideColumn, onAddColumn, onToggleEditColumns,
 }: Props) {
   const [tab, setTab] = useState<Tab>(initialTab ?? 'overview');
   const [pipelines] = useStore(pipelinesStore);
@@ -99,6 +103,12 @@ export default function OpportunityDetail({
   const [newCompCnpj, setNewCompCnpj] = useState('');
   const [compBusy, setCompBusy] = useState(false);
   const [compErr, setCompErr] = useState('');
+
+  // PDF da proposta: enviar, trocar e tirar (POST/DELETE /api/leads/proposal).
+  const proposalInput = useRef<HTMLInputElement>(null);
+  const [proposalBusy, setProposalBusy] = useState<'upload' | 'remove' | null>(null);
+  const [proposalErr, setProposalErr] = useState('');
+  const [confirmRemoveProposal, setConfirmRemoveProposal] = useState(false);
 
   // O pai renderiza esta ficha com key={opp.id}, então o estado reinicia a cada oportunidade.
   useEffect(() => {
@@ -244,6 +254,60 @@ export default function OpportunityDetail({
       .catch(console.error);
   };
 
+  const uploadProposal = async (file: File | undefined) => {
+    if (!file || proposalBusy) return;
+    const bad = proposalFileError(file);
+    if (bad) {
+      setProposalErr(bad);
+      return;
+    }
+    setProposalErr('');
+    setProposalBusy('upload');
+    const before = opp.proposalName;
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await apiFetch(`/api/leads/proposal?id=${encodeURIComponent(opp.id)}`, { method: 'POST', credentials: 'include', body: form });
+      if (!res.ok) throw new Error(await apiErrorText(res));
+      const saved = (await res.json().catch(() => null)) as Partial<Opportunity> | null;
+      const updated = mergeSaved(opp, saved);
+      onChange(updated);
+      const name = updated.proposalName ?? file.name;
+      logChange({ entity: 'opportunity', entityId: opp.id, entityName: opp.title, kind: 'edit', field: 'Proposta (PDF)', from: before ?? '(vazio)', to: name });
+      addSystemNote(before ? `A proposta foi trocada: "${before}" por "${name}"` : `A proposta "${name}" foi anexada`);
+      pushNotificacao(before ? 'Proposta trocada' : 'Proposta anexada', `"${name}" em "${opp.title}".`);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : 'Tente de novo.';
+      setProposalErr(`Não consegui anexar. ${detail}`);
+      pushErro('Não consegui anexar a proposta', detail);
+    } finally {
+      setProposalBusy(null);
+    }
+  };
+
+  const removeProposal = async () => {
+    setConfirmRemoveProposal(false);
+    if (proposalBusy || !opp.proposalUrl) return;
+    setProposalErr('');
+    setProposalBusy('remove');
+    const before = opp.proposalName ?? 'proposta.pdf';
+    try {
+      const res = await apiFetch(`/api/leads/proposal?id=${encodeURIComponent(opp.id)}`, { method: 'DELETE', credentials: 'include' });
+      if (!res.ok) throw new Error(await apiErrorText(res));
+      const saved = (await res.json().catch(() => null)) as Partial<Opportunity> | null;
+      onChange(mergeSaved(opp, saved ?? { ...opp, proposalUrl: undefined, proposalName: undefined, proposalSize: undefined, proposalAt: undefined }));
+      logChange({ entity: 'opportunity', entityId: opp.id, entityName: opp.title, kind: 'edit', field: 'Proposta (PDF)', from: before, to: '(vazio)' });
+      addSystemNote(`A proposta "${before}" foi removida`);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : 'Tente de novo.';
+      setProposalErr(`Não consegui remover. ${detail}`);
+      pushErro('Não consegui remover a proposta', detail);
+    } finally {
+      setProposalBusy(null);
+    }
+  };
+
+  const canEdit = canEditOpportunity(can.has, opp, auth.status === 'in' ? auth.user?.id : undefined);
   const linksLive = crmMode === 'api' && !opp.isSample;
   const ownerLive = linksLive && auth.status === 'in';
   const humanNotes = notes.filter((n) => n.type === 'NOTE' || n.type === 'CALL' || n.type === 'MEETING');
@@ -267,6 +331,11 @@ export default function OpportunityDetail({
         <button type="button" className={`peek-icon-btn ${editColumns ? 'active' : ''}`} onClick={onToggleEditColumns} aria-pressed={editColumns} title={editColumns ? 'Concluir edição de propriedades' : 'Editar propriedades'}>
           <Columns3 size={16} />
         </button>
+        {onDelete && !opp.isLead && (opp.isSample || canEdit) && (
+          <button type="button" className="peek-icon-btn peek-icon-danger" onClick={() => onDelete(opp)} title="Excluir oportunidade" aria-label={`Excluir a oportunidade ${opp.title}`}>
+            <Trash2 size={16} />
+          </button>
+        )}
         <button type="button" className="peek-icon-btn" onClick={onSwitchMode} title={variant === 'side' ? 'Abrir como popup central' : 'Abrir como painel lateral'}>
           {variant === 'side' ? <AppWindow size={16} /> : <PanelRight size={16} />}
         </button>
@@ -427,6 +496,46 @@ export default function OpportunityDetail({
             </>
           )}
 
+          {!opp.isSample && (
+            <div className="peek-prop peek-proposal">
+              <div className="peek-prop-label">Proposta</div>
+              <div className="peek-prop-value">
+                <input ref={proposalInput} type="file" accept="application/pdf,.pdf" hidden onChange={(e) => { void uploadProposal(e.target.files?.[0]); e.target.value = ''; }} />
+                {opp.proposalUrl ? (
+                  <div className="proposal-file">
+                    <a className="proposal-link" href={opp.proposalUrl} target="_blank" rel="noreferrer" title="Abrir o PDF em outra aba">
+                      <FileText size={14} aria-hidden="true" />
+                      <span className="proposal-name">{opp.proposalName ?? 'proposta.pdf'}</span>
+                    </a>
+                    <span className="text-xs text-muted">
+                      {[fileSize(opp.proposalSize ?? 0), opp.proposalAt ? `enviada em ${new Date(opp.proposalAt).toLocaleDateString('pt-BR')}` : ''].filter(Boolean).join(' · ')}
+                    </span>
+                    {canEdit && (
+                      <div className="proposal-actions">
+                        <button type="button" className="btn btn-sm btn-ghost" disabled={!!proposalBusy} onClick={() => proposalInput.current?.click()}>
+                          <Upload size={12} /> {proposalBusy === 'upload' ? 'Enviando…' : 'Trocar'}
+                        </button>
+                        <button type="button" className="btn btn-sm btn-ghost" disabled={!!proposalBusy} onClick={() => setConfirmRemoveProposal(true)}>
+                          <Trash2 size={12} /> {proposalBusy === 'remove' ? 'Removendo…' : 'Remover'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : canEdit ? (
+                  <div className="proposal-file">
+                    <button type="button" className="btn btn-sm" disabled={!!proposalBusy} onClick={() => proposalInput.current?.click()}>
+                      <Paperclip size={12} /> {proposalBusy === 'upload' ? 'Enviando…' : 'Anexar PDF'}
+                    </button>
+                    <span className="text-xs text-muted">PDF de até {MAX_PROPOSAL_MB} MB.</span>
+                  </div>
+                ) : (
+                  <span className="text-sm text-muted">Nenhuma proposta anexada.</span>
+                )}
+                {proposalErr && <div className="field-error" role="alert">{proposalErr}</div>}
+              </div>
+            </div>
+          )}
+
           {editColumns && <ColumnPicker hidden={hiddenColumns} onAdd={onAddColumn} label="Adicionar propriedade" />}
           {opp.isSample && (
             <p className="text-xs text-muted" style={{ margin: '8px 0 0' }}>
@@ -505,6 +614,16 @@ export default function OpportunityDetail({
         <button type="button" className="btn-won" onClick={() => { onMove(opp.id, wonId); onClose(); }}>Marcar como ganho</button>
         <button type="button" className="btn-lost" disabled={!lostId} title={lostId ? undefined : 'Este funil não tem uma etapa Perdida'} onClick={() => { if (lostId) { onMove(opp.id, lostId); onClose(); } }}>Marcar como perdido</button>
       </footer>
+
+      {confirmRemoveProposal && (
+        <PopupDialog
+          title="Remover a proposta?"
+          tone="danger"
+          description={<>"{opp.proposalName ?? 'proposta.pdf'}" deixa de aparecer em "{opp.title}". Dá para anexar outra depois.</>}
+          onClose={() => setConfirmRemoveProposal(false)}
+          footer={<><button type="button" className="btn" onClick={() => setConfirmRemoveProposal(false)}>Cancelar</button><button type="button" className="btn btn-solid material-danger-btn" onClick={() => void removeProposal()}>Remover</button></>}
+        />
+      )}
     </div>
   );
 }

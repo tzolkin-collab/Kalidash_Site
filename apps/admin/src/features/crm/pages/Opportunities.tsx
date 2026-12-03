@@ -4,7 +4,7 @@ import { shortSource } from '../lib/sourceName';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleDashed, CircleDot, Filter, FolderGit2, Globe, Kanban, LayoutList,
-  Menu, MoreHorizontal, PhoneCall, Plus, Settings, User, Users, X,
+  Menu, MoreHorizontal, Paperclip, PhoneCall, Plus, Settings, Trash2, User, Users, X,
 } from 'lucide-react';
 import type { Lead } from '../../../shared/domain';
 import type { Opportunity } from '../../../shared/types';
@@ -14,7 +14,9 @@ import { SYSTEM_COLUMNS, customColumnsFrom, resolveColumns } from '../../../shar
 import { useViewSettings } from '../../../shared/lib/viewSettings';
 import { useOpportunities } from '../lib/useOpportunities';
 import { useCrmMode } from '../../../shared/lib/crmMode';
-import { asCreatedOpportunity } from '../lib/opportunityApi';
+import { apiErrorText, asCreatedOpportunity, canEditOpportunity } from '../lib/opportunityApi';
+import { useCan } from '../../access/lib/permissions';
+import { useAuth } from '../../access/lib/auth';
 import { usePaged } from '../../../shared/lib/usePaged';
 import { useShell } from '../../../shared/lib/shell';
 import { useStore } from '../../../shared/lib/store';
@@ -23,7 +25,7 @@ import { pipelinesStore } from '../../workflow/mocks/pipelines';
 import { stageInfo } from '../../dashboard/lib/salesMetrics';
 import { activePipelines, firstOpenStageId, kanbanStages, resolveStage, stageLabel } from '../../workflow/lib/stages';
 import type { Stage, StageKind } from '../../../shared/domain';
-import { avisoForLabels, pushAviso, pushErro } from '../../../shared/lib/notify';
+import { avisoForLabels, pushAviso, pushErro, pushNotificacao } from '../../../shared/lib/notify';
 import { reloadPipelines, reloadTasks } from '../../workflow/lib/workflowSync';
 import { logChange } from '../lib/history';
 import ColumnPicker from '../../../shared/components/ColumnPicker';
@@ -33,7 +35,7 @@ import { lostReasonsFor } from '../lib/lostReasons';
 import OpportunityDetail from '../components/OpportunityDetail';
 import Peek from '../../../shared/components/Peek';
 import ViewSettingsPopover from '../../../shared/components/ViewSettingsPopover';
-import { EmptyState, ErrorBanner, Pagination, SearchBox } from '../../../shared/components/ui';
+import { EmptyState, ErrorBanner, Pagination, PopupDialog, SearchBox } from '../../../shared/components/ui';
 import { TagManagerButton } from '../../tags/components/TagsAdmin';
 import { LabelBadge } from '../../../shared/components/badges';
 
@@ -200,6 +202,46 @@ export default function Opportunities() {
   // Ir para uma etapa Perdida pede o motivo antes (D28); o servidor recusa sem ele.
   const [lostAsk, setLostAsk] = useState<{ oppId: string; stageId: string } | null>(null);
   const [gateBlocked, setGateBlocked] = useState<{ oppId: string; title: string; subtitle: string; blockers: string[] } | null>(null);
+
+  // Excluir oportunidade (lixeira no card e na ficha): confirma antes, a API apaga com as notas e as tarefas dela.
+  const can = useCan();
+  const auth = useAuth();
+  const me = auth.status === 'in' ? auth.user?.id : undefined;
+  const canDelete = (o: Opportunity) => !o.isLead && (o.isSample || canEditOpportunity(can.has, o, me));
+  const [removing, setRemoving] = useState<Opportunity | null>(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
+
+  const deleteOpportunity = async (opp: Opportunity) => {
+    if (removeBusy) return;
+    const drop = () => {
+      setOpportunities((prev) => prev.filter((o) => o.id !== opp.id));
+      setSelectedOpp((prev) => (prev?.id === opp.id ? null : prev));
+    };
+    if (opp.isSample) { // exemplo do protótipo: não existe na API
+      drop();
+      setRemoving(null);
+      return;
+    }
+    setRemoveBusy(true);
+    try {
+      const res = await apiFetch(`/api/leads?id=${encodeURIComponent(opp.id)}`, { method: 'DELETE', credentials: 'include' });
+      if (!res.ok && res.status !== 404) throw new Error(await apiErrorText(res));
+      drop();
+      setRemoving(null);
+      if (res.ok) {
+        logChange({ entity: 'opportunity', entityId: opp.id, entityName: opp.title, kind: 'delete', note: 'Excluída pelo pipeline, com as anotações e as tarefas dela.' });
+        pushNotificacao('Oportunidade excluída', `"${opp.title}" saiu do pipeline.`);
+        void reloadTasks();
+        void reloadPipelines();
+      } else {
+        pushNotificacao('Oportunidade já não existia', `"${opp.title}" já tinha sido excluída. A lista foi atualizada.`);
+      }
+    } catch (err) {
+      pushErro('Não consegui excluir a oportunidade', err instanceof Error ? err.message : 'Tente de novo.');
+    } finally {
+      setRemoveBusy(false);
+    }
+  };
 
   const openOppDetail = (opp: Opportunity, initialTab: 'overview' | 'tasks' = 'overview') => {
     setDetailTab(initialTab);
@@ -407,12 +449,26 @@ export default function Opportunities() {
       <div key={opp.id} className="card" style={{ boxShadow: 'var(--shadow-sm)' }} draggable onDragStart={(e) => handleDragStart(e, opp.id)} onClick={() => openOppDetail(opp)}>
         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', gap: '8px' }}>
           <span className="text-sm font-semibold">{opp.title}</span>
-          {opp.stage === 'INBOUND' && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--text-muted)', flexShrink: 0 }}>
-              <PhoneCall size={12} />
-              <span className="text-xs">Novo</span>
-            </div>
-          )}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+            {opp.stage === 'INBOUND' && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--text-muted)' }}>
+                <PhoneCall size={12} />
+                <span className="text-xs">Novo</span>
+              </div>
+            )}
+            {canDelete(opp) && (
+              <button
+                type="button"
+                className="opp-card-trash"
+                title="Excluir oportunidade"
+                aria-label={`Excluir a oportunidade ${opp.title}`}
+                draggable={false}
+                onClick={(e) => { e.stopPropagation(); setRemoving(opp); }}
+              >
+                <Trash2 size={13} />
+              </button>
+            )}
+          </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: tags.length > 0 ? '10px' : '12px' }}>
           {opp.contactAvatar ? (
@@ -432,7 +488,10 @@ export default function Opportunities() {
           </div>
         )}
         <div className="opp-card-foot">
-          <span className="text-sm font-semibold text-muted opp-card-value">{formatCurrency(opp.value)}</span>
+          <span className="text-sm font-semibold text-muted opp-card-value">
+            {formatCurrency(opp.value)}
+            {opp.proposalUrl && <Paperclip size={12} className="opp-card-clip" aria-label="Proposta em PDF anexada" />}
+          </span>
           <div className="avatar-stack">
             {opp.ownerAvatar ? (
               <img src={opp.ownerAvatar} alt={opp.ownerName} title={opp.ownerName} />
@@ -783,6 +842,7 @@ export default function Opportunities() {
             onClose={closePeek}
             onChange={handleOpportunityChange}
             onMove={moveOpportunity}
+            onDelete={setRemoving}
             onSwitchMode={() => updateSettings({ openMode: settings.openMode === 'side' ? 'center' : 'side' })}
             properties={detailProperties}
             hiddenColumns={hiddenColumns}
@@ -792,6 +852,16 @@ export default function Opportunities() {
             onToggleEditColumns={() => setEditColumns((v) => !v)}
           />
         </Peek>
+      )}
+
+      {removing && (
+        <PopupDialog
+          title={`Excluir a oportunidade ${removing.title}?`}
+          tone="danger"
+          description={<>Não dá para desfazer. A oportunidade sai do pipeline junto com as anotações e as tarefas dela.</>}
+          onClose={() => { if (!removeBusy) setRemoving(null); }}
+          footer={<><button type="button" className="btn" disabled={removeBusy} onClick={() => setRemoving(null)}>Cancelar</button><button type="button" className="btn btn-solid material-danger-btn" disabled={removeBusy} onClick={() => void deleteOpportunity(removing)}>{removeBusy ? 'Excluindo…' : 'Excluir'}</button></>}
+        />
       )}
 
       {gateBlocked && (

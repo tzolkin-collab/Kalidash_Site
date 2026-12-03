@@ -12,6 +12,7 @@ export function describeChange(h: ChangeEntry): { title: string; detail?: string
     case 'reveal': return { title: `${h.field ?? 'Dado sensível'} revelado`, detail: h.note };
     case 'qualify': return { title: 'Qualificado', detail: h.note };
     case 'discard': return { title: 'Descartado', detail: h.note };
+    case 'delete': return { title: 'Excluído', detail: h.note };
     default: return { title: 'Evento', detail: h.note };
   }
 }

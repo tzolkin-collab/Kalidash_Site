@@ -73,6 +73,7 @@ func TestRotaExigeEscopo(t *testing.T) {
 	cases := []struct{ method, path, scope string }{
 		{"GET", "/api/leads", "leads:read"}, {"POST", "/api/leads", "leads:write"}, {"POST", "/api/leads/move", "leads:write"},
 		{"GET", "/api/leads/notes", "leads:read"}, {"GET", "/api/crm/leads", "leads:read"}, {"PUT", "/api/crm/leads/l1", "leads:write"},
+		{"DELETE", "/api/leads?id=o1", "leads:write"}, {"POST", "/api/leads/proposal?id=o1", "leads:write"}, {"DELETE", "/api/leads/proposal?id=o1", "leads:write"}, // excluir a oportunidade e o PDF da proposta (opportunity_proposal.go)
 		{"GET", "/api/crm/people", "people:read"}, {"POST", "/api/crm/people", "people:write"}, {"DELETE", "/api/crm/people/p1", "people:write"},
 		{"GET", "/api/crm/companies", "people:read"}, {"PUT", "/api/crm/companies/c1", "people:write"},
 		{"GET", "/api/crm/people/p1/document", "people:document"},

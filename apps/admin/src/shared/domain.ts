@@ -162,7 +162,7 @@ export type TaskItem = {
   createdAt: string;
 };
 
-export type ChangeKind = 'create' | 'edit' | 'archive' | 'restore' | 'reveal' | 'lifecycle' | 'event' | 'qualify' | 'discard';
+export type ChangeKind = 'create' | 'edit' | 'archive' | 'restore' | 'reveal' | 'lifecycle' | 'event' | 'qualify' | 'discard' | 'delete';
 
 export type ChangeEntry = {
   id: string;

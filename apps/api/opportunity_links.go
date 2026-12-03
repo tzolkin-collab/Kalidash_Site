@@ -33,10 +33,15 @@ func oppQuery(where string) string {
 			join = " LEFT JOIN TeamMember tm ON tm.id = o.ownerMemberId"
 		}
 	}
+	proposal := "NULL, NULL, NULL, NULL"
+	if oppProposalReady {
+		proposal = "o.proposalUrl, o.proposalName, o.proposalSize, o.proposalAt" // colunas do PDF (opportunity_proposal.go)
+	}
 	return `SELECT o.id, o.title, o.value, o.stage, o.priority, o.tags, o.createdAt, o.wonAt,
 			o.companyId, c.name, c.logoUrl,
 			o.contactId, p.name, p.avatarUrl,
-			o.ownerId, ` + ownerName + `, ` + ownerAvatar + `, ` + ownerMember + `, ` + lostReason + `, ` + lostNote + `
+			o.ownerId, ` + ownerName + `, ` + ownerAvatar + `, ` + ownerMember + `, ` + lostReason + `, ` + lostNote + `,
+			` + proposal + `
 		FROM Opportunity o
 		LEFT JOIN Company c ON o.companyId = c.id
 		LEFT JOIN Contact p ON o.contactId = p.id
@@ -47,14 +52,20 @@ func scanOpportunity(sc interface{ Scan(...any) error }) (Opportunity, error) {
 	var o Opportunity
 	var tagsJSON []byte
 	var createdAt string
-	var wonAt sql.NullString
+	var wonAt, proposalAt sql.NullString
 	if err := sc.Scan(
 		&o.ID, &o.Title, &o.Value, &o.Stage, &o.Priority, &tagsJSON, &createdAt, &wonAt,
 		&o.CompanyID, &o.CompanyName, &o.CompanyLogo,
 		&o.ContactID, &o.ContactName, &o.ContactAvatar,
 		&o.OwnerID, &o.OwnerName, &o.OwnerAvatar, &o.OwnerMemberID, &o.LostReason, &o.LostReasonNote,
+		&o.ProposalURL, &o.ProposalName, &o.ProposalSize, &proposalAt,
 	); err != nil {
 		return o, err
+	}
+	if proposalAt.Valid {
+		if t := parseDT(proposalAt.String); !t.IsZero() {
+			o.ProposalAt = &t
+		}
 	}
 	if tagsJSON != nil {
 		json.Unmarshal(tagsJSON, &o.Tags)

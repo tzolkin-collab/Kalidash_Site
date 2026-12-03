@@ -42,7 +42,35 @@ export function mergeSaved(local: Opportunity, saved: Partial<Opportunity> | nul
     contactId: saved.contactId, contactName: saved.contactName, contactAvatar: saved.contactAvatar,
     companyId: saved.companyId, companyName: saved.companyName, companyLogo: saved.companyLogo,
     ownerId: saved.ownerId, ownerMemberId: saved.ownerMemberId, ownerName: saved.ownerName, ownerAvatar: saved.ownerAvatar,
+    proposalUrl: saved.proposalUrl, proposalName: saved.proposalName, proposalSize: saved.proposalSize, proposalAt: saved.proposalAt,
   };
+}
+
+/** Mesmo limite da API (opportunity_proposal.go). */
+export const MAX_PROPOSAL_MB = 20;
+
+/** Confere o arquivo antes de subir: só PDF e até 20 MB. Devolve o motivo da recusa ou null. */
+export function proposalFileError(file: { name: string; size: number; type?: string }): string | null {
+  const isPdf = /\.pdf$/i.test(file.name) && (!file.type || file.type === 'application/pdf');
+  if (!isPdf) return `"${file.name}" não é PDF. Anexe a proposta em PDF.`;
+  if (file.size > MAX_PROPOSAL_MB * 1024 * 1024) return `"${file.name}" passa de ${MAX_PROPOSAL_MB} MB.`;
+  if (file.size === 0) return `"${file.name}" está vazio.`;
+  return null;
+}
+
+/**
+ * Quem pode mexer na oportunidade (editar, anexar a proposta, excluir): quem tem leads:write, ou quem só vê as dele
+ * (opportunities:own) quando é o responsável. A API confere de novo; isto só esconde o botão de quem receberia 403/404.
+ */
+export function canEditOpportunity(has: (scope: string) => boolean, opp: Pick<Opportunity, 'ownerMemberId'>, me?: string): boolean {
+  if (has('leads:write')) return true;
+  return has('opportunities:own') && !!me && opp.ownerMemberId === me;
+}
+
+/** A mensagem de erro que a API mandou ({ error } ou texto), ou o código. */
+export async function apiErrorText(res: Response): Promise<string> {
+  const text = await res.text().catch(() => '');
+  try { return (JSON.parse(text) as { error?: string }).error ?? (text.trim() || `A API respondeu ${res.status}.`); } catch { return text.trim() || `A API respondeu ${res.status}.`; }
 }
 
 export const PRIORITY_OPTIONS = [
