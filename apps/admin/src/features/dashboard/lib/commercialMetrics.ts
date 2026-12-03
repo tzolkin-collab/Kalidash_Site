@@ -195,7 +195,7 @@ export function activityByPerson(history: ChangeEntry[], period: Period, now = n
 
 export const KIND_LABEL: Record<ChangeEntry['kind'], string> = {
   create: 'Criações', edit: 'Edições', archive: 'Arquivamentos', restore: 'Restaurações', reveal: 'CPF revelado',
-  lifecycle: 'Ciclo de vida', event: 'Eventos', qualify: 'Qualificações', discard: 'Descartes',
+  lifecycle: 'Ciclo de vida', event: 'Eventos', qualify: 'Qualificações', discard: 'Descartes', delete: 'Exclusões',
 };
 
 /** Ações do período por tipo. */

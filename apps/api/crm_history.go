@@ -33,7 +33,7 @@ type ChangeDTO struct {
 	Note       string    `json:"note,omitempty"`
 }
 
-var changeKinds = map[string]bool{"create": true, "edit": true, "archive": true, "restore": true, "reveal": true, "lifecycle": true, "event": true, "qualify": true, "discard": true}
+var changeKinds = map[string]bool{"create": true, "edit": true, "archive": true, "restore": true, "reveal": true, "lifecycle": true, "event": true, "qualify": true, "discard": true, "delete": true}
 
 const (
 	maxHistoryBatch = 100

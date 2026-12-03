@@ -239,6 +239,18 @@
 .peek-prop-label { font-size: calc(13px * var(--crm-fs, 1)); color: var(--text-muted); }
 .peek-prop-value { font-size: calc(14px * var(--crm-fs, 1)); min-width: 0; overflow-wrap: anywhere; }
 
+/* Excluir a oportunidade: a lixeira só fica vermelha no hover, para não gritar no topo da ficha */
+.peek-icon-btn.peek-icon-danger:hover { color: #dc2626; border-color: rgba(220, 38, 38, 0.3); background-color: rgba(220, 38, 38, 0.08); }
+
+/* PDF da proposta */
+.peek-proposal { align-items: start; padding: 6px 0; }
+.peek-proposal .peek-prop-label { padding-top: 6px; }
+.proposal-file { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.proposal-link { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; color: var(--text-primary); font-weight: 500; text-decoration: none; }
+.proposal-link:hover .proposal-name { text-decoration: underline; }
+.proposal-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proposal-actions { display: flex; gap: 2px; flex-basis: 100%; margin-left: -8px; }
+
 .peek-tabs {
   display: flex;
   gap: 8px;

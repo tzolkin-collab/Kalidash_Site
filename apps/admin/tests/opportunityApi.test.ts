@@ -46,3 +46,40 @@ test('as anotações automáticas descrevem cada mudança', () => {
     'O responsável passou a ser Diego',
   ]);
 });
+
+import { canEditOpportunity, proposalFileError } from '../src/features/crm/lib/opportunityApi.ts';
+import { describeChange } from '../src/features/crm/lib/historyText.ts';
+
+test('proposta: só PDF, não vazio e até 20 MB', () => {
+  assert.equal(proposalFileError({ name: 'Proposta Acme.pdf', size: 1024, type: 'application/pdf' }), null);
+  assert.equal(proposalFileError({ name: 'PROPOSTA.PDF', size: 1024, type: '' }), null, 'sem tipo informado vale a extensão');
+  assert.match(proposalFileError({ name: 'proposta.docx', size: 10 }) ?? '', /não é PDF/);
+  assert.match(proposalFileError({ name: 'falso.pdf', size: 10, type: 'text/html' }) ?? '', /não é PDF/);
+  assert.match(proposalFileError({ name: 'grande.pdf', size: 20 * 1024 * 1024 + 1, type: 'application/pdf' }) ?? '', /20 MB/);
+  assert.match(proposalFileError({ name: 'vazio.pdf', size: 0, type: 'application/pdf' }) ?? '', /vazio/);
+});
+
+test('quem pode anexar e excluir: leads:write sempre; opportunities:own só a dele', () => {
+  const scopes = (list: string[]) => (s: string) => list.includes(s);
+  const opp = { ownerMemberId: 'tm1' };
+  assert.equal(canEditOpportunity(scopes(['leads:write']), opp, 'outra'), true);
+  assert.equal(canEditOpportunity(scopes(['opportunities:own']), opp, 'tm1'), true);
+  assert.equal(canEditOpportunity(scopes(['opportunities:own']), opp, 'tm2'), false);
+  assert.equal(canEditOpportunity(scopes(['opportunities:own']), { ownerMemberId: undefined }, undefined), false);
+  assert.equal(canEditOpportunity(scopes(['leads:read']), opp, 'tm1'), false, 'só ver não exclui');
+});
+
+test('a proposta salva vem do servidor; tirada, some da tela', () => {
+  const withPdf = mergeSaved(base, { ...base, proposalUrl: 'https://cdn/p.pdf', proposalName: 'p.pdf', proposalSize: 10, proposalAt: '2026-12-02T10:00:00Z' });
+  assert.equal(withPdf.proposalUrl, 'https://cdn/p.pdf');
+  assert.equal(withPdf.proposalName, 'p.pdf');
+  const without = mergeSaved(withPdf, { ...base });
+  assert.equal(without.proposalUrl, undefined);
+  assert.equal(without.proposalName, undefined);
+});
+
+test('a exclusão aparece no histórico como "Excluído"', () => {
+  const d = describeChange({ id: 'h1', at: '2026-12-02T10:00:00Z', actor: 'Carol', entity: 'opportunity', entityId: 'o1', entityName: 'Acme', kind: 'delete', note: 'Excluída pelo pipeline' });
+  assert.equal(d.title, 'Excluído');
+  assert.equal(d.detail, 'Excluída pelo pipeline');
+});

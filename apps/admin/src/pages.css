@@ -3153,3 +3153,11 @@ textarea.inline-input { resize: vertical; }
     display: none;
   }
 }
+
+/* Lixeira do card de oportunidade: aparece no hover (ou no foco do teclado), para não poluir o quadro */
+.opp-card-trash { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin: -3px -6px -3px 0; padding: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; opacity: 0; transition: opacity .1s, color .1s, background-color .1s; }
+.card:hover .opp-card-trash, .opp-card-trash:focus-visible { opacity: 1; }
+.opp-card-trash:hover { color: #dc2626; background-color: rgba(220, 38, 38, 0.08); }
+@media (hover: none) { .opp-card-trash { opacity: 1; } }
+.opp-card-value { display: inline-flex; align-items: center; gap: 6px; }
+.opp-card-clip { color: var(--text-muted); }

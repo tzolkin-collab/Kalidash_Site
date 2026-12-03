@@ -48,6 +48,12 @@ type Opportunity struct {
 	LostReason     *string `json:"lostReason,omitempty"`
 	LostReasonNote *string `json:"lostReasonNote,omitempty"`
 
+	// PDF da proposta (opportunity_proposal.go): vazio quando não há arquivo anexado.
+	ProposalURL  *string    `json:"proposalUrl,omitempty"`
+	ProposalName *string    `json:"proposalName,omitempty"`
+	ProposalSize *int64     `json:"proposalSize,omitempty"`
+	ProposalAt   *time.Time `json:"proposalAt,omitempty"`
+
 	WonAt     *time.Time `json:"wonAt"`
 	CreatedAt time.Time  `json:"created_at"`
 }
@@ -164,6 +170,8 @@ func handleOpportunities(w http.ResponseWriter, r *http.Request) {
 		createOpportunity(w, r) // Oportunidade avulsa
 	case http.MethodPut:
 		updateOpportunity(w, r) // título, valor, prioridade, tags e vínculos
+	case http.MethodDelete:
+		deleteOpportunity(w, r) // DELETE /api/leads?id=… (opportunity_proposal.go)
 	default:
 		http.Error(w, "Método não permitido", http.StatusMethodNotAllowed)
 	}
@@ -434,6 +442,7 @@ func main() {
 	mux.HandleFunc("/api/leads", enableCORS(handleOpportunities)) // mantendo a rota por compatibilidade
 	mux.HandleFunc("/api/leads/move", enableCORS(handleMoveOpportunity))
 	mux.HandleFunc("/api/leads/notes", enableCORS(handleNotes))
+	mux.HandleFunc("/api/leads/proposal", enableCORS(handleOpportunityProposal)) // PDF da proposta (opportunity_proposal.go)
 	mux.HandleFunc("/api/emails/send", enableCORS(handleSendEmail))
 	mux.HandleFunc("/api/emails/test", enableCORS(handleTestEmail)) // só para o e-mail de quem está logado (emails.go)
 	blogModule().Register(mux)                                      // Blog: artigos, categorias, textos do topo e upload (internal/blog)

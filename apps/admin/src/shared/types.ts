@@ -45,4 +45,10 @@ export type Opportunity = {
   /** Responsável na equipe (id do membro, com o login e o CRM ligados). ownerId é o vínculo antigo. */
   ownerMemberId?: string;
   ownerAvatar?: string;
+
+  /** PDF da proposta anexado (POST /api/leads/proposal); ausente quando não há arquivo. */
+  proposalUrl?: string;
+  proposalName?: string;
+  proposalSize?: number;
+  proposalAt?: string;
 };
