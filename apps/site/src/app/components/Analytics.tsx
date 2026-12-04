@@ -2,10 +2,11 @@
 
 import Script from "next/script";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { captureAttribution, tagClarityAttribution } from "@/lib/tracking";
 import { startSessionTracking, trackPageView } from "@/lib/sessionTracker";
 import { isUntracked } from "@/lib/untracked";
+import { internalCookie, internalFlagFrom, trackingScope, type TrackingScope } from "@/lib/trackingScope";
 
 /* Todas as tags do site num lugar só (docs/tracking.md, decisão de 26/11):
  * - GA4 (gtag.js), Meta Pixel e Microsoft Clarity carregados aqui, no código. Nunca criar tag de GA4 nem de Pixel no
@@ -16,6 +17,9 @@ import { isUntracked } from "@/lib/untracked";
  * Fora do rastreamento, inclusive o GTM: /preview (a pré-visualização embutida no admin) e /admin (lib/untracked.ts,
  *   a mesma lista do aviso de privacidade). Antes o GTM ficava fora daqui e rodava no /preview: a equipe que edita no
  *   admin entrava nas audiências de remarketing.
+ * Quem é medido (lib/trackingScope.ts): nada em *.vercel.app; a equipe marcada com ?interno=1 só no GA4, como tráfego
+ *   interno. Isso depende do endereço e de um cookie, que só o navegador conhece: as tags entram depois de a página
+ *   abrir (o afterInteractive delas já era assim).
  * Consentimento (LGPD): ao continuar navegando (decisão do dono em 30/11). As tags carregam desde a primeira página e o
  *   aviso (PrivacyNotice.tsx) informa e leva à política. */
 
@@ -36,6 +40,9 @@ const valid = (id: string | undefined, kind: keyof typeof FORMAT) => (id && FORM
 
 type Props = { gaId?: string; pixelId?: string; clarityId?: string; gtmId?: string };
 
+// Endereço e cookie não avisam quando mudam; o componente já renderiza de novo a cada troca de rota.
+const noSubscribe = () => () => {};
+
 export default function Analytics(props: Props) {
   const pathname = usePathname() ?? "/";
   const firstView = useRef(true);
@@ -44,23 +51,37 @@ export default function Analytics(props: Props) {
   const pixelId = valid(props.pixelId, "pixel");
   const clarity = valid(props.clarityId, "clarity");
   const gtmId = valid(props.gtmId, "gtm");
+  // null no servidor e na hidratação (lá não há endereço nem cookie para decidir); no navegador, lido a cada render.
+  const scope = useSyncExternalStore<TrackingScope | null>(
+    noSubscribe,
+    () => trackingScope(window.location.hostname, document.cookie, window.location.search),
+    () => null,
+  );
+  const isPublic = scope === "public" && !untracked;
 
-  // Guarda UTMs e ids de clique a cada página vista (primeiro e último toque, lib/tracking.ts) e marca a
-  // gravação do Clarity com a campanha (a fila do snippet guarda as chamadas até o script carregar).
+  // ?interno=1 / ?interno=0 marca ou desmarca este navegador como da equipe (a decisão acima já leu o parâmetro).
   useEffect(() => {
-    if (untracked) return;
+    const flag = internalFlagFrom(window.location.search);
+    if (flag !== null) document.cookie = internalCookie(flag, window.location.protocol === "https:");
+  }, [pathname]);
+
+  // Guarda UTMs e ids de clique a cada página vista (primeiro e último toque, lib/tracking.ts; vale também para a
+  // equipe, que testa os formulários) e marca a gravação do Clarity com a campanha (a fila do snippet guarda as
+  // chamadas até o script carregar).
+  useEffect(() => {
+    if (untracked || scope === null || scope === "off") return;
     captureAttribution();
-    tagClarityAttribution();
-  }, [pathname, untracked]);
+    if (scope === "public") tagClarityAttribution();
+  }, [pathname, untracked, scope]);
 
   // Sessões do site no nosso banco (lib/sessionTracker.ts): a página vista abre ou continua a visita. O título da
   // rota nova chega logo depois da troca; a espera curta faz a ficha mostrar o título certo.
   useEffect(() => {
-    if (untracked) return;
+    if (!isPublic) return;
     startSessionTracking();
     const t = setTimeout(trackPageView, 150);
     return () => clearTimeout(t);
-  }, [pathname, untracked]);
+  }, [pathname, isPublic]);
 
   // PageView do Pixel nas trocas de rota do Next (a primeira já sai no script de init).
   // O GA4 não precisa disto: a medição otimizada do fluxo registra as mudanças de histórico sozinha.
@@ -69,10 +90,26 @@ export default function Analytics(props: Props) {
       firstView.current = false;
       return;
     }
-    if (pixelId && !untracked) window.fbq?.("track", "PageView");
-  }, [pathname, pixelId, untracked]);
+    if (pixelId && isPublic) window.fbq?.("track", "PageView");
+  }, [pathname, pixelId, isPublic]);
 
-  if (untracked) return null;
+  if (untracked || scope === null || scope === "off") return null;
+
+  // Equipe: só o GA4, com traffic_type=internal (o filtro "Tráfego interno" do GA4 tira dos relatórios).
+  if (scope === "internal") {
+    return gaId ? (
+      <>
+        <Script src={`https://www.googletagmanager.com/gtag/js?id=${gaId}`} strategy="afterInteractive" />
+        <Script
+          id="ga4-init"
+          strategy="afterInteractive"
+          dangerouslySetInnerHTML={{
+            __html: `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${gaId}',{traffic_type:'internal'});`,
+          }}
+        />
+      </>
+    ) : null;
+  }
 
   return (
     <>
