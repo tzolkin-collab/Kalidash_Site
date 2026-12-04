@@ -1,112 +1,241 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ExternalLink, EyeOff, Lock, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import { EmptyState, ErrorBanner, Field, Page, PageHeader, PopupDialog, Switch } from '../../../shared/components/ui';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
+import {
+  AlignLeft, ArrowDown, ArrowLeft, ArrowUp, AtSign, ChevronsUpDown, CircleDot, Copy, ExternalLink, EyeOff, GripVertical, Hash, ListChecks, Lock, Menu,
+  Phone, Plus, RotateCcw, Trash2, Type, X,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { ErrorBanner, Field, Page, PageHeader, PopupDialog, Switch } from '../../../shared/components/ui';
 import { LabelBadge } from '../../../shared/components/badges';
 import { LoadingState } from '../../../shared/components/LoadingState';
-import { SaveBar, TextDefsEditor } from '../../../shared/components/TextDefsEditor';
+import { TextDefsEditor } from '../../../shared/components/TextDefsEditor';
 import { useShell } from '../../../shared/lib/shell';
 import { SITE_URL } from '../../../shared/lib/site';
 import { formatDateTime } from '../../../shared/lib/format';
 import { changedFrom, type TextValues } from '../../../shared/lib/textDefs';
-import { fieldName, getForm, listForms, resetForm, saveForm, withOptions, type FieldType, type FormField, type SiteFormView } from '../lib/forms';
+import { listMaterials, type Material } from '../../materials/lib/materials';
+import FormPreview from '../components/FormPreview';
+import {
+  GROUPS, MAX_STEPS, SKIP_RULES, createForm, deleteForm, fieldName, formsAreDemo, getForm, idOf, listForms, moveField, moveToStep, nudgeField, removeStep, resetForm, saveForm,
+  withOptions, withStepCount,
+  type FieldType, type FormField, type SiteFormView, type SkipRule,
+} from '../lib/forms';
 import './forms.css';
 
-/* Formulários: todos os formulários que o site desenha, com as perguntas (texto, tipo, obrigatória, ordem, etapa,
- * opções) e os textos de cada um. Os dados vêm da API (apps/api/internal/siteforms), que diz também o que cada
- * formulário aceita: as perguntas fixas (nome, e-mail, WhatsApp) não somem nem ficam opcionais, e só os formulários
- * que viram lead (Diagnóstico e Material) aceitam perguntas novas, que entram na mensagem do lead. Os textos são para
- * quem não é técnico: dizem onde o formulário aparece e o que acontece com as respostas, sem nome de sistema. */
+/* Formulários: os formulários que o site desenha, separados pelo lugar onde aparecem (/diagnostico, Blog, Materiais).
+ * A lista mostra cada um e deixa criar formulários de material; o editor tem a lista de perguntas de um lado (arrastar
+ * para ordenar, clicar para editar) e a prévia do outro, que muda enquanto você edita. As regras vêm da API
+ * (apps/api/internal/siteforms): as perguntas fixas (nome, e-mail, WhatsApp) não somem nem ficam opcionais, e só os
+ * formulários que viram lead aceitam perguntas novas. O desenho do formulário é o do site e não muda por aqui. */
 
 export default function Forms({ formId }: { formId?: string }) {
   return formId ? <FormEditor id={formId} /> : <FormList />;
 }
 
+/** Materiais que pedem cada formulário de material ("material" = o padrão). */
+function usageOf(materials: Material[]): Record<string, Material[]> {
+  const out: Record<string, Material[]> = {};
+  for (const m of materials) {
+    if (m.requireForm === false) continue;
+    (out[m.formId || 'material'] ??= []).push(m);
+  }
+  return out;
+}
+
+const skipLabel = (s: SkipRule) => (s === 'full' ? 'Pula para quem já deu os dados' : s === 'contact' ? 'Pula até para inscritos do blog' : '');
+
+const TYPE_ICON: Record<string, LucideIcon> = {
+  text: Type, email: AtSign, tel: Phone, number: Hash, textarea: AlignLeft, select: ChevronsUpDown, radio: CircleDot, checkboxes: ListChecks,
+};
+/** Ícone do tipo de resposta, com a cor do tipo (a mesma na lista e no painel). */
+function TypeIcon({ type, size = 14 }: { type: string; size?: number }) {
+  const Icon = TYPE_ICON[type] ?? Type;
+  return <span className="fx-ticon" data-type={type} aria-hidden><Icon size={size} /></span>;
+}
+
+/** A tela do código do material é uma tela, não um formulário: fica em Materiais ("Tela do código"), que traz o link
+ * para o campo dela. A rota /formularios/material-codigo continua valendo para esse link. */
+const NOT_A_FORM = new Set(['material-codigo']);
+
+const formTitle = (f: SiteFormView) => (f.id === 'material' ? 'Formulário padrão dos materiais' : f.name);
+
+/** Miniatura do formulário no cartão da lista: um traço por pergunta à mostra. */
+function FormThumb({ form }: { form: SiteFormView }) {
+  const shown = form.fields.filter((x) => !x.hidden).slice(0, 3);
+  return (
+    <div className="fx-thumb" aria-hidden>
+      <div className="fx-thumb-card">
+        <i className="fx-thumb-title" />
+        {shown.map((f) => (
+          <span key={idOf(f)} className="fx-thumb-field" data-kind={f.type === 'radio' || f.type === 'checkboxes' ? 'options' : f.type === 'textarea' ? 'area' : 'input'} />
+        ))}
+        <b className="fx-thumb-btn" />
+      </div>
+    </div>
+  );
+}
+
 function FormList() {
   const { navigate } = useShell();
   const [forms, setForms] = useState<SiteFormView[] | null>(null);
+  const [materials, setMaterials] = useState<Material[]>([]);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     let live = true;
     listForms()
       .then((f) => { if (live) { setForms(f); setError(''); } })
       .catch((e: unknown) => { if (live) setError(e instanceof Error ? e.message : 'erro'); });
+    // Só para dizer onde cada formulário é usado: sem a lista, a tela funciona igual.
+    listMaterials().then((m) => { if (live) setMaterials(m); }).catch(() => {});
     return () => { live = false; };
   }, [attempt]);
+
+  const usage = useMemo(() => usageOf(materials), [materials]);
+  const materialForms = (forms ?? []).filter((f) => f.skipAllowed);
 
   return (
     <Page>
       <PageHeader
         title="Formulários"
-        subtitle="Aqui você muda as perguntas e os textos dos formulários do site. O que você salvar já aparece para quem abrir a página depois."
+        subtitle="Os formulários do site, pelo lugar onde aparecem. O que você salvar já vale para quem abrir a página depois."
+        actions={<button type="button" className="btn btn-solid" onClick={() => setCreating(true)}><Plus size={14} /> Novo formulário</button>}
       />
       {error && <ErrorBanner title="Não consegui ler os formulários." onRetry={() => setAttempt((n) => n + 1)}>{error}</ErrorBanner>}
       {!forms && !error && <LoadingState prefix="Lendo" items={['os formulários do site']} />}
       {forms && (
         <div className="fx-list">
-          {forms.map((f) => {
-            const shown = f.fields.filter((x) => !x.hidden).length;
-            const custom = f.fields.filter((x) => x.custom).length;
-            return (
-              <button key={f.id} type="button" className="fx-card" onClick={() => navigate(`/formularios/${f.id}`)}>
-                <div className="fx-card-head">
-                  <h3>{f.name}</h3>
-                  <LabelBadge tone={f.customized ? 'info' : 'neutral'}>{f.customized ? 'Alterado' : 'Original'}</LabelBadge>
-                </div>
-                <p className="fx-card-where">{f.where}</p>
-                <div className="fx-card-meta">
-                  <span><strong>{shown}</strong> {shown === 1 ? 'pergunta' : 'perguntas'} à mostra</span>
-                  {f.steps > 1 && <span><strong>{f.steps}</strong> etapas</span>}
-                  {custom > 0 && <span><strong>{custom}</strong> {custom === 1 ? 'pergunta criada por você' : 'perguntas criadas por você'}</span>}
-                  <span className="mono">{f.pages.join(' · ')}</span>
-                  {f.updatedAt && <span>Editado {formatDateTime(f.updatedAt)}{f.updatedBy ? ` por ${f.updatedBy}` : ''}</span>}
-                </div>
-                <ChevronRight size={16} className="fx-card-go" aria-hidden />
-              </button>
-            );
-          })}
+          <div className="fx-grid">
+                  {GROUPS.flatMap((g) => forms.filter((f) => f.group === g.id && !NOT_A_FORM.has(f.id))).map((f) => {
+                    const shown = f.fields.filter((x) => !x.hidden).length;
+                    const used = f.skipAllowed ? usage[f.id] ?? [] : null;
+                    const meta = [
+                      `${shown} ${shown === 1 ? 'pergunta' : 'perguntas'}`,
+                      f.steps > 1 ? `${f.steps} etapas` : '',
+                      used ? (used.length === 0 ? 'nenhum material usa' : `${used.length} ${used.length === 1 ? 'material usa' : 'materiais usam'}`) : '',
+                    ].filter(Boolean).join(' · ');
+                    return (
+                      <button key={f.id} type="button" className="fx-card" title={f.where} onClick={() => navigate(`/formularios/${f.id}`)}>
+                        <FormThumb form={f} />
+                        <div className="fx-card-body">
+                          <span className="fx-card-place">{f.group === 'diagnostico' ? 'Página do diagnóstico' : f.group === 'blog' ? 'Blog' : 'Materiais'}</span>
+                          <h3>{formTitle(f)}</h3>
+                          <p className="fx-card-meta" title={used?.map((m) => m.title).join('\n') || undefined}>{meta}</p>
+                          <div className="fx-card-tags">
+                            {f.removable
+                              ? <LabelBadge tone="success">Criado por você</LabelBadge>
+                              : <LabelBadge tone={f.customized ? 'info' : 'neutral'}>{f.customized ? 'Alterado' : 'Original'}</LabelBadge>}
+                            {f.skip && <LabelBadge tone="warning" title={SKIP_RULES.find((r) => r.id === f.skip)?.hint}>{skipLabel(f.skip)}</LabelBadge>}
+                            {f.updatedAt && <span className="fx-card-when">Editado {formatDateTime(f.updatedAt)}</span>}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                    <button type="button" className="fx-card fx-card-new" onClick={() => setCreating(true)}>
+                      <Plus size={20} />
+                      <strong>Novo formulário</strong>
+                      <span>Com as perguntas que você quiser.</span>
+                    </button>
+          </div>
 
-          <section className="fx-outside" aria-labelledby="fx-outside-title">
-            <h3 id="fx-outside-title">Formulários que não aparecem aqui</h3>
-            <ul>
-              <li>
-                <strong>Formulários dos sites dos clientes.</strong> Ficam no site de cada cliente, e o Kalidash só recebe as
-                respostas. Para ver quais formulários chegam e de onde: <a href="#/projetos" onClick={(e) => { e.preventDefault(); navigate('/projetos'); }}>Projetos conectados</a>.
-              </li>
-              <li>
-                <strong>Formulário antigo da home.</strong> Não aparece mais no site: os botões da home levam para a página
-                /diagnostico, que usa o formulário Diagnóstico acima.
-              </li>
-            </ul>
-          </section>
+          {formsAreDemo() && <p className="fx-demo">Formulários de exemplo: a API não respondeu. O que você salvar fica só nesta aba.</p>}
+          <p className="fx-outside">
+            Os formulários dos sites dos clientes não aparecem aqui: ficam no site de cada cliente e chegam por{' '}
+            <a href="#/projetos" onClick={(e) => { e.preventDefault(); navigate('/projetos'); }}>Projetos conectados</a>.
+          </p>
         </div>
       )}
+      {creating && <NewFormDialog sources={materialForms} onClose={() => setCreating(false)} onCreated={(f) => navigate(`/formularios/${f.id}`)} />}
     </Page>
   );
 }
 
+function NewFormDialog({ sources, onClose, onCreated }: { sources: SiteFormView[]; onClose: () => void; onCreated: (f: SiteFormView) => void }) {
+  const [name, setName] = useState('');
+  const [from, setFrom] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const create = async () => {
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      onCreated(await createForm(name.trim(), from || undefined));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Não consegui criar o formulário.');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <PopupDialog
+      title="Novo formulário"
+      description="Um formulário com as perguntas que você quiser. Depois de criar, você escolhe onde ele aparece: hoje, em qualquer material (em Materiais, no campo Formulário)."
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose}>Cancelar</button>
+          <button type="button" className="btn btn-solid" disabled={!name.trim() || busy} onClick={() => void create()}>{busy ? 'Criando…' : 'Criar e editar'}</button>
+        </>
+      }
+    >
+      <div className="fx-dialog">
+        <Field label="Nome" hint="Só você vê, na lista e no material. Ex.: Materiais para diretoria.">
+          <input className="input" autoFocus maxLength={80} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void create(); }} />
+        </Field>
+        <Field label="Começar de">
+          <select className="input" value={from} onChange={(e) => setFrom(e.target.value)}>
+            <option value="">Nome, e-mail e WhatsApp (o original)</option>
+            {sources.map((s) => <option key={s.id} value={s.id}>Cópia de: {s.id === 'material' ? 'Formulário padrão dos materiais' : s.name}</option>)}
+          </select>
+        </Field>
+        {error && <p className="text-danger" role="alert">{error}</p>}
+      </div>
+    </PopupDialog>
+  );
+}
+
+type Panel = "field" | "texts" | "form";
 type Message = { tone: 'ok' | 'error'; text: string } | null;
 
 let uidSeq = 0;
 const newUid = () => `novo-${Date.now()}-${++uidSeq}`;
-const idOf = (f: FormField) => f.key || f.uid || '';
 
 function FormEditor({ id }: { id: string }) {
-  const [form, setForm] = useState<SiteFormView | null>(null);
+  const { navigate, openMenu } = useShell();
+  const [loaded, setLoaded] = useState<SiteFormView | null>(null);
+  const [stepCount, setStepCount] = useState(0);
   const [fields, setFields] = useState<FormField[]>([]);
   const [texts, setTexts] = useState<TextValues>({});
+  const [name, setName] = useState('');
+  const [skip, setSkip] = useState<SkipRule>('');
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<Message>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [panel, setPanel] = useState<Panel>("field");
+  const [confirm, setConfirm] = useState<'reset' | 'delete' | null>(null);
+  const [usedBy, setUsedBy] = useState<Material[]>([]);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const drag = useRef<{ id: string; y: number; active: boolean } | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
-  const apply = (f: SiteFormView) => {
-    setForm(f);
+  const apply = (raw: SiteFormView) => {
+    // Formulário em etapas: toda pergunta fica numa etapa que existe (com 1 etapa a API não manda a etapa).
+    const f = raw.stepsEditable ? { ...raw, fields: raw.fields.map((x) => ({ ...x, step: Math.min(Math.max(x.step || 1, 1), Math.max(raw.steps, 1)) })) } : raw;
+    setLoaded(f);
+    setStepCount(f.steps);
     setFields(f.fields);
     setTexts(f.texts);
+    setName(f.name);
+    setSkip(f.skip);
+    // A primeira pergunta já abre no painel, como nos construtores de formulário.
+    setOpen((o) => (o && f.fields.some((x) => idOf(x) === o) ? o : idOf(f.fields[0] ?? { key: "" } as FormField) || null));
   };
 
   useEffect(() => {
@@ -114,12 +243,13 @@ function FormEditor({ id }: { id: string }) {
     getForm(id)
       .then((f) => { if (live) { apply(f); setError(''); } })
       .catch((e: unknown) => { if (live) setError(e instanceof Error ? e.message : 'erro'); });
+    listMaterials().then((m) => { if (live) setUsedBy(usageOf(m)[id] ?? []); }).catch(() => {});
     return () => { live = false; };
   }, [id, attempt]);
 
   const dirty = useMemo(
-    () => !!form && (JSON.stringify(fields) !== JSON.stringify(form.fields) || JSON.stringify(texts) !== JSON.stringify(form.texts)),
-    [form, fields, texts],
+    () => !!loaded && (JSON.stringify(fields) !== JSON.stringify(loaded.fields) || JSON.stringify(texts) !== JSON.stringify(loaded.texts) || name.trim() !== loaded.name || skip !== loaded.skip || stepCount !== loaded.steps),
+    [loaded, fields, texts, name, skip, stepCount],
   );
 
   if (error) {
@@ -130,45 +260,72 @@ function FormEditor({ id }: { id: string }) {
       </Page>
     );
   }
-  if (!form) return <Page><LoadingState prefix="Abrindo" items={['o formulário']} /></Page>;
+  if (!loaded) return <Page><LoadingState prefix="Abrindo" items={['o formulário']} /></Page>;
+  // O formulário como está na tela: com a quantidade de etapas que a pessoa escolheu, ainda sem salvar.
+  const form = withStepCount(loaded, stepCount);
+  const stepped = form.steps > 1 || !!form.stepsEditable;
 
-  const update = (key: string, patch: Partial<FormField>) => {
-    setMessage(null);
-    setFields((list) => list.map((f) => (idOf(f) === key ? { ...f, ...patch } : f)));
-  };
-  const move = (key: string, dir: -1 | 1) => {
-    setMessage(null);
-    setFields((list) => {
-      const i = list.findIndex((f) => idOf(f) === key);
-      const cur = list[i];
-      // anda até a próxima pergunta da mesma etapa (nos formulários em etapas, a ordem vale dentro da etapa)
-      let j = i + dir;
-      while (form.steps > 1 && j >= 0 && j < list.length && (list[j].step ?? 1) !== (cur.step ?? 1)) j += dir;
-      if (j < 0 || j >= list.length) return list;
-      const next = [...list];
-      [next[i], next[j]] = [next[j], next[i]];
-      return next;
-    });
-  };
-  const remove = (key: string) => {
-    setMessage(null);
-    setFields((list) => list.filter((f) => idOf(f) !== key));
-  };
+  const change = (fn: (list: FormField[]) => FormField[]) => { setMessage(null); setFields(fn); };
+  const update = (key: string, patch: Partial<FormField>) => change((list) => list.map((f) => (idOf(f) === key ? { ...f, ...patch } : f)));
+  const remove = (key: string) => change((list) => list.filter((f) => idOf(f) !== key));
   const add = (step?: number) => {
     const uid = newUid();
-    setMessage(null);
-    setFields((list) => [...list, { key: '', uid, type: 'text', label: '', placeholder: '', required: false, hidden: false, custom: true, step: form.steps > 1 ? step ?? form.steps : undefined }]);
+    change((list) => [...list, { key: '', uid, type: 'text', label: '', placeholder: '', required: false, hidden: false, custom: true, step: stepped ? step ?? form.steps : undefined }]);
     setOpen(uid);
+    setPanel("field");
+  };
+  const select = (key: string) => {
+    setOpen(key);
+    setPanel("field");
+    requestAnimationFrame(() => listRef.current?.querySelector(`[data-fx-id="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  };
+
+  // Arrastar pela alça: a pergunta troca de lugar com a que está embaixo do ponteiro (e de etapa, se for o caso).
+  const onGripDown = (e: ReactPointerEvent<HTMLButtonElement>, key: string) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { id: key, y: e.clientY, active: false };
+  };
+  const onGripMove = (e: ReactPointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    if (!d.active) {
+      if (Math.abs(e.clientY - d.y) < 4) return;
+      d.active = true;
+      setDragging(d.id);
+    }
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const item = under?.closest<HTMLElement>('[data-fx-id]');
+    if (item) {
+      const target = item.dataset.fxId ?? '';
+      if (target === d.id) return;
+      const r = item.getBoundingClientRect();
+      change((list) => moveField(list, d.id, target, e.clientY > r.top + r.height / 2));
+      return;
+    }
+    const stepEl = under?.closest<HTMLElement>('[data-fx-step]');
+    const to = Number(stepEl?.dataset.fxStep ?? 0);
+    if (to > 0) change((list) => (list.some((f) => (f.step ?? 1) === to && idOf(f) !== d.id) ? list : moveToStep(list, d.id, to)));
+  };
+  const onGripUp = () => { drag.current = null; setDragging(null); };
+  const onGripKey = (e: ReactKeyboardEvent, key: string) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    change((list) => nudgeField(list, key, e.key === 'ArrowUp' ? -1 : 1, form.steps));
   };
 
   const onSave = async () => {
     setSaving(true);
     setMessage(null);
     try {
-      const saved = await saveForm(form.id, { fields, texts: changedFrom(texts, form.defaults.texts) });
+      const saved = await saveForm(form.id, {
+        fields, texts: changedFrom(texts, form.defaults.texts),
+        ...(form.removable ? { name: name.trim() } : {}),
+        ...(form.skipAllowed ? { skip } : {}),
+        ...(form.stepsEditable ? { steps: stepCount } : {}),
+      });
       apply(saved);
-      setOpen(null);
-      setMessage({ tone: 'ok', text: 'Salvo. Quem abrir a página a partir de agora já vê o formulário novo.' });
+      setMessage({ tone: 'ok', text: 'Salvo. Já vale no site.' });
     } catch (e) {
       setMessage({ tone: 'error', text: e instanceof Error ? e.message : 'Não consegui salvar.' });
     } finally {
@@ -177,7 +334,7 @@ function FormEditor({ id }: { id: string }) {
   };
 
   const onReset = async () => {
-    setConfirmReset(false);
+    setConfirm(null);
     setSaving(true);
     try {
       apply(await resetForm(form.id));
@@ -189,117 +346,232 @@ function FormEditor({ id }: { id: string }) {
     }
   };
 
-  const steps = form.steps > 1 ? Array.from({ length: form.steps }, (_, i) => i + 1) : [0];
-  const typeLabel = (t: FieldType) => form.fieldTypes.find((x) => x.id === t)?.label ?? t;
+  const onDelete = async () => {
+    setConfirm(null);
+    setSaving(true);
+    try {
+      await deleteForm(form.id);
+      navigate('/formularios');
+    } catch (e) {
+      setMessage({ tone: 'error', text: e instanceof Error ? e.message : 'Não consegui excluir.' });
+      setSaving(false);
+    }
+  };
+
+  const steps = stepped ? Array.from({ length: Math.max(form.steps, 1) }, (_, i) => i + 1) : [0];
+  const dropStep = (k: number) => {
+    const r = removeStep(fields, texts, form.defaults.texts, k, form.steps);
+    setMessage(null);
+    setFields(r.fields);
+    setTexts(r.texts);
+    setStepCount(form.steps - 1);
+  };
+  const openField = fields.find((f) => idOf(f) === open);
+  const title = form.removable ? name || form.name : formTitle(form);
+  const place = GROUPS.find((g) => g.id === form.group)?.title ?? '';
+  const discard = () => { setFields(loaded.fields); setTexts(loaded.texts); setName(loaded.name); setSkip(loaded.skip); setStepCount(loaded.steps); setMessage(null); };
+  const tabs: { id: Panel; label: string }[] = [
+    { id: 'field', label: 'Pergunta' },
+    ...(form.textDefs.length > 0 ? [{ id: 'texts' as Panel, label: 'Textos' }] : []),
+    { id: 'form', label: 'Configurações' },
+  ];
 
   return (
     <Page>
-      <PageHeader
-        title={form.name}
-        subtitle={form.where}
-        back={{ label: 'Formulários', to: '/formularios' }}
-        actions={form.pages.map((p) => (
-          <a key={p} className="btn btn-sm" href={`${SITE_URL}${p}`} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Ver {p}</a>
-        ))}
-      />
+      <div className="fxb">
+        <header className="fxb-top">
+          <button type="button" className="mobile-menu-btn" onClick={openMenu} aria-label="Abrir menu"><Menu size={22} /></button>
+          <button type="button" className="icon-btn" aria-label="Voltar para Formulários" title="Voltar para Formulários" onClick={() => navigate('/formularios')}><ArrowLeft size={16} /></button>
+          <div className="fxb-name">
+            {form.removable
+              ? <input className="fxb-name-input" maxLength={80} value={name} aria-label="Nome do formulário" title="Nome do formulário (só aparece aqui no admin)" onChange={(e) => { setMessage(null); setName(e.target.value); }} />
+              : <h1>{title}</h1>}
+            <span className="fxb-sub">{place}{form.steps > 1 ? ` · ${form.steps} etapas` : ''}{formsAreDemo() ? ' · exemplo, sem API' : ''}</span>
+          </div>
+          <span className={`fxb-status ${message?.tone === 'error' ? 'text-danger' : message ? 'text-success' : ''}`} role="status" data-dirty={dirty && !message}>
+            {message ? message.text : dirty ? 'Mudanças não salvas' : 'Tudo salvo'}
+          </span>
+          {!form.removable && form.pages.slice(0, 1).map((p) => (
+            <a key={p} className="btn btn-sm" href={`${SITE_URL}${p}`} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Ver no site</a>
+          ))}
+          <button type="button" className="btn btn-sm" disabled={!dirty || saving} onClick={discard}>Descartar</button>
+          <button type="button" className="btn btn-sm btn-solid" disabled={!dirty || saving} onClick={() => void onSave()}>{saving ? 'Salvando…' : 'Salvar'}</button>
+        </header>
 
-      <div className="fx-editor">
-        <div className="fx-info">
-          <p><strong>O que acontece com as respostas:</strong> {form.destination}</p>
-          {form.editedElsewhere && <p><strong>Também neste formulário:</strong> {form.editedElsewhere.label}</p>}
-          {form.updatedAt && <p className="text-muted">Editado {formatDateTime(form.updatedAt)}{form.updatedBy ? ` por ${form.updatedBy}` : ''}.</p>}
-        </div>
+        <div className="fxb-body">
+          <nav className="fxb-outline" ref={listRef} aria-label="Perguntas do formulário">
+            {steps.map((step) => {
+              const inStep = fields.filter((f) => (step ? (f.step ?? 1) === step : true));
+              return (
+                <div key={step} className="fxo-step" data-fx-step={step || undefined}>
+                  <div className="fxo-step-title">
+                    {step > 0 ? (
+                      <>
+                        <span className="fxo-step-n">{step}</span>
+                        <input
+                          className="fxo-step-input"
+                          maxLength={100}
+                          aria-label={`Título da etapa ${step}`}
+                          title="Título da etapa (clique para mudar)"
+                          value={String(texts[`step${step}Title`] ?? '')}
+                          placeholder={String(form.defaults.texts[`step${step}Title`] || `Etapa ${step}`)}
+                          onChange={(e) => { setMessage(null); setTexts((t) => ({ ...t, [`step${step}Title`]: e.target.value })); }}
+                        />
+                        {form.stepsEditable && form.steps > 1 && (
+                          <button type="button" className="fxo-step-del" aria-label={`Tirar a etapa ${step}`} title={inStep.length ? `Tirar a etapa (as perguntas vão para a etapa ${Math.max(1, step - 1) === step ? 2 : Math.max(1, step - 1)})` : 'Tirar a etapa'} onClick={() => dropStep(step)}>
+                            <Trash2 size={13} />
+                          </button>
+                        )}
+                      </>
+                    ) : <span className="fxo-step-name">Perguntas</span>}
+                  </div>
+                  {inStep.length === 0 && <p className="fxo-empty">Etapa vazia. Arraste uma pergunta para cá{form.allowCustom ? ' ou crie uma' : ''}; vazia, ela não salva.</p>}
+                  <ol className="fxo-list">
+                    {inStep.map((f) => {
+                      const key = idOf(f);
+                      const selected = open === key && panel === 'field';
+                      return (
+                        <li key={key} data-fx-id={key} className={`fxo-item ${f.hidden ? 'is-hidden' : ''} ${selected ? 'is-selected' : ''} ${dragging === key ? 'is-dragging' : ''}`}>
+                          <button
+                            type="button"
+                            className="fx-grip"
+                            aria-label={`Mover ${fieldName(f)}: arraste, ou use as setas para cima e para baixo`}
+                            title="Arraste para mudar a ordem (no teclado: setas para cima e para baixo)"
+                            onPointerDown={(e) => onGripDown(e, key)}
+                            onPointerMove={onGripMove}
+                            onPointerUp={onGripUp}
+                            onPointerCancel={onGripUp}
+                            onKeyDown={(e) => onGripKey(e, key)}
+                          >
+                            <GripVertical size={14} />
+                          </button>
+                          <button type="button" className="fxo-main" aria-current={selected || undefined} onClick={() => select(key)}>
+                            <TypeIcon type={f.type} />
+                            <span className={`fxo-label ${f.label || f.short ? '' : 'text-muted'}`}>{f.label || f.short || 'Pergunta nova'}</span>
+                            {f.hidden
+                              ? <span className="fxo-mark" title="Escondida no site"><EyeOff size={13} /></span>
+                              : f.required && <span className="fxo-mark fxo-req" title="Obrigatória">*</span>}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                  {form.allowCustom && (
+                    <button type="button" className="fxo-add" onClick={() => add(step || undefined)}><Plus size={13} /> Adicionar pergunta</button>
+                  )}
+                </div>
+              );
+            })}
+            {form.stepsEditable && form.steps < MAX_STEPS && (
+              <button type="button" className="fxo-add-step" onClick={() => { setMessage(null); setStepCount(form.steps + 1); }}><Plus size={14} /> Adicionar etapa</button>
+            )}
+            {!form.allowCustom && <p className="fxo-note">Este formulário não aceita perguntas novas, porque não guarda outras respostas.</p>}
+          </nav>
 
-        <section className="fx-section" aria-labelledby="fx-q">
-          <div className="fx-section-head">
-            <h2 id="fx-q">Perguntas</h2>
-            <span className="text-muted">
-              Na mesma ordem do site.{' '}
-              {form.allowCustom
-                ? 'As perguntas que você criar aparecem na mensagem do lead.'
-                : 'Aqui não dá para criar perguntas, porque este formulário não guarda outras respostas.'}
-            </span>
+          <div className="fxb-canvas">
+            <FormPreview
+              form={form}
+              fields={fields}
+              texts={texts}
+              selected={panel === 'field' ? open : null}
+              onSelect={select}
+              onTexts={form.textDefs.length > 0 ? () => setPanel('texts') : undefined}
+              focusStep={openField?.step}
+            />
           </div>
 
-          {steps.map((step) => {
-            const inStep = fields.filter((f) => (step ? (f.step ?? 1) === step : true));
-            return (
-              <div key={step} className="fx-step">
-                {step > 0 && (
-                  <h3 className="fx-step-title">
-                    Etapa {step}
-                    {texts[`step${step}Title`] ? <span className="text-muted"> · {String(texts[`step${step}Title`])}</span> : null}
-                  </h3>
-                )}
-                {inStep.length === 0 && <EmptyState title="Nenhuma pergunta nesta etapa">Uma etapa precisa de pelo menos uma pergunta à mostra. Crie uma ou traga de outra etapa.</EmptyState>}
-                <ol className="fx-fields">
-                  {inStep.map((f, i) => {
-                    const key = idOf(f);
-                    const isOpen = open === key;
-                    return (
-                      <li key={key} className={`fx-field ${f.hidden ? 'is-hidden' : ''} ${isOpen ? 'is-open' : ''}`}>
-                        <div className="fx-field-row">
-                          <div className="fx-move">
-                            <button type="button" className="btn btn-xs btn-ghost" aria-label={`Subir ${fieldName(f)}`} disabled={i === 0} onClick={() => move(key, -1)}><ArrowUp size={13} /></button>
-                            <button type="button" className="btn btn-xs btn-ghost" aria-label={`Descer ${fieldName(f)}`} disabled={i === inStep.length - 1} onClick={() => move(key, 1)}><ArrowDown size={13} /></button>
-                          </div>
-                          <button type="button" className="fx-field-title" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : key)}>
-                            {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                            <span className={f.label ? '' : 'text-muted'}>{f.label || (f.short ? `(sem texto) ${f.short}` : 'Pergunta nova sem texto')}</span>
-                          </button>
-                          <div className="fx-badges">
-                            <LabelBadge>{typeLabel(f.type)}</LabelBadge>
-                            {f.core && <LabelBadge tone="info" icon={<Lock size={11} />} title="O formulário precisa desta pergunta para funcionar: ela não pode ser apagada, escondida nem ficar opcional">Fixa</LabelBadge>}
-                            {f.custom && <LabelBadge tone="success">Criada por você</LabelBadge>}
-                            <LabelBadge tone={f.required ? 'warning' : 'neutral'}>{f.required ? 'Obrigatória' : 'Opcional'}</LabelBadge>
-                            {f.hidden && <LabelBadge icon={<EyeOff size={11} />}>Escondida</LabelBadge>}
-                          </div>
-                        </div>
-                        {isOpen && <FieldForm form={form} field={f} onChange={(patch) => update(key, patch)} onRemove={() => remove(key)} />}
-                      </li>
-                    );
-                  })}
-                </ol>
-                {form.allowCustom && (
-                  <button type="button" className="btn btn-sm" onClick={() => add(step || undefined)}><Plus size={13} /> Criar pergunta{step ? ` na etapa ${step}` : ''}</button>
-                )}
-              </div>
-            );
-          })}
-        </section>
-
-        {form.textDefs.length > 0 && (
-          <section className="fx-section" aria-labelledby="fx-t">
-            <div className="fx-section-head">
-              <h2 id="fx-t">Textos</h2>
-              <span className="text-muted">Deixe um campo em branco para usar o texto original (o que aparece em cinza dentro dele).</span>
+          <aside className="fxb-panel" aria-label="Propriedades">
+            <div className="fxb-tabs" role="tablist">
+              {tabs.map((t) => (
+                <button key={t.id} type="button" role="tab" aria-selected={panel === t.id} onClick={() => setPanel(t.id)}>{t.label}</button>
+              ))}
             </div>
-            <TextDefsEditor defs={form.textDefs} values={texts} defaults={form.defaults.texts} onChange={(k, v) => { setMessage(null); setTexts((t) => ({ ...t, [k]: v })); }} />
-          </section>
-        )}
+            <div className="fxb-panel-body">
+              {panel === 'field' && (openField
+                ? <FieldForm key={idOf(openField)} form={form} field={openField} onChange={(patch) => update(idOf(openField), patch)} onRemove={() => { remove(idOf(openField)); setOpen(null); }} />
+                : <p className="fxb-hint">Clique numa pergunta, na lista ou no formulário, para editar.</p>)}
 
-        <SaveBar
-          dirty={dirty}
-          saving={saving}
-          message={message}
-          onDiscard={() => { setFields(form.fields); setTexts(form.texts); setMessage(null); }}
-          onSave={() => void onSave()}
-          extra={form.customized && (
-            <button type="button" className="btn btn-ghost" disabled={saving} onClick={() => setConfirmReset(true)}><RotateCcw size={13} /> Voltar ao original</button>
-          )}
-        />
+              {panel === 'texts' && (
+                <>
+                  <p className="fxb-hint">Em branco, vale o texto original (o que aparece em cinza no campo).</p>
+                  <TextDefsEditor defs={form.textDefs} values={texts} defaults={form.defaults.texts} onChange={(k, v) => { setMessage(null); setTexts((t) => ({ ...t, [k]: v })); }} />
+                </>
+              )}
+
+              {panel === 'form' && (
+                <>
+                  {form.skipAllowed && (
+                    <section className="fxb-block" aria-labelledby="fx-s">
+                      <h3 id="fx-s">Quem já deixou os dados</h3>
+                      <div className="fx-rules" role="radiogroup" aria-labelledby="fx-s">
+                        {SKIP_RULES.map((r) => (
+                          <label key={r.id || 'off'} className="fx-rule" data-on={skip === r.id}>
+                            <input type="radio" name="fx-skip" checked={skip === r.id} onChange={() => { setMessage(null); setSkip(r.id); }} />
+                            <span>
+                              <strong>{r.label}</strong>
+                              <small>{r.hint}</small>
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                  <section className="fxb-block">
+                    <h3>Onde aparece</h3>
+                    <p>{form.where}</p>
+                    {form.skipAllowed && (
+                      <p>
+                        <strong>Materiais que usam:</strong>{' '}
+                        {usedBy.length === 0
+                          ? (form.id === 'material' ? 'nenhum agora.' : 'nenhum ainda. Abra um material em Materiais e escolha este formulário.')
+                          : usedBy.map((m, i) => <span key={m.id}>{i > 0 && ', '}<a href={`#/materiais/${m.id}`}>{m.title}</a></span>)}
+                      </p>
+                    )}
+                    {form.editedElsewhere && <p>{form.editedElsewhere.label}</p>}
+                  </section>
+                  <section className="fxb-block">
+                    <h3>Para onde vão as respostas</h3>
+                    <p>{form.destination}</p>
+                  </section>
+                  <section className="fxb-block">
+                    {form.updatedAt && <p className="text-muted">Editado {formatDateTime(form.updatedAt)}{form.updatedBy ? ` por ${form.updatedBy}` : ''}.</p>}
+                    {form.removable
+                      ? <button type="button" className="btn btn-sm text-danger" disabled={saving} onClick={() => setConfirm('delete')}><Trash2 size={13} /> Excluir formulário</button>
+                      : form.customized && <button type="button" className="btn btn-sm" disabled={saving} onClick={() => setConfirm('reset')}><RotateCcw size={13} /> Voltar ao original</button>}
+                  </section>
+                </>
+              )}
+            </div>
+          </aside>
+        </div>
       </div>
 
-      {confirmReset && (
+      {confirm === 'reset' && (
         <PopupDialog
           title="Voltar este formulário ao original?"
           description="As perguntas que você criou somem, e os textos, a ordem e as etapas voltam a ser como eram. As respostas que já chegaram continuam guardadas."
           tone="warning"
-          onClose={() => setConfirmReset(false)}
+          onClose={() => setConfirm(null)}
           footer={
             <>
-              <button type="button" className="btn" onClick={() => setConfirmReset(false)}>Cancelar</button>
+              <button type="button" className="btn" onClick={() => setConfirm(null)}>Cancelar</button>
               <button type="button" className="btn btn-solid" onClick={() => void onReset()}>Voltar ao original</button>
+            </>
+          }
+        />
+      )}
+      {confirm === 'delete' && (
+        <PopupDialog
+          title={`Excluir o formulário "${form.name}"?`}
+          description={usedBy.length > 0
+            ? `${usedBy.length === 1 ? 'O material que usa' : `Os ${usedBy.length} materiais que usam`} este formulário (${usedBy.map((m) => m.title).join(', ')}) ${usedBy.length === 1 ? 'passa' : 'passam'} a pedir o formulário padrão dos materiais. As respostas que já chegaram continuam guardadas.`
+            : 'Nenhum material usa este formulário. As respostas que já chegaram continuam guardadas.'}
+          tone="danger"
+          onClose={() => setConfirm(null)}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setConfirm(null)}>Cancelar</button>
+              <button type="button" className="btn btn-solid" onClick={() => void onDelete()}>Excluir</button>
             </>
           }
         />
@@ -315,73 +587,114 @@ function FieldForm({ form, field: f, onChange, onRemove }: {
   onRemove: () => void;
 }) {
   const options = withOptions(f.type);
-  const [optionsText, setOptionsText] = useState((f.options ?? []).join('\n'));
   const def = form.defaults.fields.find((d) => d.key === f.key);
+  const setType = (type: FieldType) =>
+    onChange(withOptions(type) ? { type, options: f.options?.length ? f.options : ['Opção 1', 'Opção 2'] } : { type, options: undefined });
 
   return (
     <div className="fx-field-form">
-      <div className="fx-field-grid">
-        <Field label="Texto da pergunta" hint={f.core ? 'Em branco, volta ao texto original.' : f.type === 'checkboxes' || f.type === 'radio' ? 'Pode ficar em branco se o título da etapa já faz a pergunta.' : undefined}>
-          <input className="input" maxLength={200} value={f.label} placeholder={def?.label} onChange={(e) => onChange({ label: e.target.value })} />
-        </Field>
-        <Field label="Tipo de resposta" hint={f.core ? 'Pergunta fixa: o tipo não muda.' : undefined}>
-          <select className="input" value={f.type} disabled={f.core} onChange={(e) => {
-            const type = e.target.value as FieldType;
-            onChange(withOptions(type) ? { type, options: f.options?.length ? f.options : ['Opção 1', 'Opção 2'] } : { type, options: undefined });
-            if (withOptions(type) && !f.options?.length) setOptionsText('Opção 1\nOpção 2');
-          }}>
-            {form.fieldTypes.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-          </select>
-        </Field>
-        {!options || f.type === 'select' ? (
-          <Field label={f.type === 'select' ? 'Texto antes de escolher' : 'Exemplo em cinza dentro do campo'}>
-            <input className="input" maxLength={160} value={f.placeholder ?? ''} placeholder={def?.placeholder} onChange={(e) => onChange({ placeholder: e.target.value })} />
-          </Field>
-        ) : null}
-        <Field label="Aviso quando a resposta falta ou está errada" hint={f.required || f.type === 'email' || f.type === 'tel' ? undefined : 'Só aparece se a pergunta for obrigatória.'}>
-          <input className="input" maxLength={160} value={f.error ?? ''} placeholder={def?.error || 'Responda esta pergunta.'} onChange={(e) => onChange({ error: e.target.value })} />
-        </Field>
-        {form.allowCustom && !f.core && (
-          <Field label="Nome na mensagem do lead" hint='Como a resposta aparece no lead, ex.: "Empresa: Kalidash". Em branco, usa o texto da pergunta.'>
-            <input className="input" maxLength={60} value={f.short ?? ''} onChange={(e) => onChange({ short: e.target.value })} />
-          </Field>
-        )}
-        {form.steps > 1 && (
-          <Field label="Etapa">
-            <select className="input" value={f.step ?? 1} onChange={(e) => onChange({ step: Number(e.target.value) })}>
-              {Array.from({ length: form.steps }, (_, i) => i + 1).map((s) => <option key={s} value={s}>Etapa {s}</option>)}
-            </select>
-          </Field>
-        )}
-        {options && (
-          <div className="fx-wide">
-            <Field label="Opções" hint="Uma por linha, na ordem em que aparecem no site.">
-              <textarea
-                className="input"
-                rows={Math.min(8, Math.max(3, optionsText.split('\n').length))}
-                value={optionsText}
-                onChange={(e) => {
-                  setOptionsText(e.target.value);
-                  onChange({ options: e.target.value.split('\n').map((o) => o.trim()).filter(Boolean) });
-                }}
-              />
-            </Field>
+      <Field label="Pergunta" hint={f.core ? 'Em branco, volta ao texto original.' : f.type === 'checkboxes' || f.type === 'radio' ? 'Pode ficar em branco se o título da etapa já faz a pergunta.' : undefined}>
+        <input className="input" maxLength={200} value={f.label} placeholder={def?.label || 'Escreva a pergunta'} autoFocus={!f.label && !!f.custom} onChange={(e) => onChange({ label: e.target.value })} />
+      </Field>
+
+      <div className="fx-types-box">
+        <span className="field-label">Como a pessoa responde</span>
+        {f.core ? (
+          <div className="fx-type-fixed">
+            <TypeIcon type={f.type} />
+            <span>{form.fieldTypes.find((t) => t.id === f.type)?.label ?? f.type}</span>
+            <span className="fx-type-lock" title="O formulário precisa desta pergunta para funcionar: ela não muda de tipo, não some e não fica opcional"><Lock size={12} /> Pergunta fixa</span>
+          </div>
+        ) : (
+          <div className="fx-types" role="radiogroup" aria-label="Como a pessoa responde">
+            {form.fieldTypes.map((t) => (
+              <button key={t.id} type="button" role="radio" aria-checked={f.type === t.id} className="fx-type-btn" onClick={() => setType(t.id)}>
+                <TypeIcon type={t.id} />
+                <span>{t.label}</span>
+              </button>
+            ))}
           </div>
         )}
       </div>
-      <div className="fx-field-switches">
+
+      {options && <OptionsEditor options={f.options ?? []} onChange={(next) => onChange({ options: next })} />}
+
+      {(!options || f.type === 'select') && (
+        <Field label={f.type === 'select' ? 'Texto antes de escolher' : 'Exemplo em cinza dentro do campo'}>
+          <input className="input" maxLength={160} value={f.placeholder ?? ''} placeholder={def?.placeholder} onChange={(e) => onChange({ placeholder: e.target.value })} />
+        </Field>
+      )}
+
+      <div className="fx-toggles">
         <label className="fx-switch">
+          <span>Obrigatória{f.core && <small> sempre, nesta pergunta</small>}</span>
           <Switch checked={f.required} onChange={(v) => !f.core && onChange({ required: v })} label="Obrigatória" />
-          <span>Obrigatória{f.core && <small className="text-muted"> (pergunta fixa)</small>}</span>
         </label>
         <label className="fx-switch">
+          <span>Mostrar no site{f.core && <small> sempre, nesta pergunta</small>}</span>
           <Switch checked={!f.hidden} onChange={(v) => !f.core && onChange({ hidden: !v })} label="Mostrar no site" />
-          <span>Mostrar no site{!f.core && !f.custom && <small className="text-muted"> (se esconder, dá para mostrar de novo depois)</small>}</span>
         </label>
-        {f.custom && (
-          <button type="button" className="btn btn-sm btn-ghost text-danger" onClick={onRemove}><Trash2 size={13} /> Apagar pergunta</button>
-        )}
       </div>
+
+      {(f.required || f.type === 'email' || f.type === 'tel') && (
+        <Field label="Aviso quando a resposta falta ou está errada">
+          <input className="input" maxLength={160} value={f.error ?? ''} placeholder={def?.error || 'Responda esta pergunta.'} onChange={(e) => onChange({ error: e.target.value })} />
+        </Field>
+      )}
+      {form.steps > 1 && (
+        <Field label="Etapa">
+          <select className="input" value={f.step ?? 1} onChange={(e) => onChange({ step: Number(e.target.value) })}>
+            {Array.from({ length: form.steps }, (_, i) => i + 1).map((s) => <option key={s} value={s}>Etapa {s}</option>)}
+          </select>
+        </Field>
+      )}
+      {form.allowCustom && !f.core && (
+        <Field label={form.group === 'blog' ? 'Nome da resposta na lista de inscritos' : 'Nome da resposta no lead'} hint='Ex.: "Empresa". Em branco, usa o texto da pergunta.'>
+          <input className="input" maxLength={60} value={f.short ?? ''} onChange={(e) => onChange({ short: e.target.value })} />
+        </Field>
+      )}
+      {f.custom && (
+        <button type="button" className="btn btn-sm text-danger fx-remove" onClick={onRemove}><Trash2 size={13} /> Apagar pergunta</button>
+      )}
+    </div>
+  );
+}
+
+/** Opções de uma pergunta de escolha, uma por linha da lista: editar, subir, descer, duplicar e tirar. */
+function OptionsEditor({ options, onChange }: { options: string[]; onChange: (next: string[]) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const focus = (i: number) => requestAnimationFrame(() => box.current?.querySelectorAll<HTMLInputElement>('input')[i]?.focus());
+  const set = (i: number, v: string) => onChange(options.map((o, j) => (j === i ? v : o)));
+  const swap = (i: number, j: number) => {
+    if (j < 0 || j >= options.length) return;
+    const next = [...options];
+    [next[i], next[j]] = [next[j], next[i]];
+    onChange(next);
+  };
+  const addAt = (i: number, v = '') => { onChange([...options.slice(0, i), v, ...options.slice(i)]); focus(i); };
+
+  return (
+    <div className="fx-options" ref={box}>
+      <span className="field-label">Opções</span>
+      {options.map((o, i) => (
+        <div key={i} className="fx-option">
+          <input
+            className="input"
+            maxLength={120}
+            value={o}
+            aria-label={`Opção ${i + 1}`}
+            placeholder={`Opção ${i + 1}`}
+            onChange={(e) => set(i, e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addAt(i + 1); } }}
+          />
+          <button type="button" className="icon-btn" title="Subir" aria-label={`Subir a opção ${i + 1}`} disabled={i === 0} onClick={() => swap(i, i - 1)}><ArrowUp size={13} /></button>
+          <button type="button" className="icon-btn" title="Descer" aria-label={`Descer a opção ${i + 1}`} disabled={i === options.length - 1} onClick={() => swap(i, i + 1)}><ArrowDown size={13} /></button>
+          <button type="button" className="icon-btn" title="Duplicar" aria-label={`Duplicar a opção ${i + 1}`} onClick={() => addAt(i + 1, o)}><Copy size={13} /></button>
+          <button type="button" className="icon-btn" title="Tirar" aria-label={`Tirar a opção ${i + 1}`} disabled={options.length <= 1} onClick={() => onChange(options.filter((_, j) => j !== i))}><X size={13} /></button>
+        </div>
+      ))}
+      <button type="button" className="btn btn-sm" onClick={() => addAt(options.length)}><Plus size={13} /> Adicionar opção</button>
+      <span className="field-hint">Na ordem em que aparecem no site. Enter cria a próxima. Opções em branco ou repetidas saem ao salvar.</span>
     </div>
   );
 }

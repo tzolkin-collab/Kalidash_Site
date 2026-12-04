@@ -28,6 +28,8 @@ export type Material = {
   noindex: boolean;
   /** pedir nome, e-mail e WhatsApp (formulário "Material") antes de abrir; o envio vira lead */
   requireForm: boolean;
+  /** formulário que o material pede (Formulários); vazio = o padrão dos materiais */
+  formId?: string;
   createdAt: string;
   updatedAt: string;
   publishedAt?: string | null;

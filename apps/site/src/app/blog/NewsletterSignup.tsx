@@ -6,10 +6,12 @@ import { config } from "../home/content";
 import { getAttribution, newEventId, trackSignup } from "@/lib/tracking";
 import { trackFormError } from "@/lib/sessionTracker";
 import type { NewsletterCta } from "@/lib/newsletterCtas";
-import { DEFAULT_FORMS, fieldError, fieldOf, type SiteForm } from "@/lib/siteForms";
+import { DEFAULT_FORMS, answersList, fieldError, type Answers, type FormField, type SiteForm } from "@/lib/siteForms";
+import { getVisitorPass, saveVisitorPass } from "@/lib/visitor";
 import styles from "./newsletter.module.css";
 
-/* CTA "receber os conteúdos por e-mail" (jornada J3 do mapa de CTAs). Pede só nome e e-mail e envia pela mesma captura
+/* CTA "receber os conteúdos por e-mail" (jornada J3 do mapa de CTAs). Pede nome e e-mail (mais as perguntas novas
+ * criadas no admin, em Formulários > Inscrição na newsletter, que ficam guardadas na inscrição) e envia pela mesma captura
  * do site (POST /api/leads -> /api/public/leads), com a origem "blog-newsletter": a API grava na lista da newsletter
  * (não vira lead no CRM), aceita sem WhatsApp e não conta como conversão Lead da mídia paga. A inscrição tem conversão própria (trackSignup):
  * CompleteRegistration na Meta e sign_up no GA4, com content_category "material" no bloco de material gratuito e
@@ -40,24 +42,37 @@ type Props = {
 
 export default function NewsletterSignup({ placement, variant = "band", origem, cta, titulo, botao, feito, onSent, form: formConfig = DEFAULT_FORMS.newsletter }: Props) {
   const [status, setStatus] = useState<Status>("idle");
-  const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [answers, setAnswers] = useState<Answers>({});
   const eventIdRef = useRef<string | null>(null);
-  const nameField = fieldOf(formConfig, "name") ?? DEFAULT_FORMS.newsletter.fields[0];
-  const emailField = fieldOf(formConfig, "email") ?? DEFAULT_FORMS.newsletter.fields[1];
+  const fields = formConfig.fields.length ? formConfig.fields : DEFAULT_FORMS.newsletter.fields;
+  // Perguntas além de nome e e-mail: o formulário deixa de caber numa linha (data-extra no <form>).
+  const extra = fields.some((f) => f.key !== "name" && f.key !== "email");
   const text = (k: string) => formConfig.texts[k] ?? DEFAULT_FORMS.newsletter.texts[k] ?? "";
   const [noteBefore, noteAfter = ""] = text("note").split("{privacidade}");
+
+  const setAnswer = (key: string, value: string | string[]) => {
+    setAnswers((a) => ({ ...a, [key]: value }));
+    setErrors((e) => (e[key] ? { ...e, [key]: "" } : e));
+  };
+  const toggle = (f: FormField, option: string) => {
+    if (f.type === "radio") return setAnswer(f.key, answers[f.key] === option ? "" : option);
+    const now = Array.isArray(answers[f.key]) ? (answers[f.key] as string[]) : [];
+    setAnswer(f.key, now.includes(option) ? now.filter((o) => o !== option) : [...now, option]);
+  };
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (status === "sending") return;
     const form = new FormData(e.currentTarget);
-    const name = String(form.get("name") ?? "").trim();
-    const email = String(form.get("email") ?? "").trim();
-    const next: typeof errors = {};
-    const nameError = fieldError(nameField, name);
-    const emailError = fieldError(emailField, email);
-    if (nameError) next.name = nameError;
-    if (emailError) next.email = emailError;
+    const one = (key: string) => (typeof answers[key] === "string" ? (answers[key] as string).trim() : "");
+    const name = one("name");
+    const email = one("email");
+    const next: Record<string, string> = {};
+    for (const f of fields) {
+      const err = fieldError(f, answers[f.key]);
+      if (err) next[f.key] = err;
+    }
     setErrors(next);
     if (Object.keys(next).length) {
       trackFormError(`newsletter_${placement}`, Object.keys(next));
@@ -75,14 +90,17 @@ export default function NewsletterSignup({ placement, variant = "band", origem, 
           name,
           email,
           source,
+          answers: answersList(fields, answers),
           website: String(form.get("website") ?? ""),
           event_id: eventId,
           attribution: getAttribution(),
+          visitor: getVisitorPass() || undefined,
         }),
       });
       if (!res.ok) throw new Error(String(res.status));
       const out = await res.json().catch(() => ({}));
       eventIdRef.current = null;
+      saveVisitorPass(out);
       onSent?.(out);
       setStatus("sent");
       trackSignup(eventId, placement === "material" ? "material" : "newsletter", source, out, { placement });
@@ -99,17 +117,68 @@ export default function NewsletterSignup({ placement, variant = "band", origem, 
         {feito ?? cta?.done ?? "Inscrição feita. Os próximos conteúdos chegam no seu e-mail."}
       </p>
     ) : (
-      <form className={styles.form} onSubmit={onSubmit} noValidate data-track-form={`newsletter_${placement}`}>
-        <label className={styles.field}>
-          <span>{nameField.label}</span>
-          <input name="name" autoComplete="name" placeholder={nameField.placeholder} aria-invalid={!!errors.name} />
-          {errors.name && <small role="alert">{errors.name}</small>}
-        </label>
-        <label className={styles.field}>
-          <span>{emailField.label}</span>
-          <input name="email" type="email" inputMode="email" autoComplete="email" placeholder={emailField.placeholder} aria-invalid={!!errors.email} />
-          {errors.email && <small role="alert">{errors.email}</small>}
-        </label>
+      <form className={styles.form} data-extra={extra ? "" : undefined} onSubmit={onSubmit} noValidate data-track-form={`newsletter_${placement}`}>
+        {fields.map((f) => {
+          const id = `news-${placement}-${f.key}`;
+          const err = errors[f.key];
+          const label = (
+            <>
+              {f.label || f.short || f.key}
+              {!f.required && <em> (opcional)</em>}
+            </>
+          );
+          if (f.type === "checkboxes" || f.type === "radio") {
+            const value = answers[f.key];
+            return (
+              <div key={f.key} className={`${styles.field} ${styles.wide}`}>
+                <span id={`${id}-label`}>{label}</span>
+                <div className={styles.options} role="group" aria-labelledby={`${id}-label`}>
+                  {(f.options ?? []).map((option) => {
+                    const on = Array.isArray(value) ? value.includes(option) : value === option;
+                    return (
+                      <button key={option} type="button" className={styles.option} aria-pressed={on} onClick={() => toggle(f, option)}>
+                        {option}
+                      </button>
+                    );
+                  })}
+                </div>
+                {err && <small role="alert">{err}</small>}
+              </div>
+            );
+          }
+          const value = typeof answers[f.key] === "string" ? (answers[f.key] as string) : "";
+          const common = { name: f.key, value, "aria-invalid": !!err } as const;
+          let control: ReactNode;
+          if (f.type === "textarea") {
+            control = <textarea {...common} rows={3} placeholder={f.placeholder} onChange={(e) => setAnswer(f.key, e.target.value)} />;
+          } else if (f.type === "select") {
+            control = (
+              <select {...common} onChange={(e) => setAnswer(f.key, e.target.value)}>
+                <option value="">{f.placeholder || "Escolha"}</option>
+                {(f.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            );
+          } else {
+            control = (
+              <input
+                {...common}
+                type={f.type === "email" ? "email" : f.type === "tel" ? "tel" : f.type === "number" ? "number" : "text"}
+                inputMode={f.type === "email" ? "email" : f.type === "tel" ? "tel" : f.type === "number" ? "numeric" : undefined}
+                autoComplete={f.key === "name" ? "name" : f.key === "email" ? "email" : f.type === "tel" ? "tel" : undefined}
+                placeholder={f.placeholder}
+                maxLength={f.type === "number" ? undefined : 160}
+                onChange={(e) => setAnswer(f.key, e.target.value)}
+              />
+            );
+          }
+          return (
+            <label key={f.key} className={`${styles.field} ${f.type === "textarea" ? styles.wide : ""}`} data-custom={f.key !== "name" && f.key !== "email" ? "" : undefined}>
+              <span>{label}</span>
+              {control}
+              {err && <small role="alert">{err}</small>}
+            </label>
+          );
+        })}
         {/* honeypot: fica fora da tela, só robô preenche */}
         <input className={styles.trap} name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />
         <button type="submit" className={styles.submit} disabled={status === "sending"}>

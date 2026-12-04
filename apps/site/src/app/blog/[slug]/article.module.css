@@ -308,6 +308,16 @@
   margin-bottom: 0;
 }
 
+/* Lista de itens que abrem e fecham (o editor de blocos grava ul > li > details): sem o marcador da lista ao lado
+ * da caixa, e a pergunta na mesma linha da seta. */
+.body :is(ul, ol):has(> li > details) { padding-left: 0; list-style: none; }
+.body li:has(> details) { margin: 0 0 12px; padding: 0; list-style: none; }
+.body li:has(> details)::before, .body li:has(> details)::marker { content: none; }
+.body li > details { margin: 0; }
+.body summary > p { display: inline; margin: 0; }
+/* Títulos alcançados por link interno não ficam atrás da barra fixa do topo. */
+.body :is(h2, h3, h4) { scroll-margin-top: 96px; }
+
 .body :is(video, audio) {
   display: block;
   width: 100%;

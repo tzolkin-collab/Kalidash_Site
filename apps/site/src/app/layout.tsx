@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Archivo, Google_Sans_Flex, Inter, Source_Sans_3 } from "next/font/google";
 import Analytics from "./components/Analytics";
+import PrePaintScripts from "./components/PrePaintScripts";
 import PrivacyNotice from "./components/PrivacyNotice";
 import RouteTransition from "./components/RouteTransition";
 import SmoothScroll from "./components/SmoothScroll";
@@ -82,11 +83,8 @@ export default function RootLayout({
       className={`${archivo.variable} ${inter.variable} ${sourceSans.variable} ${googleSansFlex.variable}`}
       style={{ backgroundColor: "#ffffff" }}
     >
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: PRE_PAINT_HEADER_SCRIPT }} />
-        <script dangerouslySetInnerHTML={{ __html: LOGO_INTRO_SCRIPT }} />
-      </head>
       <body>
+        <PrePaintScripts scripts={[PRE_PAINT_HEADER_SCRIPT, LOGO_INTRO_SCRIPT]} />
         <Analytics
           gtmId={process.env.NEXT_PUBLIC_GTM_ID}
           gaId={process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID}

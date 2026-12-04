@@ -8,6 +8,8 @@ import { API_URL } from "@/lib/api";
 const MAX_BODY_BYTES = 16 * 1024; // mesmo teto da API (trackBodyLimit)
 
 export async function POST(request: Request) {
+  // SITE_TRACK_OFF=1: site local lendo a API de produção (launch "kalidash-site-api-prod") não grava sessões lá.
+  if (process.env.SITE_TRACK_OFF === "1") return new Response(null, { status: 204 });
   let rawBody: string;
   try {
     rawBody = await request.text();

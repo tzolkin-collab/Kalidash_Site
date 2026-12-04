@@ -247,3 +247,54 @@
 @media (max-width: 640px) {
   .compact .form { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---------- Perguntas novas (admin > Formulários > Inscrição na newsletter) ---------- */
+/* Com pergunta além de nome e e-mail o formulário sai da linha única: duas colunas, botão embaixo. */
+.field em { font-style: normal; font-weight: 400; opacity: 0.65; }
+.field select, .field textarea {
+  padding: 0 14px;
+  border: 1px solid rgba(40, 24, 59, 0.22);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--nl-ink);
+  font: inherit;
+  font-size: 1rem;
+}
+.field select { height: 48px; }
+.field textarea { padding: 12px 14px; min-height: 96px; resize: vertical; }
+.field select:focus-visible, .field textarea:focus-visible {
+  outline: 2px solid var(--nl-gold);
+  outline-offset: 1px;
+  border-color: var(--nl-gold);
+}
+.field select[aria-invalid="true"], .field textarea[aria-invalid="true"] { border-color: #b3432f; }
+.form[data-extra] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.form[data-extra] .wide { grid-column: 1 / -1; }
+.form[data-extra] .submit { justify-self: start; }
+.options { display: flex; flex-wrap: wrap; gap: 8px; }
+.option {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid rgba(40, 24, 59, 0.22);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--nl-ink);
+  font: inherit;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+.option[aria-pressed="true"] { border-color: var(--nl-ink); background: var(--nl-ink); color: #fff; }
+.option:focus-visible { outline: 2px solid var(--nl-gold); outline-offset: 2px; }
+/* No quadro do topo o texto de nome e e-mail fica só para leitor de tela; o das perguntas novas aparece. */
+.compact .form[data-extra] .field { gap: 6px; }
+.compact .field[data-custom] > span, .compact .wide > span {
+  position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal;
+  font-size: 13px; color: rgba(248, 249, 250, 0.78);
+}
+.compact .field select { height: 44px; }
+.compact .field select, .compact .field textarea { border-color: rgba(196, 166, 115, 0.45); background: rgba(255, 255, 255, 0.96); }
+.material .form[data-extra] { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 640px) {
+  .form[data-extra] { grid-template-columns: minmax(0, 1fr); }
+  .form[data-extra] .submit { justify-self: stretch; }
+}

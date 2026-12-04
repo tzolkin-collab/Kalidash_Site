@@ -30,7 +30,8 @@ func appDeps() (wrap func(http.HandlerFunc) http.HandlerFunc, allow func(string,
 func materialsModule() *materials.Module {
 	wrap, allow, up := appDeps()
 	return materials.New(db, materials.Deps{Wrap: wrap, Actor: actorName, NotifySite: notifySite, Allow: allow, Uploader: up,
-		Granted: func(token, material string) (bool, error) { return newsletterModule().Granted(token, material) }})
+		Granted:    func(token, material string) (bool, error) { return newsletterModule().Granted(token, material) },
+		FormExists: func(id string) (bool, error) { return siteFormsModule().Exists(id) }})
 }
 
 // siteMaterialsMod: o módulo das rotas, o mesmo para o envio do formulário de material (public_leads.go), para o teto

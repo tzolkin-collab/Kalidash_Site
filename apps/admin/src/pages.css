@@ -520,6 +520,10 @@
 
 /* ---------- Genéricos usados em várias telas ---------- */
 .notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding: 10px 14px; border: 1px solid rgba(16, 185, 129, 0.5); border-radius: 8px; background: rgba(16, 185, 129, 0.08); font-size: 13px; }
+/* Aviso do editor do blog: artigo em HTML próprio, que o editor de blocos não mantém (Blog.tsx, RICH_HTML_RE). */
+.blog-rich-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 16px; padding: 10px 14px; border: 1px solid rgba(217, 119, 6, 0.45); border-radius: 8px; background: rgba(217, 119, 6, 0.08); font-size: 13px; line-height: 1.5; }
+.blog-rich-notice[data-changed='true'] { border-color: rgba(220, 38, 38, 0.55); background: rgba(220, 38, 38, 0.08); }
+.blog-rich-notice .btn { flex: none; }
 .row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .detail-list { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px 12px; margin: 0; font-size: 14px; }
 .detail-list dt { color: var(--text-muted); font-size: 13px; }

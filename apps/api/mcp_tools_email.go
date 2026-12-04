@@ -102,7 +102,7 @@ func mcpEmailTools() []mcpTool {
 			need("id", "string", "Id da edição."),
 			opt("scheduledAt", "date-time", "Agendar (de alguns minutos a 30 dias). Sem o campo: envia agora."),
 		).destructive().openWorld(),
-		api("listar_inscritos", "Listar inscritos da newsletter", "Inscritos (nome, e-mail, WhatsApp, origem, data), paginados.",
+		api("listar_inscritos", "Listar inscritos da newsletter", "Inscritos (nome, e-mail, WhatsApp, data) com as inscrições de cada um: origem, material pedido e as respostas das perguntas novas do formulário do blog (answers), paginados.",
 			http.MethodGet, "/api/email/newsletter/subscribers",
 		).shaped(func(a map[string]any, v any) (any, error) {
 			if m, ok := v.(map[string]any); ok {

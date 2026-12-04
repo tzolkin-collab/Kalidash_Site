@@ -26,7 +26,7 @@ import (
 // e entra com a fase de login/segurança; este é o recorte que liga o formulário ao CRM hoje.
 
 const (
-	leadBodyLimit   = 8 << 10 // 8 KB
+	leadBodyLimit   = 16 << 10 // 16 KB (as respostas vão duas vezes: na mensagem e uma a uma)
 	leadRatePerMin  = 5
 	leadMaxFieldLen = 120
 	leadMaxMessage  = 2000
@@ -51,8 +51,36 @@ type leadInput struct {
 	// MaterialCode: no formulário de um material por código (origem "site-material-<slug>"), o código que a pessoa
 	// digitou antes. Sem ele o envio não ganha o comprovante que abre o material (materials.CanGrant).
 	MaterialCode string `json:"materialCode,omitempty"`
+	// Answers: as respostas além de nome, e-mail e WhatsApp, uma a uma (o lead guarda em customData.formAnswers e
+	// o CRM mostra em "Respostas do formulário"). Challenge leva o mesmo conteúdo em texto, para o caminho antigo.
+	Answers []leadAnswer `json:"answers,omitempty"`
+	// Visitor: o passe do visitante (site_visitor.go). Sem nome e e-mail no envio, a API usa os dados do passe.
+	Visitor string `json:"visitor,omitempty"`
+	// Reused: envio feito com o passe, sem a pessoa preencher de novo (não conta como conversão nova na mídia paga).
+	Reused bool `json:"-"`
 	// Signup é a leitura de Source (newsletter.ParseSource), feita uma vez em validateLead.
 	Signup newsletter.Signup `json:"-"`
+}
+
+// leadAnswer é uma resposta do formulário: a pergunta como o CRM mostra e o que a pessoa respondeu.
+type leadAnswer struct {
+	Key   string `json:"key,omitempty"`
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+const leadMaxAnswers = 30
+
+func cleanAnswers(in []leadAnswer) []leadAnswer {
+	out := []leadAnswer{}
+	for _, a := range in {
+		a = leadAnswer{Key: clean(a.Key, 40), Label: clean(a.Label, 200), Value: clean(a.Value, leadMaxMessage)}
+		if a.Label == "" || a.Value == "" || len(out) >= leadMaxAnswers {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
 }
 
 // clean tira caracteres de controle e espaços das pontas e corta no limite (em runes).
@@ -101,6 +129,7 @@ func validateLead(in leadInput) (leadInput, string) {
 	in.Challenge = clean(in.Challenge, leadMaxMessage)
 	in.Source = clean(in.Source, leadMaxSource)
 	in.MaterialCode = clean(in.MaterialCode, 80)
+	in.Answers = cleanAnswers(in.Answers)
 	in.Signup = newsletter.ParseSource(in.Source)
 	switch {
 	case len(strings.Fields(in.Name)) < 2:
@@ -221,15 +250,29 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusCreated, map[string]bool{"ok": true})
 		return
 	}
+	// Formulário de um material (origem "site-material-<slug>"): vira lead como o Diagnóstico e devolve o
+	// comprovante que abre o material. Material fora do ar ou código errado: nada é gravado.
+	materialSlug, isMaterial := materials.SlugFromSource(clean(in.Source, leadMaxSource))
+	// Envio só com o passe do visitante (quem já deixou os dados em outro formulário): a API completa com os dados
+	// guardados, se a regra do formulário do material deixar; senão o site mostra o formulário.
+	if strings.TrimSpace(in.Visitor) != "" && strings.TrimSpace(in.Name) == "" && strings.TrimSpace(in.Email) == "" {
+		ok := false
+		if isMaterial {
+			var err error
+			if ok, err = reuseVisitor(&in, materialSlug); err != nil {
+				log.Println("⚠️ passe do visitante:", err)
+			}
+		}
+		if !ok {
+			writeFormRequired(w)
+			return
+		}
+	}
 	in, msg := validateLead(in)
 	if msg != "" {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": msg})
 		return
 	}
-
-	// Formulário de um material (origem "site-material-<slug>"): vira lead como o Diagnóstico e devolve o
-	// comprovante que abre o material. Material fora do ar ou código errado: nada é gravado.
-	materialSlug, isMaterial := materials.SlugFromSource(in.Source)
 	if isMaterial {
 		if err := siteMaterials().CanGrant(materialSlug, in.MaterialCode); err != nil {
 			var ge *materials.GrantError
@@ -302,10 +345,19 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 		log.Println("⚠️ TrackingEvent:", err)
 	}
 	grant()
-	if in.Signup.Newsletter {
+	if token := visitorPassFor(in); token != "" {
+		resp["visitor"] = token
+	}
+	if in.Reused {
+		resp["reused"] = true
+	}
+	switch {
+	case in.Signup.Newsletter:
 		dispatchNewsletter(in) // contato no Resend, segmento da newsletter (newsletter_resend.go)
-		dispatchConversion(buildSignupConversion(in, eventID, ip, ua))
-	} else {
+		if !in.Reused {
+			dispatchConversion(buildSignupConversion(in, eventID, ip, ua))
+		}
+	case !in.Reused: // envio com o passe: a pessoa não converteu de novo, só abriu outro material
 		dispatchConversion(buildConversion(in, eventID, ip, ua))
 	}
 	writeJSON(w, http.StatusCreated, resp)
@@ -358,8 +410,17 @@ func saveLeadV2(in leadInput, ip string) error {
 	if in.Challenge != "" {
 		message += "\n\nDesafio informado:\n" + in.Challenge
 	}
+	if in.Reused {
+		message += "\n\nA pessoa não preencheu este formulário: abriu o material com os dados que já tinha deixado em outro formulário do site."
+	}
 	tags := []string{"Inbound", "Site"}
 	custom := map[string]any{"via": "formulário do site", "formSource": in.Source}
+	if len(in.Answers) > 0 {
+		custom["formAnswers"] = in.Answers
+	}
+	if in.Reused {
+		custom["formReused"] = true
+	}
 	if attr := cleanAttribution(in.Attribution, true); len(attr) > 0 {
 		custom["attribution"] = attr
 	}
@@ -371,6 +432,7 @@ func saveLeadV2(in leadInput, ip string) error {
 		Name:    in.Name, Email: in.Email, Phone: in.Phone, Message: message,
 		Tags:   tags,
 		Custom: custom,
+		Reused: in.Reused,
 		Actor:  "Site", ClientIP: ip,
 	})
 	return err

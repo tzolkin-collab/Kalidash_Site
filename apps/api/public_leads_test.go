@@ -130,3 +130,58 @@ func TestValidateLeadMantemSlugLongoDoMaterial(t *testing.T) {
 		t.Errorf("signup = %+v", in.Signup)
 	}
 }
+
+// Passe do visitante: só completa o envio quando a regra do formulário do material deixa.
+func TestReuseVisitorSegueARegraDoFormulario(t *testing.T) {
+	oldLoad, oldRule := visitorPassLoad, skipRuleOf
+	defer func() { visitorPassLoad, skipRuleOf = oldLoad, oldRule }()
+	passes := map[string]visitorPass{
+		"completo": {Name: "Ana Souza", Email: "ana@x.com", Phone: "11999999999"},
+		"blog":     {Name: "Bia Lima", Email: "bia@x.com"},
+	}
+	visitorPassLoad = func(token string) (visitorPass, bool, error) { p, ok := passes[token]; return p, ok, nil }
+	rule := ""
+	skipRuleOf = func(string) (string, error) { return rule, nil }
+
+	cases := []struct {
+		rule, token string
+		ok          bool
+		source      string
+	}{
+		{"", "completo", false, ""},
+		{"full", "completo", true, "site-material-guia"},
+		{"full", "blog", false, ""},
+		{"contact", "blog", true, "blog-newsletter-material-guia"},
+		{"contact", "completo", true, "site-material-guia"},
+		{"contact", "vencido", false, ""},
+	}
+	for _, c := range cases {
+		rule = c.rule
+		in := leadInput{Visitor: c.token, Source: "site-material-guia", Challenge: "x", Answers: []leadAnswer{{Label: "a", Value: "b"}}}
+		ok, err := reuseVisitor(&in, "guia")
+		if err != nil || ok != c.ok {
+			t.Errorf("regra %q, passe %q: ok = %v, err = %v", c.rule, c.token, ok, err)
+			continue
+		}
+		if !ok {
+			continue
+		}
+		if in.Source != c.source || in.Email != passes[c.token].Email || !in.Reused || in.Challenge != "" || in.Answers != nil {
+			t.Errorf("regra %q, passe %q: envio = %+v", c.rule, c.token, in)
+		}
+		if _, msg := validateLead(in); msg != "" {
+			t.Errorf("regra %q, passe %q: o envio completado não passa na validação: %s", c.rule, c.token, msg)
+		}
+	}
+}
+
+func TestCleanAnswersTiraVaziasELimita(t *testing.T) {
+	in := []leadAnswer{{Label: " Empresa ", Value: " Kalidash "}, {Label: "", Value: "x"}, {Label: "Cargo", Value: " "}}
+	for i := 0; i < leadMaxAnswers+5; i++ {
+		in = append(in, leadAnswer{Label: "p", Value: "r"})
+	}
+	out := cleanAnswers(in)
+	if len(out) != leadMaxAnswers || out[0].Label != "Empresa" || out[0].Value != "Kalidash" {
+		t.Errorf("respostas = %d, primeira = %+v", len(out), out[0])
+	}
+}

@@ -203,6 +203,8 @@ export type NewsletterSignup = {
   /** slug do material pedido */
   material?: string;
   attribution?: Record<string, string>;
+  /** respostas das perguntas novas do formulário (Formulários > Inscrição na newsletter) */
+  answers?: { key?: string; label: string; value: string }[];
   /** a inscrição veio de um lead do CRM (antes da lista própria) */
   leadId?: string;
   createdAt: string;
@@ -236,7 +238,7 @@ export const SAMPLE_SUBSCRIBERS: NewsletterSubscriber[] = [
   },
   {
     id: 'ns-ex-2', name: 'Bruno Carvalho', email: 'bruno@exemplo.com', status: 'ACTIVE', subscribedAt: '2026-11-18T09:05:00Z', lastSignupAt: '2026-11-18T09:05:00Z',
-    signups: [{ id: 'nsu-ex-3', source: 'blog-newsletter-artigo', placement: 'artigo', attribution: { landing_page: '/blog/ia-na-industria' }, createdAt: '2026-11-18T09:05:00Z' }],
+    signups: [{ id: 'nsu-ex-3', source: 'blog-newsletter-artigo', placement: 'artigo', attribution: { landing_page: '/blog/ia-na-industria' }, answers: [{ key: 'q_exemplo1', label: 'Empresa', value: 'Metalúrgica Aurora' }], createdAt: '2026-11-18T09:05:00Z' }],
   },
   {
     id: 'ns-ex-3', name: 'Carla Mendes', email: 'carla@exemplo.com', status: 'UNSUBSCRIBED', subscribedAt: '2026-10-07T20:30:00Z', lastSignupAt: '2026-10-07T20:30:00Z', unsubscribedAt: '2026-11-10T08:00:00Z',

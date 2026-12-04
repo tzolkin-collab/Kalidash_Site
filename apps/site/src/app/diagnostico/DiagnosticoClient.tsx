@@ -14,7 +14,8 @@ import { fraunces } from "../solucoes/kit-font";
 import { config } from "../home/content";
 import { ArrowLeft, ArrowRight, WhatsApp } from "../home/icons";
 import { INTERESTS } from "../institucional/interests";
-import { DEFAULT_FORMS, answersMessage, fieldError, type Answers, type FormField, type SiteForm } from "@/lib/siteForms";
+import { DEFAULT_FORMS, answersList, answersMessage, fieldError, type Answers, type FormField, type SiteForm } from "@/lib/siteForms";
+import { getVisitorPass, saveVisitorPass } from "@/lib/visitor";
 
 type Status = "idle" | "sending" | "sent" | "error";
 
@@ -121,9 +122,11 @@ export default function DiagnosticoClient({ form = DEFAULT_FORMS.diagnostico }: 
       email: text("email"),
       phone: text("phone"),
       challenge: [interest ? `Assunto: ${INTERESTS[interest]}` : "", answersMessage(form.fields, answers)].filter(Boolean).join("\n\n"),
+      answers: [...(interest ? [{ key: "interest", label: "Assunto", value: INTERESTS[interest] }] : []), ...answersList(form.fields, answers)],
       source: "site-pagina-diagnostico",
       website,
       attribution,
+      visitor: getVisitorPass() || undefined,
     };
 
     setStatus("sending");
@@ -137,6 +140,7 @@ export default function DiagnosticoClient({ form = DEFAULT_FORMS.diagnostico }: 
       const out = await res.json().catch(() => ({}));
       setStatus("sent");
       eventIdRef.current = null;
+      saveVisitorPass(out);
       trackLead(eventId, "diagnostico", out, {
         lead_source: "site-pagina-diagnostico",
         goals: Array.isArray(answers.goals) ? answers.goals : [],
@@ -332,6 +336,7 @@ export default function DiagnosticoClient({ form = DEFAULT_FORMS.diagnostico }: 
         {/* Linha de progresso no topo */}
         <div
           className={styles.progressBarTrack}
+          style={{ gridTemplateColumns: `repeat(${totalSteps}, 1fr)` }}
           role="progressbar"
           aria-valuenow={progressPercent}
           aria-valuemin={0}

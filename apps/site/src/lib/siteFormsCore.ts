@@ -19,7 +19,11 @@ export type FormField = {
   custom?: boolean;
 };
 
-export type SiteForm = { id: string; steps: number; fields: FormField[]; texts: Record<string, string> };
+/** Regra de pular (formulários de material): "" pede sempre; "full" pula para quem já deixou nome, e-mail e WhatsApp
+ * em outro formulário do site; "contact" pula também para quem só deixou nome e e-mail (inscrição do blog). */
+export type SkipRule = "" | "full" | "contact";
+
+export type SiteForm = { id: string; steps: number; fields: FormField[]; texts: Record<string, string>; skip?: SkipRule };
 
 export type SiteFormId = "diagnostico" | "newsletter" | "material-codigo" | "material";
 
@@ -112,10 +116,19 @@ const TYPES = new Set<FieldType>(["text", "email", "tel", "number", "textarea", 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 /** Confere o que veio da API. Campo do envio (core) que faltar volta do padrão; texto em branco fica com o padrão. */
-export function normalizeForm(id: SiteFormId, data: unknown): SiteForm {
-  const def = DEFAULT_FORMS[id];
+/** Padrão de um formulário pelo id. Os criados no admin ("mf_...") partem do "Material". */
+export const defaultForm = (id: string): SiteForm => (id in DEFAULT_FORMS ? DEFAULT_FORMS[id as SiteFormId] : { ...DEFAULT_FORMS.material, id });
+
+export const MAX_STEPS = 6;
+const STEP_TEXT = /^step[1-6](Title|Text)$/;
+
+export function normalizeForm(id: string, data: unknown): SiteForm {
+  const def = defaultForm(id);
   if (!data || typeof data !== "object") return def;
-  const d = data as { fields?: unknown; texts?: unknown };
+  const d = data as { fields?: unknown; texts?: unknown; skip?: unknown; steps?: unknown };
+  // Formulário em etapas: a quantidade vem do admin (1 a 6), e cada etapa tem o seu título e texto.
+  const stepped = def.steps > 1;
+  const steps = stepped && typeof d.steps === "number" && Number.isInteger(d.steps) && d.steps >= 1 && d.steps <= MAX_STEPS ? d.steps : def.steps;
   const fields: FormField[] = [];
   if (Array.isArray(d.fields)) {
     for (const raw of d.fields) {
@@ -145,10 +158,11 @@ export function normalizeForm(id: SiteFormId, data: unknown): SiteForm {
   const texts = { ...def.texts };
   if (d.texts && typeof d.texts === "object") {
     for (const [k, v] of Object.entries(d.texts as Record<string, unknown>)) {
-      if (k in texts && typeof v === "string" && v.trim()) texts[k] = v;
+      if ((k in texts || (stepped && STEP_TEXT.test(k))) && typeof v === "string" && v.trim()) texts[k] = v;
     }
   }
-  return { id, steps: def.steps, fields: fields.length ? fields : def.fields, texts };
+  const skip: SkipRule = d.skip === "full" || d.skip === "contact" ? d.skip : "";
+  return { id, steps, fields: fields.length ? fields : def.fields, texts, ...(skip ? { skip } : {}) };
 }
 
 export const fieldOf = (form: SiteForm, key: string) => form.fields.find((f) => f.key === key);
@@ -183,4 +197,20 @@ export function answersMessage(fields: FormField[], answers: Answers, skip = ["n
     }
   }
   return parts.join("\n\n");
+}
+
+export type AnswerItem = { key: string; label: string; value: string };
+
+/** As mesmas respostas de answersMessage, uma a uma: o lead guarda cada pergunta com a resposta dela e o CRM mostra em
+ * "Respostas do formulário". Várias opções marcadas vão separadas por "; ". */
+export function answersList(fields: FormField[], answers: Answers, skip = ["name", "email", "phone"]): AnswerItem[] {
+  const out: AnswerItem[] = [];
+  for (const f of fields) {
+    if (skip.includes(f.key)) continue;
+    const v = answers[f.key];
+    const value = Array.isArray(v) ? v.join("; ") : (v ?? "").trim();
+    if (!value) continue;
+    out.push({ key: f.key, label: (f.short || f.label || f.key).replace(/\s*\*$/, "").replace(/[:?]\s*$/, ""), value });
+  }
+  return out;
 }

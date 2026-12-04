@@ -23,9 +23,13 @@ var sourceNameSignup = regexp.MustCompile(`blog-newsletter[\w-]*`)
 // saveSignup grava a inscrição do site na lista da newsletter. Devolve o comprovante do material, se for um pedido de
 // material (o site guarda e abre o material com ele).
 var saveSignup = func(in leadInput, _ string) (newsletter.Saved, error) {
+	answers := make([]newsletter.Answer, 0, len(in.Answers))
+	for _, a := range in.Answers {
+		answers = append(answers, newsletter.Answer{Key: a.Key, Label: a.Label, Value: a.Value})
+	}
 	return newsletterModule().Subscribe(newsletter.SignupInput{
 		Name: in.Name, Email: in.Email, Phone: in.Phone, Source: in.Source, EventID: in.EventID,
-		Attribution: cleanAttribution(in.Attribution, true), At: time.Now(),
+		Attribution: cleanAttribution(in.Attribution, true), Answers: answers, At: time.Now(),
 	})
 }
 

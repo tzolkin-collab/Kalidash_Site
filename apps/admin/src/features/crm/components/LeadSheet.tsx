@@ -24,6 +24,7 @@ import { pipelinesStore } from '../../workflow/mocks/pipelines';
 import { teamStore } from '../../access/mocks/team';
 import CustomFieldsSection from './CustomFieldsSection';
 import { ReadOnlyField, SelectField, TagsField, TextField } from '../../../shared/components/fields';
+import { formAnswersOf, reusedForm } from '../lib/formAnswers';
 import type { PartyRef } from './PartySheets';
 import PipelineHistoryTimeline from './PipelineHistoryTimeline';
 import { TasksTab } from './RecordTabs';
@@ -71,6 +72,7 @@ export default function LeadSheet({ leadId, onClose, onOpenParty, onNotice }: Pr
   const pipe = pipelines.find((p) => p.id === lead?.pipelineId);
   const allTags = useMemo(() => [...new Set(leads.flatMap((l) => l.tags))].sort(), [leads]);
   if (!lead) return null;
+  const answers = formAnswersOf(lead.customData);
 
   const save = (patch: Partial<Lead>, field: string, from: unknown, to: unknown, fieldKey?: string) =>
     editRecord(leadsStore, lead.id, patch, { entity: 'lead', entityName: lead.name, field, from, to, fieldKey, ctx: leadCtx(lead) });
@@ -294,6 +296,14 @@ export default function LeadSheet({ leadId, onClose, onOpenParty, onNotice }: Pr
               <TextField label="Primeiro contato" type="date" value={lead.firstContactAt ?? ''} display={lead.firstContactAt ? formatDateTime(lead.firstContactAt) : undefined} onCommit={(v) => { const iso = v ? (/T\d{2}:\d{2}/.test(v) ? new Date(v).toISOString() : new Date(`${v}T12:00:00`).toISOString()) : undefined; save({ firstContactAt: iso }, 'Primeiro contato', lead.firstContactAt, v); }} hint="Alimenta o tempo até o primeiro contato no dashboard." />
               <TagsField label="Tags" value={lead.tags} options={allTags} allowCreate onCommit={(v) => save({ tags: v }, 'Tags', lead.tags, v)} />
             </div>
+
+            {(answers.length > 0 || reusedForm(lead.customData)) && (
+              <div className="sheet-section">
+                <h3 className="sheet-section-title">Respostas do formulário</h3>
+                {reusedForm(lead.customData) && <p className="text-sm text-muted">Abriu o material com os dados que já tinha deixado em outro formulário do site, sem preencher de novo.</p>}
+                {answers.map((a, i) => <ReadOnlyField key={`${a.key ?? a.label}-${i}`} label={a.label}>{a.value}</ReadOnlyField>)}
+              </div>
+            )}
 
             <div className="sheet-section">
               <h3 className="sheet-section-title">Mensagem</h3>

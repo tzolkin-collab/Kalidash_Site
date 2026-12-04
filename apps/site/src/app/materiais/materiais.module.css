@@ -62,6 +62,18 @@
 .codeError { margin: 14px 0 0; font-size: 15px; color: #f2b8a6; }
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
+/* Página 404 (app/not-found.tsx): mesma tela escura, com dois caminhos de saída. */
+.notFoundActions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px 28px; }
+.notFoundPrimary {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 56px; padding: 0 28px;
+  font-size: 16px; font-weight: 600; color: #fff; text-decoration: none;
+  background: var(--gold, #a88a58); border-radius: 6px;
+  transition: background-color 160ms ease;
+}
+.notFoundPrimary:hover { background: #8a6f45; }
+.notFoundLink { font-size: 16px; font-weight: 600; color: #f8f9fa; text-decoration: underline; text-underline-offset: 4px; }
+
 /* Arquivos e links */
 .downloads {
   max-width: 860px;

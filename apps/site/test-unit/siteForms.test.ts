@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DEFAULT_FORMS, answersMessage, fieldError, normalizeForm, type FormField, type SiteFormId } from "../src/lib/siteFormsCore.ts";
+import { DEFAULT_FORMS, answersList, answersMessage, fieldError, normalizeForm, type FormField, type SiteFormId } from "../src/lib/siteFormsCore.ts";
 import { DEFAULT_BLOG_TEXTS, fillText, mergeBlogTexts } from "../src/lib/blogTextsCore.ts";
 
 // Os padrões do site (para quando a API não responde) são os mesmos da API: os arquivos abaixo são gerados e
@@ -69,4 +69,41 @@ test("textos do blog: tipo errado volta ao padrão; marcadores", () => {
   assert.equal(t.backLabel, DEFAULT_BLOG_TEXTS.backLabel);
   assert.equal(fillText("{min} min de leitura", { min: 7 }), "7 min de leitura");
   assert.equal(fillText("Abrir {x}", {}), "Abrir {x}");
+});
+
+test("formulário criado no admin: parte do Material, guarda a regra de pular e as perguntas novas", () => {
+  const f = normalizeForm("mf_ab12cd34", { skip: "contact", fields: [{ key: "q_setor", type: "select", label: "Setor", required: true, options: ["Indústria", "Serviços"], custom: true }] });
+  assert.equal(f.id, "mf_ab12cd34");
+  assert.equal(f.skip, "contact");
+  assert.deepEqual(f.fields.map((x) => x.key), ["q_setor", "name", "email", "phone"]);
+  assert.equal(f.texts.submit, DEFAULT_FORMS.material.texts.submit);
+  assert.equal(normalizeForm("material", { skip: "qualquer" }).skip, undefined);
+});
+
+test("answersList: uma resposta por pergunta, sem nome, e-mail e WhatsApp", () => {
+  const fields: FormField[] = [
+    { key: "name", type: "text", label: "Nome", required: true },
+    { key: "company", type: "text", label: "Nome da empresa", short: "Empresa", required: true },
+    { key: "goals", type: "checkboxes", label: "", short: "Objetivos", required: true, options: ["A", "B"] },
+    { key: "q_x", type: "text", label: "Qual o seu setor?", required: false },
+    { key: "q_y", type: "text", label: "Site", required: false },
+  ];
+  assert.deepEqual(answersList(fields, { name: "Ana Souza", company: " Kalidash ", goals: ["A", "B"], q_x: "Indústria", q_y: " " }), [
+    { key: "company", label: "Empresa", value: "Kalidash" },
+    { key: "goals", label: "Objetivos", value: "A; B" },
+    { key: "q_x", label: "Qual o seu setor", value: "Indústria" },
+  ]);
+});
+
+test("a quantidade de etapas e os textos das etapas novas vêm do admin", () => {
+  const four = normalizeForm("diagnostico", { steps: 4, texts: { step4Title: "Orçamento", step4Text: "", step9Title: "x" } });
+  assert.equal(four.steps, 4);
+  assert.equal(four.texts.step4Title, "Orçamento");
+  assert.equal(four.texts.step4Text, undefined);
+  assert.equal(four.texts.step9Title, undefined);
+  assert.equal(normalizeForm("diagnostico", { steps: 1 }).steps, 1);
+  // fora da faixa, ou em formulário de uma tela só, vale o padrão
+  assert.equal(normalizeForm("diagnostico", { steps: 9 }).steps, 3);
+  assert.equal(normalizeForm("material", { steps: 3, texts: { step1Title: "x" } }).steps, 0);
+  assert.equal(normalizeForm("material", { steps: 3, texts: { step1Title: "x" } }).texts.step1Title, undefined);
 });
