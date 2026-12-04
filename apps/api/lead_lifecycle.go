@@ -1,12 +1,12 @@
 package main
 
 import (
-	"kalidash-logs/internal/platform/text"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"kalidash-logs/internal/platform/text"
 	"net/http"
 	"strings"
 	"time"
@@ -338,7 +338,7 @@ func handleQualifyLead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	oppID, moved, err := qualifyTx(r, lead, firstOpen)
+	oppID, moved, err := qualifyTx(actorOf(r), lead, firstOpen)
 	if errors.Is(err, errAlreadyQualified) {
 		again, gerr := getLeadRecord(id) // outra chamada qualificou no meio: devolve a oportunidade dela
 		if gerr != nil {
@@ -362,7 +362,8 @@ func handleQualifyLead(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	emitLeadQualified(got) // QualifiedLead na Meta e qualify_lead no GA4 (offline_conversions.go)
+	emitLeadQualified(got)            // QualifiedLead na Meta e qualify_lead no GA4 (offline_conversions.go)
+	afterOpportunityCreated(oppID, 0) // passos de funil e webhooks de saída (funnel_automations.go)
 	writeJSON(w, http.StatusCreated, map[string]any{"lead": got, "opportunity": opp, "movedTasks": moved})
 }
 
@@ -370,7 +371,7 @@ var errAlreadyQualified = errors.New("lead já qualificado")
 
 // qualifyTx é a gravação inteira: tudo ou nada. A troca ACTIVE→QUALIFIED é a primeira instrução e serve de trava:
 // com duas chamadas simultâneas só uma muda a linha; a outra espera o commit, não muda nada e vira 409.
-func qualifyTx(r *http.Request, lead LeadDTO, stageID string) (oppID string, moved int64, err error) {
+func qualifyTx(actor string, lead LeadDTO, stageID string) (oppID string, moved int64, err error) {
 	tx, err := db.Begin()
 	if err != nil {
 		return "", 0, err
@@ -411,7 +412,6 @@ func qualifyTx(r *http.Request, lead LeadDTO, stageID string) (oppID string, mov
 		}
 	}
 
-	actor := actorOf(r)
 	note := "Virou a oportunidade \"" + lead.Name + "\""
 	if moved > 0 {
 		note += fmt.Sprintf(". %d tarefa(s) foram junto.", moved)

@@ -198,6 +198,16 @@ func routeScope(r *http.Request) (scope string, public bool) {
 		// conferida no handler junto com a origem do projeto, o limite de taxa e o honeypot (connect_ingest.go).
 		// Não pode passar pelo CORS do admin: a página do cliente está em outro domínio.
 		return "", true
+	case strings.HasPrefix(p, "/api/webhooks/in/"):
+		// Webhook de entrada (webhooks_in.go): chamado servidor a servidor (Simpla, Asaas...). A credencial é o token
+		// secreto no endereço (e, se ligado, a assinatura HMAC), com limite por webhook e corpo de até 256 KB.
+		return "", true
+	case strings.HasPrefix(p, "/api/webhooks/"):
+		// Cadastro dos webhooks de saída e de entrada, envios e reenvio: quem gerencia automações (Admin/Gerente).
+		return "automations:manage", false
+	case strings.HasPrefix(p, "/api/automations/"):
+		// Execuções das automações de funil (funnel_automations.go): ler como quem vê os funis; reenviar, quem gerencia.
+		return pick("pipelines:read", "automations:manage"), false
 	case strings.HasPrefix(p, "/api/analytics/"):
 		// Analytics inteiro (conversões, investimento, anúncios, Instagram, inscrições) e as métricas do site
 		// (/api/site-metrics) pedem o mesmo escopo. Antes era leads:read, e o Vendedor passava pelo leads:own.

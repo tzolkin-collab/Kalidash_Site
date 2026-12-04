@@ -11,7 +11,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
@@ -106,6 +105,10 @@ func initDB() {
 	if hubspotEnabled() {
 		hubspotModule().EnsureSchema()
 	}
+	if funnelAutomationsEnabled() {
+		ensureFunnelAutomationSchema() // fila das automações de funil (funnel_automations.go)
+		ensureWebhookSchema()          // webhooks de saída e de entrada (webhooks_out.go, webhooks_in.go)
+	}
 	if connectEnabled() {
 		ensureConnectSchema()
 	}
@@ -196,91 +199,19 @@ func handleMoveOpportunity(w http.ResponseWriter, r *http.Request) {
 	if !canTouchOpportunity(w, r, payload.ID, true) { // opportunities:own (WP3b, D4)
 		return
 	}
-	updateQuery := `UPDATE Opportunity SET stage = ?, wonAt = CASE WHEN ? IS NULL THEN NULL ELSE COALESCE(wonAt, ?) END WHERE id = ?`
-	won := wonAtFor(payload.Stage, payload.Won, time.Now())
-	args := []any{payload.Stage, won, won, payload.ID}
-	var extraSet string
-	var extraArgs []any
-	if workflowEnabled() {
-		// WP4-1: a etapa de destino precisa existir (422), o gate vale nas duas pontas (inclusive entre funis)
-		// e a oportunidade passa a guardar o funil (Opportunity.pipelineId).
-		var title, from string
-		var curPipeline sql.NullString
-		err := db.QueryRow(`SELECT title, stage, pipelineId FROM Opportunity WHERE id = ?`, payload.ID).Scan(&title, &from, &curPipeline)
-		if errors.Is(err, sql.ErrNoRows) {
-			http.Error(w, "Oportunidade não encontrada", http.StatusNotFound)
-			return
-		} else if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		curPid, err := oppPipeline(curPipeline, from)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		gateStage, destPid, err := destStage(payload.Stage, curPid)
-		if err != nil {
-			writeLinkErr(w, err)
-			return
-		}
-		fromStage, err := effectiveStage(from, curPid)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		if lostReasonActive() { // antes do gate: um movimento recusado por falta de motivo não cria tarefa
-			lostSet, lostArgs, err := lostReasonForMove(gateStage, fromStage, firstNonEmpty(destPid, curPid), payload.LostReason, payload.LostReasonNote)
-			if err != nil {
-				writeLinkErr(w, err)
-				return
-			}
-			extraSet, extraArgs = lostSet, lostArgs
-		}
-		blockers, err := gateForMove(payload.ID, title, fromStage, gateStage)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		if len(blockers) > 0 {
-			writeGate409(w, blockers)
-			return
-		}
-		if destPid != "" {
-			updateQuery = `UPDATE Opportunity SET stage = ?, pipelineId = ?, wonAt = CASE WHEN ? IS NULL THEN NULL ELSE COALESCE(wonAt, ?) END WHERE id = ?`
-			args = []any{payload.Stage, destPid, won, won, payload.ID}
-		}
-		if extraSet != "" { // lostReason/lostReasonNote entram no mesmo UPDATE: etapa e motivo mudam juntos
-			updateQuery = strings.Replace(updateQuery, " WHERE id = ?", extraSet+" WHERE id = ?", 1)
-			args = append(append(args[:len(args)-1:len(args)-1], extraArgs...), payload.ID)
-		}
-	}
-
-	// wonAt: data do ganho (nula ao sair de Ganho); mantém a original se já estava ganha.
-	res, err := db.Exec(updateQuery, args...)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	// A regra inteira (gate, motivo de perda, wonAt, conversão offline, e-mails, passos de funil) fica em
+	// opportunity_move.go: é a mesma para o webhook de entrada e para as automações. O histórico, aqui, é a tela que grava.
+	out, err := applyOpportunityMove(moveInput{ID: payload.ID, Stage: payload.Stage, Won: payload.Won, LostReason: payload.LostReason, LostReasonNote: payload.LostReasonNote})
+	switch {
+	case errors.Is(err, errOppNotFound):
+		http.Error(w, "Oportunidade não encontrada", http.StatusNotFound)
 		return
-	}
-	wonNow := movedToWon(payload.Stage, won)
-	if wonNow {
-		emitOpportunityWon(payload.ID)           // e-mail automático "Boas-vindas ao cliente", se ligado (um por oportunidade)
-		emitOpportunityWonConversion(payload.ID) // Purchase na Meta e close_convert_lead no GA4 (offline_conversions.go)
-	}
-	emitHubspotOpportunityStage(payload.ID, wonNow) // etapa (e "cliente desde") no contato do HubSpot (crm_hubspot.go)
-
-	// 0 linhas afetadas também é "nada mudou" (mover para a etapa em que já está: o MySQL sem clientFoundRows
-	// não conta linha igual). Só é 404 se a oportunidade de fato não existe.
-	if affected, _ := res.RowsAffected(); affected == 0 {
-		var n int
-		if err := db.QueryRow(`SELECT COUNT(*) FROM Opportunity WHERE id = ?`, payload.ID).Scan(&n); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		if n == 0 {
-			http.Error(w, "Oportunidade não encontrada", http.StatusNotFound)
-			return
-		}
+	case err != nil:
+		writeLinkErr(w, err)
+		return
+	case len(out.Blockers) > 0:
+		writeGate409(w, out.Blockers)
+		return
 	}
 
 	w.WriteHeader(http.StatusOK)
@@ -483,6 +414,7 @@ func main() {
 	if connectEnabled() {
 		registerConnectRoutes(mux)
 	}
+	startFunnelAutomations(mux) // passos de funil no servidor, webhooks de saída e de entrada (funnel_automations.go)
 	if emailAutomationsEnabled() {
 		automationsModule().Register(mux) // modelos, fluxos prontos e fila de e-mail (internal/automations)
 		newsletterModule().Register(mux)  // edições e envio da newsletter (internal/newsletter)

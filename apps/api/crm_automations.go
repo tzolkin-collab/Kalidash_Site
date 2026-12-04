@@ -2,11 +2,16 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"log"
+	"os"
 	"strings"
 	"time"
+
+	"kalidash-logs/internal/materials"
 
 	"kalidash-logs/internal/platform/mail"
 	"kalidash-logs/internal/platform/mail/resend"
@@ -76,4 +81,31 @@ func leadStopReason(leadID string) (string, error) {
 		return "o lead já teve o primeiro contato", nil
 	}
 	return "", nil
+}
+
+// emitMaterialRequested: o lead veio do formulário de um material do site (origem "site-material-<slug>"). Põe na
+// fila o e-mail "Entrega do material", se ligado. Um por pessoa e material: a chave é o hash de e-mail + slug, então
+// quem pede o mesmo material de novo não recebe outra vez.
+func emitMaterialRequested(l LeadDTO, in inboundLead) {
+	if !emailAutomationsEnabled() || strings.TrimSpace(l.Email) == "" {
+		return
+	}
+	slug, ok := materials.SlugFromSource(strOf(in.Custom["formSource"]))
+	if !ok {
+		return
+	}
+	title := slug
+	_ = db.QueryRow(`SELECT title FROM Material WHERE slug = ?`, slug).Scan(&title)
+	sum := sha256.Sum256([]byte(strings.ToLower(l.Email) + "|" + slug))
+	site, _, _ := strings.Cut(os.Getenv("SITE_URL"), ",")
+	link := strings.TrimRight(strings.TrimSpace(site), "/")
+	if link != "" {
+		link += "/materiais/" + slug
+	}
+	if _, err := enqueueEmailEvent(db, emailEvent{
+		Event: "material.pedido", EntityKind: "material", EntityID: hex.EncodeToString(sum[:16]), EntityName: title, To: l.Email,
+		Vars: map[string]string{"nome": l.Name, "material": title, "link_material": link},
+	}, time.Now()); err != nil {
+		log.Printf("⚠️ e-mail automático (material %s): %v", slug, err)
+	}
 }

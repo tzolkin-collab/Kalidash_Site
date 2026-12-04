@@ -12,6 +12,7 @@ import (
 	"kalidash-logs/internal/platform/httpx"
 	"kalidash-logs/internal/platform/mail"
 	"kalidash-logs/internal/platform/mail/resend"
+	"kalidash-logs/internal/platform/migrate"
 	"kalidash-logs/internal/platform/outbox"
 	"kalidash-logs/internal/platform/text"
 	"log"
@@ -33,7 +34,11 @@ import (
 // Eventos emitidos hoje:
 //   lead.criado          IngestLead (formulário do site e connect.js), na MESMA transação do lead (outbox)
 //   newsletter.inscrito  idem, quando a inscrição vem da newsletter do blog
-//   oportunidade.ganha   mover a oportunidade para uma etapa Ganha (/api/leads/move)
+//   oportunidade.ganha   mover a oportunidade para uma etapa Ganha (/api/leads/move, webhook de entrada, automação)
+//   material.pedido      formulário de um material do site (public_leads.go)
+//
+// Além do catálogo, os passos de funil ("Enviar e-mail com um modelo", funnel_automations.go no main) põem e-mails
+// direto na fila com EnqueueDirect: o modelo e o nome do passo vão no job (templateId, label).
 //
 // Um e-mail por fluxo e por registro: a chave de idempotência (fluxo:entidade:id) é única na fila e vai também
 // para o Resend (Idempotency-Key), então clique duplo, nova tentativa ou reenvio do formulário não duplicam.
@@ -92,6 +97,13 @@ func (mod *Module) ensureEmailSchema(extra ...string) {
 			log.Fatalf("❌ Erro ao criar tabelas de e-mail: %v", err)
 		}
 	}
+	// E-mails de passo de funil (EnqueueDirect): o modelo e o nome do passo ficam no próprio job.
+	if err := migrate.AddColumns(mod.db,
+		migrate.Column{Table: "EmailJob", Name: "templateId", DDL: "VARCHAR(64) NULL"},
+		migrate.Column{Table: "EmailJob", Name: "label", DDL: "VARCHAR(160) NOT NULL DEFAULT ''"},
+	); err != nil {
+		log.Fatalf("❌ Erro ao atualizar a fila de e-mail: %v", err)
+	}
 	log.Println("✅ Tabelas de modelos, automações e fila de e-mail prontas (EMAIL_AUTOMATIONS=1)")
 }
 
@@ -120,6 +132,8 @@ var Flows = []emailFlow{
 		Recipient: "Quem se inscreveu", Detail: "Logo depois da inscrição pelo blog."},
 	{ID: "cliente-boas-vindas", Name: "Boas-vindas ao cliente", Event: "oportunidade.ganha", EventLabel: "Oportunidade ganha",
 		Recipient: "O contato da oportunidade", Detail: "Quando a oportunidade chega a uma etapa do tipo Ganha."},
+	{ID: "material-entrega", Name: "Entrega do material", Event: "material.pedido", EventLabel: "Pedido de material (site)",
+		Recipient: "Quem pediu o material", Detail: "Quando alguém preenche o formulário de um material do site. Use {{material}} e {{link_material}} no modelo. Um por pessoa e material."},
 }
 
 func flowByID(id string) (emailFlow, bool) {
@@ -197,6 +211,61 @@ func Enqueue(x dbx.Execer, ev Event, now time.Time) (int, error) {
 	return n, nil
 }
 
+// StepAutomationID é o automationId dos e-mails pedidos por passos de funil (EnqueueDirect).
+const StepAutomationID = "passo-de-funil"
+
+// Direct é um e-mail pedido por um passo de funil: o modelo vem no job, não de um fluxo do catálogo.
+type Direct struct {
+	Key        string // idempotência (única na fila e no Resend)
+	TemplateID string // EmailTemplate.id ou "hs:<id>" (HubSpot)
+	Label      string // nome do passo, para a fila e o histórico
+	Event      string
+	EntityKind string
+	EntityID   string
+	EntityName string
+	To         string
+	Vars       map[string]string
+	RunAt      time.Time
+}
+
+// ErrDisabled: a fila de e-mail está desligada (EMAIL_AUTOMATIONS diferente de 1).
+var ErrDisabled = errors.New("a fila de e-mail está desligada (EMAIL_AUTOMATIONS=1 liga)")
+
+// EnqueueDirect grava o e-mail na fila. Devolve false se já havia um job com a mesma chave (repetido).
+func EnqueueDirect(x dbx.Execer, d Direct, now time.Time) (bool, error) {
+	if !Enabled() {
+		return false, ErrDisabled
+	}
+	if strings.TrimSpace(d.To) == "" {
+		return false, errors.New("o registro não tem e-mail")
+	}
+	if strings.TrimSpace(d.TemplateID) == "" {
+		return false, errors.New("escolha o modelo de e-mail do passo")
+	}
+	vars := map[string]string{"email": d.To}
+	for k, v := range d.Vars {
+		vars[k] = v
+	}
+	if _, ok := vars["primeiro_nome"]; !ok {
+		if first, _ := text.SplitName(vars["nome"]); first != "" {
+			vars["primeiro_nome"] = first
+		}
+	}
+	rawVars, _ := json.Marshal(vars)
+	runAt := d.RunAt
+	if runAt.IsZero() {
+		runAt = now
+	}
+	res, err := x.Exec(`INSERT IGNORE INTO EmailJob (id, automationId, event, entityKind, entityId, entityName, toEmail, vars, status, attempts, runAt, idempotencyKey, createdAt, templateId, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'QUEUED', 0, ?, ?, ?, ?, ?)`,
+		dbx.NewID("ej"), StepAutomationID, text.Trunc(d.Event, 64), d.EntityKind, d.EntityID, text.Trunc(d.EntityName, 255), d.To, string(rawVars),
+		runAt, text.Trunc(d.Key, 200), now, d.TemplateID, text.Trunc(d.Label, 160))
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
 // ---- worker ----
 
 // Tentativas e intervalos são os do outbox (internal/platform/outbox).
@@ -206,6 +275,7 @@ var retryDelay = outbox.RetryDelay
 
 type dueJob struct {
 	ID, AutomationID, EntityKind, EntityID, To, Key string
+	TemplateID, Label                               string
 	Vars                                            map[string]string
 	Attempts                                        int
 }
@@ -220,11 +290,12 @@ func (mod *Module) claimDueJobs(now time.Time, limit int) ([]dueJob, error) {
 	var out []dueJob
 	for _, id := range ids {
 		var j dueJob
-		var vars sql.NullString
-		if err := mod.db.QueryRow(`SELECT id, automationId, entityKind, entityId, toEmail, idempotencyKey, vars, attempts FROM EmailJob WHERE id = ?`, id).
-			Scan(&j.ID, &j.AutomationID, &j.EntityKind, &j.EntityID, &j.To, &j.Key, &vars, &j.Attempts); err != nil {
+		var vars, tpl sql.NullString
+		if err := mod.db.QueryRow(`SELECT id, automationId, entityKind, entityId, toEmail, idempotencyKey, vars, attempts, templateId, label FROM EmailJob WHERE id = ?`, id).
+			Scan(&j.ID, &j.AutomationID, &j.EntityKind, &j.EntityID, &j.To, &j.Key, &vars, &j.Attempts, &tpl, &j.Label); err != nil {
 			return out, err
 		}
+		j.TemplateID = tpl.String
 		j.Vars = dbx.DecodeJSON(nullBytes(vars), map[string]string{})
 		out = append(out, j)
 	}
@@ -274,6 +345,10 @@ func (mod *Module) processJob(j dueJob, now time.Time) {
 			log.Printf("⚠️ fila de e-mail: não gravei o resultado do job %s: %v", j.ID, err)
 		}
 	}
+	if j.AutomationID == StepAutomationID {
+		mod.sendDirect(j, now, finish)
+		return
+	}
 	f, ok := flowByID(j.AutomationID)
 	if !ok {
 		finish("CANCELED", "", "", "fluxo desconhecido", nil)
@@ -308,6 +383,41 @@ func (mod *Module) processJob(j dueJob, now time.Time) {
 	err = mod.db.QueryRow(`SELECT t.subject, t.html FROM EmailAutomation a JOIN EmailTemplate t ON t.id = a.templateId WHERE a.id = ?`, j.AutomationID).Scan(&subject, &body)
 	if errors.Is(err, sql.ErrNoRows) {
 		finish("FAILED", "", "", "o fluxo está sem modelo de e-mail", nil)
+		return
+	}
+	if err != nil {
+		retry := now.Add(retryDelay(j.Attempts))
+		finish("QUEUED", "", "", err.Error(), &retry)
+		return
+	}
+	subject = strings.TrimSpace(text.Render(subject, j.Vars, false))
+	body = text.Render(body, j.Vars, true)
+	id, err := mod.deps.Mailer.Send(context.Background(), mail.Message{To: []string{j.To}, Subject: subject, HTML: body, IdempotencyKey: j.Key})
+	if err == nil {
+		finish("SENT", subject, id, "", nil)
+		return
+	}
+	st, at := outbox.AfterFailure(err, j.Attempts, now)
+	finish(st, subject, "", err.Error(), at)
+}
+
+// sendDirect entrega um e-mail de passo de funil: o modelo é o do job (EmailTemplate ou HubSpot "hs:<id>").
+func (mod *Module) sendDirect(j dueJob, now time.Time, finish func(status, subject, providerID, errMsg string, runAt *time.Time)) {
+	if hsID, ok := hubspot.EmailRef(j.TemplateID); ok {
+		label := "HubSpot · e-mail " + hsID
+		statusID, err := mod.deps.HubSpotSend(hsID, j.To, j.Vars)
+		if err == nil {
+			finish("SENT", label, statusID, "", nil)
+			return
+		}
+		st, at := outbox.AfterFailure(err, j.Attempts, now)
+		finish(st, label, "", err.Error(), at)
+		return
+	}
+	var subject, body string
+	err := mod.db.QueryRow(`SELECT subject, html FROM EmailTemplate WHERE id = ?`, j.TemplateID).Scan(&subject, &body)
+	if errors.Is(err, sql.ErrNoRows) {
+		finish("FAILED", "", "", "o modelo de e-mail do passo não existe mais", nil)
 		return
 	}
 	if err != nil {
@@ -722,7 +832,7 @@ func (mod *Module) HandleJobs(w http.ResponseWriter, r *http.Request) {
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
-	q := `SELECT id, automationId, event, entityKind, entityId, entityName, toEmail, subject, status, attempts, runAt, lastError, createdAt, sentAt FROM EmailJob`
+	q := `SELECT id, automationId, event, entityKind, entityId, entityName, toEmail, subject, status, attempts, runAt, lastError, createdAt, sentAt, label FROM EmailJob`
 	var args []any
 	if st := r.URL.Query().Get("status"); st != "" {
 		q += ` WHERE status = ?`
@@ -740,7 +850,8 @@ func (mod *Module) HandleJobs(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var j EmailJobDTO
 		var sent sql.NullTime
-		if err := rows.Scan(&j.ID, &j.AutomationID, &j.Event, &j.EntityKind, &j.EntityID, &j.EntityName, &j.To, &j.Subject, &j.Status, &j.Attempts, &j.RunAt, &j.LastError, &j.CreatedAt, &sent); err != nil {
+		var label string
+		if err := rows.Scan(&j.ID, &j.AutomationID, &j.Event, &j.EntityKind, &j.EntityID, &j.EntityName, &j.To, &j.Subject, &j.Status, &j.Attempts, &j.RunAt, &j.LastError, &j.CreatedAt, &sent, &label); err != nil {
 			httpx.Err(w, err)
 			return
 		}
@@ -749,6 +860,8 @@ func (mod *Module) HandleJobs(w http.ResponseWriter, r *http.Request) {
 		}
 		if f, ok := flowByID(j.AutomationID); ok {
 			j.Automation = f.Name
+		} else if j.AutomationID == StepAutomationID {
+			j.Automation = firstNonEmpty(label, "Passo de funil")
 		}
 		out = append(out, j)
 	}
@@ -773,3 +886,5 @@ func (mod *Module) HandleJobRetry(w http.ResponseWriter, r *http.Request) {
 	log.Printf("AUTH: %s reenviou o e-mail %s", mod.deps.Actor(r), r.PathValue("id"))
 	httpx.JSON(w, http.StatusOK, map[string]string{"status": "QUEUED"})
 }
+
+func firstNonEmpty(vals ...string) string { return text.FirstNonEmpty(vals...) }

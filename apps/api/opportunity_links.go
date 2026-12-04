@@ -288,6 +288,7 @@ func createOpportunity(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		got = newOpp
 	}
+	afterOpportunityCreated(newOpp.ID, 0) // passos de funil e webhooks de saída (funnel_automations.go)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(got)
