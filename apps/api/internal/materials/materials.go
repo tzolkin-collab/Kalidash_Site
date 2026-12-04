@@ -224,15 +224,17 @@ func (mod *Module) getMaterial(cond string, arg any) (Material, error) {
 	return scanMaterial(mod.db.QueryRow(`SELECT `+materialCols+` FROM Material WHERE `+cond, arg))
 }
 
-// publicView: o que o site pode ver. codeOK = a pessoa deu o código certo (ou um comprovante); formOK = mandou os
-// dados (comprovante do formulário ou do banner do blog). Falta código ou falta formulário: o material perde corpo,
-// arquivos e links. Os códigos nunca saem na rota pública.
+// publicView: o que o site pode ver. formOK = mandou os dados (comprovante do formulário ou do banner do blog).
+// Desde 04/12/2026 ninguém digita código: o código vai no link (?codigo=) e só serve para a equipe saber de onde a
+// pessoa veio. Material "por código" sempre pede os dados antes; sem eles o material perde corpo, arquivos e links.
+// Os códigos nunca saem na rota pública. codeOK fica na assinatura só para os chamadores antigos.
 func publicView(m Material, codeOK, formOK bool) Material {
+	_ = codeOK
 	m.Codes = nil
 	m.BodyJSON = nil
 	m.UpdatedBy = ""
-	m.Locked = m.Access == "CODE" && !codeOK
-	m.NeedsForm = m.RequireForm && !formOK
+	m.Locked = false
+	m.NeedsForm = asksForm(m) && !formOK
 	if m.Locked || m.NeedsForm {
 		m.Body = ""
 		m.Files = []MaterialFile{}
@@ -752,31 +754,36 @@ func SlugFromSource(source string) (string, bool) {
 	return slug, true
 }
 
-// CanGrant confere, antes de gravar o lead, se o envio pode abrir o material: ele existe, está publicado e, se for
-// por código, o código enviado é dele. Código errado conta no mesmo teto da tela de código.
-func (mod *Module) CanGrant(slug, code string) error {
+// GrantInfo: o que o lead do material guarda dele. Code só vem quando o código do link é deste material.
+type GrantInfo struct {
+	Title string
+	Code  string
+}
+
+// asksForm: o material pede os dados antes de abrir. "Por código" sempre pede (o código foi para o link).
+func asksForm(m Material) bool { return m.RequireForm || m.Access == "CODE" }
+
+// CanGrant confere, antes de gravar o lead, se o envio pode abrir o material: ele existe e está publicado. O código
+// do link não tranca nada: se é um dos códigos do material, volta em GrantInfo.Code para ficar no lead; código
+// estranho (link editado, código trocado no admin) é só ignorado e o material abre do mesmo jeito.
+func (mod *Module) CanGrant(slug, code string) (GrantInfo, error) {
 	m, err := mod.getMaterial("slug = ? AND published = 1", slug)
 	if errors.Is(err, sql.ErrNoRows) {
-		return &GrantError{http.StatusNotFound, "Este material não está mais no ar."}
+		return GrantInfo{}, &GrantError{http.StatusNotFound, "Este material não está mais no ar."}
 	}
 	if err != nil {
-		return err
+		return GrantInfo{}, err
 	}
-	if m.Access != "CODE" {
-		return nil
-	}
-	now := mod.now()
-	if mod.unlockFails.Full("", unlockFailuresPerMinute, now) {
-		return &GrantError{http.StatusTooManyRequests, "Muitas tentativas de código no site agora. Espere um minuto e tente de novo."}
-	}
-	n := normalizeCode(code)
-	for _, c := range m.Codes {
-		if n != "" && c == n {
-			return nil
+	info := GrantInfo{Title: m.Title}
+	if n := normalizeCode(code); n != "" {
+		for _, c := range m.Codes {
+			if c == n {
+				info.Code = n
+				break
+			}
 		}
 	}
-	mod.unlockFails.Add("", now)
-	return &GrantError{http.StatusForbidden, "O código deste material não confere. Digite o código de novo."}
+	return info, nil
 }
 
 // FormOf devolve o formulário que o material publicado pede ("" = o padrão) e se ele pede formulário.
@@ -785,7 +792,7 @@ func (mod *Module) FormOf(slug string) (formID string, requireForm bool, err err
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
-	return m.FormID, m.RequireForm, err
+	return m.FormID, asksForm(m), err
 }
 
 // Grant cria o comprovante que abre o material (chame depois de CanGrant e de gravar o lead).

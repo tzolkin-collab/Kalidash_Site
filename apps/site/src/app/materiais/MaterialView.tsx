@@ -31,8 +31,9 @@ export function MaterialContent({ material, html }: { material: PublicMaterial; 
   );
 }
 
-// Cabeçalho escuro e capa, no mesmo desenho do artigo do blog.
-export function MaterialHead({ material }: { material: PublicMaterial }) {
+// Cabeçalho escuro e capa, no mesmo desenho do artigo do blog. cover={false}: sem a capa grande (antes de abrir, a
+// capa aparece pequena dentro do formulário).
+export function MaterialHead({ material, cover = true }: { material: PublicMaterial; cover?: boolean }) {
   return (
     <>
       <header className={articleStyles.articleHead} data-tone="dark">
@@ -40,7 +41,7 @@ export function MaterialHead({ material }: { material: PublicMaterial }) {
         <h1 className={articleStyles.title}>{material.title}</h1>
         {material.excerpt && <div className={articleStyles.excerpt}>{material.excerpt}</div>}
       </header>
-      {material.coverImageUrl && (
+      {cover && material.coverImageUrl && (
         <div className={articleStyles.coverContainer}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img

@@ -48,9 +48,12 @@ type leadInput struct {
 	// UserAgent do navegador de quem enviou (cabeçalho, nunca o corpo). Fica no lead (customData.match) para as
 	// conversões offline das etapas do CRM saírem com os mesmos dados de correspondência do envio.
 	UserAgent string `json:"-"`
-	// MaterialCode: no formulário de um material por código (origem "site-material-<slug>"), o código que a pessoa
-	// digitou antes. Sem ele o envio não ganha o comprovante que abre o material (materials.CanGrant).
+	// MaterialCode: no formulário de um material (origem "site-material-<slug>"), o código que veio no link
+	// (?codigo=). Não abre nada sozinho: quando é do material, fica no lead (customData.materialCode e a tag
+	// "Código <código>") para a equipe saber por qual vídeo ou post a pessoa chegou (materials.CanGrant).
 	MaterialCode string `json:"materialCode,omitempty"`
+	// materialTitle: título do material pedido (preenchido por CanGrant), para a mensagem do lead.
+	materialTitle string
 	// Answers: as respostas além de nome, e-mail e WhatsApp, uma a uma (o lead guarda em customData.formAnswers e
 	// o CRM mostra em "Respostas do formulário"). Challenge leva o mesmo conteúdo em texto, para o caminho antigo.
 	Answers []leadAnswer `json:"answers,omitempty"`
@@ -274,7 +277,8 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isMaterial {
-		if err := siteMaterials().CanGrant(materialSlug, in.MaterialCode); err != nil {
+		info, err := siteMaterials().CanGrant(materialSlug, in.MaterialCode)
+		if err != nil {
 			var ge *materials.GrantError
 			if errors.As(err, &ge) {
 				writeJSON(w, ge.Status, map[string]string{"error": ge.Message})
@@ -284,6 +288,8 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "não foi possível registrar agora"})
 			return
 		}
+		// Só o código que é do material vai para o lead; o resto (link editado) some sem atrapalhar.
+		in.MaterialCode, in.materialTitle = info.Code, info.Title
 	}
 
 	// Idempotência por event_id (tracking.go): o mesmo envio nunca grava 2 leads nem dispara 2 conversões.
@@ -415,6 +421,22 @@ func saveLeadV2(in leadInput, ip string) error {
 	}
 	tags := []string{"Inbound", "Site"}
 	custom := map[string]any{"via": "formulário do site", "formSource": in.Source}
+	if slug, ok := materials.SlugFromSource(in.Source); ok {
+		// Pedido de material: a equipe filtra por material (tag "Material") e por código (tag "Código <código>"),
+		// como as abas por material do Lead Shark.
+		custom["materialSlug"] = slug
+		tags = append(tags, "Material")
+		line := "Pediu o material"
+		if in.materialTitle != "" {
+			line += " \"" + in.materialTitle + "\""
+		}
+		if in.MaterialCode != "" {
+			custom["materialCode"] = in.MaterialCode
+			tags = append(tags, "Código "+in.MaterialCode)
+			line += " pelo código " + in.MaterialCode
+		}
+		message += "\n\n" + line + "."
+	}
 	if len(in.Answers) > 0 {
 		custom["formAnswers"] = in.Answers
 	}

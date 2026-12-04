@@ -11,8 +11,20 @@ import { getAttribution, newEventId, trackLead } from "@/lib/tracking";
 import { trackFormError, trackSessionEvent } from "@/lib/sessionTracker";
 import styles from "./materiais.module.css";
 
-// O código liberado fica salvo no navegador, por material, para a pessoa não digitar de novo ao voltar.
+// Código do link (?codigo=agente7). Desde 04/12/2026 ninguém digita código: ele vai no link que a automação manda
+// e só diz à equipe por qual vídeo ou post a pessoa veio (fica no lead como "Código agente7"). Fica salvo no
+// navegador, por material, para o lead não perder a origem se a pessoa voltar sem ele.
 export const codeKey = (slug: string) => `kalidash-material:${slug}`;
+export const CODE_PARAM = "codigo";
+function linkCode(slug: string): string {
+  const fromUrl = (new URLSearchParams(window.location.search).get(CODE_PARAM) || "").trim().slice(0, 60);
+  try {
+    if (fromUrl) localStorage.setItem(codeKey(slug), fromUrl);
+    return fromUrl || localStorage.getItem(codeKey(slug)) || "";
+  } catch {
+    return fromUrl;
+  }
+}
 
 // Libera pelo código ou pelo comprovante (token) do formulário do material ou do banner do blog: os dados já vieram.
 export async function unlockMaterial(by: { code?: string; token?: string; slug?: string }): Promise<PublicMaterial> {
@@ -74,44 +86,35 @@ class UnlockError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
 
-// Página de um material que ainda não abriu: por código e/ou pedindo os dados antes (formulário "Material").
+// Página de um material que ainda não abriu: pede os dados antes (formulário "Material").
 //   1. Com comprovante (do formulário desta página ou do banner do blog, salvo no navegador ou no #acesso=): abre.
-//   2. Por código: confere o código salvo; sem ele (ou com um que não vale mais), manda para a tela de código.
-//   3. Pede os dados: mostra o formulário; o envio vira lead e devolve o comprovante, que abre o material na hora.
+//   2. Sem ele: mostra o formulário direto. O código do link (?codigo=) vai junto no envio, só para rastrear.
+//   3. O envio vira lead e devolve o comprovante, que abre o material na hora.
 export function GatedMaterial({ material: initial, form = DEFAULT_FORMS.material }: { material: PublicMaterial; form?: SiteForm }) {
-  const router = useRouter();
   const slug = initial.slug;
   const [material, setMaterial] = useState<PublicMaterial | null>(null);
-  // Código conferido (material por código que ainda pede os dados): vai junto no envio do formulário.
+  // Código do link: vai junto no envio do formulário, só para rastrear de onde a pessoa veio.
   const [code, setCode] = useState("");
   const [asking, setAsking] = useState(false);
 
   useEffect(() => {
     let live = true;
-    const toCodeScreen = () => router.replace(`/materiais?material=${encodeURIComponent(slug)}`);
+    const usedCode = linkCode(slug);
     // Falta o formulário: quem já deixou os dados em outro formulário abre direto, se a regra do formulário deixar.
-    const ask = (usedCode = "") => {
+    const ask = () => {
       const showForm = () => { if (live) { setCode(usedCode); setAsking(true); } };
       if (!form.skip) { showForm(); return; }
       openWithPass(slug, usedCode).then((m) => { if (m && live) setMaterial(m); else showForm(); });
     };
-    const show = (m: PublicMaterial, usedCode = "") => {
+    const show = (m: PublicMaterial) => {
       if (!live) return;
-      if (m.needsForm) { ask(usedCode); return; }
+      if (m.needsForm) { ask(); return; }
       setMaterial(m);
     };
     const withoutToken = () => {
       if (!live) return;
-      if (initial.access !== "CODE") { ask(); return; }
-      let saved = "";
-      try { saved = localStorage.getItem(codeKey(slug)) || ""; } catch {}
-      if (!saved) { toCodeScreen(); return; }
-      unlockMaterial({ code: saved, slug })
-        .then((m) => show(m, saved))
-        .catch(() => {
-          try { localStorage.removeItem(codeKey(slug)); } catch {}
-          toCodeScreen();
-        });
+      // Material livre sem formulário já chega aberto do servidor (MaterialPage); aqui é sempre "pede os dados".
+      ask();
     };
     const token = accessToken(slug);
     if (!token) { withoutToken(); return () => { live = false; }; }
@@ -126,7 +129,7 @@ export function GatedMaterial({ material: initial, form = DEFAULT_FORMS.material
         withoutToken();
       });
     return () => { live = false; };
-  }, [slug, initial.access, router, form.skip]);
+  }, [slug, form.skip]);
 
   if (material) {
     return (
@@ -137,20 +140,18 @@ export function GatedMaterial({ material: initial, form = DEFAULT_FORMS.material
     );
   }
   if (!asking) return <div className={styles.loading} aria-busy="true">Abrindo o material…</div>;
+  // Antes de abrir: a capa sai do cabeçalho e vai para dentro do formulário, ao lado do nome do material, como a
+  // foto do produto num checkout ("você vai receber isto").
   return (
     <>
-      <MaterialHead material={initial} />
+      <MaterialHead material={initial} cover={false} />
       <MaterialLeadForm
-        slug={slug}
+        material={initial}
         code={code}
         form={form}
         onOpen={(m) => {
           setMaterial(m);
           window.scrollTo({ top: 0 }); // o formulário ficava no meio da página: abre do começo, com os arquivos à vista
-        }}
-        onWrongCode={() => {
-          try { localStorage.removeItem(codeKey(slug)); } catch {}
-          router.replace(`/materiais?material=${encodeURIComponent(slug)}`);
         }}
       />
     </>
@@ -163,13 +164,13 @@ const AUTOCOMPLETE: Record<string, string> = { name: "name", email: "email", pho
 // Formulário "Material" (admin > Formulários > Material): nome, e-mail, WhatsApp e as perguntas criadas no admin, que
 // entram na mensagem do lead. O envio é igual ao do Diagnóstico (lead no CRM, conversão Lead na Meta e no GA4), com a
 // origem do material; a resposta traz o comprovante que abre o material.
-function MaterialLeadForm({ slug, code, form, onOpen, onWrongCode }: {
-  slug: string;
+function MaterialLeadForm({ material, code, form, onOpen }: {
+  material: PublicMaterial;
   code: string;
   form: SiteForm;
   onOpen: (m: PublicMaterial) => void;
-  onWrongCode: () => void;
 }) {
+  const slug = material.slug;
   const t = (k: string) => form.texts[k] || DEFAULT_FORMS.material.texts[k] || "";
   const eventIdRef = useRef<string | null>(null);
   const [answers, setAnswers] = useState<Answers>({});
@@ -224,7 +225,6 @@ function MaterialLeadForm({ slug, code, form, onOpen, onWrongCode }: {
         }),
       });
       const out = await res.json().catch(() => ({}));
-      if (res.status === 403) { onWrongCode(); return; }
       if (!res.ok) throw new UnlockError(typeof out.error === "string" && res.status < 500 ? out.error : t("error"), res.status);
       eventIdRef.current = null;
       saveVisitorPass(out);
@@ -241,6 +241,22 @@ function MaterialLeadForm({ slug, code, form, onOpen, onWrongCode }: {
 
   return (
     <form className={styles.leadCard} onSubmit={submit} noValidate data-track-form="material">
+      {/* O que a pessoa vai receber: capa (quando tem) e nome do material, como o produto num checkout. */}
+      <div className={styles.leadItem} data-has-cover={material.coverImageUrl ? "" : undefined}>
+        {material.coverImageUrl && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            className={styles.leadItemCover}
+            src={material.coverImageUrl}
+            alt=""
+            style={{ objectPosition: `50% ${material.coverImagePos ?? 50}%` }}
+          />
+        )}
+        <div className={styles.leadItemText}>
+          <span className={styles.leadItemLabel}>Você vai receber</span>
+          <strong className={styles.leadItemTitle}>{material.title}</strong>
+        </div>
+      </div>
       <p className={styles.leadEyebrow}>{t("eyebrow")}</p>
       <h2 className={styles.leadTitle}>{t("title")}</h2>
       {t("text") && <p className={styles.leadText}>{t("text")}</p>}
@@ -331,31 +347,43 @@ function MaterialLeadForm({ slug, code, form, onOpen, onWrongCode }: {
   );
 }
 
-// Tela de código (/materiais): o código sozinho já leva ao material dono dele.
+// Tela de código (/materiais): sobra só para links e vídeos antigos. O funil novo manda o link do material com o
+// código (?codigo=) e a pessoa só preenche os dados; /materiais?codigo=X também abre direto, sem digitar.
 // Os textos de cima, o rótulo e o exemplo do campo vêm de admin > Formulários > Código do material; título, texto e
 // botão, de Materiais > Tela de código.
-export function CodeScreen({ settings, wanted, form = DEFAULT_FORMS["material-codigo"] }: { settings: MaterialSettings; wanted?: string; form?: SiteForm }) {
+export function CodeScreen({ settings, wanted, initialCode = "", form = DEFAULT_FORMS["material-codigo"] }: { settings: MaterialSettings; wanted?: string; initialCode?: string; form?: SiteForm }) {
   const field = fieldOf(form, "code") ?? DEFAULT_FORMS["material-codigo"].fields[0];
   const text = (k: string) => form.texts[k] || DEFAULT_FORMS["material-codigo"].texts[k];
   const router = useRouter();
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(initialCode);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!code.trim() || busy) return;
+  // O código leva ao material dono dele, que abre no formulário com o código no link (o lead guarda a origem).
+  async function open(value: string) {
+    const v = value.trim();
+    if (!v) return;
     setBusy(true);
     setError("");
     try {
-      const m = await unlockMaterial({ code });
-      try { localStorage.setItem(codeKey(m.slug), code.trim()); } catch {}
-      router.push(`/materiais/${encodeURIComponent(m.slug)}`);
+      const m = await unlockMaterial({ code: v });
+      router.replace(`/materiais/${encodeURIComponent(m.slug)}?${CODE_PARAM}=${encodeURIComponent(v)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
     }
   }
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!busy) void open(code);
+  }
+  const autoOpened = useRef(false);
+  useEffect(() => {
+    if (!initialCode || autoOpened.current) return;
+    autoOpened.current = true;
+    void open(initialCode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialCode]);
 
   return (
     <form className={styles.codeCard} onSubmit={submit} data-track-form="material_codigo">

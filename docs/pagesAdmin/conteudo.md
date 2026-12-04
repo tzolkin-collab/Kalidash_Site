@@ -5,7 +5,7 @@
 | Tela do admin | O que controla no site |
 |---|---|
 | **Blog** (`/blog`) | Artigos de `/blog` e `/blog/<endereço>` |
-| **Materiais** (`/materiais`) | Páginas `/materiais/<endereço>` e a tela de código `/materiais` |
+| **Materiais** (`/materiais`) | Páginas `/materiais/<endereço>`; a tela de código `/materiais` sobra só para links antigos |
 | **Formulários** (`/formularios`) | As perguntas e os textos de cada formulário do site |
 | **Newsletter** (`/newsletter`) | Inscritos, edições e os quatro pontos do blog que pedem o e-mail |
 
@@ -36,7 +36,8 @@ A tela lista os formulários que o site já tem, separados pelo lugar onde apare
 ## 📦 Materiais
 
 - **Acesso:** aberto, ou por **código** (a pessoa digita em `/materiais` e cai no material dono do código).
-- **Pedir dados antes de abrir:** liga o formulário na página do material. No material por código, o formulário aparece depois do código.
+- **Pedir dados antes de abrir:** liga o formulário na página do material. Material por código sempre pede os dados.
+- **Código (desde 04/12/2026):** ninguém digita código. O código vai no link que a automação manda (`/materiais/<endereço>?codigo=agente7`; o editor mostra o link pronto para copiar, um por código) e a pessoa cai direto no formulário, com a capa e o nome do material no topo. O lead entra com a tag `Material`, a tag `Código agente7` e `customData.materialCode`, para filtrar quem veio por cada vídeo ou post. `/materiais?codigo=agente7` também abre direto.
 - **Qual formulário:** o "Material" ou uma das cópias criadas em Formulários.
 - Material por código não entra no Google. A página publicada nunca leva o corpo, os arquivos nem os links: eles só chegam ao navegador depois de liberados.
 - Quem já abriu não preenche de novo naquele navegador.
@@ -67,3 +68,10 @@ Nenhum dos cinco tem material ligado (`gateMaterial` vazio), porque os PDFs aind
 - MCP: `listar_formularios`, `ver_formulario`, `criar_formulario`, `editar_formulario` (aceita `etapas`, `pular` e `nome`), `restaurar_formulario` (nas cópias, exclui); `criar_material`/`editar_material` aceitam `formId`; `listar_inscritos` devolve as respostas.
 - Site local lendo a API de produção: ligar `SITE_TRACK_OFF=1` para `/api/track` não gravar sessões de teste (já está na configuração `kalidash-site-api-prod` de `.claude/launch.json`).
 - Scripts de antes da pintura (cabeçalho, abertura do logo): `apps/site/src/app/components/PrePaintScripts.tsx`. Não colocar `<script>` direto no layout: o React acusa erro no console nas páginas 404.
+
+## 🧱 Blocos do editor (blog e materiais)
+
+- **Chamada com botão** (`/cta` ou `/chamada` no editor): frase em destaque, complemento e um botão com link, entre réguas douradas. Sai como `div.inline-cta` com `a.btn`, o mesmo desenho dos guias escritos em HTML. Sem link ou sem texto do botão, sai só a frase.
+- **Linha divisória** (`/linha`): régua fina entre seções.
+- **Citação:** no site, fio dourado à esquerda e corpo pouco maior que o texto (antes era do tamanho de um subtítulo).
+- **Itens que abrem e fecham (FAQ):** no site começam sempre fechados, mesmo que tenham sido salvos abertos no editor (o sanitizador tira o `open`).
