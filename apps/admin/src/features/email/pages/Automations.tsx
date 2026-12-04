@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Copy, Link2, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Copy, Link2, Plus, RefreshCw, RotateCcw, Server, Trash2 } from 'lucide-react';
 import type { AutomationCategory, LifecycleTemplate, Pipeline, Step } from '../../../shared/domain';
 import { useShell } from '../../../shared/lib/shell';
 import { actionText } from '../../workflow/lib/steps';
@@ -12,6 +12,8 @@ import StepsEditor from '../../workflow/components/StepsEditor';
 import FunnelWorkflowGallery from '../../workflow/components/FunnelWorkflowGallery';
 import { EmailFlowsTab } from '../components/EmailFlows';
 import { useEmail } from '../lib/emailApi';
+import { RUN_STATUS, refreshRuns, retryRun, useAutomationServerBoot } from '../lib/automationsApi';
+import type { AutomationRun } from '../lib/automationsApi';
 import { HubspotPanel } from '../components/HubspotPanel';
 import { useHubspotOn } from '../lib/hubspotApi';
 import { CustomSelect, EmptyState, Field, Page, PageHeader, PopupDialog, SampleBanner, SearchBox, SidePanel, Switch, Tabs } from '../../../shared/components/ui';
@@ -22,15 +24,16 @@ type Tab = 'emails' | 'workflows' | 'automations' | 'templates' | 'catalog' | 'r
 /** Uma linha da lista: automação solta ou passo do ciclo de vida de uma pipeline. */
 type Row = AutomationRow & { stepOf?: { pipelineId: string; stepId: string } };
 
-/** Selo de toda automação: nada roda no servidor (D34, B-16). */
+/** Selo das automações que o servidor não executa: avulsas, ou passo com ação que só existe no navegador (D34, B-16). */
 const NOT_ON_SERVER = 'Exemplo, não roda no servidor';
 const TEMPLATE_NAMES = ['Boas-vindas (Inbound)', 'Follow-up Reunião', 'Boas-vindas ao cliente'];
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 const categoryOf = (triggerId: string): AutomationCategory => EVENTS.find((e) => e.id === triggerId)?.category ?? 'Oportunidades';
 const eventName = (id: string) => EVENTS.find((e) => e.id === id)?.label ?? id;
 
-function stepRow(p: Pipeline, s: Step, runs: { automation: string; at: string }[]): Row {
-  const mine = runs.filter((r) => r.automation === s.name);
+function stepRow(p: Pipeline, s: Step, runs: { automation: string; at: string }[], server: AutomationRun[] | null): Row {
+  // Com as automações de funil ligadas na API, a contagem vem do servidor (todas as abas, mesmo com o admin fechado).
+  const mine = server ? server.filter((r) => r.stepId === s.id && r.status === 'DONE').map((r) => ({ at: r.doneAt ?? r.runAt })) : runs.filter((r) => r.automation === s.name);
   const first = s.actions[0];
   return {
     id: `step-${s.id}`, name: s.name, category: categoryOf(s.triggerId), trigger: eventName(s.triggerId),
@@ -56,11 +59,20 @@ export default function Automations({ initialTab = 'emails' }: { initialTab?: Ta
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<Row | 'new' | null>(null);
   const [templateId, setTemplateId] = useState<string | null>(null);
+  const serverState = useAutomationServerBoot();
+  /** Os passos de funil rodam no servidor (WORKFLOW_API e CRM_API ligados, sem FUNNEL_AUTOMATIONS=0). */
+  const onServer = serverState.mode === 'api' && !!serverState.status?.funnel;
+  const serverActions = useMemo(() => new Set(serverState.status?.serverActions ?? []), [serverState.status]);
+  const stepOnServer = (r: Row) => {
+    if (!onServer || !r.stepOf) return false;
+    const step = pipelines.find((p) => p.id === r.stepOf?.pipelineId)?.steps.find((x) => x.id === r.stepOf?.stepId);
+    return !!step && step.actions.length > 0 && step.actions.every((a) => serverActions.has(a.actionId));
+  };
 
   const rows = useMemo<Row[]>(() => [
-    ...pipelines.filter((p) => !p.archivedAt).flatMap((p) => p.steps.map((s) => stepRow(p, s, runs))),
+    ...pipelines.filter((p) => !p.archivedAt).flatMap((p) => p.steps.map((s) => stepRow(p, s, runs, onServer ? serverState.runs : null))),
     ...automations,
-  ], [pipelines, automations, runs]);
+  ], [pipelines, automations, runs, onServer, serverState.runs]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -90,19 +102,22 @@ export default function Automations({ initialTab = 'emails' }: { initialTab?: Ta
     <Page>
       <PageHeader
         title="Automações"
-        subtitle={hubspotOn ? "Os e-mails automáticos saem pelo HubSpot de dois jeitos: fluxos montados no HubSpot, que reagem aos contatos que o Kalidash mantém em dia, e fluxos daqui, em que o Kalidash decide quando enviar um e-mail criado no HubSpot. Tudo roda no servidor, mesmo com o admin fechado. Os passos de ciclo de vida de cada funil e as automações avulsas ainda rodam só neste navegador, com o admin aberto." : "Os e-mails automáticos rodam no servidor, mesmo com o admin fechado. Os passos de ciclo de vida de cada funil e as automações avulsas ainda rodam só neste navegador, com o admin aberto."}
+        subtitle={`${hubspotOn ? 'Os e-mails automáticos saem pelo HubSpot de dois jeitos: fluxos montados no HubSpot, que reagem aos contatos que o Kalidash mantém em dia, e fluxos daqui, em que o Kalidash decide quando enviar um e-mail criado no HubSpot. ' : ''}${onServer
+          ? 'Os e-mails automáticos e os passos de ciclo de vida de cada funil rodam no servidor, mesmo com o admin fechado. Só as automações avulsas (fora de um funil) ainda rodam neste navegador.'
+          : 'Os e-mails automáticos rodam no servidor, mesmo com o admin fechado. Os passos de ciclo de vida de cada funil e as automações avulsas ainda rodam só neste navegador, com o admin aberto.'}`}
         actions={tab === 'emails' || tab === 'workflows' ? undefined : <button type="button" className="btn btn-solid" onClick={() => setEditing('new')}><Plus size={14} /> Nova automação</button>}
       />
-      {tab !== 'emails' && tab !== 'workflows' && <SampleBanner>Nenhuma automação roda no servidor: elas só executam neste navegador, enquanto o admin está aberto, e o que chega por formulário no site não dispara nenhuma. As automações de exemplo somem ao recarregar e não há histórico de execuções do servidor.</SampleBanner>}
+      {tab !== 'emails' && tab !== 'workflows' && !onServer && <SampleBanner>As automações de funil estão desligadas neste servidor: elas só executam neste navegador, enquanto o admin está aberto, e o que chega por formulário no site não dispara nenhuma. As automações de exemplo somem ao recarregar e não há histórico de execuções do servidor.</SampleBanner>}
+      {(tab === 'automations' || tab === 'templates') && onServer && <SampleBanner>Os passos de funil marcados "No servidor" rodam na API, também para leads do site e webhooks de entrada. Passos com ação que só existe no navegador e as automações avulsas seguem de exemplo: rodam só com o admin aberto e somem ao recarregar.</SampleBanner>}
 
       <Tabs
         tabs={[
           { id: 'emails' as Tab, label: 'E-mails automáticos', count: email.mode === 'api' ? email.flows.filter((f) => f.active).length : undefined },
           { id: 'workflows' as Tab, label: 'Workflows de funil', count: activeFunnelCount },
-          { id: 'automations' as Tab, label: 'Automações no navegador', count: rows.length },
+          { id: 'automations' as Tab, label: onServer ? 'Passos e automações' : 'Automações no navegador', count: rows.length },
           { id: 'templates' as Tab, label: 'Templates de ciclo de vida', count: templates.length },
           { id: 'catalog' as Tab, label: 'Catálogo' },
-          { id: 'runs' as Tab, label: 'Execuções', count: runs.length },
+          { id: 'runs' as Tab, label: 'Execuções', count: onServer ? serverState.runs.length : runs.length },
         ]}
         value={tab}
         onChange={setTab}
@@ -138,7 +153,7 @@ export default function Automations({ initialTab = 'emails' }: { initialTab?: Ta
           <div className="table-card">
             <div className="table-scroll">
               <table className="data-table data-table-cards">
-                <thead><tr><th>Automação</th><th>Quando → Então</th><th>Última execução (nesta aba)</th><th>Execuções (nesta aba)</th><th style={{ width: '110px' }} title="A automação roda só neste navegador, enquanto o admin está aberto. O servidor ainda não executa automações.">Ativa nesta aba</th></tr></thead>
+                <thead><tr><th>Automação</th><th>Quando → Então</th><th>Última execução</th><th>Execuções</th><th style={{ width: '110px' }} title="Passo de funil: liga e desliga no servidor. Automação avulsa: roda só neste navegador.">Ativa</th></tr></thead>
                 <tbody>
                   {filtered.map((a) => (
                     <tr key={a.id} className="clickable" onClick={() => setEditing(a)} style={{ opacity: a.active ? 1 : 0.6 }}>
@@ -147,7 +162,9 @@ export default function Automations({ initialTab = 'emails' }: { initialTab?: Ta
                           <span className="cell-primary">{a.name}</span>
                           <span className="tag-row" style={{ marginTop: '4px' }}>
                             <LabelBadge tone={a.origin === 'MANAGED' ? 'accent' : 'neutral'} title={a.managedBy}>{a.origin === 'MANAGED' ? <><Link2 size={10} /> {a.stepOf ? 'Passo do ciclo de vida' : 'Gerenciada'}</> : 'Manual'}</LabelBadge>
-                            <SampleBadge title="Roda só neste navegador, com o admin aberto. O servidor não executa automações.">{NOT_ON_SERVER}</SampleBadge>
+                            {stepOnServer(a)
+                              ? <LabelBadge tone="success" title="O servidor executa este passo, mesmo com o admin fechado."><Server size={10} /> No servidor</LabelBadge>
+                              : <SampleBadge title={onServer && a.stepOf ? 'Uma das ações deste passo só existe no navegador: o servidor registra o passo como não executado.' : 'Roda só neste navegador, com o admin aberto.'}>{NOT_ON_SERVER}</SampleBadge>}
                           </span>
                           {/* Assunto já é filtro (chips acima): aqui só o funil, como texto, para a linha não virar uma pilha de selos. */}
                           <span className="text-xs text-muted" title="Funil a que a automação pertence">{a.pipeline === 'Todas' ? 'Todos os funis' : a.pipeline}</span>
@@ -158,8 +175,8 @@ export default function Automations({ initialTab = 'emails' }: { initialTab?: Ta
                         <div className="text-xs text-muted">{a.detail}</div>
                       </td>
                       <td className="text-muted" data-label="Última execução">{when(a.lastRun)}</td>
-                      <td data-label="Execuções (nesta aba)">{a.runs > 0 ? a.runs : '—'}</td>
-                      <td data-label="Ativa nesta aba" title="Roda só neste navegador, com o admin aberto" onClick={(e) => e.stopPropagation()}><Switch checked={a.active} onChange={(v) => toggle(a, v)} label={`Ativar ${a.name} neste navegador`} /></td>
+                      <td data-label="Execuções">{a.runs > 0 ? a.runs : '—'}</td>
+                      <td data-label="Ativa" title={stepOnServer(a) ? 'Liga e desliga o passo no servidor' : 'Roda só neste navegador, com o admin aberto'} onClick={(e) => e.stopPropagation()}><Switch checked={a.active} onChange={(v) => toggle(a, v)} label={`Ativar ${a.name}`} /></td>
                     </tr>
                   ))}
                   {filtered.length === 0 && <tr><td colSpan={5}><EmptyState title="Nenhuma automação aqui">Ajuste os filtros ou crie uma nova.</EmptyState></td></tr>}
@@ -202,7 +219,9 @@ export default function Automations({ initialTab = 'emails' }: { initialTab?: Ta
         </div>
       )}
 
-      {tab === 'runs' && (
+      {tab === 'runs' && onServer && <ServerRuns runs={serverState.runs} />}
+
+      {tab === 'runs' && !onServer && (
         <div className="table-card">
           <div className="table-scroll">
             <table className="data-table data-table-cards">
@@ -240,6 +259,53 @@ export default function Automations({ initialTab = 'emails' }: { initialTab?: Ta
 }
 
 /* ------------------------------ templates ------------------------------ */
+
+/** Execuções gravadas pelo servidor (AutomationJob): cada ação de cada passo, com tentativa e erro. */
+function ServerRuns({ runs }: { runs: AutomationRun[] }) {
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const shown = status ? runs.filter((r) => r.status === status) : runs;
+  const reload = () => { setBusy(true); refreshRuns().catch((e: Error) => setError(e.message)).finally(() => setBusy(false)); };
+  const retry = (id: string) => { setError(''); retryRun(id).catch((e: Error) => setError(e.message)); };
+  return (
+    <>
+      <div className="toolbar">
+        <CustomSelect className="select select-sm" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filtrar por resultado">
+          <option value="">Todos os resultados</option>
+          {Object.entries(RUN_STATUS).map(([id, m]) => <option key={id} value={id}>{m.label}</option>)}
+        </CustomSelect>
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={reload}><RefreshCw size={12} /> Atualizar</button>
+      </div>
+      {error && <p className="text-xs text-danger">{error}</p>}
+      <div className="table-card">
+        <div className="table-scroll">
+          <table className="data-table data-table-cards">
+            <thead><tr><th>Quando</th><th>Passo</th><th>Para quem</th><th>Ação</th><th>Resultado</th><th style={{ width: 48 }} /></tr></thead>
+            <tbody>
+              {shown.length === 0 && <tr><td colSpan={6}><EmptyState title="Nenhuma execução ainda">Os passos de funil aparecem aqui quando um lead é criado ou uma oportunidade entra numa etapa com passo configurado.</EmptyState></td></tr>}
+              {shown.map((r) => (
+                <tr key={r.id}>
+                  <td className="text-muted" data-label="Quando">{when(r.doneAt ?? r.runAt)}</td>
+                  <td data-label="Passo"><div className="cell-stack"><span>{r.stepName}</span><span className="text-xs text-muted">{r.pipelineName}</span></div></td>
+                  <td data-label="Para quem">{r.entityName || r.entityId}</td>
+                  <td data-label="Ação"><div className="cell-stack"><span>{r.action}</span>{r.detail && <span className="text-xs text-muted">{r.detail}</span>}</div></td>
+                  <td data-label="Resultado">
+                    <div className="cell-stack">
+                      <StatusBadge tone={RUN_STATUS[r.status].tone} title={r.attempts > 1 ? `${r.attempts} tentativas` : undefined}>{RUN_STATUS[r.status].label}</StatusBadge>
+                      {(r.lastError || r.result) && <span className={`text-xs ${r.lastError ? 'text-danger' : 'text-muted'}`}>{r.lastError || r.result}</span>}
+                    </div>
+                  </td>
+                  <td data-label="">{r.status === 'FAILED' && <button type="button" className="icon-btn bare" title="Tentar de novo" aria-label="Tentar de novo" onClick={() => retry(r.id)}><RotateCcw size={14} /></button>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </>
+  );
+}
 
 function TemplatesTab({ onEdit }: { onEdit: (id: string) => void }) {
   const [templates, setTemplates] = useStore(templatesStore);

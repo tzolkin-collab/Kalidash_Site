@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BellRing, Camera, LogOut, Mail, Plus, RotateCcw, Trash2, Upload, Volume2 } from 'lucide-react';
-import type { Role, TeamMember, Webhook } from '../../../shared/domain';
+import type { Role, TeamMember } from '../../../shared/domain';
 import { initials } from '../../../shared/lib/format';
 import { newId, useStore } from '../../../shared/lib/store';
 import { getPushPermission, playNotificationSound, pushErro, pushNotificacao, setPush, setSound, testBrowserPush, usePushPref, useSoundPref } from '../../../shared/lib/notify';
@@ -14,10 +14,10 @@ import { useCrmMode } from '../../../shared/lib/crmMode';
 import { historyStore } from '../../crm/lib/history';
 import { auditRowOf } from '../../crm/lib/historyText';
 import { loadRecentHistory } from '../../crm/lib/historySync';
-import { EVENTS } from '../../email/mocks/automations';
-import { auditLog, LOCAL_USER_ID, localUserStore, teamStore, webhooksStore } from '../../access/mocks/team';
+import { auditLog, LOCAL_USER_ID, localUserStore, teamStore } from '../../access/mocks/team';
 import { CustomSelect, EmptyState, Field, Page, PageHeader, PopupDialog, SampleBanner, SearchBox, SidePanel, Switch, Tabs } from '../../../shared/components/ui';
 import { PermissionsTab, TokensTab } from '../../access/components/Access';
+import { WebhooksTab } from '../components/WebhooksTab';
 import { McpTab } from '../../access/components/McpTab';
 import { StatusBadge, LabelBadge } from '../../../shared/components/badges';
 
@@ -45,16 +45,12 @@ export default function Settings({ initialTab }: { initialTab?: string }) {
   const [tab, setTab] = useState<Tab>(() => resolveSettingsTab(initialTab));
   return (
     <Page>
-      <PageHeader title="Configurações" subtitle="Seu perfil, a equipe e os acessos, os agentes conectados por MCP, os webhooks de saída e o registro do que foi feito." />
-      {/* Com o login e o CRM na API só os Webhooks seguem de exemplo: o aviso fica só nessa aba (WP3b). */}
-      {(!(auth.status === 'in' && crmMode === 'api') || tab === 'webhooks') && (
+      <PageHeader title="Configurações" subtitle="Seu perfil, a equipe e os acessos, os agentes conectados por MCP, os webhooks de entrada e saída e o registro do que foi feito." />
+      {/* Com o login e o CRM na API tudo aqui é real; os webhooks gravam na API (webhooks_in.go, webhooks_out.go). */}
+      {!(auth.status === 'in' && crmMode === 'api') && tab !== 'webhooks' && (
         <SampleBanner>
-          {auth.status === 'in' && crmMode === 'api'
-            ? 'Os webhooks de saída ainda não têm API: o que for criado aqui não é gravado e não dispara nada.'
-            : <>
-                {auth.status === 'in' ? 'A equipe, o perfil, as permissões e os tokens de API são reais (login ligado), mas os webhooks ainda não têm API.' : 'O login está desligado neste servidor: a equipe e o perfil são de exemplo e o admin abre sem autenticação. Os webhooks ainda não têm API.'}{' '}
-                {crmMode === 'api' ? 'A Auditoria já mostra o histórico real de mudanças.' : 'A Auditoria só vira real quando o CRM está na API.'} O que é de exemplo não é gravado.
-              </>}
+          {auth.status === 'in' ? 'A equipe, o perfil, as permissões e os tokens de API são reais (login ligado).' : 'O login está desligado neste servidor: a equipe e o perfil são de exemplo e o admin abre sem autenticação.'}{' '}
+          {crmMode === 'api' ? 'A Auditoria já mostra o histórico real de mudanças.' : 'A Auditoria só vira real quando o CRM está na API.'} O que é de exemplo não é gravado.
         </SampleBanner>
       )}
       <Tabs
@@ -456,62 +452,6 @@ function NotificationsTab() {
         </p>
       </section>
     </div>
-  );
-}
-
-function WebhooksTab() {
-  const [hooks, setHooks] = useStore(webhooksStore);
-  const [adding, setAdding] = useState(false);
-
-  return (
-    <div className="settings-pane form-stack">
-      <div className="pane-head" style={{ marginBottom: 0 }}>
-        <p className="section-sub" style={{ margin: 0 }}>Regras de saída: quando algo acontece no Kalidash, ele envia um POST em segundo plano. Se o destino estiver fora do ar, tenta de novo com espera crescente.</p>
-        <button type="button" className="btn btn-solid" onClick={() => setAdding(true)}><Plus size={14} /> Novo webhook</button>
-      </div>
-      {hooks.length === 0 ? (
-        <EmptyState title="Nenhum webhook">Crie a primeira regra, por exemplo "quando uma oportunidade for ganha, avisar o Zapier".</EmptyState>
-      ) : (
-        <ul className="row-list">
-          {hooks.map((h) => (
-            <li key={h.id} className="row-item">
-              <div className="cell-stack">
-                <span className="cell-primary">{h.name}</span>
-                <span className="text-xs text-muted"><code className="mono">{h.event}</code> → <span className="mono">{h.url}</span></span>
-              </div>
-              {h.lastStatus && <StatusBadge tone={h.lastStatus === 'OK' ? 'success' : 'danger'} title={when(h.lastAt)}>{h.lastStatus === 'OK' ? 'Último envio OK' : 'Último envio falhou'}</StatusBadge>}
-              <Switch checked={h.active} onChange={(v) => setHooks((prev) => prev.map((x) => (x.id === h.id ? { ...x, active: v } : x)))} label={`Webhook ${h.name} ativo`} />
-              <button type="button" className="icon-btn bare" onClick={() => setHooks((prev) => prev.filter((x) => x.id !== h.id))} aria-label={`Excluir ${h.name}`}><Trash2 size={14} /></button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {adding && <WebhookPanel onClose={() => setAdding(false)} onSave={(h) => { setHooks((prev) => [...prev, h]); setAdding(false); }} />}
-    </div>
-  );
-}
-
-function WebhookPanel({ onClose, onSave }: { onClose: () => void; onSave: (h: Webhook) => void }) {
-  const [name, setName] = useState('');
-  const [event, setEvent] = useState(EVENTS[0].id);
-  const [url, setUrl] = useState('https://');
-  const urlOk = /^https:\/\/[^\s/]+\.[^\s/]+/.test(url);
-
-  return (
-    <SidePanel
-      title="Novo webhook"
-      subtitle="Só endereços https."
-      onClose={onClose}
-      footer={<><button type="button" className="btn" onClick={onClose}>Cancelar</button><button type="button" className="btn btn-solid" disabled={!name.trim() || !urlOk} onClick={() => onSave({ id: newId('w'), name: name.trim(), event, url: url.trim(), active: true })}>Criar</button></>}
-    >
-      <div className="form-stack">
-        <Field label="Nome"><input className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
-        <Field label="Quando isto acontecer">
-          <CustomSelect className="select" value={event} onChange={(e) => setEvent(e.target.value)}>{EVENTS.map((e) => <option key={e.id} value={e.id}>{e.label} ({e.id})</option>)}</CustomSelect>
-        </Field>
-        <Field label="Enviar um POST para" hint={url && !urlOk ? 'Use um endereço https completo.' : undefined}><input className="input mono" value={url} onChange={(e) => setUrl(e.target.value)} /></Field>
-      </div>
-    </SidePanel>
   );
 }
 

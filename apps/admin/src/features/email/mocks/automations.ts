@@ -40,13 +40,14 @@ export const ACTIONS: CatalogItem[] = [
   { id: 'lead.qualificar', label: 'Qualificar lead', category: 'Leads', detail: 'Transforma o lead em oportunidade.' },
   { id: 'tag.adicionar', label: 'Adicionar tag', category: 'Leads', detail: 'Marca o registro com uma tag.' },
   { id: 'oportunidade.mover', label: 'Mover de etapa', category: 'Oportunidades', detail: 'Respeita os requisitos que impedem entrar ou sair.' },
+  { id: 'oportunidade.abrir', label: 'Abrir oportunidade em outro funil', category: 'Oportunidades', detail: 'Pós-venda: o ganho num funil abre uma oportunidade em outro, para o mesmo contato e empresa. Só uma por oportunidade de origem.' },
   { id: 'responsavel.atribuir', label: 'Atribuir responsável', category: 'Oportunidades', detail: 'Define o dono do registro.' },
   { id: 'tarefa.criar', label: 'Criar tarefa', category: 'Pendências', detail: 'Abre uma pendência com tag, responsável e prazo. Formato: Título|Tag. O atraso vira o prazo da tarefa.' },
   { id: 'tarefa.concluir', label: 'Concluir tarefa', category: 'Pendências', detail: 'Conclui a pendência aberta com este título no registro.' },
   { id: 'ciclo.definir', label: 'Definir ciclo de vida', category: 'Ciclo de vida', detail: 'LEAD, PROSPECT (em negociação), CLIENT ou INACTIVE. Só avança sozinho.' },
   { id: 'notificar.equipe', label: 'Notificar alguém da equipe', category: 'Notificações', detail: 'Aviso dentro do admin.' },
   { id: 'webhook.chamar', label: 'Chamar webhook', category: 'Notificações', detail: 'POST em segundo plano, com nova tentativa progressiva.' },
-  { id: 'email.enviar', label: 'Enviar e-mail com um modelo', category: 'E-mails', detail: 'Usa um modelo da página E-mails.' },
+  { id: 'email.enviar', label: 'Enviar e-mail com um modelo', category: 'E-mails', detail: 'Usa um modelo da página E-mails e sai pela fila de e-mails do servidor.' },
 ];
 
 export const eventLabel = (id: string) => EVENTS.find((e) => e.id === id)?.label ?? id;
