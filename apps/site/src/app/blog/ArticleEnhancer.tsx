@@ -104,6 +104,36 @@ function copiar(body: HTMLElement) {
   return () => made.forEach((b) => b.remove());
 }
 
+/* Tabelas de três colunas ou mais no celular: em vez de rolar de lado com o texto cortado, cada linha vira um bloco
+ * (a primeira célula é o título; as outras levam o nome da coluna em cima). Aqui só marcamos a tabela e copiamos o
+ * cabeçalho para cada célula; o desenho fica no CSS (article.module.css, table[data-stack]), que só age em tela estreita.
+ * Tabela sem linha de cabeçalho fica como está. */
+function tabelas(body: HTMLElement) {
+  const done: Array<() => void> = [];
+  body.querySelectorAll<HTMLTableElement>("table").forEach((table) => {
+    const headRow = table.querySelector<HTMLTableRowElement>("thead tr") ?? [...table.rows].find((r) => r.cells.length > 0 && [...r.cells].every((c) => c.tagName === "TH"));
+    if (!headRow || headRow.cells.length < 3) return;
+    const labels = [...headRow.cells].map((c) => (c.textContent ?? "").trim());
+    const cells: HTMLTableCellElement[] = [];
+    for (const row of table.rows) {
+      if (row === headRow) continue;
+      [...row.cells].forEach((cell, i) => {
+        if (i === 0 || !labels[i] || cell.colSpan > 1) return;
+        cell.dataset.label = labels[i];
+        cells.push(cell);
+      });
+    }
+    table.dataset.stack = "";
+    headRow.dataset.stackHead = "";
+    done.push(() => {
+      delete table.dataset.stack;
+      delete headRow.dataset.stackHead;
+      cells.forEach((c) => delete c.dataset.label);
+    });
+  });
+  return () => done.forEach((f) => f());
+}
+
 /* Links internos do texto que não acham o destino. Artigo que passou pelo editor de blocos perde os ids dos títulos,
  * e o sumário escrito no texto ("Neste guia") e os botões "#baixar" ficam apontando para o nada. No clique, o site
  * procura o título com o mesmo texto do link e desce até ele; "#" e "#baixar" descem até o bloco do material, se
@@ -178,7 +208,7 @@ export function GuideInteractions({ watch }: { watch: string }) {
     const body = document.querySelector<HTMLElement>('[data-block="article-body"]');
     if (!body) return;
     body.querySelectorAll<HTMLAnchorElement>('a[href^="#"]').forEach((a) => a.removeAttribute("target"));
-    const undo = [checklist(body), calculadora(body), copiar(body), ancoras(body)];
+    const undo = [checklist(body), calculadora(body), copiar(body), ancoras(body), tabelas(body)];
     return () => undo.forEach((f) => f());
   }, [watch]);
   return null;
@@ -186,16 +216,49 @@ export function GuideInteractions({ watch }: { watch: string }) {
 
 type Props = { slug: string; watch: string; material: BannerMaterial | null; cta?: NewsletterCta; texts?: BlogTexts; form?: SiteForm };
 
+/* Bloco "Formulário" do editor (admin > Blog, "/formulario"): o artigo traz só o lugar e os textos
+ * (div[data-block="form"] com data-title, data-text, data-button e data-eyebrow); o formulário de verdade é o do site,
+ * com as perguntas de admin > Formulários > Inscrição na newsletter. A inscrição entra com a origem
+ * "blog-newsletter-artigo-<endereço>-bloco<n>", para dar para ver qual bloco converteu. */
+type FormSlot = { el: HTMLElement; cta: NewsletterCta };
+
+function formSlots(body: HTMLElement): FormSlot[] {
+  return [...body.querySelectorAll<HTMLElement>('[data-block="form"]')].map((el) => ({
+    el,
+    cta: {
+      enabled: true,
+      eyebrow: el.dataset.eyebrow?.trim() ?? "",
+      title: el.dataset.title?.trim() || "Receba os próximos conteúdos por e-mail.",
+      text: el.dataset.text?.trim() ?? "",
+      button: el.dataset.button?.trim() || "Quero receber",
+      done: el.dataset.done?.trim() || "Inscrição feita. Os próximos conteúdos chegam no seu e-mail.",
+    },
+  }));
+}
+
 export default function ArticleEnhancer({ slug, watch, material, cta, texts = DEFAULT_BLOG_TEXTS, form }: Props) {
   const [gate, setGate] = useState<{ el: HTMLElement; titulo: string } | null>(null);
+  const [slots, setSlots] = useState<FormSlot[]>([]);
   const [link, setLink] = useState("");
 
   useEffect(() => {
     const body = document.querySelector<HTMLElement>('[data-block="article-body"]');
     if (!body) return;
-    const undo = [checklist(body), calculadora(body), copiar(body), ancoras(body)];
+    const undo = [checklist(body), calculadora(body), copiar(body), ancoras(body), tabelas(body)];
     let raf = 0;
     undo.push(() => cancelAnimationFrame(raf));
+
+    /* Blocos de formulário: o texto de reserva sai e o formulário do site entra no lugar (no quadro seguinte, como o
+     * do material: o portal precisa do nó já montado). */
+    const found = formSlots(body);
+    const rafSlots = requestAnimationFrame(() => {
+      found.forEach((f) => f.el.replaceChildren());
+      setSlots(found);
+    });
+    undo.push(() => {
+      cancelAnimationFrame(rafSlots);
+      setSlots([]);
+    });
 
     /* Material gratuito: a 2ª coluna do bloco ficou vazia (o formulário original saiu no filtro); o do site entra nela. */
     let section = body.querySelector<HTMLElement>("section.gate");
@@ -235,8 +298,15 @@ export default function ArticleEnhancer({ slug, watch, material, cta, texts = DE
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watch, material?.slug]);
 
-  if (!gate) return null;
-  return createPortal(
+  const blocks = slots.map((sl, i) =>
+    createPortal(
+      <NewsletterSignup placement="artigo" variant="band" uid={`bloco${i + 1}`} origem={`${slug}-bloco${i + 1}`} cta={sl.cta} form={form} />,
+      sl.el,
+      `form-${i}`,
+    ),
+  );
+  if (!gate) return <>{blocks}</>;
+  const gatePortal = createPortal(
     material ? (
       <NewsletterSignup
         placement="material"
@@ -265,5 +335,11 @@ export default function ArticleEnhancer({ slug, watch, material, cta, texts = DE
       />
     ),
     gate.el,
+  );
+  return (
+    <>
+      {gatePortal}
+      {blocks}
+    </>
   );
 }

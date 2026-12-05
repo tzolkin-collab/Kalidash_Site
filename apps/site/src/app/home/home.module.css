@@ -646,7 +646,7 @@
   /* Depois de rolar, o cabeçalho visível vira barra sólida na cor do fundo sob ele (pedido do dono em 09/11): sem barra, a logo passava por cima dos textos e, entre 901 e 1100 px, o conteúdo aparecia acima do rótulo do capítulo.
    * Continua sumindo ao rolar para baixo no celular e voltando ao subir. */
   .header[data-scrolled="true"]:not([data-hidden="true"]):not([data-filters-active="true"]) {
-    background: #fff !important;
+    background: var(--header-under, #fff) !important;
     box-shadow: none !important; /* sem linha nem sombra no cabeçalho (pedido do dono em 09/11) */
     pointer-events: auto;
   }

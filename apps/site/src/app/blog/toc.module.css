@@ -71,6 +71,24 @@
   display: none;
 }
 
+/* Celular e tablet: os traços ficam numa pastilha clara, como o botão do WhatsApp do outro lado. Soltos, eles
+ * passavam por cima do texto e pareciam sujeira na tela. */
+@media (max-width: 1199px) {
+  .rail {
+    min-height: 0;
+    padding: 11px 10px;
+    border: 1px solid rgba(40, 24, 59, 0.1);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.94);
+    box-shadow: 0 4px 18px rgba(20, 12, 30, 0.12);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+  }
+  .lines {
+    gap: 3px;
+  }
+}
+
 /* Desktop: borda direita, no meio da tela, com a lista ao passar o mouse ou focar. */
 @media (min-width: 1200px) {
   .rail {

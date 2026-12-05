@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { BlockNoteSchema, defaultBlockSpecs } from '@blocknote/core';
 import type { PartialBlock } from '@blocknote/core';
 import { createReactBlockSpec } from '@blocknote/react';
-import { Columns, Crop, ImagePlus, Layout, MousePointerClick, Trash2 } from 'lucide-react';
+import { Columns, Crop, ImagePlus, Layout, Mail, MousePointerClick, Trash2 } from 'lucide-react';
 import type { Article, BlogCategory } from '../../../shared/domain';
 import { formatDate } from '../../../shared/lib/format';
 import { resolveAssetUrl } from '../../../shared/lib/site';
@@ -574,6 +574,78 @@ const createInlineCtaBlock = createReactBlockSpec(
   },
 );
 
+/* Formulário dentro do artigo: marca o lugar e guarda os textos (título, frase, botão). No site, o ArticleEnhancer
+ * põe ali o formulário de inscrição (as perguntas são as de Formulários > Inscrição na newsletter). Cada bloco tem os
+ * seus textos; a origem da inscrição leva o número do bloco, para comparar qual lugar do artigo converte mais. */
+export const FORM_TYPE = 'siteForm';
+
+const createSiteFormBlock = createReactBlockSpec(
+  {
+    type: FORM_TYPE,
+    content: 'none',
+    propSchema: {
+      formId: { default: 'newsletter' },
+      eyebrow: { default: '' },
+      title: { default: '' },
+      text: { default: '' },
+      buttonLabel: { default: '' },
+    },
+  },
+  {
+    render: ({ block, editor }) => {
+      const p = block.props;
+      const patch = (props: Partial<typeof p>) => editor.updateBlock(block, { props });
+      const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
+      return (
+        <div className="cta-editor-card" contentEditable={false} onMouseDown={stop} onPointerDown={stop} onClick={stop}>
+          <div className="split-toolbar" onMouseDown={stop}>
+            <span className="split-badge"><Mail size={12} /><span>Formulário: inscrição na newsletter</span></span>
+            <div className="split-toolbar-actions">
+              <a className="btn-tool-pill" href="#/formularios/newsletter" target="_blank" rel="noreferrer" title="Abrir as perguntas deste formulário em Formulários">Perguntas</a>
+              <button type="button" className="btn-tool-pill is-danger" onClick={() => editor.removeBlocks([block])} title="Remover formulário">
+                <Trash2 size={12} />
+              </button>
+            </div>
+          </div>
+          <div className="cta-editor-body">
+            <div className="cta-editor-text">
+              <input className="split-tag-input" value={p.eyebrow} placeholder="Frase pequena acima do título (opcional)"
+                onChange={(e) => patch({ eyebrow: e.target.value })} onKeyDown={stop} />
+              <input className="split-title-input" value={p.title} placeholder="Título (ex.: Receba os próximos conteúdos por e-mail.)"
+                onChange={(e) => patch({ title: e.target.value })} onKeyDown={stop} />
+              <textarea className="split-text-area" rows={2} value={p.text} placeholder="Frase de apoio (opcional)"
+                onChange={(e) => patch({ text: e.target.value })} onKeyDown={stop} />
+            </div>
+            <div className="cta-editor-button">
+              <input className="split-tag-input" value={p.buttonLabel} placeholder="Texto do botão (padrão: Quero receber)"
+                onChange={(e) => patch({ buttonLabel: e.target.value })} onKeyDown={stop} />
+              <span className="cta-editor-preview" aria-hidden="true">{p.buttonLabel || 'Quero receber'}</span>
+              <small className="text-muted">Pede nome e e-mail (e as perguntas que você criar em Formulários). Quem envia entra em Newsletter &gt; Inscritos.</small>
+            </div>
+          </div>
+        </div>
+      );
+    },
+    toExternalHTML: ({ block }) => {
+      const p = block.props;
+      return (
+        <div className="form-block" data-block="form" data-form={p.formId || 'newsletter'} data-eyebrow={p.eyebrow || undefined}
+          data-title={p.title || undefined} data-text={p.text || undefined} data-button={p.buttonLabel || undefined}>
+          <p>
+            <strong>{p.title || 'Receba os próximos conteúdos por e-mail.'}</strong>
+            {p.text ? ` ${p.text}` : null}
+          </p>
+        </div>
+      );
+    },
+  },
+);
+
+/** HTML que o editor de blocos não mantém (peças dos guias: sumário, cartões, passo a passo, checklist, calculadora,
+ *  perguntas frequentes, comparação, alerta, bloco de material). Texto assim, sem o JSON do editor, só é regravado se a
+ *  pessoa mexer nele: ver keepBody em Blog.tsx e Materials.tsx. */
+export const RICH_HTML_RE = /<(section|nav|dl|form|input|select|label)|class=["'][^"']*(answer|warn|formula|cards|steps|checklist|check-result|prompt|calc|gate|error-card|compare|faq|table-scroll|toc)/i;
+
 export const blogSchema = BlockNoteSchema.create({
   blockSpecs: {
     ...defaultBlockSpecs,
@@ -581,6 +653,7 @@ export const blogSchema = BlockNoteSchema.create({
     [SPLIT_MEDIA_TYPE]: createSplitMediaBlock(),
     [TWO_COLUMNS_TYPE]: createTwoColumnsBlock(),
     [CTA_TYPE]: createInlineCtaBlock(),
+    [FORM_TYPE]: createSiteFormBlock(),
   },
 });
 

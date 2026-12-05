@@ -10,7 +10,11 @@ import { useEffect } from "react";
  *  2. sem marcação, mede a cor de fundo do que está sob o topo da tela (sobe pelos ancestrais até achar um fundo opaco). */
 const luminance = (r: number, g: number, b: number) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 
-function toneUnderHeader(): "dark" | "light" {
+type Under = { tone: "dark" | "light"; color: string };
+
+/* O fundo opaco que está sob o cabeçalho: o tom (para a logo) e a cor exata (para a barra do celular, que precisa ser da
+ * cor da seção; branca fixa, ela destoava sobre as seções Limestone). */
+function underHeader(): Under {
   const stack = document.elementsFromPoint(Math.round(window.innerWidth / 2), 44);
   for (const el of stack) {
     if (el.closest('header[data-block="home-header"]')) continue;
@@ -20,16 +24,22 @@ function toneUnderHeader(): "dark" | "light" {
     for (let n: Element | null = el; n; n = n.parentElement) {
       const m = getComputedStyle(n).backgroundColor.match(/rgba?\(([^)]+)\)/);
       if (!m) continue;
-      const [r, g, b, a = 1] = m[1].split(",").map((v) => parseFloat(v));
-      if (a > 0.6) return luminance(r, g, b) < 0.4 ? "dark" : "light";
+      const [r, g, b, a = 1] = m[1].split(/[\s,/]+/).filter(Boolean).map((v) => parseFloat(v));
+      if (a > 0.6) return { tone: luminance(r, g, b) < 0.4 ? "dark" : "light", color: `rgb(${r}, ${g}, ${b})` };
     }
   }
-  return "light";
+  return { tone: "light", color: "#fff" };
 }
 
 export default function HeaderTone() {
   useEffect(() => {
     const root = document.documentElement;
+    /* --header-under: cor da barra do cabeçalho no celular (home.module.css). Só vale quando a medição concorda com o tom
+     * em uso; se a seção marcada diz outro tom (fundo com imagem, por exemplo), a barra fica com a cor padrão do tom. */
+    const paint = (under: Under, tone: string) => {
+      if (under.tone === tone && tone === "light") root.style.setProperty("--header-under", under.color);
+      else root.style.removeProperty("--header-under");
+    };
     /* Só blocos de página contam como fundo. A logo (BrandLogo, inclusive a do rodapé) e etiquetas pequenas também usam
      * data-tone para outra coisa; se entrassem aqui, uma página sem capítulos ficaria presa ao modo "marcado" com só a logo
      * do rodapé e a logo do cabeçalho nunca clarearia sobre as faixas Imperial. */
@@ -51,7 +61,9 @@ export default function HeaderTone() {
         let tone = "";
         for (const el of marked) if (seen.get(el)) tone = el.dataset.tone === "dark" ? "dark" : "light";
         /* Nenhum bloco marcado sob o cabeçalho (ex.: páginas que só marcam a abertura, depois que ela sai): mede o fundo real. */
-        root.dataset.headerTone = tone || toneUnderHeader();
+        const under = underHeader();
+        root.dataset.headerTone = tone || under.tone;
+        paint(under, tone || under.tone);
       };
       io = new IntersectionObserver(
         (entries) => {
@@ -77,7 +89,9 @@ export default function HeaderTone() {
     } else {
       const update = () => {
         frame = 0;
-        root.dataset.headerTone = toneUnderHeader();
+        const under = underHeader();
+        root.dataset.headerTone = under.tone;
+        paint(under, under.tone);
       };
       const onScroll = () => {
         if (!frame) frame = requestAnimationFrame(update);
@@ -103,6 +117,7 @@ export default function HeaderTone() {
       io?.disconnect();
       cleanup.forEach((fn) => fn());
       delete root.dataset.headerTone;
+      root.style.removeProperty("--header-under");
     };
   }, []);
   return null;

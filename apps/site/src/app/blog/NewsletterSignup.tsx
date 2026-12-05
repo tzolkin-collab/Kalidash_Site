@@ -38,9 +38,12 @@ type Props = {
   onSent?: (out: Record<string, unknown>) => void;
   /** rótulos, exemplos e mensagens dos campos (admin > Formulários > Inscrição na newsletter) */
   form?: SiteForm;
+  /** distingue este formulário de outro do mesmo lugar na mesma página (bloco de formulário no meio do artigo): entra nos ids */
+  uid?: string;
 };
 
-export default function NewsletterSignup({ placement, variant = "band", origem, cta, titulo, botao, feito, onSent, form: formConfig = DEFAULT_FORMS.newsletter }: Props) {
+export default function NewsletterSignup({ placement, variant = "band", origem, cta, titulo, botao, feito, onSent, form: formConfig = DEFAULT_FORMS.newsletter, uid }: Props) {
+  const pid = uid ? `${placement}-${uid}` : placement;
   const [status, setStatus] = useState<Status>("idle");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [answers, setAnswers] = useState<Answers>({});
@@ -119,7 +122,7 @@ export default function NewsletterSignup({ placement, variant = "band", origem, 
     ) : (
       <form className={styles.form} data-extra={extra ? "" : undefined} onSubmit={onSubmit} noValidate data-track-form={`newsletter_${placement}`}>
         {fields.map((f) => {
-          const id = `news-${placement}-${f.key}`;
+          const id = `news-${pid}-${f.key}`;
           const err = errors[f.key];
           const label = (
             <>
@@ -202,8 +205,8 @@ export default function NewsletterSignup({ placement, variant = "band", origem, 
 
   if (variant === "compact")
     return (
-      <aside className={styles.compact} data-block="newsletter" data-placement={placement} aria-labelledby={`news-${placement}`}>
-        <p id={`news-${placement}`} className={styles.compactTitle}>
+      <aside className={styles.compact} data-block="newsletter" data-placement={placement} aria-labelledby={`news-${pid}`}>
+        <p id={`news-${pid}`} className={styles.compactTitle}>
           {titulo ?? cta?.title ?? "Receba os próximos artigos no seu e-mail"}
           {(cta?.text ?? "Um e-mail a cada quinze dias, sobre IA aplicada à operação.") && (
             <small>{cta?.text ?? "Um e-mail a cada quinze dias, sobre IA aplicada à operação."}</small>
@@ -214,10 +217,10 @@ export default function NewsletterSignup({ placement, variant = "band", origem, 
     );
 
   return (
-    <section className={styles.band} data-block="newsletter" data-placement={placement} aria-labelledby={`news-${placement}`}>
+    <section className={styles.band} data-block="newsletter" data-placement={placement} aria-labelledby={`news-${pid}`}>
       <div className={styles.copy}>
         {(cta?.eyebrow ?? "Newsletter") && <p className={styles.eyebrow}>{cta?.eyebrow ?? "Newsletter"}</p>}
-        <h2 id={`news-${placement}`} className={styles.title}>
+        <h2 id={`news-${pid}`} className={styles.title}>
           {titulo ?? cta?.title ?? "Receba os próximos conteúdos por e-mail."}
         </h2>
         <p className={styles.lead}>
