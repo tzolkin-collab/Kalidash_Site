@@ -33,7 +33,9 @@ var apiTables = []string{
 	"McpOAuthClient", "McpOAuthCode", "McpOAuthGrant", // mcp_oauth.go
 	"Creative", "OrganicPlace", // creatives.go, organic_places.go
 	"CampaignLink", "CampaignLinkClickDay", // campaign_links.go, campaign_link_stats.go
-	"HubspotJob",                                    // hubspot.go
+	"HubspotJob",                                          // hubspot.go
+	"AutomationJob", "OutboundWebhook", "WebhookDelivery", // funnel_automations.go, webhooks_out.go
+	"InboundWebhook", "InboundWebhookEvent", // webhooks_in.go
 	"Material", "MaterialSettings", "MaterialGrant", // internal/materials
 	"SiteFormConfig",  // internal/siteforms
 	"SiteVisitorPass", // site_visitor.go

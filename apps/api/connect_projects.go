@@ -518,6 +518,10 @@ func (sqlConnectStore) IngestLead(in inboundLead) (LeadDTO, error) {
 	if err != nil {
 		return lead, err
 	}
+	if !in.Test {
+		afterLeadCreated(lead)          // passos de funil com gatilho "Lead criado" (funnel_automations.go)
+		emitMaterialRequested(lead, in) // e-mail "Entrega do material", se o lead veio de um material (crm_automations.go)
+	}
 	// Histórico (só-acréscimo): melhor esforço, o lead já está gravado.
 	via, _ := in.Custom["via"].(string)
 	if c := (ChangeDTO{Actor: in.Actor, Entity: "lead", EntityID: id, EntityName: lead.Name, Kind: "create", Note: "Lead criado pelo " + via + " (fonte " + in.Project.SourceName + ")"}); validateChange(&c, now) == nil {

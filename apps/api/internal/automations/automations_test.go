@@ -38,7 +38,7 @@ func TestRetryDelayProgressivo(t *testing.T) {
 
 func TestCatalogoDeFluxos(t *testing.T) {
 	seen := map[string]bool{}
-	events := map[string]bool{"lead.criado": true, "newsletter.inscrito": true, "oportunidade.ganha": true}
+	events := map[string]bool{"lead.criado": true, "newsletter.inscrito": true, "oportunidade.ganha": true, "material.pedido": true}
 	for _, f := range Flows {
 		if seen[f.ID] {
 			t.Errorf("fluxo repetido: %s", f.ID)
