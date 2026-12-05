@@ -15,16 +15,16 @@ export const metadata: Metadata = {
   robots: { index: false, follow: true },
 };
 
-type PageProps = { searchParams: Promise<{ material?: string }> };
+type PageProps = { searchParams: Promise<{ material?: string; codigo?: string }> };
 
-// Tela de código: uma tela só para todos os materiais, separada da página do material.
+// Tela de código: só para links antigos (o funil novo manda o link do material com ?codigo=). Com ?codigo= abre direto.
 export default async function MateriaisPage({ searchParams }: PageProps) {
-  const [{ material }, settings, form] = await Promise.all([searchParams, fetchMaterialSettings(), fetchSiteForm("material-codigo")]);
+  const [{ material, codigo }, settings, form] = await Promise.all([searchParams, fetchMaterialSettings(), fetchSiteForm("material-codigo")]);
   return (
     <div className={`${articleStyles.page} ${fraunces.variable} ${styles.codePage}`}>
       <HomeHeader />
       <main className={styles.codeScreen}>
-        <CodeScreen settings={settings} wanted={material} form={form} />
+        <CodeScreen settings={settings} wanted={material} initialCode={typeof codigo === "string" ? codigo.slice(0, 60) : ""} form={form} />
       </main>
     </div>
   );

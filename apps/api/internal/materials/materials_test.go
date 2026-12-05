@@ -55,12 +55,15 @@ func TestPublicViewEscondeConteudoSemCodigo(t *testing.T) {
 	j := `{"x":1}`
 	m := Material{Access: "CODE", Body: "<p>segredo</p>", BodyJSON: &j, Codes: []string{"138dr"},
 		Files: []MaterialFile{{URL: "https://x/a.pdf"}}, Links: []MaterialLink{{URL: "https://x"}}, UpdatedBy: "Ana"}
-	locked := publicView(m, false, false)
-	if !locked.Locked || locked.Body != "" || len(locked.Files) != 0 || len(locked.Links) != 0 || locked.Codes != nil || locked.BodyJSON != nil || locked.UpdatedBy != "" {
-		t.Fatalf("vazou conteúdo: %+v", locked)
+	// Ninguém digita código: material por código sempre pede os dados, com ou sem o código do link.
+	for _, codeOK := range []bool{false, true} {
+		locked := publicView(m, codeOK, false)
+		if locked.Locked || !locked.NeedsForm || locked.Body != "" || len(locked.Files) != 0 || len(locked.Links) != 0 || locked.Codes != nil || locked.BodyJSON != nil || locked.UpdatedBy != "" {
+			t.Fatalf("vazou conteúdo (codeOK=%v): %+v", codeOK, locked)
+		}
 	}
-	open := publicView(m, true, false)
-	if open.Locked || open.Body == "" || len(open.Files) != 1 || open.Codes != nil {
+	open := publicView(m, true, true)
+	if open.Locked || open.NeedsForm || open.Body == "" || len(open.Files) != 1 || open.Codes != nil {
 		t.Fatalf("liberado: %+v", open)
 	}
 	free := publicView(Material{Access: "FREE", Body: "<p>oi</p>"}, false, false)

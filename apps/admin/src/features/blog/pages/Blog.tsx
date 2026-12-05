@@ -3,11 +3,11 @@ import { getDefaultReactSlashMenuItems, SuggestionMenuController, useCreateBlock
 import { BlockNoteView } from '@blocknote/mantine';
 import { filterSuggestionItems } from '@blocknote/core';
 import type { PartialBlock } from '@blocknote/core';
-import { ArticleCardsContext, blogSchema, CARD_TYPE, SPLIT_MEDIA_TYPE, TWO_COLUMNS_TYPE, syncCards } from './articleCardBlock';
+import { ArticleCardsContext, blogSchema, CARD_TYPE, CTA_TYPE, SPLIT_MEDIA_TYPE, TWO_COLUMNS_TYPE, syncCards } from './articleCardBlock';
 import { pt as blockNoteLocalePt } from '@blocknote/core/locales';
 import '@blocknote/mantine/style.css';
 import '@blocknote/core/fonts/inter.css';
-import { AlertTriangle, Plus, Star, Trash2, ImagePlus, Divide, Globe, Tag, Link2, Clock, Columns, Crop, Layout, ArrowUp, ArrowDown, Eye, EyeOff, Edit2, Gift } from 'lucide-react';
+import { AlertTriangle, Plus, Star, Trash2, ImagePlus, Divide, Globe, Tag, Link2, Clock, Columns, Crop, Layout, ArrowUp, ArrowDown, Eye, EyeOff, Edit2, Gift, MousePointerClick } from 'lucide-react';
 import { ImageEditor } from '../../../shared/components/ImageEditor';
 import { ImageDropZone } from '../../../shared/components/ImageDropZone';
 import { COVER_GUIDES, COVER_MIN_WIDTH, COVER_PRESETS } from '../../../shared/lib/imagePresets';
@@ -1099,6 +1099,17 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
             onItemClick: () => {
               const current = editor.getTextCursorPosition().block;
               editor.insertBlocks([{ type: TWO_COLUMNS_TYPE }], current, 'after');
+            },
+          },
+          {
+            title: 'Chamada com botão',
+            subtext: 'Frase em destaque e um botão entre réguas douradas',
+            aliases: ['cta', 'botao', 'botão', 'chamada', 'call to action'],
+            group: 'Layout e Mídia',
+            icon: <MousePointerClick size={16} />,
+            onItemClick: () => {
+              const current = editor.getTextCursorPosition().block;
+              editor.insertBlocks([{ type: CTA_TYPE }], current, 'after');
             },
           },
           ...(isGlobal ? [{

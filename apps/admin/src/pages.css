@@ -1193,7 +1193,7 @@ textarea.inline-input { resize: vertical; }
 }
 
 /* ---------- Blocos de Conteúdo Lado a Lado (Editor) ---------- */
-.split-editor-card, .columns-editor-card {
+.split-editor-card, .columns-editor-card, .cta-editor-card {
   margin: 18px 0;
   border: 1px solid var(--border-subtle);
   border-radius: 14px;
@@ -1202,7 +1202,7 @@ textarea.inline-input { resize: vertical; }
   overflow: hidden;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.split-editor-card:hover, .columns-editor-card:hover {
+.split-editor-card:hover, .columns-editor-card:hover, .cta-editor-card:hover {
   border-color: var(--border-focus);
 }
 .split-toolbar {
@@ -2324,6 +2324,9 @@ body[data-metric-dragging] { cursor: grabbing; user-select: none; }
 /* Materiais: código gerado e textos opcionais da tela de código */
 .material-link-btn { margin-top: 6px; border: 0; background: transparent; padding: 0; color: var(--accent, #6d5bd0); font: inherit; font-size: 12.5px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .material-gate-note { margin: 10px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
+.material-code-links { display: grid; gap: 6px; margin-top: 4px; }
+.material-code-link { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 6px 6px 8px; border: 1px solid var(--border); border-radius: 8px; }
+.material-code-link code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-muted); }
 .material-gate-form { display: grid; gap: 12px; min-width: min(460px, 80vw); }
 
 /* Materiais: endereço automático e prévia no Google */
@@ -3206,3 +3209,10 @@ body[data-metric-dragging] { cursor: grabbing; user-select: none; }
 @media (hover: none) { .opp-card-trash { opacity: 1; } }
 .opp-card-value { display: inline-flex; align-items: center; gap: 6px; }
 .opp-card-clip { color: var(--text-muted); }
+
+/* Editor do blog: chamada com botão (articleCardBlock.tsx, CTA_TYPE) */
+.cta-editor-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 240px); gap: 16px; padding: 14px 16px; border-top: 1px solid var(--gold, #a88a58); border-bottom: 1px solid var(--gold, #a88a58); margin: 8px 12px 12px; }
+.cta-editor-text, .cta-editor-button { display: grid; gap: 8px; align-content: start; }
+.cta-editor-preview { justify-self: start; display: inline-flex; align-items: center; min-height: 36px; padding: 0 16px; border-radius: 4px; background: #28183b; color: #fff; font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; }
+@media (max-width: 720px) { .cta-editor-body { grid-template-columns: minmax(0, 1fr); } }
+.cta-editor-button .split-tag-input { text-transform: none; letter-spacing: normal; }

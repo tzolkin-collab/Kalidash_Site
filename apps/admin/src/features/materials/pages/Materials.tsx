@@ -6,8 +6,8 @@ import type { PartialBlock } from '@blocknote/core';
 import { pt as blockNoteLocalePt } from '@blocknote/core/locales';
 import '@blocknote/mantine/style.css';
 import '@blocknote/core/fonts/inter.css';
-import { ArrowDown, ArrowLeft, ArrowUp, ClipboardList, Columns, Crop, Divide, ExternalLink, FileText, ImagePlus, KeyRound, Layout, Link2, Plus, Trash2, Unlock, Upload, X } from 'lucide-react';
-import { blogSchema, SPLIT_MEDIA_TYPE, TWO_COLUMNS_TYPE } from '../../blog/pages/articleCardBlock';
+import { ArrowDown, ArrowLeft, ArrowUp, Check, ClipboardList, Copy, Columns, Crop, Divide, ExternalLink, FileText, ImagePlus, KeyRound, Layout, Link2, MousePointerClick, Plus, Trash2, Unlock, Upload, X } from 'lucide-react';
+import { blogSchema, CTA_TYPE, SPLIT_MEDIA_TYPE, TWO_COLUMNS_TYPE } from '../../blog/pages/articleCardBlock';
 import { FormattingToolbarWithCrop } from '../../blog/pages/ImageCropToolbar';
 import { uploadImageNotifying } from '../../blog/lib/blog';
 import { ImageEditor } from '../../../shared/components/ImageEditor';
@@ -27,6 +27,28 @@ import { LabelBadge, StatusBadge } from '../../../shared/components/badges';
 // conteúdo no editor do blog, arquivos para baixar, links e o modo de acesso (livre ou por código).
 
 const siteLink = (slug: string) => `${SITE_URL}/materiais/${slug}`;
+// Link com o código de rastreio: abre direto no formulário (site, MaterialGate) e o código vai para o lead.
+const codeLink = (slug: string, code: string) => `${siteLink(slug)}?codigo=${encodeURIComponent(code)}`;
+
+function CodeLink({ code, url }: { code: string; url: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch { /* sem permissão de área de transferência: o link continua visível para copiar à mão */ }
+  };
+  return (
+    <div className="material-code-link">
+      <span className="material-chip">{code}</span>
+      <code title={url}>{url.replace(/^https?:\/\//, '')}</code>
+      <button type="button" className="icon-btn" onClick={copy} aria-label={`Copiar o link do código ${code}`} title={copied ? 'Copiado' : 'Copiar link'}>
+        {copied ? <Check size={13} /> : <Copy size={13} />}
+      </button>
+    </div>
+  );
+}
 
 const slugify = (s: string) =>
   s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 120);
@@ -422,6 +444,8 @@ function MaterialEditor({ initial }: { initial: Material }) {
                     onItemClick: () => editor.insertBlocks([{ type: SPLIT_MEDIA_TYPE }], editor.getTextCursorPosition().block, 'after') },
                   { title: 'Duas Colunas de Conteúdo', subtext: 'Dois blocos lado a lado', aliases: ['colunas', '2 colunas'], group: 'Layout e Mídia', icon: <Columns size={16} />,
                     onItemClick: () => editor.insertBlocks([{ type: TWO_COLUMNS_TYPE }], editor.getTextCursorPosition().block, 'after') },
+                  { title: 'Chamada com botão', subtext: 'Frase em destaque e um botão', aliases: ['cta', 'botao', 'chamada'], group: 'Layout e Mídia', icon: <MousePointerClick size={16} />,
+                    onItemClick: () => editor.insertBlocks([{ type: CTA_TYPE }], editor.getTextCursorPosition().block, 'after') },
                 ], query)}
               />
             </BlockNoteView>
@@ -432,7 +456,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
           <section className="panel-card">
             <h2 className="section-title">Acesso</h2>
             <div className="material-access" role="radiogroup" aria-label="Acesso ao material">
-              {([['CODE', 'Por código', 'A pessoa digita o código que aparece no vídeo ou no post.'], ['FREE', 'Livre', 'Qualquer pessoa com o link vê tudo.']] as [MaterialAccess, string, string][]).map(([v, label, hint]) => (
+              {([['CODE', 'Por código', 'O código vai no link e a pessoa só preenche os dados. Serve para saber de qual vídeo ou post ela veio.'], ['FREE', 'Livre', 'Qualquer pessoa com o link vê tudo.']] as [MaterialAccess, string, string][]).map(([v, label, hint]) => (
                 <button key={v} type="button" role="radio" aria-checked={m.access === v} className={`material-access-opt ${m.access === v ? 'on' : ''}`} onClick={() => chooseAccess(v)}>
                   {v === 'CODE' ? <KeyRound size={14} /> : <Unlock size={14} />}<span><strong>{label}</strong><small>{hint}</small></span>
                 </button>
@@ -440,7 +464,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
             </div>
             {m.access === 'CODE' && (
               <>
-                <Field label="Código" hint="Criado sozinho. Pode trocar por um mais fácil de falar no vídeo (ex.: 138dr) ou ter mais de um. Maiúsculas, acentos e espaços não importam.">
+                <Field label="Código" hint="Criado sozinho. Um por vídeo ou post (ex.: agente7), para ver de onde veio cada lead. Maiúsculas, acentos e espaços não importam.">
                   <div className="material-code-chips">
                     {(m.codes ?? []).map((c) => (
                       <span key={c} className="material-chip">{c}<button type="button" aria-label={`Tirar o código ${c}`} onClick={() => set('codes', (m.codes ?? []).filter((x) => x !== c))}><X size={11} /></button></span>
@@ -454,21 +478,30 @@ function MaterialEditor({ initial }: { initial: Material }) {
                     <button type="button" className="material-link-btn" onClick={() => set('codes', [generateCode()])}>Gerar um código</button>
                   )}
                 </Field>
-                <p className="material-gate-note">Sem o código, quem abre o link cai na tela de código do site, que é a mesma para todos os materiais (em Materiais → Tela de código).</p>
+                {(m.codes ?? []).length > 0 && m.slug && (
+                  <div className="material-code-links">
+                    <p className="material-gate-note">Link para mandar na automação (um por código). A pessoa abre e já cai no formulário; o lead entra com a tag "Código …" e a tag "Material".</p>
+                    {(m.codes ?? []).map((c) => <CodeLink key={c} code={c} url={codeLink(m.slug, c)} />)}
+                  </div>
+                )}
               </>
             )}
-            <label className="material-check material-require-form">
-              <Switch checked={m.requireForm !== false} onChange={(v) => set('requireForm', v)} label="Pedir dados antes de abrir" />
-              <span>
-                Pedir dados antes de abrir
-                <small>
-                  {m.requireForm !== false
-                    ? `A pessoa ${m.access === 'CODE' ? 'digita o código e depois ' : ''}preenche nome, e-mail e WhatsApp para ver o material. Cada envio vira um lead em Leads. Quem já preencheu não vê o formulário de novo.`
-                    : 'Desligado: o material abre sem pedir nada.'}
-                </small>
-              </span>
-            </label>
-            {m.requireForm !== false && (
+            {m.access === 'CODE' ? (
+              <p className="material-gate-note">Material por código sempre pede nome, e-mail e WhatsApp antes de abrir. Cada envio vira um lead em Leads; quem já preencheu não vê o formulário de novo.</p>
+            ) : (
+              <label className="material-check material-require-form">
+                <Switch checked={m.requireForm !== false} onChange={(v) => set('requireForm', v)} label="Pedir dados antes de abrir" />
+                <span>
+                  Pedir dados antes de abrir
+                  <small>
+                    {m.requireForm !== false
+                      ? 'A pessoa preenche nome, e-mail e WhatsApp para ver o material. Cada envio vira um lead em Leads. Quem já preencheu não vê o formulário de novo.'
+                      : 'Desligado: o material abre sem pedir nada.'}
+                  </small>
+                </span>
+              </label>
+            )}
+            {(m.access === 'CODE' || m.requireForm !== false) && (
               <Field
                 label="Formulário"
                 hint={<>As perguntas e os textos ficam em <a href={`#/formularios/${m.formId || 'material'}`} target="_blank" rel="noreferrer">Formulários</a>. Lá você também cria um formulário só para alguns materiais.</>}

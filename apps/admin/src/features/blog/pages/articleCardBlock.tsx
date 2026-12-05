@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { BlockNoteSchema, defaultBlockSpecs } from '@blocknote/core';
 import type { PartialBlock } from '@blocknote/core';
 import { createReactBlockSpec } from '@blocknote/react';
-import { Columns, Crop, ImagePlus, Layout, Trash2 } from 'lucide-react';
+import { Columns, Crop, ImagePlus, Layout, MousePointerClick, Trash2 } from 'lucide-react';
 import type { Article, BlogCategory } from '../../../shared/domain';
 import { formatDate } from '../../../shared/lib/format';
 import { resolveAssetUrl } from '../../../shared/lib/site';
@@ -506,12 +506,81 @@ const createTwoColumnsBlock = createReactBlockSpec(
   },
 );
 
+/* Chamada com botão (call de 04/12): a faixa entre réguas douradas com uma frase e um botão, a mesma dos guias
+ * escritos em HTML (classe inline-cta, estilo em apps/site/.../article.module.css). Link vazio: o botão não sai. */
+export const CTA_TYPE = 'inlineCta';
+
+const createInlineCtaBlock = createReactBlockSpec(
+  {
+    type: CTA_TYPE,
+    content: 'none',
+    propSchema: {
+      title: { default: '' },
+      text: { default: '' },
+      buttonLabel: { default: '' },
+      href: { default: '' },
+    },
+  },
+  {
+    render: ({ block, editor }) => {
+      const p = block.props;
+      const patch = (props: Partial<typeof p>) => editor.updateBlock(block, { props });
+      const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
+      return (
+        <div className="cta-editor-card" contentEditable={false} onMouseDown={stop} onPointerDown={stop} onClick={stop}>
+          <div className="split-toolbar" onMouseDown={stop}>
+            <span className="split-badge"><MousePointerClick size={12} /><span>Chamada com botão</span></span>
+            <div className="split-toolbar-actions">
+              <button type="button" className="btn-tool-pill is-danger" onClick={() => editor.removeBlocks([block])} title="Remover chamada">
+                <Trash2 size={12} />
+              </button>
+            </div>
+          </div>
+          <div className="cta-editor-body">
+            <div className="cta-editor-text">
+              <input className="split-title-input" value={p.title} placeholder="Frase em destaque (ex.: Quer tudo isso num material só?)"
+                onChange={(e) => patch({ title: e.target.value })} onKeyDown={stop} />
+              <textarea className="split-text-area" rows={2} value={p.text} placeholder="Complemento (opcional)"
+                onChange={(e) => patch({ text: e.target.value })} onKeyDown={stop} />
+            </div>
+            <div className="cta-editor-button">
+              <input className="split-tag-input" value={p.buttonLabel} placeholder="Texto do botão"
+                onChange={(e) => patch({ buttonLabel: e.target.value })} onKeyDown={stop} />
+              <input className="split-tag-input" value={p.href} placeholder="Link (https://… ou /diagnostico)"
+                onChange={(e) => patch({ href: e.target.value })} onKeyDown={stop} inputMode="url" />
+              <span className="cta-editor-preview" aria-hidden="true">{p.buttonLabel || 'Botão'}</span>
+            </div>
+          </div>
+        </div>
+      );
+    },
+    toExternalHTML: ({ block }) => {
+      const p = block.props;
+      const href = p.href.trim();
+      const external = /^https?:\/\//i.test(href);
+      return (
+        <div className="inline-cta" data-block="cta">
+          <p>
+            {p.title ? <strong>{p.title}</strong> : null}
+            {p.title && p.text ? ' ' : null}
+            {p.text || null}
+          </p>
+          {href && p.buttonLabel ? (
+            <a className="btn" href={href} {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{p.buttonLabel}</a>
+          ) : null}
+        </div>
+      );
+    },
+  },
+);
+
 export const blogSchema = BlockNoteSchema.create({
   blockSpecs: {
     ...defaultBlockSpecs,
     [CARD_TYPE]: createArticleCard(),
     [SPLIT_MEDIA_TYPE]: createSplitMediaBlock(),
     [TWO_COLUMNS_TYPE]: createTwoColumnsBlock(),
+    [CTA_TYPE]: createInlineCtaBlock(),
   },
 });
 

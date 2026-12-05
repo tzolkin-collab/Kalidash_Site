@@ -45,7 +45,8 @@ const OPTIONS: sanitize.IOptions = {
     li: ["value"],
     input: ["type", "checked", "disabled", "value", "min", "max", "step", "inputmode"],
     label: ["for"],
-    details: ["open"],
+    // details sem "open": o editor grava o estado aberto em que a pessoa deixou o item, e no site toda pergunta do FAQ
+    // e todo item que abre e fecha começa fechado (call de 04/12: "a pessoa só vê a resposta da dúvida dela").
     iframe: ["src", "width", "height", "title", "allow", "allowfullscreen", "frameborder", "loading"],
   },
   allowedSchemes: ["http", "https", "mailto", "tel"],
