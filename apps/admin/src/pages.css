@@ -2280,8 +2280,27 @@ body[data-metric-dragging] { cursor: grabbing; user-select: none; }
 .material-danger-btn { background: #dc2626; border-color: #dc2626; color: #fff; }
 .material-danger-btn:hover:not(:disabled) { background: #b91c1c; }
 .material-codes { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.material-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
-@media (max-width: 1080px) { .material-layout { grid-template-columns: 1fr; } }
+.material-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: "main side"; gap: 16px; align-items: start; }
+.material-main { grid-area: main; }
+.material-side { grid-area: side; }
+.material-preview { grid-area: preview; position: sticky; top: 16px; min-width: 0; }
+.material-preview .preview-frame iframe { height: calc(100vh - 120px); }
+.material-layout[data-view="edit"] .material-preview { display: none; }
+/* Lado a lado: texto e prévia em metades; acesso, arquivos e SEO descem para baixo dos dois. */
+.material-layout[data-view="split"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "main preview" "side side"; }
+.material-layout[data-view="split"] .material-side { position: static; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; }
+.material-layout[data-view="preview"] { grid-template-areas: "preview side"; }
+.material-layout[data-view="preview"] .material-main { display: none; }
+.material-views { margin-bottom: 12px; }
+@media (max-width: 1080px) {
+  .material-layout, .material-layout[data-view] { grid-template-columns: 1fr; grid-template-areas: "main" "preview" "side"; }
+  .material-layout[data-view="preview"] { grid-template-areas: "preview" "side"; }
+  .material-preview { position: static; }
+}
+@media (max-width: 640px) {
+  .material-layout .material-main { padding: 20px 18px; min-height: 0; }
+  .material-main .material-title-input { font-size: 22px; }
+}
 .material-main { padding: 28px 32px; min-height: 60vh; }
 .material-title-input { width: 100%; border: 0; background: transparent; color: var(--text); font-size: 30px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; outline: none; padding: 0; }
 .material-excerpt-input { width: 100%; border: 0; background: transparent; color: var(--text-muted); font-size: 16px; line-height: 1.5; resize: vertical; outline: none; padding: 0; margin-top: 10px; font-family: inherit; }

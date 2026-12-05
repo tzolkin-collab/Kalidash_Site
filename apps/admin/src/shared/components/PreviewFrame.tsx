@@ -8,7 +8,7 @@ export type PreviewFocus = { focus?: string; blockId?: string; text?: string };
  *  (nada salvo) vai por postMessage; quem clica no preview avisa o que foi clicado pra
  *  gente focar o campo/bloco certo aqui no admin. Só fala com SITE_ORIGIN. */
 export function PreviewFrame({ kind, tick, getPayload, onFocus }: {
-  kind: 'gallery' | 'article';
+  kind: 'gallery' | 'article' | 'material';
   /** muda a cada edição; dispara o envio do rascunho */
   tick: number;
   getPayload: () => unknown;
@@ -64,7 +64,7 @@ export function PreviewFrame({ kind, tick, getPayload, onFocus }: {
         <iframe
           ref={frame}
           title="Pré-visualização do site"
-          src={`${SITE_URL}/preview/${kind === 'gallery' ? 'blog' : 'article'}`}
+          src={`${SITE_URL}/preview/${kind === 'gallery' ? 'blog' : kind}`}
           style={{ width: mobile ? 390 : '100%' }}
         />
       </div>

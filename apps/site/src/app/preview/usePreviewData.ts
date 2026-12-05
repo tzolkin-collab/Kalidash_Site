@@ -7,7 +7,7 @@ import { ADMIN_ORIGINS } from "@/lib/adminOrigins";
  *  site -> admin: { type: "kalidash:preview-ready", kind }      (pede o rascunho atual)
  *                 { type: "kalidash:focus", kind, focus, blockId?, text? } (clique no preview)
  * Só aceita mensagens vindas de ADMIN_ORIGINS e só responde para elas. */
-export function usePreviewData<T>(kind: "gallery" | "article"): T | null {
+export function usePreviewData<T>(kind: "gallery" | "article" | "material"): T | null {
   const [data, setData] = useState<T | null>(null);
 
   useEffect(() => {

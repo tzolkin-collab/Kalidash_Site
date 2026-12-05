@@ -37,7 +37,7 @@
       "name": "kalidash-site-api-prod",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["--filter", "@kalidash/site", "dev", "--port", "3010"],
-      "env": { "API_URL": "https://systembots-apika.rzkso2.easypanel.host" },
+      "env": { "API_URL": "https://systembots-apika.rzkso2.easypanel.host", "SITE_TRACK_OFF": "1" },
       "port": 3010
     },
     {

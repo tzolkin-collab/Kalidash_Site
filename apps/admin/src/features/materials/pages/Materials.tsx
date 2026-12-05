@@ -19,6 +19,8 @@ import type { Material, MaterialAccess, MaterialFile, MaterialLink, MaterialSett
 import { listForms, type SiteFormView } from '../../forms/lib/forms';
 import { formatDate } from '../../../shared/lib/format';
 import { SITE_URL } from '../../../shared/lib/site';
+import { PreviewFrame } from '../../../shared/components/PreviewFrame';
+import type { PreviewFocus } from '../../../shared/components/PreviewFrame';
 import { useShell } from '../../../shared/lib/shell';
 import { EmptyState, ErrorBanner, Field, Page, PageHeader, PopupDialog, SearchBox, Switch } from '../../../shared/components/ui';
 import { LabelBadge, StatusBadge } from '../../../shared/components/badges';
@@ -273,7 +275,34 @@ function MaterialEditor({ initial }: { initial: Material }) {
 
   const initialContent = useRef<PartialBlock[] | undefined>(initial.bodyJson ? (JSON.parse(initial.bodyJson) as PartialBlock[]) : undefined);
   const editor = useCreateBlockNote({ schema: blogSchema, initialContent: initialContent.current as never, uploadFile: uploadImageNotifying, dictionary: blockNoteLocalePt });
-  useEffect(() => editor.onChange(() => setDirty(true)), [editor]);
+  // Prévia ao lado do texto, como no blog (pedido da Carol na call de 04/12): o site desenha o material já aberto.
+  const [view, setView] = useState<'edit' | 'split' | 'preview'>(() => (window.innerWidth >= 1280 ? 'split' : 'edit'));
+  const [tick, setTick] = useState(0); // a cada edição: reenvia o rascunho para a prévia
+  useEffect(() => editor.onChange(() => { setDirty(true); setTick((t) => t + 1); }), [editor]);
+  useEffect(() => setTick((t) => t + 1), [m]);
+  const buildPayload = () => ({
+    id: m.id, slug: m.slug, title: m.title || 'Título do material', excerpt: m.excerpt, coverImageUrl: m.coverImageUrl || null,
+    coverImagePos: m.coverImagePos, access: m.access, files: m.files, links: m.links.filter((l) => l.url.trim()),
+    noindex: m.noindex, updatedAt: m.updatedAt, body: editor.blocksToHTMLLossy(editor.document),
+  });
+  /** Clique na prévia: o título e o resumo vão para os campos; um trecho do texto vai para o bloco dele no editor. */
+  const onPreviewFocus = (msg: PreviewFocus) => {
+    setView((v) => (v === 'preview' ? 'split' : v));
+    if (msg.focus === 'head') { document.querySelector<HTMLInputElement>('.material-title-input')?.focus(); return; }
+    const text = (msg.text ?? '').slice(0, 60);
+    if (!text) return;
+    window.setTimeout(() => {
+      const hit = [...document.querySelectorAll<HTMLElement>('.material-body .bn-block-content')].find((el) => {
+        const t = (el.textContent ?? '').trim();
+        return t && (t.startsWith(text) || text.startsWith(t.slice(0, 60)));
+      });
+      if (!hit) return;
+      hit.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      const outer = hit.closest<HTMLElement>('.bn-block-outer');
+      outer?.classList.add('block-flash');
+      window.setTimeout(() => outer?.classList.remove('block-flash'), 1400);
+    }, 50);
+  };
   // Material sem o JSON do editor (criado fora do admin, só com HTML): converte o HTML em blocos uma vez, na entrada.
   useLayoutEffect(() => {
     if (!initial.bodyJson && initial.body) {
@@ -391,7 +420,18 @@ function MaterialEditor({ initial }: { initial: Material }) {
       {error && <ErrorBanner title="Atenção.">{error}</ErrorBanner>}
       {notice && <div className="notice" role="status"><span>{notice}</span><button type="button" className="icon-btn bare" onClick={() => setNotice(null)} aria-label="Dispensar">×</button></div>}
 
-      <div className="material-layout">
+      <div className="editor-views material-views" role="tablist" aria-label="Modo do editor">
+        {(['edit', 'split', 'preview'] as const).map((v) => (
+          <button key={v} type="button" role="tab" aria-selected={view === v} className={`btn btn-sm ${view === v ? 'btn-solid' : ''}`} onClick={() => setView(v)}>
+            {{ edit: 'Editar', split: 'Lado a lado', preview: 'Pré-visualizar' }[v]}
+          </button>
+        ))}
+      </div>
+
+      <div className="material-layout" data-view={view}>
+        <div className="material-preview">
+          {view !== 'edit' && <PreviewFrame kind="material" tick={tick} getPayload={buildPayload} onFocus={onPreviewFocus} />}
+        </div>
         <div className="material-main panel-card">
           <input className="material-title-input" value={m.title} onChange={(e) => onTitle(e.target.value)} placeholder="Título do material" aria-label="Título do material" />
           <textarea className="material-excerpt-input" rows={2} value={m.excerpt} onChange={(e) => set('excerpt', e.target.value)} placeholder="Uma frase sobre o que a pessoa vai receber." aria-label="Resumo" />
