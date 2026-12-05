@@ -894,7 +894,7 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
   const heroHtml = () => editor.blocksToHTMLLossy(editor.document.filter((b) => b.type !== CARD_TYPE));
   // O HTML que vai para o site: o original, enquanto o texto de um artigo em HTML próprio não foi mexido.
   const bodyHtml = () => (keepBody ? article.body : heroHtml());
-  /** Volta o texto ao que estava salvo (desfaz o que apagaria os blocos especiais). */
+  /** Volta o texto ao que estava salvo (desfaz o que tiraria as partes que o editor não guarda). */
   const restoreRichBody = () => {
     parsedHtmlRef.current = null;
     editor.replaceBlocks(editor.document, editor.tryParseHTMLToBlocks(article.body));
@@ -1053,11 +1053,11 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
     <div className="blog-rich-notice" data-changed={bodyChanged} role={bodyChanged ? 'alert' : 'note'}>
       {bodyChanged ? (
         <>
-          <span><strong>Salvar agora apaga os blocos especiais deste artigo</strong> (calculadora, checklist, sumário, cartões e o bloco de material). Você mudou o texto, e este editor não consegue manter esses blocos.</span>
+          <span><strong>Salvar agora tira partes deste artigo que o editor não guarda:</strong> a calculadora, o bloco de material, o quadro do autor, a chamada no meio do texto e os negritos e links dentro das peças. Você mudou o texto.</span>
           <button type="button" className="btn btn-sm" onClick={restoreRichBody}>Desfazer a mudança no texto</button>
         </>
       ) : (
-        <span>Este artigo tem blocos especiais (calculadora, checklist, sumário, cartões ou bloco de material) que este editor não mostra. Título, resumo, capa, categorias, SEO e publicação podem ser mudados à vontade. <strong>Mexer no texto abaixo apaga esses blocos.</strong></span>
+        <span>Este artigo foi escrito em HTML. As peças dele (resposta curta, cartões, passo a passo, checklist, perguntas) abrem aqui como blocos, mas o editor não guarda a calculadora, o bloco de material, o quadro do autor, a chamada no meio do texto nem negrito e link dentro das peças. Título, resumo, capa, categorias, SEO e publicação podem ser mudados à vontade. <strong>Mexer no texto abaixo e salvar tira essas partes.</strong></span>
       )}
     </div>
   );
@@ -1193,19 +1193,15 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
       <PageHeader
         title={title || (isGlobal ? 'Galeria Principal do Blog' : 'Novo artigo')}
         subtitle={
-          <>
-            <StatusBadge tone={published ? 'success' : 'neutral'}>
-              {published ? 'Publicado' : 'Rascunho'}
-            </StatusBadge>
-            {featured && <LabelBadge tone="warning"><Star size={10} /> Destaque</LabelBadge>}
-            {saveError ? (
-              <span style={{ color: '#ef4444' }}>{saveError}</span>
-            ) : saved ? (
-              <span className="text-muted">Salvo agora.</span>
-            ) : dirty ? (
-              <span className="text-muted">Alterações não salvas</span>
-            ) : null}
-          </>
+          saveError ? (
+            <span className="editor-save-state" data-state="error" role="alert">{saveError}</span>
+          ) : saved ? (
+            <span className="editor-save-state" data-state="saved">Salvo agora</span>
+          ) : dirty ? (
+            <span className="editor-save-state" data-state="dirty">Alterações não salvas</span>
+          ) : (
+            <span className="editor-save-state">{isNew ? 'Ainda não salvo' : published ? 'Publicado no site' : 'Rascunho, fora do site'}</span>
+          )
         }
         actions={
           <>

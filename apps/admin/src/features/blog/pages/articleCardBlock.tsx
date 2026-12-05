@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { BlockNoteSchema, defaultBlockSpecs } from '@blocknote/core';
 import type { PartialBlock } from '@blocknote/core';
 import { createReactBlockSpec } from '@blocknote/react';
-import { Columns, Crop, ImagePlus, Layout, Mail, MousePointerClick, Trash2 } from 'lucide-react';
+import { Crop, ImagePlus, Trash2 } from 'lucide-react';
 import type { Article, BlogCategory } from '../../../shared/domain';
 import { formatDate } from '../../../shared/lib/format';
 import { resolveAssetUrl } from '../../../shared/lib/site';
@@ -10,7 +10,7 @@ import { ImageEditor } from '../../../shared/components/ImageEditor';
 import { ImageDropZone } from '../../../shared/components/ImageDropZone';
 import { BODY_PRESETS, COVER_GUIDES, COVER_MIN_WIDTH, COVER_PRESETS } from '../../../shared/lib/imagePresets';
 import { useImagePicker } from '../../../shared/lib/useImagePicker';
-import { guideBlockSpecs } from './guideBlocks';
+import { F, guideBlockSpecs, Shell } from './guideBlocks';
 
 /** Foto em edição dentro de um bloco: arquivo/endereço novo ou a atual para reenquadrar. */
 type Editing = { source: File | string; mode: 'new' | 'edit' } | null;
@@ -191,138 +191,44 @@ const createSplitMediaBlock = createReactBlockSpec(
       const patch = (props: Partial<typeof p>) => editor.updateBlock(block, { props });
 
       return (
-        <div
-          className={`split-editor-card pos-${p.imagePos}`}
-          contentEditable={false}
-          onMouseDown={(e) => e.stopPropagation()}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {/* Barra Superior de Controles do Bloco */}
-          <div className="split-toolbar" onMouseDown={(e) => e.stopPropagation()}>
-            <span className="split-badge">
-              <Layout size={12} />
-              <span>Foto e Texto Lado a Lado</span>
-            </span>
-
-            <div className="split-toolbar-actions">
-              <span className="split-tool-group">
-                <span className="text-muted" style={{ fontSize: '11px' }}>Foto:</span>
-                <button
-                  type="button"
-                  className={`btn-tool-pill ${p.imagePos === 'left' ? 'is-active' : ''}`}
-                  onClick={() => patch({ imagePos: 'left' })}
-                  title="Posicionar foto na esquerda"
-                >
-                  Esquerda
-                </button>
-                <button
-                  type="button"
-                  className={`btn-tool-pill ${p.imagePos === 'right' ? 'is-active' : ''}`}
-                  onClick={() => patch({ imagePos: 'right' })}
-                  title="Posicionar foto na direita"
-                >
-                  Direita
-                </button>
-              </span>
-
-              <span className="split-tool-group">
-                <span className="text-muted" style={{ fontSize: '11px' }}>Largura:</span>
-                {(['35', '45', '50'] as const).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    className={`btn-tool-pill ${p.imageRatio === r ? 'is-active' : ''}`}
-                    onClick={() => patch({ imageRatio: r })}
-                    title={`Largura da foto: ${r}%`}
-                  >
-                    {r}%
+        <Shell kind={`split ratio-${p.imageRatio} img-${p.imagePos}`} label="Foto e texto" onRemove={() => editor.removeBlocks([block])}
+          extra={<>
+            <button type="button" className="gp-opt" onClick={() => patch({ imagePos: p.imagePos === 'left' ? 'right' : 'left' })} title="Trocar a foto de lado">
+              {p.imagePos === 'left' ? 'Foto à esquerda' : 'Foto à direita'}
+            </button>
+            {(['35', '45', '50'] as const).map((r) => (
+              <button key={r} type="button" className="gp-opt" aria-pressed={p.imageRatio === r} onClick={() => patch({ imageRatio: r })} title={`Largura da foto: ${r}%`}>{r}%</button>
+            ))}
+          </>}>
+          <div className="gp-split-media">
+            {p.imageUrl ? (
+              <div className="split-image-preview-box">
+                <img src={resolveAssetUrl(p.imageUrl)} alt={p.imageAlt || ''} onDoubleClick={() => setEditing({ source: p.imageUrl, mode: 'edit' })} />
+                <div className="split-image-actions">
+                  <button type="button" className="btn btn-xs btn-solid" onClick={() => setEditing({ source: p.imageUrl, mode: 'edit' })} title="Cortar, dar zoom e girar a foto (ou dois cliques nela)">
+                    <Crop size={11} /> Cortar
                   </button>
-                ))}
-              </span>
-
-              <button
-                type="button"
-                className="btn-tool-pill is-danger"
-                onClick={() => editor.removeBlocks([block])}
-                title="Remover este bloco"
-              >
-                <Trash2 size={12} />
-              </button>
-            </div>
-          </div>
-
-          {/* Grid Lado a Lado do Editor */}
-          <div className={`split-body-grid ratio-${p.imageRatio} img-${p.imagePos}`}>
-            {/* Coluna da Foto */}
-            <div className="split-col-media">
-              {p.imageUrl ? (
-                <div className="split-image-preview-box">
-                  <img src={resolveAssetUrl(p.imageUrl)} alt={p.imageAlt || ''} onDoubleClick={() => setEditing({ source: p.imageUrl, mode: 'edit' })} />
-                  <div className="split-image-actions">
-                    <button
-                      type="button"
-                      className="btn btn-xs btn-solid"
-                      onClick={() => setEditing({ source: p.imageUrl, mode: 'edit' })}
-                      title="Cortar, dar zoom e girar a foto (ou dois cliques nela)"
-                    >
-                      <Crop size={11} /> Cortar
-                    </button>
-                    <button type="button" className="btn btn-xs" onClick={picker.open}>
-                      <ImagePlus size={11} /> Trocar
-                    </button>
-                    <button type="button" className="btn btn-xs" onClick={() => patch({ imageUrl: '' })} title="Tirar a foto do bloco">
-                      <Trash2 size={11} />
-                    </button>
-                  </div>
-                  {picker.input}
+                  <button type="button" className="btn btn-xs" onClick={picker.open}>
+                    <ImagePlus size={11} /> Trocar
+                  </button>
+                  <button type="button" className="btn btn-xs" onClick={() => patch({ imageUrl: '' })} title="Tirar a foto do bloco" aria-label="Tirar a foto do bloco">
+                    <Trash2 size={11} />
+                  </button>
                 </div>
-              ) : (
-                <ImageDropZone
-                  compact
-                  label="Adicionar foto"
-                  hint="Arraste, cole (Ctrl+V) ou clique"
-                  onFile={(file) => setEditing({ source: file, mode: 'new' })}
-                  onUrl={(url) => setEditing({ source: url, mode: 'new' })}
-                />
-              )}
-
-              <input
-                className="split-caption-input"
-                value={p.caption}
-                placeholder="Legenda da foto (opcional)..."
-                onChange={(e) => patch({ caption: e.target.value })}
-                onKeyDown={(e) => e.stopPropagation()}
-              />
-            </div>
-
-            {/* Coluna do Conteúdo / Texto */}
-            <div className="split-col-content">
-              <input
-                className="split-tag-input"
-                value={p.tag}
-                placeholder="TAG OU ETIQUETA (EX: ANÁLISE, MÉTRICAS)"
-                onChange={(e) => patch({ tag: e.target.value })}
-                onKeyDown={(e) => e.stopPropagation()}
-              />
-              <input
-                className="split-title-input"
-                value={p.title}
-                placeholder="Título da seção..."
-                onChange={(e) => patch({ title: e.target.value })}
-                onKeyDown={(e) => e.stopPropagation()}
-              />
-              <textarea
-                className="split-text-area"
-                rows={4}
-                value={p.text}
-                placeholder="Escreva o texto explicativo que acompanha a foto..."
-                onChange={(e) => patch({ text: e.target.value })}
-                onKeyDown={(e) => e.stopPropagation()}
-              />
-            </div>
+                {picker.input}
+              </div>
+            ) : (
+              <ImageDropZone compact label="Adicionar foto" hint="Arraste, cole (Ctrl+V) ou clique"
+                onFile={(file) => setEditing({ source: file, mode: 'new' })}
+                onUrl={(url) => setEditing({ source: url, mode: 'new' })} />
+            )}
+            <F cls="is-caption is-opt" value={p.caption} placeholder="Legenda da foto (opcional)" onChange={(caption) => patch({ caption })} />
           </div>
-
+          <div className="gp-split-copy">
+            <F cls="is-label is-opt" value={p.tag} placeholder="Etiqueta (opcional)" onChange={(tag) => patch({ tag })} />
+            <F cls="is-coltitle" value={p.title} placeholder="Título" onChange={(title) => patch({ title })} />
+            <F multi cls="is-small" value={p.text} placeholder="O texto que acompanha a foto" onChange={(text) => patch({ text })} />
+          </div>
           {editing && (
             <ImageEditor
               source={editing.source}
@@ -334,7 +240,7 @@ const createSplitMediaBlock = createReactBlockSpec(
               onUseUrlAsIs={(url) => { patch({ imageUrl: url }); setEditing(null); }}
             />
           )}
-        </div>
+        </Shell>
       );
     },
     toExternalHTML: ({ block }) => {
@@ -381,110 +287,22 @@ const createTwoColumnsBlock = createReactBlockSpec(
     render: ({ block, editor }) => {
       const p = block.props;
       const patch = (props: Partial<typeof p>) => editor.updateBlock(block, { props });
-
-      return (
-        <div
-          className="columns-editor-card"
-          contentEditable={false}
-          onMouseDown={(e) => e.stopPropagation()}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="split-toolbar" onMouseDown={(e) => e.stopPropagation()}>
-            <span className="split-badge">
-              <Columns size={12} />
-              <span>Duas Colunas de Conteúdo</span>
-            </span>
-
-            <div className="split-toolbar-actions">
-              <span className="split-tool-group">
-                <span className="text-muted" style={{ fontSize: '11px' }}>Proporção:</span>
-                <button
-                  type="button"
-                  className={`btn-tool-pill ${p.colRatio === '50' ? 'is-active' : ''}`}
-                  onClick={() => patch({ colRatio: '50' })}
-                >
-                  50 / 50
-                </button>
-                <button
-                  type="button"
-                  className={`btn-tool-pill ${p.colRatio === '60-40' ? 'is-active' : ''}`}
-                  onClick={() => patch({ colRatio: '60-40' })}
-                >
-                  60 / 40
-                </button>
-                <button
-                  type="button"
-                  className={`btn-tool-pill ${p.colRatio === '40-60' ? 'is-active' : ''}`}
-                  onClick={() => patch({ colRatio: '40-60' })}
-                >
-                  40 / 60
-                </button>
-              </span>
-
-              <button
-                type="button"
-                className="btn-tool-pill is-danger"
-                onClick={() => editor.removeBlocks([block])}
-                title="Remover colunas"
-              >
-                <Trash2 size={12} />
-              </button>
-            </div>
-          </div>
-
-          <div className={`columns-body-grid ratio-${p.colRatio}`}>
-            <div className="col-editor-pane">
-              <input
-                className="split-tag-input"
-                value={p.col1Tag}
-                placeholder="ETIQUETA DA COLUNA 1"
-                onChange={(e) => patch({ col1Tag: e.target.value })}
-                onKeyDown={(e) => e.stopPropagation()}
-              />
-              <input
-                className="split-title-input"
-                value={p.col1Title}
-                placeholder="Título da coluna 1..."
-                onChange={(e) => patch({ col1Title: e.target.value })}
-                onKeyDown={(e) => e.stopPropagation()}
-              />
-              <textarea
-                className="split-text-area"
-                rows={4}
-                value={p.col1Text}
-                placeholder="Conteúdo da coluna 1..."
-                onChange={(e) => patch({ col1Text: e.target.value })}
-                onKeyDown={(e) => e.stopPropagation()}
-              />
-            </div>
-
-            <div className="col-editor-pane">
-              <input
-                className="split-tag-input"
-                value={p.col2Tag}
-                placeholder="ETIQUETA DA COLUNA 2"
-                onChange={(e) => patch({ col2Tag: e.target.value })}
-                onKeyDown={(e) => e.stopPropagation()}
-              />
-              <input
-                className="split-title-input"
-                value={p.col2Title}
-                placeholder="Título da coluna 2..."
-                onChange={(e) => patch({ col2Title: e.target.value })}
-                onKeyDown={(e) => e.stopPropagation()}
-              />
-              <textarea
-                className="split-text-area"
-                rows={4}
-                value={p.col2Text}
-                placeholder="Conteúdo da coluna 2..."
-                onChange={(e) => patch({ col2Text: e.target.value })}
-                onKeyDown={(e) => e.stopPropagation()}
-              />
-            </div>
-          </div>
+      const ratios: [string, string][] = [['50', '50 / 50'], ['60-40', '60 / 40'], ['40-60', '40 / 60']];
+      const col = (n: 1 | 2) => (
+        <div className="gp-col">
+          <F cls="is-label is-opt" value={p[`col${n}Tag`]} placeholder="Etiqueta (opcional)" onChange={(v) => patch({ [`col${n}Tag`]: v })} />
+          <F cls="is-coltitle" value={p[`col${n}Title`]} placeholder={`Título da coluna ${n}`} onChange={(v) => patch({ [`col${n}Title`]: v })} />
+          <F multi cls="is-small" value={p[`col${n}Text`]} placeholder={`Texto da coluna ${n}`} onChange={(v) => patch({ [`col${n}Text`]: v })} />
         </div>
+      );
+      return (
+        <Shell kind={`cols ratio-${p.colRatio}`} label="Duas colunas" onRemove={() => editor.removeBlocks([block])}
+          extra={ratios.map(([value, text]) => (
+            <button key={value} type="button" className="gp-opt" aria-pressed={p.colRatio === value} onClick={() => patch({ colRatio: value })} title={`Largura das colunas: ${text}`}>{text}</button>
+          ))}>
+          {col(1)}
+          {col(2)}
+        </Shell>
       );
     },
     toExternalHTML: ({ block }) => {
@@ -526,33 +344,17 @@ const createInlineCtaBlock = createReactBlockSpec(
     render: ({ block, editor }) => {
       const p = block.props;
       const patch = (props: Partial<typeof p>) => editor.updateBlock(block, { props });
-      const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
       return (
-        <div className="cta-editor-card" contentEditable={false} onMouseDown={stop} onPointerDown={stop} onClick={stop}>
-          <div className="split-toolbar" onMouseDown={stop}>
-            <span className="split-badge"><MousePointerClick size={12} /><span>Chamada com botão</span></span>
-            <div className="split-toolbar-actions">
-              <button type="button" className="btn-tool-pill is-danger" onClick={() => editor.removeBlocks([block])} title="Remover chamada">
-                <Trash2 size={12} />
-              </button>
-            </div>
+        <Shell kind="cta" label="Chamada com botão" onRemove={() => editor.removeBlocks([block])}>
+          <div className="gp-cta-copy">
+            <F cls="is-bold" value={p.title} placeholder="Frase em destaque (ex.: Quer tudo isso num material só?)" onChange={(title) => patch({ title })} />
+            <F multi cls="is-opt" value={p.text} placeholder="Complemento (opcional)" onChange={(text) => patch({ text })} />
           </div>
-          <div className="cta-editor-body">
-            <div className="cta-editor-text">
-              <input className="split-title-input" value={p.title} placeholder="Frase em destaque (ex.: Quer tudo isso num material só?)"
-                onChange={(e) => patch({ title: e.target.value })} onKeyDown={stop} />
-              <textarea className="split-text-area" rows={2} value={p.text} placeholder="Complemento (opcional)"
-                onChange={(e) => patch({ text: e.target.value })} onKeyDown={stop} />
-            </div>
-            <div className="cta-editor-button">
-              <input className="split-tag-input" value={p.buttonLabel} placeholder="Texto do botão"
-                onChange={(e) => patch({ buttonLabel: e.target.value })} onKeyDown={stop} />
-              <input className="split-tag-input" value={p.href} placeholder="Link (https://… ou /diagnostico)"
-                onChange={(e) => patch({ href: e.target.value })} onKeyDown={stop} inputMode="url" />
-              <span className="cta-editor-preview" aria-hidden="true">{p.buttonLabel || 'Botão'}</span>
-            </div>
+          <div className="gp-cta-side">
+            <span className="gp-btn"><F cls="is-btn" value={p.buttonLabel} placeholder="Texto do botão" onChange={(buttonLabel) => patch({ buttonLabel })} /></span>
+            <F cls="is-link" value={p.href} placeholder="Link: https://… ou /diagnostico" onChange={(href) => patch({ href })} />
           </div>
-        </div>
+        </Shell>
       );
     },
     toExternalHTML: ({ block }) => {
@@ -596,35 +398,22 @@ const createSiteFormBlock = createReactBlockSpec(
     render: ({ block, editor }) => {
       const p = block.props;
       const patch = (props: Partial<typeof p>) => editor.updateBlock(block, { props });
-      const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
+      // Os textos em cinza são os que o site mostra quando o campo fica vazio.
       return (
-        <div className="cta-editor-card" contentEditable={false} onMouseDown={stop} onPointerDown={stop} onClick={stop}>
-          <div className="split-toolbar" onMouseDown={stop}>
-            <span className="split-badge"><Mail size={12} /><span>Formulário: inscrição na newsletter</span></span>
-            <div className="split-toolbar-actions">
-              <a className="btn-tool-pill" href="#/formularios/newsletter" target="_blank" rel="noreferrer" title="Abrir as perguntas deste formulário em Formulários">Perguntas</a>
-              <button type="button" className="btn-tool-pill is-danger" onClick={() => editor.removeBlocks([block])} title="Remover formulário">
-                <Trash2 size={12} />
-              </button>
-            </div>
+        <Shell kind="form" label="Formulário: newsletter" onRemove={() => editor.removeBlocks([block])}
+          extra={<a className="gp-opt" href="#/formularios/newsletter" target="_blank" rel="noreferrer" title="Abrir as perguntas deste formulário em Formulários">Perguntas</a>}>
+          <div className="gp-form-copy">
+            <F cls="is-label" value={p.eyebrow} placeholder="Newsletter" onChange={(eyebrow) => patch({ eyebrow })} />
+            <F cls="is-bandtitle" value={p.title} placeholder="Receba os próximos conteúdos por e-mail." onChange={(title) => patch({ title })} />
+            <F multi cls="is-small" value={p.text} placeholder="Um e-mail a cada quinze dias com os novos artigos, cases e materiais sobre IA aplicada à operação." onChange={(text) => patch({ text })} />
           </div>
-          <div className="cta-editor-body">
-            <div className="cta-editor-text">
-              <input className="split-tag-input" value={p.eyebrow} placeholder="Frase pequena acima do título (opcional)"
-                onChange={(e) => patch({ eyebrow: e.target.value })} onKeyDown={stop} />
-              <input className="split-title-input" value={p.title} placeholder="Título (ex.: Receba os próximos conteúdos por e-mail.)"
-                onChange={(e) => patch({ title: e.target.value })} onKeyDown={stop} />
-              <textarea className="split-text-area" rows={2} value={p.text} placeholder="Frase de apoio (opcional)"
-                onChange={(e) => patch({ text: e.target.value })} onKeyDown={stop} />
-            </div>
-            <div className="cta-editor-button">
-              <input className="split-tag-input" value={p.buttonLabel} placeholder="Texto do botão (padrão: Quero receber)"
-                onChange={(e) => patch({ buttonLabel: e.target.value })} onKeyDown={stop} />
-              <span className="cta-editor-preview" aria-hidden="true">{p.buttonLabel || 'Quero receber'}</span>
-              <small className="text-muted">Pede nome e e-mail (e as perguntas que você criar em Formulários). Quem envia entra em Newsletter &gt; Inscritos.</small>
-            </div>
+          <div className="gp-form-fields" title="As perguntas vêm de Formulários > Inscrição na newsletter">
+            <span className="gp-fake" aria-hidden="true"><small>Nome e sobrenome</small><span>Nome e sobrenome</span></span>
+            <span className="gp-fake" aria-hidden="true"><small>E-mail corporativo</small><span>voce@empresa.com.br</span></span>
+            <span className="gp-btn is-gold"><F cls="is-btn" value={p.buttonLabel} placeholder="Quero receber" onChange={(buttonLabel) => patch({ buttonLabel })} /></span>
+            <span className="gp-form-note" aria-hidden="true">Sem spam; você sai quando quiser. Veja a Política de Privacidade.</span>
           </div>
-        </div>
+        </Shell>
       );
     },
     toExternalHTML: ({ block }) => {
@@ -645,7 +434,7 @@ const createSiteFormBlock = createReactBlockSpec(
 /** HTML que o editor de blocos não mantém (peças dos guias: sumário, cartões, passo a passo, checklist, calculadora,
  *  perguntas frequentes, comparação, alerta, bloco de material). Texto assim, sem o JSON do editor, só é regravado se a
  *  pessoa mexer nele: ver keepBody em Blog.tsx e Materials.tsx. */
-export const RICH_HTML_RE = /<(section|nav|dl|form|input|select|label)|class=["'][^"']*(answer|warn|formula|cards|steps|checklist|check-result|prompt|calc|gate|error-card|compare|faq|table-scroll|toc)/i;
+export { RICH_HTML_RE } from './guideParse';
 
 export const blogSchema = BlockNoteSchema.create({
   blockSpecs: {

@@ -45,7 +45,7 @@ A tela lista os formulários que o site já tem, separados pelo lugar onde apare
 ## 📰 Blog
 
 - O editor de blocos grava o texto e a estrutura do artigo.
-- **Artigos montados em HTML** (guias com calculadora, checklist, cartões, sumário, formulário de material): o editor de blocos não sabe representar essas peças. Abrir e salvar um artigo desses no editor antigo achatava tudo em parágrafos. Agora o editor avisa numa faixa no topo e, enquanto o texto não for alterado, **salvar mantém o HTML original** (dá para mudar título, capa, categoria e SEO sem risco). Se o texto for alterado, a faixa avisa que as peças serão perdidas e oferece **Desfazer a mudança no texto**.
+- **Artigos montados em HTML** (guias com calculadora, checklist, cartões, sumário, formulário de material): a maior parte das peças abre no editor como bloco (ver Peças de guia), mas calculadora, bloco de material, quadro do autor, chamada no meio do texto e negrito ou link dentro das peças o editor não guarda. O editor avisa numa faixa no topo e, enquanto o texto não for alterado, **salvar mantém o HTML original** (dá para mudar título, capa, categoria e SEO sem risco). Se o texto for alterado, a faixa avisa o que será perdido e oferece **Desfazer a mudança no texto**.
 - No site: links do sumário dentro do texto levam ao título de mesmo nome; perguntas frequentes dentro de lista não ganham marcador; o título não fica escondido atrás do menu ao chegar por um link.
 - Endereço que não existe mostra a página 404 do site, com saída para o início e para o blog.
 

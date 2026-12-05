@@ -1592,5 +1592,20 @@
 .page .body [data-block="form"] { margin: 2em 0 2.2em; }
 .page .body [data-block="form"]:not(:has([data-block="newsletter"])) { padding: 24px; background: var(--limestone, #f1ece4); border-top: 1px solid var(--gold, #a88a58); }
 .page .body [data-block="form"] > p { margin: 0; }
-.page .body [data-block="form"] [data-block="newsletter"] { margin: 0; }
-.page .body [data-block="form"] [data-block="newsletter"] h2 { margin: 0; padding: 0; border: 0; }
+/* Dentro do texto a faixa não sangra até as bordas da tela nem tem o respiro da faixa do fim do artigo: é uma caixa
+ * na largura da coluna. Os textos voltam aos tamanhos da faixa (o corpo do artigo deixaria tudo com 18px). */
+.page .body [data-block="form"] [data-block="newsletter"] { margin: 0; width: 100%; max-width: none; padding: 36px 32px; gap: 20px 40px; box-shadow: none; clip-path: none; }
+.page .body [data-block="form"] [data-block="newsletter"] h2 { margin: 0 0 12px; padding: 0; border: 0; font-size: clamp(1.5rem, 2.2vw, 1.9rem); line-height: 1.1; }
+.page .body [data-block="form"] [data-block="newsletter"] p { margin: 0; font-size: 1rem; line-height: 1.6; }
+.page .body [data-block="form"] [data-block="newsletter"] p:first-child:not(:last-child) { margin-bottom: 14px; font-size: 12px; line-height: 1.4; }
+/* Na coluna do texto não cabem dois campos e o botão numa linha: os campos dividem a linha e o botão vai embaixo. */
+.page .body [data-block="form"] [data-block="newsletter"] form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.page .body [data-block="form"] [data-block="newsletter"] form input { width: 100%; min-width: 0; box-sizing: border-box; }
+.page .body [data-block="form"] [data-block="newsletter"] form > button { grid-column: 1 / -1; justify-self: start; }
+@media (max-width: 767px) {
+  .page .body [data-block="form"] [data-block="newsletter"] { grid-template-columns: minmax(0, 1fr); padding: 26px 20px; }
+  .page .body [data-block="form"] [data-block="newsletter"] form { grid-template-columns: minmax(0, 1fr); }
+  .page .body [data-block="form"] [data-block="newsletter"] form > button { justify-self: stretch; }
+}
+.page .body [data-block="form"] [data-block="newsletter"] form p { margin-top: 4px; font-size: 13px; color: rgba(40, 24, 59, 0.62); }
+.page .body [data-block="form"] [data-block="newsletter"] form p a { color: inherit; text-decoration-color: var(--gold, #a88a58); }

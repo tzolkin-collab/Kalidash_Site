@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { createReactBlockSpec } from '@blocknote/react';
 import type { DefaultReactSuggestionItem } from '@blocknote/react';
+import { errorPartsFrom, splitLead, tocEntries } from './guideParse';
+import type { DocBlock } from './guideParse';
 import { ArrowDown, ArrowUp, Calculator, CircleAlert, CircleHelp, Columns, LayoutGrid, List, ListChecks, ListOrdered, MessageSquareQuote, Plus, Terminal, Trash2, TriangleAlert } from 'lucide-react';
 
 /* Peças dos guias como blocos do editor (blog e materiais).
@@ -41,11 +43,12 @@ const is = (el: HTMLElement, tag: string, cls: string) => el.tagName === tag && 
 /* No editor o bloco tem o desenho da peça como ela sai no site (cores, réguas e letras de article.module.css,
  * copiadas em pages.css sob .gp) e a pessoa escreve direto nela: os campos não têm caixa. O nome do bloco e o botão de
  * tirar só aparecem ao passar o mouse ou ao escrever. */
-function Shell({ kind, label, onRemove, children }: { kind: string; label: string; onRemove: () => void; children: ReactNode }) {
+export function Shell({ kind, label, onRemove, extra, children }: { kind: string; label: string; onRemove: () => void; extra?: ReactNode; children: ReactNode }) {
   return (
     <div className={`gp gp--${kind}`} contentEditable={false} onMouseDown={stop} onPointerDown={stop} onClick={stop}>
       <div className="gp-bar">
         <span>{label}</span>
+        {extra}
         <button type="button" className="gp-x" onClick={onRemove} title="Tirar este bloco" aria-label={`Tirar o bloco ${label}`}><Trash2 size={13} /></button>
       </div>
       {children}
@@ -54,7 +57,7 @@ function Shell({ kind, label, onRemove, children }: { kind: string; label: strin
 }
 
 /** Campo de texto sem caixa, que cresce com o que se escreve. `multi` aceita quebra de linha. */
-function F({ value, placeholder, onChange, cls = '', multi }: { value: string; placeholder: string; onChange: (v: string) => void; cls?: string; multi?: boolean }) {
+export function F({ value, placeholder, onChange, cls = '', multi }: { value: string; placeholder: string; onChange: (v: string) => void; cls?: string; multi?: boolean }) {
   return (
     <textarea className={`gp-f ${cls}`} rows={1} value={value} placeholder={placeholder} aria-label={placeholder}
       onChange={(e) => onChange(multi ? e.target.value : e.target.value.replace(/\n/g, ' '))}
@@ -115,12 +118,17 @@ const createAnswer = createReactBlockSpec(
 );
 
 /* ---------------- Alerta ---------------- */
+/** Pontos de um alerta: os <li> da lista ou, sem lista, os parágrafos. O negrito só vira título se abrir a linha
+ * (um emoji antes dele entra no título); negrito no meio da frase fica como texto. */
+export function warnItems(el: Element): Item[] {
+  const lis = [...el.querySelectorAll('li')];
+  const rows = lis.length ? lis : [...el.querySelectorAll('p')];
+  return (rows.length ? rows : [el]).map((row) => splitLead(txt(row), txt(row.querySelector('strong')))).filter((it) => it.title || it.text);
+}
 const createWarn = createReactBlockSpec(
   { type: 'guideWarn', content: 'none', propSchema: { items: { default: '[]' } } },
   {
-    parse: (el) => (is(el, 'DIV', 'warn')
-      ? { items: JSON.stringify([...el.querySelectorAll('li')].map((li) => { const s = li.querySelector('strong'); return { title: txt(s), text: txtWithout(li, s) }; })) }
-      : undefined),
+    parse: (el) => (is(el, 'DIV', 'warn') ? { items: JSON.stringify(warnItems(el)) } : undefined),
     render: ({ block, editor }) => (
       <Shell kind="warn" label="Alerta" onRemove={() => editor.removeBlocks([block])}>
         <Items mark="sign" value={block.props.items} addLabel="Outro ponto" onChange={(items) => editor.updateBlock(block, { props: { items } })}
@@ -129,11 +137,11 @@ const createWarn = createReactBlockSpec(
     ),
     toExternalHTML: ({ block }) => (
       <div className="warn" data-block="warn">
-        <ul>
-          {filled(block.props.items, ['title', 'text']).map((it, i) => (
-            <li key={i}>{it.title ? <strong>{it.title}</strong> : null}{it.title && it.text ? ' ' : null}{it.text || null}</li>
-          ))}
-        </ul>
+        {((items) => {
+          const line = (it: Item) => <>{it.title ? <strong>{it.title}</strong> : null}{it.title && it.text ? ' ' : null}{it.text || null}</>;
+          // Um ponto só sai como parágrafo (é como os guias escrevem o lembrete); vários, como lista.
+          return items.length === 1 ? <p>{line(items[0])}</p> : <ul>{items.map((it, i) => <li key={i}>{line(it)}</li>)}</ul>;
+        })(filled(block.props.items, ['title', 'text']))}
       </div>
     ),
   },
@@ -186,7 +194,13 @@ const createSteps = createReactBlockSpec(
   },
 );
 
-/* ---------------- Erro numerado (como aparece / como evitar) ---------------- */
+/* ---------------- Erro numerado (como aparece / o que custa / como evitar) ---------------- */
+/** As partes de um erro: a primeira é como aparece, a marcada com `fix` (ou a última) é como evitar, e o que fica
+ * no meio é o custo. Nada do original fica de fora. */
+export function errorParts(el: Element) {
+  const dd = [...el.querySelectorAll('dd')];
+  return errorPartsFrom([...el.querySelectorAll('dt')].map(txt), dd.map(txt), dd.findIndex((d) => d.classList.contains('fix')));
+}
 const createError = createReactBlockSpec(
   {
     type: 'guideError',
@@ -196,6 +210,8 @@ const createError = createReactBlockSpec(
       title: { default: '' },
       symptomLabel: { default: 'Como aparece' },
       symptom: { default: '' },
+      costLabel: { default: 'O que custa' },
+      cost: { default: '' },
       fixLabel: { default: 'Como evitar' },
       fix: { default: '' },
     },
@@ -203,8 +219,7 @@ const createError = createReactBlockSpec(
   {
     parse: (el) => {
       if (!is(el, 'DIV', 'error-card')) return undefined;
-      const dt = [...el.querySelectorAll('dt')], dd = [...el.querySelectorAll('dd')];
-      return { num: txt(el.querySelector('.num')) || '1', title: txt(el.querySelector('h3, h4')), symptomLabel: txt(dt[0]) || 'Como aparece', symptom: txt(dd[0]), fixLabel: txt(dt[1]) || 'Como evitar', fix: txt(dd[1]) };
+      return { num: txt(el.querySelector('.num')) || '1', title: txt(el.querySelector('h3, h4')), ...errorParts(el) };
     },
     render: ({ block, editor }) => {
       const p = block.props;
@@ -215,6 +230,10 @@ const createError = createReactBlockSpec(
           <F cls="is-h3" value={p.title} placeholder="Nome do erro" onChange={(title) => patch({ title })} />
           <F cls="is-label" value={p.symptomLabel} placeholder="Como aparece" onChange={(symptomLabel) => patch({ symptomLabel })} />
           <F multi value={p.symptom} placeholder="Como esse erro aparece no dia a dia" onChange={(symptom) => patch({ symptom })} />
+          <div className={p.cost ? undefined : 'gp-opt-row'}>
+            <F cls="is-label" value={p.costLabel} placeholder="O que custa" onChange={(costLabel) => patch({ costLabel })} />
+            <F multi value={p.cost} placeholder="O que esse erro custa (opcional)" onChange={(cost) => patch({ cost })} />
+          </div>
           <F cls="is-label" value={p.fixLabel} placeholder="Como evitar" onChange={(fixLabel) => patch({ fixLabel })} />
           <div className="gp-fix"><F multi value={p.fix} placeholder="O que fazer no lugar" onChange={(fix) => patch({ fix })} /></div>
         </Shell>
@@ -228,6 +247,7 @@ const createError = createReactBlockSpec(
           <h3>{p.title}</h3>
           <dl>
             {p.symptom ? <><dt>{p.symptomLabel}</dt><dd>{p.symptom}</dd></> : null}
+            {p.cost ? <><dt>{p.costLabel}</dt><dd>{p.cost}</dd></> : null}
             {p.fix ? <><dt>{p.fixLabel}</dt><dd className="fix">{p.fix}</dd></> : null}
           </dl>
         </div>
@@ -389,33 +409,6 @@ const createPrompt = createReactBlockSpec(
 );
 
 /* ---------------- Sumário (sai dos títulos do texto) ---------------- */
-// Mesma conta do site (apps/site/src/app/blog/ArticleToc.tsx), que põe estes ids nos títulos ao abrir a página.
-const slugify = (text: string) =>
-  text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'secao';
-
-type Inline = { type?: string; text?: string; content?: unknown };
-const inlineText = (content: unknown): string =>
-  Array.isArray(content) ? (content as Inline[]).map((c) => (typeof c.text === 'string' ? c.text : inlineText(c.content))).join('') : '';
-
-type DocBlock = { type: string; props: Record<string, unknown>; content?: unknown };
-/** Os títulos grandes (nível 2) do texto, na ordem, com o id que o site dá a cada um. */
-export function tocEntries(doc: DocBlock[]): { id: string; text: string }[] {
-  const used = new Set<string>();
-  const out: { id: string; text: string }[] = [];
-  for (const b of doc) {
-    if (b.type !== 'heading') continue;
-    const text = inlineText(b.content).trim();
-    if (!text) continue;
-    // o site numera os ids repetidos contando também os subtítulos (nível 3)
-    const base = slugify(text);
-    let id = base;
-    for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
-    used.add(id);
-    if (Number(b.props.level) === 2) out.push({ id, text });
-  }
-  return out;
-}
-
 type TocEditor = { document: DocBlock[]; onChange(cb: () => void): () => void };
 
 /** A lista que o sumário vai ter, acompanhando os títulos enquanto a pessoa escreve. */

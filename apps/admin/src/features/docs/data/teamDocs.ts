@@ -527,7 +527,7 @@ export const TEAM_DOCS: DocSection[] = [
         kind: 'callout',
         tone: 'warning',
         title: 'Artigos com calculadora, checklist ou formulário dentro',
-        body: 'Esses artigos são montados em HTML e o editor de blocos não sabe desenhar essas peças. Ao abrir um deles, uma faixa no topo avisa: você pode mudar título, capa, categoria e SEO e salvar sem perder nada. Se mexer no texto, as peças somem ao salvar; o botão "Desfazer a mudança no texto" desfaz antes de salvar.',
+        body: 'Esses artigos são montados em HTML. A maior parte das peças (resposta curta, cartões, passo a passo, checklist, perguntas) abre no editor como bloco, mas a calculadora, o bloco de material, o quadro do autor e os negritos e links dentro das peças o editor não guarda. Ao abrir um deles, uma faixa no topo avisa: você pode mudar título, capa, categoria e SEO e salvar sem perder nada. Se mexer no texto, essas partes somem ao salvar; o botão "Desfazer a mudança no texto" desfaz antes de salvar.',
       },
       {
         kind: 'callout',

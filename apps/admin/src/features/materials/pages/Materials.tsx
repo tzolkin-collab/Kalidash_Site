@@ -490,7 +490,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
               <div className="blog-rich-notice" data-changed={bodyChanged} role={bodyChanged ? 'alert' : 'note'}>
                 {bodyChanged ? (
                   <>
-                    <span><strong>Salvar agora apaga os blocos especiais deste material</strong> (sumário, cartões, passo a passo, checklist, perguntas frequentes). Você mudou o texto, e este editor não consegue manter esses blocos.</span>
+                    <span><strong>Salvar agora tira partes deste material que o editor não guarda:</strong> negritos e links dentro das peças e qualquer marcação própria fora delas. Você mudou o texto.</span>
                     <button type="button" className="btn btn-sm" onClick={() => {
                       editor.replaceBlocks(editor.document, editor.tryParseHTMLToBlocks(initial.body ?? ''));
                       parsedHtmlRef.current = editor.blocksToHTMLLossy(editor.document);
@@ -498,7 +498,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
                     }}>Desfazer a mudança no texto</button>
                   </>
                 ) : (
-                  <span>Este material tem blocos especiais (sumário, cartões, passo a passo, checklist ou perguntas frequentes) que este editor não mostra. Título, resumo, capa, arquivos, acesso e SEO podem ser mudados à vontade. <strong>Mexer no texto abaixo apaga esses blocos.</strong></span>
+                  <span>Este material foi escrito em HTML. As peças dele (sumário, cartões, passo a passo, checklist, perguntas) abrem aqui como blocos, mas o editor não guarda negrito e link dentro das peças nem marcação própria fora delas. Título, resumo, capa, arquivos, acesso e SEO podem ser mudados à vontade. <strong>Mexer no texto abaixo e salvar tira essas partes.</strong></span>
                 )}
               </div>
             )}

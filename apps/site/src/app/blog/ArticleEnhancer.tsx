@@ -227,9 +227,10 @@ function formSlots(body: HTMLElement): FormSlot[] {
     el,
     cta: {
       enabled: true,
-      eyebrow: el.dataset.eyebrow?.trim() ?? "",
+      // vazio = o texto padrão da faixa, o mesmo que o editor mostra em cinza no bloco
+      eyebrow: el.dataset.eyebrow?.trim() || "Newsletter",
       title: el.dataset.title?.trim() || "Receba os próximos conteúdos por e-mail.",
-      text: el.dataset.text?.trim() ?? "",
+      text: el.dataset.text?.trim() || "Um e-mail a cada quinze dias com os novos artigos, cases e materiais sobre IA aplicada à operação.",
       button: el.dataset.button?.trim() || "Quero receber",
       done: el.dataset.done?.trim() || "Inscrição feita. Os próximos conteúdos chegam no seu e-mail.",
     },

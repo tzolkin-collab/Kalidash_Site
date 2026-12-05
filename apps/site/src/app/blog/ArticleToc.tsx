@@ -32,7 +32,7 @@ export default function ArticleToc({ watch }: { watch: string }) {
       const text = el.textContent?.trim() ?? "";
       if (!text) return;
       // títulos de blocos interativos (ex.: o formulário de material, "Pronto, tudo certo") não são seções
-      if (el.closest("form, [hidden], [aria-hidden='true'], [data-gate], [class*='gate']") || el.id.startsWith("gate")) return;
+      if (el.closest("form, [hidden], [aria-hidden='true'], [data-gate], [class*='gate'], [data-block='form']") || el.id.startsWith("gate")) return;
       if (el.getClientRects().length === 0) return; // escondido
       const base = el.id || slugify(text);
       let id = base;
