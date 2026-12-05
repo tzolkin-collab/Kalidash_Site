@@ -171,6 +171,19 @@ function materialLink(material: BannerMaterial, out: Record<string, unknown>): s
   }
 }
 
+/* Só a parte interativa dos guias (checklist, calculadora, Copiar e links internos), sem o bloco "Material gratuito":
+ * é o que a página do material usa, já que ali a pessoa já deu os dados. */
+export function GuideInteractions({ watch }: { watch: string }) {
+  useEffect(() => {
+    const body = document.querySelector<HTMLElement>('[data-block="article-body"]');
+    if (!body) return;
+    body.querySelectorAll<HTMLAnchorElement>('a[href^="#"]').forEach((a) => a.removeAttribute("target"));
+    const undo = [checklist(body), calculadora(body), copiar(body), ancoras(body)];
+    return () => undo.forEach((f) => f());
+  }, [watch]);
+  return null;
+}
+
 type Props = { slug: string; watch: string; material: BannerMaterial | null; cta?: NewsletterCta; texts?: BlogTexts; form?: SiteForm };
 
 export default function ArticleEnhancer({ slug, watch, material, cta, texts = DEFAULT_BLOG_TEXTS, form }: Props) {

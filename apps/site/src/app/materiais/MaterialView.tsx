@@ -1,4 +1,6 @@
 import articleStyles from "../blog/[slug]/article.module.css";
+import ArticleToc from "../blog/ArticleToc";
+import { GuideInteractions } from "../blog/ArticleEnhancer";
 import styles from "./materiais.module.css";
 import { fileSize, type PublicMaterial } from "@/lib/materials";
 
@@ -26,7 +28,14 @@ export function MaterialContent({ material, html }: { material: PublicMaterial; 
           ))}
         </section>
       )}
-      {html && <div className={articleStyles.body} dangerouslySetInnerHTML={{ __html: html }} />}
+      {html && (
+        <>
+          <div className={articleStyles.body} data-block="article-body" dangerouslySetInnerHTML={{ __html: html }} />
+          {/* o mesmo sumário lateral e os mesmos recursos dos guias do blog (pedido da Carol na call de 30/11) */}
+          <ArticleToc watch={html} />
+          <GuideInteractions watch={html} />
+        </>
+      )}
     </>
   );
 }

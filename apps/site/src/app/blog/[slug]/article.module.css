@@ -1213,6 +1213,8 @@
 .page .body p { font-size: inherit; line-height: inherit; color: var(--text-secondary); text-wrap: pretty; }
 .page .body h2 { margin-top: 2.4em; padding-top: 24px; border-top: 1px solid #a4a4a4; font-weight: 500; font-size: clamp(28px, 2.6vw, 38px); line-height: 1.15; letter-spacing: calc(-0.03em * var(--tk, 1)); color: var(--ink); }
 .page .body > h2:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+/* Divisória do editor logo antes de um título: a régua do título já separa; sem isso saíam duas linhas com um vão enorme. */
+.page .body hr:has(+ h2) { display: none; }
 .page .body h3 { margin-top: 2em; font-weight: 500; font-size: clamp(22px, 2vw, 26px); letter-spacing: calc(-0.025em * var(--tk, 1)); color: var(--ink); }
 .page .body a { color: var(--brand-text); text-decoration: underline; text-underline-offset: 3px; }
 /* Citação menor (call de 04/12): fio dourado à esquerda e corpo pouco acima do texto, sem virar manchete. */
@@ -1290,6 +1292,8 @@
   color: #f8f9fa;
 }
 .page .articleHead:has(+ .coverContainer) { padding-bottom: clamp(96px, 11vw, 168px); }
+/* Sem capa: o texto colava na faixa roxa. Mesmo respiro que a capa deixa embaixo dela. */
+.page .articleHead:not(:has(+ .coverContainer)) { margin-bottom: 52px; }
 .page .articleHead + .coverContainer { position: relative; z-index: 1; margin-top: calc(-1 * clamp(64px, 8vw, 128px)); }
 @media (min-width: 1024px) {
   .page .articleHead > :is(.headerMeta, .title, .excerpt, .authorBar) { margin-left: min(16.66%, 213px); }
