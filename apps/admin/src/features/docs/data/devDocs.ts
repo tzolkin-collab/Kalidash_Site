@@ -423,6 +423,39 @@ curl -i -X DELETE "${API_URL}/api/pipelines/minha-pipeline?hard=1" \\
       },
       {
         kind: 'heading',
+        id: 'formularios-do-site-dev',
+        text: 'Formulários do site (internal/siteforms)',
+      },
+      {
+        kind: 'prose',
+        paragraphs: [
+          'O catálogo fica em apps/api/internal/siteforms/catalog.go (diagnostico, newsletter, material-codigo, material). Cada Definition diz o grupo (lugar do site), os campos Core (o envio confere e eles não saem), se aceita perguntas novas (AllowCustom) e se as etapas são editáveis (StepsEditable, de 1 a MaxSteps = 6). Formulários criados no admin têm Base "material" e Removable.',
+          'Rotas: GET/POST /api/forms, GET/PUT/DELETE /api/forms/{id} e GET /api/public/forms/{id} (o site lê esta). O site repete os padrões em apps/site/src/lib/siteForms.ts para quando a API não responde.',
+          'Respostas: nos leads vão em answers (aparecem em "Respostas do formulário"); na newsletter, na coluna NewsletterSignup.answers (JSON), criada no boot por EnsureSubscriberSchema. Não chegam às automações nem ao HubSpot.',
+          'Regra de pular (stored.Skip: "", "full", "contact"): o site manda só o passe do visitante para /api/leads; a API completa os dados e marca o lead como Reused. Lead Reused de um e-mail que já existe não dispara lead.criado nem entra na fila do HubSpot.',
+          'No MCP: listar_formularios, ver_formulario, criar_formulario, editar_formulario (etapas, pular, nome), restaurar_formulario; criar_material e editar_material aceitam formId.',
+        ],
+      },
+      {
+        kind: 'checklist',
+        title: 'Cuidados no blog e no site',
+        items: [
+          {
+            label: 'Artigo com HTML rico não passa pelo editor de blocos',
+            detail: 'Blog.tsx detecta o HTML rico (RICH_HTML_RE) em artigo sem bodyJson e, enquanto o texto não muda, salva o body original e não envia bodyJson. A API não tem histórico de versões de artigo.',
+          },
+          {
+            label: 'Sem <script> direto no layout raiz',
+            detail: 'Scripts de antes da pintura entram por components/PrePaintScripts.tsx (useServerInsertedHTML). Como <script> no layout, o React acusa erro no console quando o layout é montado no navegador (páginas 404).',
+          },
+          {
+            label: 'SITE_TRACK_OFF=1 no site local',
+            detail: 'Com o site local lendo a API de produção, /api/track responde 204 e não grava sessões de teste.',
+          },
+        ],
+      },
+      {
+        kind: 'heading',
         id: 'workers-automacoes',
         text: 'Workers de background: E-mails e HubSpot',
       },

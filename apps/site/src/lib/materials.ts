@@ -24,6 +24,8 @@ export type PublicMaterial = {
   locked?: boolean;
   requireForm?: boolean;
   needsForm?: boolean;
+  /** formulário que este material pede (admin > Formulários); vazio = o "Material" padrão */
+  formId?: string;
 };
 
 // Origem do envio do formulário de um material: vira lead no CRM com esta origem (apps/api/public_leads.go).
@@ -36,7 +38,7 @@ export const materialAccessKey = (slug: string) => `kalidash-material-acesso:${s
 // Sem armazenamento no navegador, o comprovante vai no fragmento do link (#acesso=...), que não sai para o servidor.
 export const MATERIAL_ACCESS_HASH = "acesso";
 // O material que o banner de um artigo entrega (o que o artigo precisa saber dele).
-export type BannerMaterial = { slug: string; title: string };
+export type BannerMaterial = { slug: string; title: string; excerpt?: string };
 
 // Mesmo cuidado do blog (lib/blog.ts): queda da API não pode virar "não existe" (o Next manteria um 404 no cache).
 const apiMayBeOff = () => process.env.NEXT_PHASE === "phase-production-build" || process.env.NODE_ENV === "development";

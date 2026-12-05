@@ -45,6 +45,8 @@ type Inscrito = {
   lugares: Lugar[];
   paginas: string[];
   materiais: string[];
+  /** respostas das perguntas novas do formulário: a mais recente de cada pergunta */
+  respostas: { label: string; value: string }[];
   /** lead do CRM de onde a inscrição mais recente veio (inscrições de antes de 30/11) */
   leadId?: string;
 };
@@ -64,7 +66,15 @@ const tituloDoSlug = (slug: string) =>
 
 function inscrito(sub: NewsletterSubscriber): Inscrito {
   const uniq = <T,>(xs: (T | undefined)[]) => [...new Set(xs.filter(Boolean))] as T[];
+  // As inscrições vêm da mais recente para a mais antiga: vale a primeira resposta de cada pergunta.
+  const respostas: Inscrito['respostas'] = [];
+  for (const s of sub.signups) {
+    for (const a of s.answers ?? []) {
+      if (!respostas.some((r) => r.label === a.label)) respostas.push({ label: a.label, value: a.value });
+    }
+  }
   return {
+    respostas,
     sub,
     lugares: uniq(sub.signups.map(lugarDe)),
     paginas: uniq(sub.signups.map((s) => caminho(s.attribution?.page_url || s.attribution?.landing_page))),
@@ -82,8 +92,9 @@ function csv(rows: Inscrito[], titulo: (slug: string) => string): string {
     r.sub.status === 'ACTIVE' ? 'Ativo' : 'Descadastrado',
     r.lugares.map((k) => LUGAR[k]).join(' / '),
     r.materiais.map(titulo).join(' / '),
+    r.respostas.map((a) => `${a.label}: ${a.value}`).join(' / '),
   ].map(esc).join(','));
-  return ['Nome,E-mail,Inscrito em,Situação,Onde se inscreveu,Material pedido', ...linhas].join('\n');
+  return ['Nome,E-mail,Inscrito em,Situação,Onde se inscreveu,Material pedido,Respostas', ...linhas].join('\n');
 }
 
 type Aba = 'edicoes' | 'ctas' | 'todos' | 'material';
@@ -150,6 +161,8 @@ export default function Newsletter() {
   }, [inscritos, aba, lugar, busca, titulo]);
 
   const paged = usePaged(filtrados, 20);
+  // A coluna Respostas só aparece quando o formulário do blog tem pergunta nova respondida.
+  const temRespostas = inscritos.some((r) => r.respostas.length > 0);
 
   const exportar = () => {
     const blob = new Blob(['﻿' + csv(filtrados, titulo)], { type: 'text/csv;charset=utf-8' });
@@ -232,7 +245,7 @@ export default function Newsletter() {
         <div className="table-scroll">
           <table className="data-table">
             <thead>
-              <tr><th>Inscrito</th><th>Onde se inscreveu</th><th>Página</th><th>Material pedido</th><th>Situação</th><th>Inscrito em</th></tr>
+              <tr><th>Inscrito</th><th>Onde se inscreveu</th><th>Página</th><th>Material pedido</th>{temRespostas && <th>Respostas</th>}<th>Situação</th><th>Inscrito em</th></tr>
             </thead>
             <tbody>
               {paged.rows.map((r) => (
@@ -256,6 +269,13 @@ export default function Newsletter() {
                   </td>
                   <td className="text-muted text-xs">{r.paginas.length ? r.paginas.join(', ') : '—'}</td>
                   <td>{r.materiais.length ? r.materiais.map(titulo).join(', ') : <span className="text-muted">—</span>}</td>
+                  {temRespostas && (
+                    <td className="text-xs">
+                      {r.respostas.length
+                        ? r.respostas.map((a) => <div key={a.label}><span className="text-muted">{a.label}:</span> {a.value}</div>)
+                        : <span className="text-muted">—</span>}
+                    </td>
+                  )}
                   <td>
                     {r.sub.status === 'ACTIVE'
                       ? <LabelBadge tone="success">Ativo</LabelBadge>
@@ -266,7 +286,7 @@ export default function Newsletter() {
               ))}
               {filtrados.length === 0 && (
                 <tr>
-                  <td colSpan={6}>
+                  <td colSpan={temRespostas ? 7 : 6}>
                     <EmptyState title={inscritos.length ? 'Ninguém com esses filtros' : 'Nenhum inscrito ainda'}>
                       {inscritos.length
                         ? 'Ajuste a busca ou o lugar.'

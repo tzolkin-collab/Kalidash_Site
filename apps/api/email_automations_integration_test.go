@@ -117,6 +117,15 @@ func TestIntegrationEmailAutomations(t *testing.T) {
 	if n != 0 {
 		t.Errorf("lead de teste entrou na fila")
 	}
+	// Material aberto sem preencher o formulário (regra de pular) por quem já tem lead: não repete as boas-vindas.
+	again, err := (sqlConnectStore{}).IngestLead(inboundLead{Project: Project{PipelineID: "q4", StageID: "q4:novos", SourceName: "Site"}, Name: "Ana Souza", Email: "ana@example.com", Reused: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.QueryRow(`SELECT COUNT(*) FROM EmailJob WHERE entityId = ?`, again.ID).Scan(&n)
+	if n != 0 {
+		t.Errorf("material aberto sem formulário repetiu as boas-vindas")
+	}
 	// Repetir o evento não duplica (chave de idempotência).
 	if got, err := enqueueEmailEvent(db, emailEvent{Event: "lead.criado", EntityKind: "lead", EntityID: lead.ID, To: "ana@example.com"}, time.Now()); err != nil || got != 0 {
 		t.Errorf("evento repetido: %d %v", got, err)

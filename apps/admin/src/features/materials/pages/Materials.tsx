@@ -16,6 +16,7 @@ import { COVER_GUIDES, COVER_MIN_WIDTH, COVER_PRESETS } from '../../../shared/li
 import { useImagePicker } from '../../../shared/lib/useImagePicker';
 import { deleteMaterial, emptyMaterial, fileSize, generateCode, getMaterial, getMaterialSettings, listMaterials, MATERIAL_FILE_ACCEPT, normalizeCode, saveMaterial, saveMaterialSettings, uploadMaterialFile } from '../lib/materials';
 import type { Material, MaterialAccess, MaterialFile, MaterialLink, MaterialSettings } from '../lib/materials';
+import { listForms, type SiteFormView } from '../../forms/lib/forms';
 import { formatDate } from '../../../shared/lib/format';
 import { SITE_URL } from '../../../shared/lib/site';
 import { useShell } from '../../../shared/lib/shell';
@@ -186,6 +187,7 @@ function CodeScreenDialog({ onClose }: { onClose: () => void }) {
           <Field label="Título"><input className="input" value={form.gateTitle} maxLength={255} onChange={(e) => set('gateTitle', e.target.value)} placeholder={defaults.gateTitle} /></Field>
           <Field label="Texto"><textarea className="input" rows={3} value={form.gateText} maxLength={600} onChange={(e) => set('gateText', e.target.value)} placeholder={defaults.gateText} /></Field>
           <Field label="Botão"><input className="input" value={form.buttonLabel} maxLength={80} onChange={(e) => set('buttonLabel', e.target.value)} placeholder={defaults.buttonLabel} /></Field>
+          <p className="material-gate-note">O exemplo dentro do campo do código e o aviso de código errado: <a href="#/formularios/material-codigo">editar o campo</a>.</p>
         </div>
       )}
     </PopupDialog>
@@ -235,6 +237,17 @@ function MaterialEditor({ initial }: { initial: Material }) {
   const coverPicker = useImagePicker((file) => setCoverEdit({ source: file, mode: 'new' }));
 
   const set = <K extends keyof Material>(k: K, v: Material[K]) => { setM((p) => ({ ...p, [k]: v })); setDirty(true); };
+  // Formulários de material criados em Formulários (o padrão é a opção vazia do seletor).
+  const [materialForms, setMaterialForms] = useState<SiteFormView[]>([]);
+  const [formsLoaded, setFormsLoaded] = useState(false);
+  useEffect(() => {
+    let live = true;
+    listForms()
+      .then((f) => { if (live) setMaterialForms(f.filter((x) => x.removable)); })
+      .catch(() => {})
+      .finally(() => { if (live) setFormsLoaded(true); });
+    return () => { live = false; };
+  }, []);
 
   const initialContent = useRef<PartialBlock[] | undefined>(initial.bodyJson ? (JSON.parse(initial.bodyJson) as PartialBlock[]) : undefined);
   const editor = useCreateBlockNote({ schema: blogSchema, initialContent: initialContent.current as never, uploadFile: uploadImageNotifying, dictionary: blockNoteLocalePt });
@@ -312,7 +325,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
         title: m.title, slug: m.slug, excerpt: m.excerpt, body: editor.blocksToHTMLLossy(editor.document), bodyJson: JSON.stringify(editor.document),
         coverImageUrl: m.coverImageUrl ?? '', coverImagePos: m.coverImagePos, published: m.published, access: m.access, codes: pendingCodes,
         files: m.files, links: m.links.filter((l) => l.url.trim()), gateTitle: m.gateTitle, gateText: m.gateText, buttonLabel: m.buttonLabel,
-        seoTitle: m.seoTitle ?? '', seoDescription: m.seoDescription ?? '', noindex: m.noindex, requireForm: m.requireForm !== false,
+        seoTitle: m.seoTitle ?? '', seoDescription: m.seoDescription ?? '', noindex: m.noindex, requireForm: m.requireForm !== false, formId: m.formId ?? '',
       });
       setDirty(false);
       setNotice(saved.published ? 'Salvo e publicado no site.' : 'Rascunho salvo. Ele só aparece no site quando publicado.');
@@ -452,10 +465,21 @@ function MaterialEditor({ initial }: { initial: Material }) {
                   {m.requireForm !== false
                     ? `A pessoa ${m.access === 'CODE' ? 'digita o código e depois ' : ''}preenche nome, e-mail e WhatsApp para ver o material. Cada envio vira um lead em Leads. Quem já preencheu não vê o formulário de novo.`
                     : 'Desligado: o material abre sem pedir nada.'}
-                  {' '}As perguntas e os textos ficam em <a href="#/formularios/material" target="_blank" rel="noreferrer">Formulários → Material</a>.
                 </small>
               </span>
             </label>
+            {m.requireForm !== false && (
+              <Field
+                label="Formulário"
+                hint={<>As perguntas e os textos ficam em <a href={`#/formularios/${m.formId || 'material'}`} target="_blank" rel="noreferrer">Formulários</a>. Lá você também cria um formulário só para alguns materiais.</>}
+              >
+                <select className="input" value={m.formId ?? ''} onChange={(e) => set('formId', e.target.value)}>
+                  <option value="">Formulário padrão dos materiais</option>
+                  {materialForms.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                  {m.formId && !materialForms.some((f) => f.id === m.formId) && <option value={m.formId}>{formsLoaded ? 'Formulário excluído (vale o padrão)' : 'Carregando…'}</option>}
+                </select>
+              </Field>
+            )}
           </section>
 
           <section className="panel-card">

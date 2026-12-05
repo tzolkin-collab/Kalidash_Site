@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { API_URL } from "@/lib/api";
 
-const MAX_BODY_BYTES = 8 * 1024; // 8 KB (mesmo teto de public_leads.go)
+const MAX_BODY_BYTES = 16 * 1024; // 16 KB (mesmo teto de public_leads.go)
 
 /* Destino do proxy. LEAD_UPSTREAM_URL é só do servidor; NEXT_PUBLIC_LEAD_ENDPOINT é o nome antigo, aceito enquanto o
  * ambiente não troca (o prefixo NEXT_PUBLIC sugeria que ia para o navegador, e nunca foi). Sem nenhum dos dois, a API

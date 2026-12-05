@@ -470,12 +470,12 @@ export const TEAM_DOCS: DocSection[] = [
     id: 'conteudo-automacoes-acessos',
     audience: 'team',
     group: 'Conteúdo & Governança',
-    title: 'Blog, Materiais, Newsletter, Automações e Equipe',
+    title: 'Blog, Materiais, Formulários, Newsletter, Automações e Equipe',
     subtitle: 'Publicação de conteúdo no site, disparo de e-mails, fluxos automáticos e níveis de acesso de cada membro.',
     summary: 'Como Carol publica artigos e materiais, como e-mails e automações funcionam e o que cada perfil (Admin, Gerente, Vendedor) pode fazer.',
     readingTime: '5 min',
     personas: ['Carol', 'Iago', 'Cezar'],
-    keywords: ['blog', 'materiais', 'newsletter', 'emails', 'automacoes', 'permissoes', 'admin', 'gerente', 'vendedor'],
+    keywords: ['blog', 'materiais', 'formularios', 'perguntas', 'newsletter', 'emails', 'automacoes', 'permissoes', 'admin', 'gerente', 'vendedor'],
     routeLink: '/configuracoes',
     routeLabel: 'Abrir Configurações',
     blocks: [
@@ -490,6 +490,50 @@ export const TEAM_DOCS: DocSection[] = [
           'Os menus Blog e Materiais controlam diretamente o conteúdo publicado no site institucional. O editor usa a mesma tipografia e largura de leitura do site para que a pré-visualização seja fiel ao resultado final, com upload de imagens direto para o storage.',
           'Em E-mails e Newsletter você gerencia modelos, envios de teste (antes de mandar para a lista real) e cadências disparadas automaticamente em Automações quando um lead entra ou muda de etapa.',
         ],
+      },
+      {
+        kind: 'heading',
+        id: 'formularios-do-site',
+        text: 'Formulários: as perguntas que o site faz',
+      },
+      {
+        kind: 'prose',
+        paragraphs: [
+          'O menu Formulários lista os formulários que o site já tem, separados pelo lugar onde aparecem. Em cada um você muda as perguntas, a ordem, os textos e os botões, e vê no centro da tela como fica no site, no computador e no celular.',
+          'As perguntas que o envio precisa (nome, e-mail e WhatsApp no Diagnóstico e no Material; nome e e-mail na newsletter) não podem sair nem ficar opcionais. O resto é livre: até 30 perguntas por formulário.',
+        ],
+      },
+      {
+        kind: 'table',
+        caption: 'Cada formulário, onde aparece e para onde vão as respostas',
+        columns: ['Formulário', 'Onde aparece', 'Para onde vai'],
+        rows: [
+          ['Diagnóstico', 'Página /diagnostico, em etapas (de 1 a 6)', 'Vira lead. As respostas ficam no lead, em "Respostas do formulário".'],
+          ['Material', 'Página do material, antes do conteúdo', 'Vira lead e o material abre na hora.'],
+          ['Código do material', 'Página /materiais', 'Não guarda nada: só confere o código.'],
+          ['Inscrição na newsletter', 'Topo e fim do artigo, fim do blog e banner "Material gratuito"', 'Entra em Newsletter > Inscritos (não vira lead), com as respostas na coluna "Respostas".'],
+        ],
+      },
+      {
+        kind: 'steps',
+        title: 'Material com perguntas próprias',
+        items: [
+          { title: 'Crie uma cópia do formulário "Material"', description: 'Em Formulários, na parte de Materiais, crie um formulário novo a partir do "Material" e monte as perguntas.' },
+          { title: 'Escolha o formulário no material', description: 'Abra o material em Materiais, ligue "Pedir dados antes de abrir" e escolha o formulário.' },
+          { title: 'Decida se quem já deixou os dados preenche de novo', description: 'No formulário: sempre pedir, pular para quem já deixou nome, e-mail e WhatsApp, ou pular também para quem só se inscreveu no blog.' },
+        ],
+      },
+      {
+        kind: 'callout',
+        tone: 'warning',
+        title: 'Artigos com calculadora, checklist ou formulário dentro',
+        body: 'Esses artigos são montados em HTML e o editor de blocos não sabe desenhar essas peças. Ao abrir um deles, uma faixa no topo avisa: você pode mudar título, capa, categoria e SEO e salvar sem perder nada. Se mexer no texto, as peças somem ao salvar; o botão "Desfazer a mudança no texto" desfaz antes de salvar.',
+      },
+      {
+        kind: 'callout',
+        tone: 'info',
+        title: 'O que as respostas não fazem',
+        body: 'As respostas das perguntas novas não entram nos e-mails automáticos nem no HubSpot. Os e-mails só usam o nome da pessoa.',
       },
       {
         kind: 'heading',

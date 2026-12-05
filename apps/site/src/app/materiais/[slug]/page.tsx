@@ -44,7 +44,7 @@ export default async function MaterialPage({ params }: PageProps) {
   const material = await fetchPublicMaterial(slug);
   if (!material) notFound();
   const gated = material.locked || material.needsForm;
-  const form = gated ? await fetchSiteForm("material") : undefined;
+  const form = gated ? await fetchSiteForm(material.formId || "material") : undefined;
 
   return (
     <div className={`${articleStyles.page} ${fraunces.variable}`}>

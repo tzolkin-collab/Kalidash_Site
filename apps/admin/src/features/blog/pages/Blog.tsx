@@ -681,6 +681,10 @@ function clientSlugify(s: string): string {
 
 // O banner "Material gratuito" é a seção .gate do HTML do artigo (o site troca o formulário dela pelo cadastro).
 const GATE_RE = /<section\b[^>]*class=["'][^"']*\bgate\b/i;
+// HTML que o editor de blocos não mantém: os guias longos trazem calculadora, checklist, sumário, cartões e o bloco
+// de material em marcação própria (o site desenha em article.module.css e ArticleEnhancer). Converter para blocos
+// apaga tudo isso, então o corpo desses artigos só é regravado se a pessoa mexer no texto (ver keepBody).
+const RICH_HTML_RE = /<(section|nav|dl|form|input|select|label)\b|class=["'][^"']*\b(answer|formula|cards|steps|checklist|check-result|prompt|calc|gate|error-card|toc)\b/i;
 
 // Escolha do material que o banner entrega. Só materiais publicados abrem no site; rascunho fica marcado.
 function MaterialBannerDialog({ value, materials, error, hasBanner, onChange, onClose }: {
@@ -841,7 +845,17 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
     dictionary: blockNoteLocalePt,
   });
 
-  useEffect(() => editor.onChange(() => touch()), [editor]);
+  // Artigo em HTML próprio (ver RICH_HTML_RE): guarda como o editor leu o texto, para saber se a pessoa mudou algo.
+  const richSource = !isGlobal && !article.bodyJson && RICH_HTML_RE.test(article.body ?? '');
+  const parsedHtmlRef = useRef<string | null>(null);
+  const [bodyChanged, setBodyChanged] = useState(false);
+  const keepBody = richSource && !bodyChanged;
+
+  useEffect(() => editor.onChange(() => {
+    touch();
+    if (richSource && parsedHtmlRef.current !== null) setBodyChanged(editor.blocksToHTMLLossy(editor.document) !== parsedHtmlRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [editor]);
 
   // useLayoutEffect (não useEffect): roda antes do primeiro paint, evita um flash de conteúdo
   // vazio enquanto o HTML legado é convertido pra blocos.
@@ -850,6 +864,7 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
       const blocks = article.body ? editor.tryParseHTMLToBlocks(article.body) : [];
       editor.replaceBlocks(editor.document, isGlobal ? syncCards(blocks as never, otherArticles, true) as never : blocks);
     }
+    if (richSource) parsedHtmlRef.current = editor.blocksToHTMLLossy(editor.document);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -876,6 +891,15 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
   // Os cartões não entram no HTML do hero: o site monta a grade a partir dos artigos de
   // verdade, na ordem dos cartões que estão no bodyJson.
   const heroHtml = () => editor.blocksToHTMLLossy(editor.document.filter((b) => b.type !== CARD_TYPE));
+  // O HTML que vai para o site: o original, enquanto o texto de um artigo em HTML próprio não foi mexido.
+  const bodyHtml = () => (keepBody ? article.body : heroHtml());
+  /** Volta o texto ao que estava salvo (desfaz o que apagaria os blocos especiais). */
+  const restoreRichBody = () => {
+    parsedHtmlRef.current = null;
+    editor.replaceBlocks(editor.document, editor.tryParseHTMLToBlocks(article.body));
+    parsedHtmlRef.current = editor.blocksToHTMLLossy(editor.document);
+    setBodyChanged(false);
+  };
 
   // A lista de materiais só é lida quando o diálogo abre (o editor não precisa dela).
   const openMaterialModal = () => {
@@ -895,8 +919,9 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
     setSaveError(null);
     const input: ArticleInput = {
       title: title.trim(), slug: slug.trim(), excerpt: excerpt.trim(),
-      body: heroHtml(),
-      bodyJson: JSON.stringify(editor.document),
+      body: bodyHtml(),
+      // Sem o documento do editor, o artigo continua em HTML próprio e a próxima abertura lê o HTML de novo.
+      bodyJson: keepBody ? undefined : JSON.stringify(editor.document),
       coverImageUrl: coverImageUrl.trim() || undefined, coverImagePos, featured, published,
       authorName, categories: categories.split(',').map((t) => t.trim()).filter(Boolean),
       seoTitle: seoTitle.trim() || undefined, seoDescription: seoDescription.trim() || undefined,
@@ -970,7 +995,7 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
     }
     return {
       title, excerpt, categories: categories.split(',').map((t) => t.trim()).filter(Boolean), authorName,
-      coverImageUrl: coverImageUrl || null, coverImagePos, body: heroHtml(), publishedAt: article.publishedAt ?? new Date().toISOString(),
+      coverImageUrl: coverImageUrl || null, coverImagePos, body: bodyHtml(), publishedAt: article.publishedAt ?? new Date().toISOString(),
     };
   };
 
@@ -1022,6 +1047,19 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
     const field = ({ title: 'field-title', excerpt: 'field-excerpt', cover: 'field-cover', meta: 'field-categories', author: 'field-author' } as Record<string, string>)[m.focus ?? ''];
     if (field) focusField(field);
   };
+
+  const richNotice = richSource && (
+    <div className="blog-rich-notice" data-changed={bodyChanged} role={bodyChanged ? 'alert' : 'note'}>
+      {bodyChanged ? (
+        <>
+          <span><strong>Salvar agora apaga os blocos especiais deste artigo</strong> (calculadora, checklist, sumário, cartões e o bloco de material). Você mudou o texto, e este editor não consegue manter esses blocos.</span>
+          <button type="button" className="btn btn-sm" onClick={restoreRichBody}>Desfazer a mudança no texto</button>
+        </>
+      ) : (
+        <span>Este artigo tem blocos especiais (calculadora, checklist, sumário, cartões ou bloco de material) que este editor não mostra. Título, resumo, capa, categorias, SEO e publicação podem ser mudados à vontade. <strong>Mexer no texto abaixo apaga esses blocos.</strong></span>
+      )}
+    </div>
+  );
 
   const editorView = (
     <BlockNoteView editor={editor} theme={shell.dark ? 'dark' : 'light'} slashMenu={false} formattingToolbar={false}>
@@ -1320,6 +1358,7 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
                         )}
                       </div>
                     </div>
+                    {richNotice}
                     {editorView}
                   </ArticleCardsContext.Provider>
                 ) : (
@@ -1523,7 +1562,8 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
 
                       {/* 6. Corpo do Artigo (BlockNote fluindo naturalmente com tipografia de leitura) */}
                       <div className="canvas-body">
-                        {editorView}
+                        {richNotice}
+                    {editorView}
                       </div>
                     </article>
                   </div>
@@ -1614,7 +1654,7 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
           value={gateMaterial}
           materials={materials}
           error={materialsError}
-          hasBanner={GATE_RE.test(heroHtml())}
+          hasBanner={GATE_RE.test(bodyHtml())}
           onChange={(slug) => { setGateMaterial(slug); touch(); }}
           onClose={() => setMaterialModalOpen(false)}
         />

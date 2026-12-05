@@ -20,7 +20,7 @@ import { LoadingState } from '../../../shared/components/LoadingState';
 import { ChartFallback } from '../../../shared/components/ChartFallback';
 
 // Catálogo de widgets da Dashboard. Cada widget sabe se desenhar a partir dos mesmos números de sempre
-// (DashData, calculado em pages/Dashboard.tsx); o layout (ordem, largura, quem aparece) é de cada pessoa
+// (DashData, calculado em pages/Dashboard.tsx); o layout (posição, tamanho, quem aparece) é de cada pessoa
 // e mora em lib/dashboardLayout.ts. Só dado real: os antigos "Exemplos" (números inventados) saíram, e o gráfico
 // configurável (ChartBuilder) faz os mesmos visuais com os números do CRM.
 
@@ -296,7 +296,7 @@ function SiteDaily({ m }: { m: SiteMetrics }) {
 }
 
 const SITE_WIDGETS: WidgetDef[] = [
-  { id: 'site-summary', title: 'Site · resumo', group: 'Site', Icon: LineIcon, description: 'Visitantes, sessões, páginas vistas e quantas visitas viraram lead, do Google Analytics.', inDefault: true, defaultOrder: 2.5, defaultSpan: 12, spans: [12], render: (d) => <SiteSummary d={d} /> },
+  { id: 'site-summary', title: 'Site · resumo', group: 'Site', Icon: LineIcon, description: 'Visitantes, sessões, páginas vistas e quantas visitas viraram lead, do Google Analytics.', inDefault: true, defaultOrder: 2.5, defaultSpan: 12, spans: [12], defaultH: 7, render: (d) => <SiteSummary d={d} /> },
   panel('site-daily', 'Visitantes por dia', 'Site', BarChart3, 'Visitantes do site em cada dia do período (Google Analytics).', 8,
     (d) => <SiteGate d={d} compact>{(m) => <SiteDaily m={m} />}</SiteGate>, (d) => `Visitantes por dia · ${periodLabel(d.period).toLowerCase()}`, [6, 8, 12], { inDefault: true, defaultOrder: 2.6 }),
   panel('site-channels', 'Origem do tráfego', 'Site', Megaphone, 'Sessões por canal: busca, direto, redes sociais, referência… (Google Analytics).', 4,
@@ -310,8 +310,8 @@ const SITE_WIDGETS: WidgetDef[] = [
 
 export const WIDGETS: WidgetDef[] = [
   // ---- Vendas: o padrão ----
-  { id: 'hero-today', title: 'Resumo do período', group: 'Vendas', Icon: TrendingUp, description: 'Valor ganho, em aberto, previsão e leads novos, com a variação contra o período anterior.', inDefault: true, defaultOrder: 1, defaultSpan: 12, spans: [12], render: (d) => <HeroToday d={d} /> },
-  { id: 'attention', title: 'Atenção', group: 'Vendas', Icon: ShieldAlert, description: 'O que precisa de ação agora: tarefas atrasadas, leads sem contato e sem abrir.', inDefault: true, defaultOrder: 2, defaultSpan: 12, spans: [12], render: (d) => <Attention d={d} /> },
+  { id: 'hero-today', title: 'Resumo do período', group: 'Vendas', Icon: TrendingUp, description: 'Valor ganho, em aberto, previsão e leads novos, com a variação contra o período anterior.', inDefault: true, defaultOrder: 1, defaultSpan: 12, spans: [12], defaultH: 6, render: (d) => <HeroToday d={d} /> },
+  { id: 'attention', title: 'Atenção', group: 'Vendas', Icon: ShieldAlert, description: 'O que precisa de ação agora: tarefas atrasadas, leads sem contato e sem abrir.', inDefault: true, defaultOrder: 2, defaultSpan: 12, spans: [12], defaultH: 4, render: (d) => <Attention d={d} /> },
   // ---- Vendas ----
   kpi('kpi-open', 'Oportunidades abertas', 'Vendas', Filter, 'Quantas estão em andamento.', true, (d) => <StatCard label="Oportunidades abertas" value={d.stats.openCount} hint={`${d.stats.total} no total`} />, 4),
   kpi('kpi-open-value', 'Valor em aberto', 'Vendas', Filter, 'Soma de tudo que está em andamento.', true, (d) => <StatCard label="Valor em aberto" value={formatCurrency(d.stats.openCents / 100)} hint="Tudo que está em andamento" />, 4),

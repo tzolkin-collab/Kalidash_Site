@@ -35,7 +35,8 @@ var apiTables = []string{
 	"CampaignLink", "CampaignLinkClickDay", // campaign_links.go, campaign_link_stats.go
 	"HubspotJob",                                    // hubspot.go
 	"Material", "MaterialSettings", "MaterialGrant", // internal/materials
-	"SiteFormConfig", // internal/siteforms
+	"SiteFormConfig",  // internal/siteforms
+	"SiteVisitorPass", // site_visitor.go
 	"SiteSession",    // site_sessions.go
 	"ClarityDay",     // clarity.go
 }

@@ -62,6 +62,7 @@ Painel interno e CRM, em Vite (PWA), para agilidade e interatividade.
 * [Dashboard & Analytics](./pagesAdmin/dashboard.md)
 * [CRM (Pipeline, Leads e Clientes)](./pagesAdmin/crm.md)
 * [Projetos Conectados, Integrações e Chaves](./pagesAdmin/projects.md)
+* [Conteúdo: Blog, Materiais, Formulários e Newsletter](./pagesAdmin/conteudo.md)
 * [Configurações (Webhooks, Auditoria, Equipe)](./pagesAdmin/settings.md)
 
 ---

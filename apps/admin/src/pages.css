@@ -520,6 +520,10 @@
 
 /* ---------- Genéricos usados em várias telas ---------- */
 .notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding: 10px 14px; border: 1px solid rgba(16, 185, 129, 0.5); border-radius: 8px; background: rgba(16, 185, 129, 0.08); font-size: 13px; }
+/* Aviso do editor do blog: artigo em HTML próprio, que o editor de blocos não mantém (Blog.tsx, RICH_HTML_RE). */
+.blog-rich-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 16px; padding: 10px 14px; border: 1px solid rgba(217, 119, 6, 0.45); border-radius: 8px; background: rgba(217, 119, 6, 0.08); font-size: 13px; line-height: 1.5; }
+.blog-rich-notice[data-changed='true'] { border-color: rgba(220, 38, 38, 0.55); background: rgba(220, 38, 38, 0.08); }
+.blog-rich-notice .btn { flex: none; }
 .row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .detail-list { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px 12px; margin: 0; font-size: 14px; }
 .detail-list dt { color: var(--text-muted); font-size: 13px; }
@@ -1755,42 +1759,81 @@ textarea.inline-input { resize: vertical; }
 @media (max-width: 640px) { .info-pop-label { display: none; } .info-pop-btn { padding: 0 9px; } .info-pop { position: static; } .info-pop-card { left: 16px; right: 16px; width: auto; } }
 
 /* Dashboard por widgets: grade de 12 colunas; o modo Personalizar mostra a barra de edição em cada bloco. */
-.dash-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
-.dash-item { grid-column: span 12; min-width: 0; display: flex; flex-direction: column; border-radius: 10px; }
-.dash-item[data-span="3"] { grid-column: span 3; }
-.dash-item[data-span="4"] { grid-column: span 4; }
-.dash-item[data-span="6"] { grid-column: span 6; }
-.dash-item[data-span="8"] { grid-column: span 8; }
-.dash-item[data-span="12"] { grid-column: span 12; }
-.dash-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.dash-body > .stat-card, .dash-body > .dash-panel { flex: 1; }
+.dash-wrap { container-type: inline-size; container-name: dash; }
+/* Grade livre (components/DashGrid.tsx): 12 colunas, linhas de altura fixa; cada bloco diz onde fica e quanto ocupa. */
+.dash-grid { position: relative; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: var(--dash-row, 20px); gap: var(--dash-gap, 16px); }
+.dash-grid[data-narrow="true"] { display: flex; flex-direction: column; }
+.dash-item { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: 10px; container-type: inline-size; container-name: dash-item; }
+.dash-body { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.dash-body > * { flex: 1 1 auto; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.dash-grid[data-narrow="true"] .dash-body > * { overflow: visible; }
 .dash-panel .section-title { display: flex; align-items: center; gap: 8px; }
 .dash-note { margin: -4px 0 8px; }
 .dash-catalog-group { margin-bottom: 20px; }
-.dash-grid[data-editing="true"] .dash-item { padding: 6px; border: 1px dashed var(--border-focus); background: var(--bg-surface-hover); }
-.dash-grid[data-editing="true"] .dash-body { pointer-events: none; opacity: 0.85; }
-.dash-item[data-dragging="true"] { opacity: 0.4; }
-.dash-grid:has(.dash-item[data-dragging="true"]) { cursor: grabbing; user-select: none; }
-.dash-item[data-over="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
-.dash-edit-bar { display: flex; align-items: center; gap: 4px; padding: 2px 2px 6px; min-width: 0; flex-wrap: wrap; }
-.dash-grip { user-select: none; display: inline-grid; place-items: center; width: 24px; height: 28px; border-radius: 6px; color: var(--text-muted); cursor: grab; touch-action: none; }
-.dash-grip:hover { background: var(--bg-surface); color: inherit; }
-.dash-grip:active { cursor: grabbing; }
-.dash-edit-title { flex: 1 1 80px; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.dash-width { width: 84px; }
-/* As larguras dependem do espaço da própria Dashboard (container), não da janela: com a barra lateral aberta
-   a janela pode ter 1100px e a Dashboard bem menos, ou o contrário. Só junta blocos quando não cabem. */
-.dash-wrap { container-type: inline-size; container-name: dash; }
-@container dash (max-width: 640px) {
-  .dash-item[data-span="3"] { grid-column: span 6; }
+.dash-chart { display: flex; flex-direction: column; }
+.dash-chart-area { flex: 1 1 0; min-height: 0; }
+.dash-grid[data-narrow="true"] .dash-chart-area { flex: none; }
+@container dash-item (max-width: 560px) {
+  .dash-item .dash-hero, .dash-item .dash-attn { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash-item .dash-hero-item:nth-child(odd) { padding-left: 0; border-left: 0; }
+  .dash-item .dash-hero-item:nth-child(n + 3) { border-top: 1px solid var(--border-subtle); }
 }
-@container dash (max-width: 520px) {
-  .dash-grid { gap: 10px; }
-  .dash-item[data-span="3"], .dash-item[data-span="4"] { grid-column: span 6; }
-  .dash-item[data-span="6"], .dash-item[data-span="8"], .dash-item[data-span="12"] { grid-column: span 12; }
-}
+/* Modo Personalizar: o bloco inteiro é a alça de arrastar; bordas e canto mudam o tamanho. */
+.dash-grid[data-editing="true"] .dash-item { outline: 1px dashed var(--border-focus); outline-offset: 3px; }
+.dash-grid[data-editing="true"]:not([data-narrow="true"]) .dash-item { cursor: grab; touch-action: none; user-select: none; }
+.dash-grid[data-editing="true"] .dash-body { pointer-events: none; }
+.dash-grid[data-editing="true"]:not([data-acting]) .dash-item:hover, .dash-grid[data-editing="true"] .dash-item:focus-within { outline: 1px solid var(--accent); }
+.dash-grid[data-acting] { user-select: none; }
+.dash-grid[data-acting="move"], .dash-grid[data-acting="move"] .dash-item { cursor: grabbing; }
+.dash-grid[data-acting="e"], .dash-grid[data-acting="e"] .dash-item { cursor: ew-resize; }
+.dash-grid[data-acting="s"], .dash-grid[data-acting="s"] .dash-item { cursor: ns-resize; }
+.dash-grid[data-acting="se"], .dash-grid[data-acting="se"] .dash-item { cursor: nwse-resize; }
+.dash-grid .dash-item[data-active] { z-index: 5; outline: 2px solid var(--accent); }
+.dash-item[data-active="move"] { box-shadow: 0 18px 44px rgba(20, 16, 50, 0.22); opacity: 0.96; }
+.dash-ghost { border: 2px dashed var(--accent); border-radius: 12px; background: rgba(103, 85, 222, 0.1); pointer-events: none; }
+.dash-tools { position: absolute; z-index: 4; top: 6px; right: 6px; display: flex; align-items: center; gap: 1px; padding: 2px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-surface); box-shadow: 0 2px 8px rgba(20, 16, 50, 0.1); cursor: default; }
+.dash-tools .icon-btn { width: 26px; height: 26px; }
+.dash-grip { display: inline-grid; place-items: center; width: 22px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: grab; }
+.dash-grip:hover { background: var(--bg-surface-hover); color: inherit; }
+.dash-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dash-resize { position: absolute; z-index: 3; touch-action: none; }
+.dash-resize::after { content: ""; position: absolute; border-radius: 3px; background: var(--accent); opacity: 0; transition: opacity 120ms ease; }
+.dash-resize:hover::after, .dash-item[data-active="e"] .dash-resize-e::after, .dash-item[data-active="s"] .dash-resize-s::after { opacity: 1; }
+.dash-resize-e { top: 14px; bottom: 14px; right: -8px; width: 14px; cursor: ew-resize; }
+.dash-resize-e::after { top: calc(50% - 16px); right: 5px; width: 4px; height: 32px; }
+.dash-resize-s { left: 14px; right: 14px; bottom: -8px; height: 14px; cursor: ns-resize; }
+.dash-resize-s::after { left: calc(50% - 16px); bottom: 5px; width: 32px; height: 4px; }
+.dash-resize-se { right: -8px; bottom: -8px; width: 24px; height: 24px; cursor: nwse-resize; }
+.dash-resize-se::after { right: 9px; bottom: 9px; width: 10px; height: 10px; border-radius: 0 0 4px 0; background: transparent; border-right: 3px solid var(--text-muted); border-bottom: 3px solid var(--text-muted); opacity: 0.7; }
+.dash-resize-se:hover::after, .dash-item[data-active="se"] .dash-resize-se::after { border-color: var(--accent); opacity: 1; }
+.dash-size { position: absolute; z-index: 6; right: 12px; bottom: 12px; padding: 2px 8px; border-radius: 6px; background: var(--accent); color: var(--accent-text, #fff); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+/* Métricas que se puxam (components/MetricChip.tsx): bandeja da Dashboard e construtor de gráfico. */
+.dash-metrics, .metric-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dash-metrics { position: sticky; top: 8px; z-index: 8; margin: 0 0 14px; padding: 8px 12px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-surface); box-shadow: 0 4px 14px rgba(20, 16, 50, 0.06); }
+.metric-chip { display: inline-flex; align-items: center; gap: 4px; padding: 5px 11px 5px 7px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-surface); color: var(--text-secondary); font: inherit; font-size: 12.5px; cursor: grab; touch-action: none; user-select: none; }
+.metric-chip svg { color: var(--text-muted); }
+.metric-chip:hover { border-color: var(--border-focus); background: var(--bg-surface-hover); }
+.metric-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.metric-chip[data-dragging="true"] { opacity: 0.45; }
+.metric-ghost { position: fixed; z-index: 9999; transform: translate(10px, 12px); padding: 6px 12px; border-radius: 8px; background: var(--accent); color: var(--accent-text, #fff); font-size: 12.5px; font-weight: 600; box-shadow: 0 8px 24px rgba(20, 16, 50, 0.25); pointer-events: none; white-space: nowrap; }
+body[data-metric-dragging] { cursor: grabbing; user-select: none; }
+.dash-item[data-metric-ok="true"] { outline: 2px dashed #0ea5a4 !important; }
+.dash-item[data-metric-ok="false"] { opacity: 0.4; }
+.dash-item[data-metric-over="true"] { outline: 3px solid #0ea5a4 !important; box-shadow: 0 0 0 6px rgba(14, 165, 164, 0.16); }
+.dash-grid[data-metric-over="true"] { outline: 2px dashed var(--accent); outline-offset: 8px; border-radius: 12px; }
+.cb-preview { position: sticky; top: -4px; z-index: 3; background: var(--bg-surface); }
+.cb-preview[data-metric-ok="true"] { border: 2px dashed var(--accent); }
+.cb-preview[data-metric-over="true"] { background: rgba(103, 85, 222, 0.07); }
+.cb-drop-hint { display: none; margin-top: 8px; text-align: center; font-size: 12.5px; font-weight: 600; color: var(--accent); }
+.cb-preview[data-metric-ok="true"] .cb-drop-hint { display: block; }
+.cb-series { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; padding: 0; list-style: none; }
+.cb-series-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 9px; border: 1px solid var(--border-subtle); border-radius: 14px; font-size: 12.5px; }
+.cb-series-pill i { width: 9px; height: 9px; border-radius: 50%; }
+.cb-series-pill button { display: inline-grid; place-items: center; width: 18px; height: 18px; border: 0; border-radius: 50%; background: transparent; color: var(--text-muted); cursor: pointer; }
+.cb-series-pill button:hover { background: var(--bg-surface-hover); color: var(--dash-down); }
+.cb-compare .section-title { margin-bottom: 4px; }
+.cb-compare .metric-chips { margin-top: 8px; }
 
-/* Modelos prontos da Dashboard (modo Personalizar) */
 .dash-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 14px; }
 .dash-presets-label { margin-right: 4px; font-size: 12.5px; font-weight: 600; color: var(--text-muted); }
 
@@ -1831,7 +1874,6 @@ textarea.inline-input { resize: vertical; }
 }
 
 /* Barra de edição em blocos estreitos: o título ocupa a linha toda e os controles vão para baixo. */
-.dash-item[data-span="3"] .dash-edit-title, .dash-item[data-span="4"] .dash-edit-title { flex-basis: calc(100% - 32px); }
 
 /* Interface de criar e editar gráficos (ChartBuilder) e gráficos configuráveis */
 .cb-cat { margin: 12px 0 0; }

@@ -84,15 +84,18 @@ type ProjectView struct {
 
 // inboundLead é o que o ingest entrega ao armazenamento.
 type inboundLead struct {
-	Project  Project
-	Form     *TrackedForm
-	Name     string
-	Email    string
-	Phone    string
-	Message  string
-	Tags     []string
-	Custom   map[string]any
-	Test     bool
+	Project Project
+	Form    *TrackedForm
+	Name    string
+	Email   string
+	Phone   string
+	Message string
+	Tags    []string
+	Custom  map[string]any
+	Test    bool
+	// Reused: a pessoa abriu um material com os dados que já tinha deixado, sem preencher o formulário de novo
+	// (regra de pular). Se ela já tem lead, este não dispara as boas-vindas outra vez (IngestLead).
+	Reused   bool
 	Actor    string
 	ClientIP string
 }
@@ -482,8 +485,19 @@ func (sqlConnectStore) IngestLead(in inboundLead) (LeadDTO, error) {
 			return LeadDTO{}, err
 		}
 	}
+	// Material aberto sem preencher o formulário, por quem já tem lead: a pessoa não pediu nada de novo, então as
+	// boas-vindas, o follow-up e os fluxos do HubSpot não disparam outra vez. Quem só estava na newsletter e vira
+	// lead agora (primeiro lead do e-mail) recebe normalmente.
+	quiet := false
+	if in.Reused && in.Email != "" {
+		var before int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM `+leadTbl+` WHERE LOWER(email) = ? AND id <> ?`, strings.ToLower(in.Email), id).Scan(&before); err != nil {
+			return LeadDTO{}, err
+		}
+		quiet = before > 0
+	}
 	// Automações de e-mail (outbox): o job entra na mesma transação do lead. Envio de teste não dispara nada.
-	if !in.Test {
+	if !in.Test && !quiet {
 		// A inscrição na newsletter não é lead: o fluxo dela sai da lista (crm_newsletter.go, newsletterOutbox).
 		if _, err := enqueueEmailEvent(tx, emailEvent{Event: "lead.criado", EntityKind: "lead", EntityID: id, EntityName: in.Name, To: in.Email,
 			Vars: map[string]string{"nome": in.Name}}, now); err != nil {

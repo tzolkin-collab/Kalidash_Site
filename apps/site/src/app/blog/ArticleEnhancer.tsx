@@ -17,7 +17,9 @@ import styles from "./newsletter.module.css";
  *   - exemplos de prompt (.prompt pre): botão Copiar;
  *   - bloco "Material gratuito" (section.gate): o formulário do site entra no lugar do original. Com material
  *     escolhido no admin (Artigo → Banner de material), quem se cadastra recebe o link que abre o material direto;
- *     sem material, o aviso de envio pela equipe.
+ *     sem material, o aviso de envio pela equipe. Artigo com material escolhido mas sem o bloco no texto (artigo
+ *     novo, ou um guia que perdeu o bloco ao ser editado no editor de blocos): o site monta o bloco antes das
+ *     perguntas frequentes, com o título e o resumo do material, e os links "#baixar" do texto levam até ele.
  * Só olha dentro do corpo do artigo ([data-block="article-body"]). */
 
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -102,6 +104,59 @@ function copiar(body: HTMLElement) {
   return () => made.forEach((b) => b.remove());
 }
 
+/* Links internos do texto que não acham o destino. Artigo que passou pelo editor de blocos perde os ids dos títulos,
+ * e o sumário escrito no texto ("Neste guia") e os botões "#baixar" ficam apontando para o nada. No clique, o site
+ * procura o título com o mesmo texto do link e desce até ele; "#" e "#baixar" descem até o bloco do material, se
+ * houver. Sem destino, o clique não faz nada (em vez de jogar a pessoa para o topo da página). */
+const plain = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+function ancoras(body: HTMLElement) {
+  const onClick = (e: MouseEvent) => {
+    const a = (e.target as HTMLElement | null)?.closest?.<HTMLAnchorElement>('a[href^="#"]');
+    if (!a || !body.contains(a)) return;
+    const id = decodeURIComponent((a.getAttribute("href") ?? "").slice(1));
+    if (id && document.getElementById(id)) return;
+    e.preventDefault();
+    const text = plain(a.textContent ?? "");
+    const heads = [...body.querySelectorAll<HTMLElement>("h2, h3")];
+    let dest: HTMLElement | null =
+      id === "" || id === "baixar" ? body.querySelector<HTMLElement>("section.gate") : null;
+    if (!dest && text) dest = heads.find((h) => plain(h.textContent ?? "") === text) ?? heads.find((h) => plain(h.textContent ?? "").startsWith(text)) ?? null;
+    if (!dest) return;
+    dest.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    if (dest.id) history.replaceState(null, "", `#${dest.id}`);
+  };
+  body.addEventListener("click", onClick);
+  return () => body.removeEventListener("click", onClick);
+}
+
+/* Bloco "Material gratuito" montado pelo site, para o artigo que tem material escolhido e não traz o bloco no texto.
+ * Usa as mesmas classes do bloco dos guias (article.module.css, section.gate). Entra antes das perguntas frequentes
+ * ou, sem elas, no fim do texto. */
+function buildGate(body: HTMLElement, material: BannerMaterial): { section: HTMLElement; slot: HTMLElement } {
+  const el = (tag: string, cls = "", text = "") => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text) node.textContent = text;
+    return node;
+  };
+  const section = el("section", "gate");
+  section.id = "baixar";
+  section.dataset.gateBuilt = "";
+  const grid = el("div", "gate-grid");
+  const copy = el("div");
+  copy.append(el("p", "eyebrow", "Material gratuito"), el("h2", "", material.title));
+  if (material.excerpt) copy.append(el("p", "", material.excerpt));
+  const slot = el("div");
+  slot.dataset.gateForm = "";
+  grid.append(copy, slot);
+  section.append(grid);
+  const faq = [...body.querySelectorAll<HTMLElement>("h2")].find((h) => /perguntas frequentes/i.test(h.textContent ?? ""));
+  if (faq && faq.parentElement) faq.parentElement.insertBefore(section, faq);
+  else body.appendChild(section);
+  return { section, slot };
+}
+
 /* Guarda o comprovante do cadastro e devolve o link do material. Sem armazenamento no navegador, o comprovante vai
  * no fragmento do link, que a página do material lê e apaga da barra de endereço. */
 function materialLink(material: BannerMaterial, out: Record<string, unknown>): string {
@@ -125,14 +180,29 @@ export default function ArticleEnhancer({ slug, watch, material, cta, texts = DE
   useEffect(() => {
     const body = document.querySelector<HTMLElement>('[data-block="article-body"]');
     if (!body) return;
-    const undo = [checklist(body), calculadora(body), copiar(body)];
+    const undo = [checklist(body), calculadora(body), copiar(body), ancoras(body)];
     let raf = 0;
     undo.push(() => cancelAnimationFrame(raf));
 
     /* Material gratuito: a 2ª coluna do bloco ficou vazia (o formulário original saiu no filtro); o do site entra nela. */
-    const section = body.querySelector<HTMLElement>("section.gate");
+    let section = body.querySelector<HTMLElement>("section.gate");
+    let builtSlot: HTMLElement | null = null;
+    if (!section && material) {
+      const built = buildGate(body, material);
+      section = built.section;
+      builtSlot = built.slot;
+      const made = built.section;
+      undo.push(() => made.remove());
+    }
+    if (section && !section.id) section.id = "baixar";
+    /* Links internos do texto ("#baixar", sumário): o editor de blocos põe target="_blank" em todo link, e o clique
+     * abria outra aba em vez de descer até o bloco. */
+    body.querySelectorAll<HTMLAnchorElement>('a[href^="#"]').forEach((a) => a.removeAttribute("target"));
     const grid = section?.querySelector<HTMLElement>(".gate-grid") ?? section;
-    if (grid) {
+    if (builtSlot) {
+      const el = builtSlot;
+      raf = requestAnimationFrame(() => setGate({ el, titulo: material?.title ?? "o material" }));
+    } else if (grid) {
       let slot = grid.querySelector<HTMLElement>(":scope > [data-gate-form]");
       if (!slot) {
         slot = [...grid.children].find((c) => c.tagName === "DIV" && !c.textContent?.trim()) as HTMLElement | undefined ?? null;
@@ -148,7 +218,9 @@ export default function ArticleEnhancer({ slug, watch, material, cta, texts = DE
       raf = requestAnimationFrame(() => setGate({ el, titulo }));
     }
     return () => undo.forEach((f) => f());
-  }, [watch]);
+    // material entra pelo slug: o objeto é novo a cada render do servidor
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watch, material?.slug]);
 
   if (!gate) return null;
   return createPortal(
@@ -163,7 +235,7 @@ export default function ArticleEnhancer({ slug, watch, material, cta, texts = DE
         feito={
           <>
             {cta?.done ?? "Pronto. O material já está liberado para você."}{" "}
-            <Link className={styles.doneLink} href={link || `/materiais/${encodeURIComponent(material.slug)}`}>
+            <Link className={styles.doneLink} href={link || `/materiais/${encodeURIComponent(material.slug)}`} data-cta={`Abrir material: ${material.title}`.slice(0, 60)}>
               {fillText(texts.materialOpenLabel, { material: material.title })}
             </Link>
           </>

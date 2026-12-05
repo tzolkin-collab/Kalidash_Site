@@ -351,3 +351,20 @@ func TestOwnRestrictionUsaAPessoaPorTrasDoAgente(t *testing.T) {
 		t.Error("pessoa e token continuam sendo o próprio id")
 	}
 }
+
+// editar_formulario leva etapas, regra de pular e nome com os nomes que a rota espera, e só o que veio.
+func TestMCPEditarFormularioLevaEtapasEPular(t *testing.T) {
+	cur := map[string]any{"id": "diagnostico", "steps": float64(3), "texts": map[string]any{}}
+	formFromArgs(cur, map[string]any{"etapas": float64(4), "pular": "full", "perguntas": []any{map[string]any{"key": "name"}}})
+	if cur["steps"] != float64(4) || cur["skip"] != "full" || len(cur["fields"].([]any)) != 1 {
+		t.Fatalf("corpo: %+v", cur)
+	}
+	if _, ok := cur["name"]; ok {
+		t.Fatalf("nome não veio e entrou no corpo: %+v", cur)
+	}
+	cur = map[string]any{"id": "diagnostico", "steps": float64(3), "texts": map[string]any{}}
+	formFromArgs(cur, map[string]any{"textos": map[string]any{}})
+	if _, ok := cur["steps"]; ok {
+		t.Fatalf("sem etapas no pedido, o corpo não deve mexer nelas: %+v", cur)
+	}
+}

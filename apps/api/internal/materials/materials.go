@@ -89,6 +89,8 @@ type Material struct {
 	UpdatedBy      string         `json:"updatedBy,omitempty"`
 	// RequireForm: pedir nome, e-mail e WhatsApp (formulário "Material") antes de abrir. Ligado por padrão.
 	RequireForm bool `json:"requireForm"`
+	// FormID: o formulário que este material pede (admin > Formulários). Vazio = o "Material" padrão.
+	FormID string `json:"formId"`
 	// Locked: na rota pública, o material pede código e ainda não foi liberado (corpo, arquivos e links vazios).
 	Locked bool `json:"locked,omitempty"`
 	// NeedsForm: na rota pública, falta enviar o formulário (corpo, arquivos e links vazios).
@@ -143,6 +145,9 @@ func (mod *Module) ensureMaterialSchema() {
 	if err := migrate.AddColumns(mod.db, migrate.Column{Table: "Material", Name: "requireForm", DDL: "TINYINT(1) NOT NULL DEFAULT 1"}); err != nil {
 		log.Fatal("❌ Erro ao atualizar a tabela Material:", err)
 	}
+	if err := migrate.AddColumns(mod.db, migrate.Column{Table: "Material", Name: "formId", DDL: "VARCHAR(40) NOT NULL DEFAULT ''"}); err != nil {
+		log.Fatal("❌ Erro ao atualizar a tabela Material:", err)
+	}
 	if _, err := mod.db.Exec(grantSchema); err != nil {
 		log.Fatal("❌ Erro ao criar tabela MaterialGrant:", err)
 	}
@@ -182,7 +187,7 @@ var materialCodeRe = regexp.MustCompile(fmt.Sprintf(`^[a-z0-9_-]{%d,40}$`, minCo
 // ---- leitura ----
 
 const materialCols = `id, title, slug, COALESCE(excerpt, ''), COALESCE(body, ''), bodyJson, coverImageUrl, coverImagePos, published, access,
-	codes, files, links, gateTitle, gateText, buttonLabel, seoTitle, seoDescription, noindex, createdAt, updatedAt, publishedAt, COALESCE(updatedBy, ''), requireForm`
+	codes, files, links, gateTitle, gateText, buttonLabel, seoTitle, seoDescription, noindex, createdAt, updatedAt, publishedAt, COALESCE(updatedBy, ''), requireForm, formId`
 
 func scanMaterial(sc interface{ Scan(...any) error }) (Material, error) {
 	var m Material
@@ -190,7 +195,7 @@ func scanMaterial(sc interface{ Scan(...any) error }) (Material, error) {
 	var codes, files, links []byte
 	var pub sql.NullTime
 	err := sc.Scan(&m.ID, &m.Title, &m.Slug, &m.Excerpt, &m.Body, &bodyJSON, &cover, &m.CoverImagePos, &m.Published, &m.Access,
-		&codes, &files, &links, &m.GateTitle, &m.GateText, &m.ButtonLabel, &seoT, &seoD, &m.Noindex, &m.CreatedAt, &m.UpdatedAt, &pub, &m.UpdatedBy, &m.RequireForm)
+		&codes, &files, &links, &m.GateTitle, &m.GateText, &m.ButtonLabel, &seoT, &seoD, &m.Noindex, &m.CreatedAt, &m.UpdatedAt, &pub, &m.UpdatedBy, &m.RequireForm, &m.FormID)
 	if err != nil {
 		return m, err
 	}
@@ -259,6 +264,8 @@ type materialInput struct {
 	Noindex        bool           `json:"noindex"`
 	// RequireForm: nil (quem não manda o campo) = ligado, o padrão.
 	RequireForm *bool `json:"requireForm"`
+	// FormID: nil (quem não manda o campo) = fica como estava; "" = o formulário padrão.
+	FormID *string `json:"formId"`
 }
 
 // validateMaterial normaliza a entrada e devolve uma mensagem para a pessoa quando algo não serve.
@@ -529,19 +536,33 @@ func (mod *Module) saveMaterial(w http.ResponseWriter, r *http.Request, id strin
 	publishedAt := firstPublishedAt(prev, in.Published, now)
 	actor := mod.deps.Actor(r)
 	requireForm := in.RequireForm == nil || *in.RequireForm
+	formID := ""
+	if prev != nil {
+		formID = prev.FormID
+	}
+	if in.FormID != nil {
+		formID = strings.TrimSpace(*in.FormID)
+		if ok, err := mod.deps.FormExists(formID); err != nil {
+			httpx.Err(w, err)
+			return
+		} else if !ok {
+			httpx.JSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "o formulário escolhido não existe mais: escolha outro"})
+			return
+		}
+	}
 	args := []any{in.Title, in.Slug, in.Excerpt, in.Body, in.BodyJSON, dbx.NullStr(in.CoverImageURL), pos, in.Published, in.Access,
 		dbx.JSONOrNull(in.Codes), dbx.JSONOrNull(in.Files), dbx.JSONOrNull(in.Links), in.GateTitle, in.GateText, in.ButtonLabel,
-		dbx.NullStr(in.SeoTitle), dbx.NullStr(in.SeoDescription), in.Noindex, requireForm, now, publishedAt, actor}
+		dbx.NullStr(in.SeoTitle), dbx.NullStr(in.SeoDescription), in.Noindex, requireForm, formID, now, publishedAt, actor}
 	var err error
 	if id == "" {
 		id = dbx.NewID("mat")
 		_, err = mod.db.Exec(`INSERT INTO Material (title, slug, excerpt, body, bodyJson, coverImageUrl, coverImagePos, published, access, codes, files, links,
-			gateTitle, gateText, buttonLabel, seoTitle, seoDescription, noindex, requireForm, updatedAt, publishedAt, updatedBy, id, createdAt)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, append(args, id, now)...)
+			gateTitle, gateText, buttonLabel, seoTitle, seoDescription, noindex, requireForm, formId, updatedAt, publishedAt, updatedBy, id, createdAt)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, append(args, id, now)...)
 	} else {
 		_, err = mod.db.Exec(`UPDATE Material SET title = ?, slug = ?, excerpt = ?, body = ?, bodyJson = ?, coverImageUrl = ?, coverImagePos = ?, published = ?,
 			access = ?, codes = ?, files = ?, links = ?, gateTitle = ?, gateText = ?, buttonLabel = ?, seoTitle = ?, seoDescription = ?, noindex = ?,
-			requireForm = ?, updatedAt = ?, publishedAt = ?, updatedBy = ? WHERE id = ?`, append(args, id)...)
+			requireForm = ?, formId = ?, updatedAt = ?, publishedAt = ?, updatedBy = ? WHERE id = ?`, append(args, id)...)
 	}
 	if httpx.IsDuplicateKey(err) {
 		httpx.JSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("já existe um material no endereço /materiais/%s", in.Slug)})
@@ -756,6 +777,15 @@ func (mod *Module) CanGrant(slug, code string) error {
 	}
 	mod.unlockFails.Add("", now)
 	return &GrantError{http.StatusForbidden, "O código deste material não confere. Digite o código de novo."}
+}
+
+// FormOf devolve o formulário que o material publicado pede ("" = o padrão) e se ele pede formulário.
+func (mod *Module) FormOf(slug string) (formID string, requireForm bool, err error) {
+	m, err := mod.getMaterial("slug = ? AND published = 1", slug)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return m.FormID, m.RequireForm, err
 }
 
 // Grant cria o comprovante que abre o material (chame depois de CanGrant e de gravar o lead).

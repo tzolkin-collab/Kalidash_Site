@@ -1,0 +1,69 @@
+# ✍️ Conteúdo: Blog, Materiais, Formulários e Newsletter
+
+**Objetivo:** tudo o que o site publica e tudo o que o site pergunta ao visitante, editado no admin sem mexer em código.
+
+| Tela do admin | O que controla no site |
+|---|---|
+| **Blog** (`/blog`) | Artigos de `/blog` e `/blog/<endereço>` |
+| **Materiais** (`/materiais`) | Páginas `/materiais/<endereço>` e a tela de código `/materiais` |
+| **Formulários** (`/formularios`) | As perguntas e os textos de cada formulário do site |
+| **Newsletter** (`/newsletter`) | Inscritos, edições e os quatro pontos do blog que pedem o e-mail |
+
+## 📝 Formulários
+
+A tela lista os formulários que o site já tem, separados pelo lugar onde aparecem. Não se cria formulário "solto": cada um pertence a uma página.
+
+| Formulário | Onde aparece | Para onde vão as respostas | Perguntas novas |
+|---|---|---|---|
+| **Diagnóstico** | `/diagnostico`, em etapas | Lead em Leads (origem `site-pagina-diagnostico`) | Sim |
+| **Material** | Página do material, antes do conteúdo | Lead em Leads (origem `site-material-<endereço>`) | Sim |
+| **Código do material** | `/materiais` | Não guarda nada, só confere o código | Não |
+| **Inscrição na newsletter** | Topo e fim do artigo, fim de `/blog`, banner "Material gratuito" | Lista de inscritos (não vira lead) | Sim |
+
+- **Perguntas:** oito tipos (texto curto, texto longo, e-mail, telefone, número, lista suspensa, botões de uma escolha, caixinhas de várias). Até 30 por formulário. Dá para mudar o texto, o exemplo, o aviso de erro, a ordem, e dizer se é obrigatória.
+- **Perguntas fixas:** as que o envio precisa não somem, não ficam opcionais e não mudam de tipo. Diagnóstico e Material: nome, e-mail e WhatsApp. Newsletter: nome e e-mail. Código: o código.
+- **Etapas (só o Diagnóstico):** de 1 a 6. Cada pergunta diz em qual etapa fica.
+- **Textos:** título, frases, botões, aviso de erro e a tela de depois do envio. Alguns textos ficam em outra tela e a própria página avisa onde (o título da tela de código fica em Materiais; os títulos dos pontos do blog ficam em Newsletter > CTAs do site).
+- **Prévia:** o centro da tela mostra o formulário com o desenho da página onde ele aparece, em largura de computador ou de celular, com ou sem os avisos de erro. Clicar numa pergunta da prévia abre a pergunta.
+- **Outros formulários de material:** a partir do "Material" dá para criar cópias com perguntas diferentes e escolher, em cada material, qual usar. As cópias podem ser renomeadas e excluídas; os quatro formulários originais só voltam ao padrão.
+- **Quem já deixou os dados não preenche de novo** (formulários de material): três opções. *Sempre pedir*; *pular para quem já deixou nome, e-mail e WhatsApp* em outro formulário do site; *pular também para quem só deixou nome e e-mail* (inscrição no blog). Quando pula, o pedido do material entra no CRM igual, mas não dispara de novo o e-mail de boas-vindas nem o envio ao HubSpot se a pessoa já era lead.
+
+### Onde as respostas aparecem
+- **Diagnóstico e Material:** no lead, em "Respostas do formulário".
+- **Newsletter:** em Newsletter > Inscritos, na coluna "Respostas" (só aparece quando alguém respondeu) e no CSV.
+- As respostas das perguntas novas **não** vão para as automações de e-mail nem para o HubSpot. Os e-mails só conhecem a variável `nome`.
+
+## 📦 Materiais
+
+- **Acesso:** aberto, ou por **código** (a pessoa digita em `/materiais` e cai no material dono do código).
+- **Pedir dados antes de abrir:** liga o formulário na página do material. No material por código, o formulário aparece depois do código.
+- **Qual formulário:** o "Material" ou uma das cópias criadas em Formulários.
+- Material por código não entra no Google. A página publicada nunca leva o corpo, os arquivos nem os links: eles só chegam ao navegador depois de liberados.
+- Quem já abriu não preenche de novo naquele navegador.
+
+## 📰 Blog
+
+- O editor de blocos grava o texto e a estrutura do artigo.
+- **Artigos montados em HTML** (guias com calculadora, checklist, cartões, sumário, formulário de material): o editor de blocos não sabe representar essas peças. Abrir e salvar um artigo desses no editor antigo achatava tudo em parágrafos. Agora o editor avisa numa faixa no topo e, enquanto o texto não for alterado, **salvar mantém o HTML original** (dá para mudar título, capa, categoria e SEO sem risco). Se o texto for alterado, a faixa avisa que as peças serão perdidas e oferece **Desfazer a mudança no texto**.
+- No site: links do sumário dentro do texto levam ao título de mesmo nome; perguntas frequentes dentro de lista não ganham marcador; o título não fica escondido atrás do menu ao chegar por um link.
+- Endereço que não existe mostra a página 404 do site, com saída para o início e para o blog.
+
+### ✅ Guias longos remontados (03/12/2026)
+Os cinco guias longos tinham sido salvos no editor de blocos em 02/12/2026, antes da proteção existir, e perderam calculadora, checklist, cartões, sumário e o formulário de material: `por-que-projetos-de-ia-falham`, `como-calcular-roi-de-ia`, `agentes-de-ia`, `chatgpt-vs-claude-vs-gemini`, `engenharia-de-prompt`. Em 03/12/2026 o HTML de cada um foi remontado e salvo de novo pelo MCP (`editar_artigo`), com o mesmo texto. A API não guarda versões de artigo: se acontecer de novo, o conserto é o mesmo.
+
+Nenhum dos cinco tem material ligado (`gateMaterial` vazio), porque os PDFs ainda não estão cadastrados em Materiais. Até lá, o formulário do banner "Material gratuito" recebe o contato e avisa que a equipe envia o material.
+
+## 📬 Newsletter
+
+- **CTAs do site:** título, texto, botão e liga/desliga de cada um dos quatro pontos do blog.
+- **Inscritos:** nome, e-mail, de onde se inscreveu e as respostas das perguntas novas.
+- A inscrição dispara o evento `newsletter.inscrito` uma vez por pessoa.
+
+## 🔧 Para quem desenvolve
+
+- API: `apps/api/internal/siteforms` (catálogo em `catalog.go`; `GET/POST /api/forms`, `GET/PUT/DELETE /api/forms/{id}`, público em `GET /api/public/forms/{id}`). O site repete os padrões em `apps/site/src/lib/siteForms.ts` para quando a API não responde.
+- Respostas da newsletter: coluna `NewsletterSignup.answers` (JSON), criada no boot da API.
+- Prévia do admin: `apps/admin/src/features/forms/components/FormPreview.tsx` copia as medidas do CSS do site (`forms.css`, bloco `.fxs-*`). Mudou o desenho no site, muda lá.
+- MCP: `listar_formularios`, `ver_formulario`, `criar_formulario`, `editar_formulario` (aceita `etapas`, `pular` e `nome`), `restaurar_formulario` (nas cópias, exclui); `criar_material`/`editar_material` aceitam `formId`; `listar_inscritos` devolve as respostas.
+- Site local lendo a API de produção: ligar `SITE_TRACK_OFF=1` para `/api/track` não gravar sessões de teste (já está na configuração `kalidash-site-api-prod` de `.claude/launch.json`).
+- Scripts de antes da pintura (cabeçalho, abertura do logo): `apps/site/src/app/components/PrePaintScripts.tsx`. Não colocar `<script>` direto no layout: o React acusa erro no console nas páginas 404.

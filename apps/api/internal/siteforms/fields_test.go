@@ -65,10 +65,10 @@ func TestMergeRegras(t *testing.T) {
 
 // Formulário sem perguntas novas descarta as que estiverem salvas (ex.: catálogo mudou).
 func TestMergeSemPerguntasNovas(t *testing.T) {
-	n, _ := Find("newsletter")
+	n, _ := Find("material-codigo")
 	got := mergeFields(n, []Field{{Key: "q_abcd1234", Type: TypeText, Label: "Empresa"}})
-	if len(got) != 2 {
-		t.Fatalf("newsletter: %+v", got)
+	if len(got) != 1 {
+		t.Fatalf("código do material: %+v", got)
 	}
 }
 
@@ -88,19 +88,19 @@ func TestCleanFields(t *testing.T) {
 		t.Errorf("texto curto com opções: %+v", out[1])
 	}
 
-	n, _ := Find("newsletter")
+	n, _ := Find("material-codigo")
 	for name, c := range map[string]struct {
 		def Definition
 		in  []Field
 	}{
-		"tipo inválido":     {d, []Field{{Key: "name", Type: "file", Step: 1}}},
-		"sem opções":        {d, []Field{{Key: "goals", Type: TypeSelect, Step: 3}}},
-		"etapa fora":        {d, []Field{{Key: "name", Type: TypeText, Step: 4}}},
-		"repetido":          {d, []Field{{Key: "name", Type: TypeText, Step: 1}, {Key: "name", Type: TypeText, Step: 1}}},
-		"nova sem texto":    {d, []Field{{Type: TypeText, Step: 1}}},
-		"chave inventada":   {d, []Field{{Key: "cpf", Type: TypeText, Label: "CPF", Step: 1}}},
-		"newsletter + nova": {n, []Field{{Type: TypeText, Label: "Empresa"}}},
-		"texto longo":       {d, []Field{{Key: "name", Type: TypeText, Step: 1, Label: strings.Repeat("a", 201)}}},
+		"tipo inválido":   {d, []Field{{Key: "name", Type: "file", Step: 1}}},
+		"sem opções":      {d, []Field{{Key: "goals", Type: TypeSelect, Step: 3}}},
+		"etapa fora":      {d, []Field{{Key: "name", Type: TypeText, Step: 4}}},
+		"repetido":        {d, []Field{{Key: "name", Type: TypeText, Step: 1}, {Key: "name", Type: TypeText, Step: 1}}},
+		"nova sem texto":  {d, []Field{{Type: TypeText, Step: 1}}},
+		"chave inventada": {d, []Field{{Key: "cpf", Type: TypeText, Label: "CPF", Step: 1}}},
+		"código + nova":   {n, []Field{{Type: TypeText, Label: "Empresa"}}},
+		"texto longo":     {d, []Field{{Key: "name", Type: TypeText, Step: 1, Label: strings.Repeat("a", 201)}}},
 	} {
 		if _, msg := cleanFields(c.def, c.in); msg == "" {
 			t.Errorf("%s: deveria recusar", name)

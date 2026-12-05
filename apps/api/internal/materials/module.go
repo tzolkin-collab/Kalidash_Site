@@ -23,6 +23,8 @@ type Deps struct {
 	Uploader func() storage.Uploader
 	// Granted diz se o comprovante da inscrição no banner de um artigo (lista da newsletter) pediu este material.
 	Granted func(token, material string) (bool, error)
+	// FormExists diz se o formulário escolhido para um material existe (internal/siteforms).
+	FormExists func(id string) (bool, error)
 }
 
 // Module são os Materiais: páginas de entrega no site, tela de código e uploads.
@@ -53,6 +55,9 @@ func New(db *sql.DB, deps Deps) *Module {
 	}
 	if deps.Granted == nil {
 		deps.Granted = func(string, string) (bool, error) { return false, nil }
+	}
+	if deps.FormExists == nil {
+		deps.FormExists = func(id string) (bool, error) { return id == "", nil }
 	}
 	return &Module{db: db, deps: deps, unlockFails: ratelimit.New(time.Minute), now: time.Now}
 }

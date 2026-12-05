@@ -34,13 +34,21 @@ var FieldTypes = []struct {
 
 // Definition é um formulário do site.
 type Definition struct {
-	ID    string   `json:"id"`
-	Name  string   `json:"name"`
-	Where string   `json:"where"`
-	Pages []string `json:"pages"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Group: o lugar do site onde o formulário aparece (o admin separa a lista por ele).
+	Group string `json:"group"`
+	// Base: nos formulários criados no admin, o formulário do catálogo de onde vêm as regras e os textos padrão.
+	Base string `json:"base,omitempty"`
+	// Removable: formulário criado no admin (dá para renomear e excluir). Os do catálogo só voltam ao padrão.
+	Removable bool     `json:"removable,omitempty"`
+	Where     string   `json:"where"`
+	Pages     []string `json:"pages"`
 	// Steps: quantas etapas o formulário tem (0 = uma tela só). Cada campo diz a sua.
 	Steps int `json:"steps"`
-	// AllowCustom: aceita perguntas novas. As respostas entram na mensagem do lead (o CRM mostra em "Mensagem").
+	// StepsEditable: o admin pode mudar a quantidade de etapas (de 1 a MaxSteps); o que vale fica em stored.Steps.
+	StepsEditable bool `json:"stepsEditable,omitempty"`
+	// AllowCustom: aceita perguntas novas. As respostas ficam com o lead (ou com a inscrição, na newsletter).
 	AllowCustom bool `json:"allowCustom"`
 	// Core: campos que o envio precisa (a API confere): não somem, não ficam opcionais e não mudam de tipo.
 	Core []string `json:"core"`
@@ -51,6 +59,23 @@ type Definition struct {
 	Fields          []Field        `json:"-"`
 	TextDefs        []textconf.Def `json:"-"`
 }
+
+// Lugares do site (Definition.Group).
+const (
+	GroupDiagnostico = "diagnostico"
+	GroupBlog        = "blog"
+	GroupMateriais   = "materiais"
+)
+
+// BaseMaterial é o formulário "Material": o padrão dos materiais e a base dos formulários criados no admin.
+const BaseMaterial = "material"
+
+// Regra "quem já deixou os dados não preenche de novo" (formulários de material; stored.Skip).
+const (
+	SkipOff     = ""        // sempre pede os dados
+	SkipFull    = "full"    // pula para quem já deixou nome, e-mail e WhatsApp em outro formulário do site
+	SkipContact = "contact" // pula também para quem só deixou nome e e-mail (inscrição no blog)
+)
 
 // Elsewhere aponta para a tela do admin onde ficam os outros textos do formulário.
 type Elsewhere struct {
@@ -95,14 +120,16 @@ var diagnosticoGoals = []string{
 // Catalog são os formulários, na ordem do admin.
 var Catalog = []Definition{
 	{
-		ID:          "diagnostico",
-		Name:        "Diagnóstico",
-		Where:       "Na página /diagnostico, em 3 etapas. Quem clica em \"Diagnóstico\" no menu, na home ou no fim de um artigo cai aqui.",
-		Pages:       []string{"/diagnostico"},
-		Steps:       3,
-		AllowCustom: true,
-		Core:        []string{"name", "email", "phone"},
-		Destination: "Cada envio vira um lead em Leads (origem \"site-pagina-diagnostico\") e conta como conversão nos anúncios da Meta e no Google Analytics. Nome, e-mail e WhatsApp viram o contato do lead; as outras respostas aparecem na mensagem do lead, uma por linha.",
+		ID:            "diagnostico",
+		Group:         GroupDiagnostico,
+		Name:          "Diagnóstico",
+		Where:         "Na página /diagnostico, em 3 etapas. Quem clica em \"Diagnóstico\" no menu, na home ou no fim de um artigo cai aqui.",
+		Pages:         []string{"/diagnostico"},
+		Steps:         3,
+		StepsEditable: true,
+		AllowCustom:   true,
+		Core:          []string{"name", "email", "phone"},
+		Destination:   "Cada envio vira um lead em Leads (origem \"site-pagina-diagnostico\") e conta como conversão nos anúncios da Meta e no Google Analytics. Nome, e-mail e WhatsApp viram o contato do lead; as outras respostas aparecem no lead, em \"Respostas do formulário\".",
 		Fields: append(contactFields(1), []Field{
 			{Key: "company", Type: TypeText, Step: 2, Required: true, Label: "Nome da empresa", Placeholder: "Ex: Kalidash Tecnologia", Error: "Informe o nome da empresa.", Short: "Empresa"},
 			{Key: "role", Type: TypeText, Step: 2, Required: true, Label: "Seu cargo", Placeholder: "Ex: Diretor de Operações / Head de TI", Error: "Informe o seu cargo.", Short: "Cargo"},
@@ -134,11 +161,13 @@ var Catalog = []Definition{
 	},
 	{
 		ID:              "newsletter",
+		Group:           GroupBlog,
 		Name:            "Inscrição na newsletter",
 		Where:           "Nos quatro pontos do blog que pedem o e-mail: topo e fim de cada artigo, fim da página /blog e o banner \"Material gratuito\" dos artigos.",
 		Pages:           []string{"/blog"},
 		Core:            []string{"name", "email"},
-		Destination:     "Não vira lead: a pessoa entra na lista da newsletter (Newsletter > Inscritos), com o ponto de onde se inscreveu. No banner \"Material gratuito\", o material abre logo depois.",
+		AllowCustom:     true,
+		Destination:     "Não vira lead: a pessoa entra na lista da newsletter (Newsletter > Inscritos), com o ponto de onde se inscreveu e as respostas das perguntas novas. No banner \"Material gratuito\", o material abre logo depois.",
 		EditedElsewhere: &Elsewhere{Label: "O título, o texto, o botão e o liga/desliga de cada ponto ficam em Newsletter > CTAs do site.", Path: "/newsletter"},
 		Fields: []Field{
 			{Key: "name", Type: TypeText, Required: true, Label: "Nome e sobrenome", Placeholder: "Nome e sobrenome", Error: "Informe nome e sobrenome."},
@@ -153,6 +182,7 @@ var Catalog = []Definition{
 	},
 	{
 		ID:              "material-codigo",
+		Group:           GroupMateriais,
 		Name:            "Código do material",
 		Where:           "Na página /materiais, onde a pessoa digita o código que viu no vídeo, no post ou na aula.",
 		Pages:           []string{"/materiais"},
@@ -171,13 +201,14 @@ var Catalog = []Definition{
 	{
 		// Formulário dos materiais (internal/materials, "Pedir dados antes de abrir"). Mesmo destino do Diagnóstico.
 		ID:              "material",
+		Group:           GroupMateriais,
 		Name:            "Material",
-		Where:           "Na página de cada material (/materiais/...), antes do conteúdo, quando o material está com \"Pedir dados antes de abrir\" ligado. No material com código, aparece depois que a pessoa digita o código.",
+		Where:           "Na página de cada material (/materiais/...), antes do conteúdo, quando o material está com \"Pedir dados antes de abrir\" ligado e não tem outro formulário escolhido. No material com código, aparece depois que a pessoa digita o código.",
 		Pages:           []string{"/materiais"},
 		AllowCustom:     true,
 		Core:            []string{"name", "email", "phone"},
-		Destination:     "Cada envio vira um lead em Leads (origem \"site-material-\" mais o endereço do material) e conta como conversão nos anúncios da Meta e no Google Analytics. O material abre na hora, e quem já preencheu não vê o formulário de novo naquele navegador. Perguntas que você criar aparecem na mensagem do lead.",
-		EditedElsewhere: &Elsewhere{Label: "Para ligar ou desligar o formulário de um material, abra o material em Materiais e use \"Pedir dados antes de abrir\".", Path: "/materiais"},
+		Destination:     "Cada envio vira um lead em Leads (origem \"site-material-\" mais o endereço do material) e conta como conversão nos anúncios da Meta e no Google Analytics. O material abre na hora, e quem já preencheu não vê o formulário de novo naquele navegador. As respostas das perguntas que você criar aparecem no lead, em \"Respostas do formulário\".",
+		EditedElsewhere: &Elsewhere{Label: "Para ligar, desligar ou trocar o formulário de um material, abra o material em Materiais e use \"Pedir dados antes de abrir\".", Path: "/materiais"},
 		Fields:          contactFields(0),
 		TextDefs: []textconf.Def{
 			{Key: "eyebrow", Group: gScreen, Label: "Frase pequena acima do título", Kind: textconf.Text, Max: 60, Default: "Material gratuito"},
@@ -191,6 +222,19 @@ var Catalog = []Definition{
 		},
 	},
 }
+
+// customDef monta a definição de um formulário criado no admin: as regras e os textos padrão do "Material", com o
+// nome que a pessoa deu.
+func customDef(id, name string) Definition {
+	def, _ := Find(BaseMaterial)
+	def.ID, def.Name, def.Base, def.Removable = id, name, BaseMaterial, true
+	def.Where = "Na página dos materiais em que você escolher este formulário (Materiais, abrir o material, \"Formulário\")."
+	def.EditedElsewhere = &Elsewhere{Label: "Para usar este formulário, abra o material em Materiais e escolha em \"Formulário\".", Path: "/materiais"}
+	return def
+}
+
+// materialKind: formulário que abre material (o padrão ou um criado no admin). Só eles têm a regra de pular.
+func (d Definition) materialKind() bool { return d.ID == BaseMaterial || d.Base == BaseMaterial }
 
 // Find devolve o formulário do catálogo.
 func Find(id string) (Definition, bool) {

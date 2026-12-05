@@ -1,6 +1,7 @@
 package newsletter
 
 import (
+	"database/sql"
 	"encoding/json"
 	"os"
 	"testing"
@@ -33,5 +34,20 @@ func TestParseSourceVectors(t *testing.T) {
 		if got.IsMaterial() != (c.Kind == "material") {
 			t.Errorf("IsMaterial(%q) = %v", c.In, got.IsMaterial())
 		}
+	}
+}
+
+// As respostas das perguntas novas vão e voltam do banco; sem resposta, a coluna fica NULL.
+func TestAnswersVaoEVoltam(t *testing.T) {
+	if answersOrNull(nil) != nil {
+		t.Fatal("sem respostas deveria gravar NULL")
+	}
+	raw, _ := answersOrNull([]Answer{{Key: "q_abcd1234", Label: "Empresa", Value: "Kalidash"}, {Label: "", Value: "x"}}).(string)
+	got := decodeAnswers(sql.NullString{String: raw, Valid: true})
+	if len(got) != 1 || got[0].Label != "Empresa" || got[0].Value != "Kalidash" {
+		t.Fatalf("respostas: %+v", got)
+	}
+	if decodeAnswers(sql.NullString{}) != nil || decodeAnswers(sql.NullString{String: "{", Valid: true}) != nil {
+		t.Fatal("vazio ou inválido deveria dar nenhuma resposta")
 	}
 }

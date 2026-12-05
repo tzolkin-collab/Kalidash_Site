@@ -14,6 +14,7 @@ import (
 
 	"kalidash-logs/internal/platform/dbx"
 	"kalidash-logs/internal/platform/httpx"
+	"kalidash-logs/internal/platform/migrate"
 	"kalidash-logs/internal/platform/text"
 )
 
@@ -76,7 +77,16 @@ const (
 type SignupInput struct {
 	Name, Email, Phone, Source, EventID string
 	Attribution                         map[string]string
-	At                                  time.Time
+	// Answers: respostas das perguntas novas do formulário (admin > Formulários > Inscrição na newsletter).
+	Answers []Answer
+	At      time.Time
+}
+
+// Answer é uma resposta além de nome e e-mail: a pergunta e o que a pessoa respondeu.
+type Answer struct {
+	Key   string `json:"key,omitempty"`
+	Label string `json:"label"`
+	Value string `json:"value"`
 }
 
 // Saved é o que a inscrição gravou.
@@ -106,6 +116,39 @@ func (mod *Module) EnsureSubscriberSchema() {
 			log.Fatalf("❌ Erro ao criar as tabelas da newsletter: %v", err)
 		}
 	}
+	// answers: as respostas das perguntas novas do formulário. Aditivo e idempotente.
+	if err := migrate.AddColumns(mod.db, migrate.Column{Table: "NewsletterSignup", Name: "answers", DDL: "JSON NULL"}); err != nil {
+		log.Fatalf("❌ Newsletter: %v", err)
+	}
+}
+
+// answersOrNull: o JSON das respostas, ou NULL sem nenhuma.
+func answersOrNull(list []Answer) any {
+	if len(list) == 0 {
+		return nil
+	}
+	b, err := json.Marshal(list)
+	if err != nil {
+		return nil
+	}
+	return string(b)
+}
+
+func decodeAnswers(raw sql.NullString) []Answer {
+	if !raw.Valid || raw.String == "" {
+		return nil
+	}
+	var list []Answer
+	if json.Unmarshal([]byte(raw.String), &list) != nil {
+		return nil
+	}
+	out := list[:0]
+	for _, a := range list {
+		if a.Label != "" && a.Value != "" {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 func normEmail(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
@@ -175,9 +218,9 @@ func (mod *Module) Subscribe(in SignupInput) (Saved, error) {
 	if offered {
 		saved.AccessToken = accessToken()
 	}
-	if _, err := tx.Exec(`INSERT INTO NewsletterSignup (id, subscriberId, source, placement, material, attribution, eventId, accessToken, createdAt)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, saved.SignupID, id, text.Trunc(in.Source, 200), placementOf(in.Source, sig),
-		text.Trunc(sig.Material, 191), dbx.JSONOrNull(in.Attribution), text.Trunc(in.EventID, 64), dbx.NullStr(saved.AccessToken), at); err != nil {
+	if _, err := tx.Exec(`INSERT INTO NewsletterSignup (id, subscriberId, source, placement, material, attribution, answers, eventId, accessToken, createdAt)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, saved.SignupID, id, text.Trunc(in.Source, 200), placementOf(in.Source, sig),
+		text.Trunc(sig.Material, 191), dbx.JSONOrNull(in.Attribution), answersOrNull(in.Answers), text.Trunc(in.EventID, 64), dbx.NullStr(saved.AccessToken), at); err != nil {
 		return Saved{}, err
 	}
 	if err := mod.deps.OnSubscribe(tx, in, saved); err != nil {
@@ -288,6 +331,8 @@ type SignupDTO struct {
 	Placement   string            `json:"placement"`
 	Material    string            `json:"material,omitempty"`
 	Attribution map[string]string `json:"attribution,omitempty"`
+	// Answers: respostas das perguntas novas do formulário.
+	Answers []Answer `json:"answers,omitempty"`
 	// LeadID: a inscrição veio de um lead do CRM (cópia de antes da lista própria).
 	LeadID    string    `json:"leadId,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -355,7 +400,7 @@ func (mod *Module) List() ([]SubscriberDTO, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	srows, err := mod.db.Query(`SELECT id, subscriberId, source, placement, material, attribution, COALESCE(legacyLeadId, ''), createdAt
+	srows, err := mod.db.Query(`SELECT id, subscriberId, source, placement, material, attribution, answers, COALESCE(legacyLeadId, ''), createdAt
 		FROM NewsletterSignup ORDER BY createdAt DESC, id`)
 	if err != nil {
 		return nil, err
@@ -364,11 +409,11 @@ func (mod *Module) List() ([]SubscriberDTO, error) {
 	for srows.Next() {
 		var g SignupDTO
 		var sub string
-		var attr sql.NullString
-		if err := srows.Scan(&g.ID, &sub, &g.Source, &g.Placement, &g.Material, &attr, &g.LeadID, &g.CreatedAt); err != nil {
+		var attr, ans sql.NullString
+		if err := srows.Scan(&g.ID, &sub, &g.Source, &g.Placement, &g.Material, &attr, &ans, &g.LeadID, &g.CreatedAt); err != nil {
 			return nil, err
 		}
-		g.Attribution = decodeAttribution(attr)
+		g.Attribution, g.Answers = decodeAttribution(attr), decodeAnswers(ans)
 		if i, ok := index[sub]; ok {
 			out[i].Signups = append(out[i].Signups, g)
 		}

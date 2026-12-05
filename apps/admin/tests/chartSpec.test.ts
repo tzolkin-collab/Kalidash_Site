@@ -80,3 +80,40 @@ test('treemap: segundo nível diferente do primeiro; radial ganha meta padrão p
   assert.equal(normalizeChart({ visual: 'radial', measure: 'leads-created', goal: -5 })!.goal, 10);
   assert.equal(normalizeChart({ visual: 'bars', measure: 'won-value' })!.goal, undefined);
 });
+
+test('comparar métricas: só em linha, área, colunas e barras; no tempo exige data, em barras exige o mesmo corte', async () => {
+  const { MAX_EXTRAS, canCompare, chartForMeasure, comparableMeasures, withExtra, withoutMeasure } = await import('../src/features/dashboard/lib/chartSpec.ts');
+  const line = normalizeChart({ visual: 'line', measure: 'won-value' })!;
+  assert.deepEqual(comparableMeasures(line).map((m) => m.id), ['won-count', 'opp-created', 'leads-created', 'tasks-done', 'actions']);
+  assert.ok(!canCompare(line, 'open-value')); // sem data não entra em série
+  assert.ok(!canCompare(line, 'won-value')); // a principal não repete
+  const two = withExtra(line, 'leads-created');
+  assert.deepEqual(two.extras, ['leads-created']);
+  assert.equal(withExtra(two, 'leads-created'), two);
+  assert.equal(chartTitle(two), 'Valor ganho × Leads novos por semana');
+
+  const bars = normalizeChart({ visual: 'bars', measure: 'won-value', dimension: 'owner' })!;
+  assert.ok(canCompare(bars, 'lost-value'));
+  assert.ok(!canCompare(bars, 'leads-created')); // lead não tem "por responsável"
+  assert.equal(chartTitle(withExtra(bars, 'lost-value')), 'Valor ganho × Valor perdido por responsável');
+
+  assert.deepEqual(comparableMeasures(normalizeChart({ visual: 'donut', measure: 'won-value' })!), []);
+
+  // limite, comparação com período anterior desliga, troca de visual descarta o que não cabe
+  let full = line;
+  for (const id of ['won-count', 'opp-created', 'leads-created', 'tasks-done', 'actions'] as const) full = withExtra(full, id);
+  assert.equal(full.extras?.length, MAX_EXTRAS);
+  assert.equal(normalizeChart({ visual: 'line', measure: 'won-value', compare: true, extras: ['won-count'] })!.compare, false);
+  assert.equal(withVisual(two, 'donut').extras, undefined);
+  assert.deepEqual(normalizeChart({ visual: 'line', measure: 'won-value', extras: ['nada', 'won-value', 'open-value', 'won-count', 'won-count'] })!.extras, ['won-count']);
+
+  // tirar: a comparada sai; tirando a principal, a primeira comparada assume; a última fica
+  assert.equal(withoutMeasure(two, 'leads-created').extras, undefined);
+  const promoted = withoutMeasure(two, 'won-value');
+  assert.deepEqual([promoted.measure, promoted.extras], ['leads-created', undefined]);
+  assert.equal(withoutMeasure(line, 'won-value'), line);
+
+  // métrica solta na grade: linha por semana se tem data, barras se não; as especiais caem no visual próprio
+  assert.deepEqual([chartForMeasure('leads-created')!.visual, chartForMeasure('open-value')!.visual, chartForMeasure('stage-count')!.visual, chartForMeasure('close-days')!.visual], ['line', 'bars', 'funnel', 'boxplot']);
+  for (const m of MEASURES) assert.ok(chartForMeasure(m.id), m.id);
+});

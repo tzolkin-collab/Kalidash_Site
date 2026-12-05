@@ -185,3 +185,33 @@ test('dispersão e box plot: só ganhas com as duas datas; quartis por responsá
   assert.equal(ana.q3, 7);
   assert.equal(box.rows[0].label, 'Ana'); // mais registros primeiro
 });
+
+test('comparação no tempo: cada medida vira uma série sobre as mesmas semanas, na unidade dela', () => {
+  const opps = [opp('p:g', 1000, { wonAt: '2026-10-13T10:00:00' }), opp('p:g', 500, { wonAt: '2026-10-06T10:00:00' })];
+  const leads = [lead(), lead(), lead({ createdAt: '2026-10-07T09:00:00' })];
+  const r = runChart(cfg({ visual: 'line', measure: 'won-value', extras: ['leads-created'] }), ctx({ opps, leads }));
+  assert.equal(r.kind, 'multi');
+  if (r.kind !== 'multi') return;
+  assert.equal(r.by, 'time');
+  assert.deepEqual(r.series.map((s) => [s.key, s.unit]), [['won-value', 'money'], ['leads-created', 'count']]);
+  assert.equal(r.points.length, BUCKETS.week);
+  assert.deepEqual(r.points.slice(-2).map((p) => [p['won-value'], p['leads-created']]), [[500, 1], [1000, 2]]);
+  assert.equal(isEmptyResult(r), false);
+  assert.equal(isEmptyResult(runChart(cfg({ visual: 'line', measure: 'won-value', extras: ['leads-created'] }), ctx())), true);
+});
+
+test('comparação por grupo: mesmos grupos para todas as medidas, ordenados pela principal, resto em Outros', () => {
+  const opps = [
+    opp('p:g', 3000, { ownerName: 'Ana', wonAt: '2026-10-13T10:00:00' }),
+    opp('p:g', 1000, { ownerName: 'Bia', wonAt: '2026-10-13T10:00:00' }),
+    opp('p:l', 700, { ownerName: 'Bia' }),
+    opp('p:l', 200, { ownerName: 'Caio' }),
+    opp('p:l', 100, { ownerName: 'Duda' }),
+    opp('p:l', 50, { ownerName: 'Edu' }),
+  ];
+  const r = runChart(cfg({ visual: 'bars', measure: 'won-value', dimension: 'owner', extras: ['lost-value'], topN: 3 }), ctx({ opps }));
+  assert.equal(r.kind, 'multi');
+  if (r.kind !== 'multi') return;
+  assert.equal(r.by, 'category');
+  assert.deepEqual(r.points.map((p) => [p.label, p['won-value'], p['lost-value']]), [['Ana', 3000, 0], ['Bia', 1000, 700], ['Caio', 0, 200], [OTHERS, 0, 150]]);
+});

@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MaterialContent, MaterialHead } from "./MaterialView";
 import { MATERIAL_ACCESS_HASH, materialAccessKey, materialLeadSource, type MaterialSettings, type PublicMaterial } from "@/lib/materials";
-import { DEFAULT_FORMS, answersMessage, fieldError, fieldOf, type Answers, type FormField, type SiteForm } from "@/lib/siteForms";
+import { DEFAULT_FORMS, answersList, answersMessage, fieldError, fieldOf, type Answers, type FormField, type SiteForm } from "@/lib/siteForms";
+import { getVisitorPass, saveVisitorPass } from "@/lib/visitor";
 import { getAttribution, newEventId, trackLead } from "@/lib/tracking";
 import { trackFormError, trackSessionEvent } from "@/lib/sessionTracker";
 import styles from "./materiais.module.css";
@@ -36,6 +37,39 @@ function accessToken(slug: string): string {
   try { return localStorage.getItem(materialAccessKey(slug)) || ""; } catch { return ""; }
 }
 
+/* Regra "quem já deixou os dados não preenche de novo" (admin > Formulários): envia o pedido do material só com o passe
+ * do visitante; a API completa com os dados que já tem e o pedido aparece no CRM como os outros. Devolve null quando a
+ * pessoa precisa preencher (sem passe, regra desligada, falta o WhatsApp). Uma tentativa por material e por página. */
+const passAttempts = new Map<string, Promise<PublicMaterial | null>>();
+function openWithPass(slug: string, code: string): Promise<PublicMaterial | null> {
+  const visitor = getVisitorPass();
+  if (!visitor) return Promise.resolve(null);
+  const key = `${slug}:${code}`;
+  let attempt = passAttempts.get(key);
+  if (!attempt) {
+    attempt = (async () => {
+      try {
+        const res = await fetch("/api/leads", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ visitor, source: materialLeadSource(slug), event_id: newEventId(), materialCode: code || undefined, attribution: getAttribution() }),
+        });
+        const out = await res.json().catch(() => ({}));
+        const token = res.ok && typeof out.access === "string" ? out.access : "";
+        if (!token) return null;
+        try { localStorage.setItem(materialAccessKey(slug), token); } catch {}
+        saveVisitorPass(out);
+        trackSessionEvent("cta_click", { label: "Material aberto com cadastro anterior", href: `/materiais/${slug}` }, true);
+        return await unlockMaterial({ token, slug });
+      } catch {
+        return null;
+      }
+    })();
+    passAttempts.set(key, attempt);
+  }
+  return attempt;
+}
+
 class UnlockError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
@@ -55,14 +89,20 @@ export function GatedMaterial({ material: initial, form = DEFAULT_FORMS.material
   useEffect(() => {
     let live = true;
     const toCodeScreen = () => router.replace(`/materiais?material=${encodeURIComponent(slug)}`);
+    // Falta o formulário: quem já deixou os dados em outro formulário abre direto, se a regra do formulário deixar.
+    const ask = (usedCode = "") => {
+      const showForm = () => { if (live) { setCode(usedCode); setAsking(true); } };
+      if (!form.skip) { showForm(); return; }
+      openWithPass(slug, usedCode).then((m) => { if (m && live) setMaterial(m); else showForm(); });
+    };
     const show = (m: PublicMaterial, usedCode = "") => {
       if (!live) return;
-      if (m.needsForm) { setCode(usedCode); setAsking(true); return; }
+      if (m.needsForm) { ask(usedCode); return; }
       setMaterial(m);
     };
     const withoutToken = () => {
       if (!live) return;
-      if (initial.access !== "CODE") { setAsking(true); return; }
+      if (initial.access !== "CODE") { ask(); return; }
       let saved = "";
       try { saved = localStorage.getItem(codeKey(slug)) || ""; } catch {}
       if (!saved) { toCodeScreen(); return; }
@@ -86,7 +126,7 @@ export function GatedMaterial({ material: initial, form = DEFAULT_FORMS.material
         withoutToken();
       });
     return () => { live = false; };
-  }, [slug, initial.access, router]);
+  }, [slug, initial.access, router, form.skip]);
 
   if (material) {
     return (
@@ -175,6 +215,8 @@ function MaterialLeadForm({ slug, code, form, onOpen, onWrongCode }: {
           email: text("email"),
           phone: text("phone"),
           challenge: answersMessage(form.fields, answers),
+          answers: answersList(form.fields, answers),
+          visitor: getVisitorPass() || undefined,
           source,
           materialCode: code || undefined,
           website,
@@ -185,6 +227,7 @@ function MaterialLeadForm({ slug, code, form, onOpen, onWrongCode }: {
       if (res.status === 403) { onWrongCode(); return; }
       if (!res.ok) throw new UnlockError(typeof out.error === "string" && res.status < 500 ? out.error : t("error"), res.status);
       eventIdRef.current = null;
+      saveVisitorPass(out);
       trackLead(eventId, "material", out, { lead_source: source, material: slug });
       const token = typeof out.access === "string" ? out.access : "";
       if (!token) throw new UnlockError(t("error"), 500);

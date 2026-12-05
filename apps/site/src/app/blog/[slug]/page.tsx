@@ -111,7 +111,7 @@ export default async function ArticlePage({ params }: PageProps) {
   // Material que o banner "Material gratuito" entrega (escolhido no admin). Despublicado ou apagado: o banner volta ao
   // aviso de envio pela equipe.
   const material = article.gateMaterial ? await fetchPublicMaterial(article.gateMaterial).catch(() => null) : null;
-  const bannerMaterial = material ? { slug: material.slug, title: material.title } : null;
+  const bannerMaterial = material ? { slug: material.slug, title: material.title, excerpt: material.excerpt } : null;
   const ctas = await fetchNewsletterCtas();
 
   return (

@@ -112,6 +112,7 @@ func initDB() {
 	blogModule().EnsureSchema()      // Blog (internal/blog)
 	materialsModule().EnsureSchema() // Materiais (internal/materials)
 	siteFormsModule().EnsureSchema() // Formulários do site (internal/siteforms)
+	ensureVisitorSchema()            // Passe do visitante (site_visitor.go)
 	// Lista da newsletter (internal/newsletter): sempre, a inscrição do site grava nela. As inscrições que ainda estão
 	// só no CRM (leads de antes de 30/11) são copiadas agora e de novo a cada leitura da lista.
 	newsletterModule().EnsureSubscriberSchema()

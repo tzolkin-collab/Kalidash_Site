@@ -1,12 +1,12 @@
-import type { LayoutItem, Span } from './dashboardLayout.ts';
+import type { SeedItem, Span } from './dashboardLayout.ts';
 
 // Modelos prontos da Dashboard: listas de widgets montadas para um papel. A pessoa aplica com um clique e
-// depois ajusta (ordem, largura, o que entra e sai). Os ids são os do catálogo (components/dashboard/widgets.tsx);
+// depois ajusta (posição, tamanho, o que entra e sai). Os ids são os do catálogo (components/dashboard/widgets.tsx);
 // ao aplicar, normalizeLayout descarta o que não existir mais, então um id velho nunca quebra a tela.
 
-export type Preset = { id: string; name: string; description: string; items: LayoutItem[] };
+export type Preset = { id: string; name: string; description: string; items: SeedItem[] };
 
-const w = (id: string, span: Span): LayoutItem => ({ id, span });
+const w = (id: string, span: Span): SeedItem => ({ id, span });
 
 export const PRESETS: Preset[] = [
   {

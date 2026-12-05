@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BarChart3, Check, ChevronLeft, ChevronRight, GripVertical, Pencil, Plus, RefreshCw, RotateCcw, Save, SlidersHorizontal, X } from 'lucide-react';
+import { BarChart3, Check, Pencil, Plus, RefreshCw, RotateCcw, Save, SlidersHorizontal, X } from 'lucide-react';
 import { useOpportunities } from '../../crm/lib/useOpportunities';
 import { useShell } from '../../../shared/lib/shell';
 import { useStore } from '../../../shared/lib/store';
@@ -21,21 +21,26 @@ import { PERIODS, salesMetrics, stageInfo } from '../lib/salesMetrics';
 import { funnelPrefKey, funnelRows, loadFunnelPref, pickFunnelPipeline, saveFunnelPref } from '../lib/funnelData';
 import { activePipelines } from '../../workflow/lib/stages';
 import type { Period } from '../lib/salesMetrics';
-import { CUSTOM_SPANS, SPANS, SPAN_LABEL, addCustom, addItem, clearLayout, defaultLayout, isCustomId, layoutKey, loadLayout, moveItem, normalizeLayout, removeItem, saveLayout, setSpan, updateCustom } from '../lib/dashboardLayout';
-import { chartTitle, normalizeChart } from '../lib/chartSpec';
+import { addCustom, addItem, addItemsAfter, clearLayout, defaultLayout, isCustomId, layoutKey, limitsOf, loadLayout, normalizeLayout, removeItem, saveLayout, updateCustom } from '../lib/dashboardLayout';
+import { MEASURES, canCompare, chartForMeasure, chartTitle, comparableMeasures, normalizeChart, withExtra } from '../lib/chartSpec';
+import type { MeasureId } from '../lib/chartSpec';
 import { runChart } from '../lib/chartData';
 import { MAX_NAME, MAX_VIEWS, addView, loadViews, removeView, saveViews, viewsKey } from '../lib/dashboardViews';
 import type { ChartCtx } from '../lib/chartData';
 import { PRESETS } from '../lib/dashboardPresets';
-import type { Layout, Span } from '../lib/dashboardLayout';
+import type { Layout } from '../lib/dashboardLayout';
 import { GROUPS, WIDGET_BY_ID, WIDGETS } from '../components/widgets';
 import ChartBuilder from '../components/ChartBuilder';
 import ChartWidget from '../components/ChartWidget';
+import DashGrid, { cellAt } from '../components/DashGrid';
+import MetricChip from '../components/MetricChip';
+import type { MetricDrop } from '../components/MetricChip';
 import type { DashData, SiteMetrics, SiteState } from '../components/widgets';
-import { CustomSelect, EmptyState, ErrorBanner, Page, PageHeader, PopupDialog, SidePanel } from '../../../shared/components/ui';
+import { EmptyState, ErrorBanner, Page, PageHeader, PopupDialog, SidePanel } from '../../../shared/components/ui';
 
-// A Dashboard é uma grade de widgets (components/dashboard/widgets.tsx). Cada pessoa escolhe o que ver, em que
-// ordem e com que largura (modo "Personalizar"); o layout fica no navegador (lib/dashboardLayout.ts).
+// A Dashboard é uma grade livre de widgets (components/widgets.tsx, components/DashGrid.tsx). No modo
+// "Personalizar" cada pessoa arrasta os blocos para onde quiser, puxa a borda para mudar o tamanho e monta
+// gráficos puxando métricas da bandeja; o layout fica no navegador (lib/dashboardLayout.ts).
 // Métricas calculadas na hora a partir de /api/leads (as oportunidades reais); valor ganho e ticket médio seguem
 // o período escolhido (data de ganho). Contas em lib/salesMetrics.ts, em centavos. Leads e tarefas só têm número
 // quando o CRM e o workflow estão na API; os widgets "Exemplo" usam os gráficos da galeria, com números inventados.
@@ -101,9 +106,7 @@ export default function Dashboard() {
       localStorage.setItem(flag, '1');
     } catch { return; }
     if (layout.some((i) => i.id.startsWith('site-'))) return;
-    const add = WIDGETS.filter((w) => w.group === 'Site' && w.inDefault).map((w) => ({ id: w.id, span: w.defaultSpan }));
-    const at = Math.max(0, layout.findIndex((i) => i.id === 'hero-today') + 1);
-    update([...layout.slice(0, at), ...add, ...layout.slice(at)]);
+    update(addItemsAfter(layout, 'hero-today', WIDGETS.filter((w) => w.group === 'Site' && w.inDefault).map((w) => w.id), WIDGETS));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auth.status, auth.user?.id]);
 
@@ -112,8 +115,6 @@ export default function Dashboard() {
   useEffect(() => { setFunnelPref(loadFunnelPref(fkey)); }, [fkey]);
   const funnelPipe = pickFunnelPipeline(pipelines, funnelPref);
   const chooseFunnel = (id: string) => { setFunnelPref(id); saveFunnelPref(fkey, id); };
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [overId, setOverId] = useState<string | null>(null);
 
   useEffect(() => { setLayout(loadLayout(key, WIDGETS)); }, [key]);
   useEffect(() => { setViews(loadViews(vkey, WIDGETS)); }, [vkey]);
@@ -131,7 +132,7 @@ export default function Dashboard() {
     setViewError(null);
   };
   // Aplica um modelo pronto e guarda o layout anterior para o "Desfazer".
-  const applyPreset = (name: string, items: Layout) => { setApplied({ name, before: layout }); update(normalizeLayout(items, WIDGETS)); };
+  const applyPreset = (name: string, items: unknown) => { setApplied({ name, before: layout }); update(normalizeLayout(items, WIDGETS)); };
 
   const stats = useMemo(() => {
     const m = salesMetrics(opportunities, pipelines, period);
@@ -200,12 +201,20 @@ export default function Dashboard() {
   // Dados que os gráficos configuráveis leem (o mesmo CRM de sempre; a janela de tempo vem de cada gráfico).
   const chartCtx: ChartCtx = useMemo(() => ({ opps: opportunities, pipelines, leads, tasks, history, period, funnelPipelineId: funnelPipe?.id }), [opportunities, pipelines, leads, tasks, history, period, funnelPipe?.id]);
 
-  const onDrop = (targetId: string) => {
-    if (dragId && dragId !== targetId) {
-      update(moveItem(layout, layout.findIndex((i) => i.id === dragId), layout.findIndex((i) => i.id === targetId)));
+  // Métrica solta na grade: em cima de um gráfico compatível entra na comparação; em qualquer outro ponto vira um
+  // gráfico novo naquela célula.
+  const dropMetric = (id: MeasureId, d: MetricDrop) => {
+    if (d.target === 'grid') {
+      const cfg = chartForMeasure(id);
+      if (cfg) update(addCustom(layout, cfg, cellAt(d.element, d.clientX, d.clientY)).layout);
+      return;
     }
-    setDragId(null);
-    setOverId(null);
+    const item = layout.find((i) => i.id === d.target);
+    if (item?.config && canCompare(item.config, id)) update(updateCustom(layout, item.id, withExtra(item.config, id)));
+  };
+  const pickMetric = (id: MeasureId) => {
+    const cfg = chartForMeasure(id);
+    if (cfg) update(addCustom(layout, cfg).layout);
   };
 
   const hiddenCount = WIDGETS.filter((w) => !layout.some((i) => i.id === w.id)).length;
@@ -214,7 +223,7 @@ export default function Dashboard() {
     <Page>
       <PageHeader
         title="Dashboard"
-        subtitle={editing ? 'Arraste pela alça para reordenar, escolha a largura de cada bloco e tire o que não precisa.' : 'Visão geral do funil, dos leads e das tarefas. Personalize para ver só o que importa.'}
+        subtitle={editing ? 'Arraste os blocos para onde quiser, puxe a borda ou o canto para mudar o tamanho e solte métricas na grade para montar gráficos.' : 'Visão geral do funil, dos leads e das tarefas. Personalize para ver só o que importa.'}
         actions={editing ? (
           <>
             <button type="button" className="btn" onClick={() => { setCatalogOpen(false); setBuilder({}); }}><BarChart3 size={14} /> Adicionar gráfico</button>
@@ -261,6 +270,14 @@ export default function Dashboard() {
           <button type="button" className="chip chip-dashed" disabled={views.length >= MAX_VIEWS} title={views.length >= MAX_VIEWS ? `O limite é de ${MAX_VIEWS} visões` : 'Guardar a Dashboard como está, com um nome'} onClick={() => { setViewError(null); setSaveOpen(true); }}><Save size={12} /> Salvar visão atual</button>
         </div>
       )}
+      {editing && (
+        <div className="dash-metrics" role="group" aria-label="Métricas para montar gráficos">
+          <span className="dash-presets-label" title="Arraste para um espaço da grade para criar um gráfico, ou para cima de um gráfico seu para comparar as duas métricas. Clicar cria o gráfico no fim da Dashboard.">Métricas</span>
+          {MEASURES.filter((m) => chartForMeasure(m.id)).map((m) => (
+            <MetricChip key={m.id} measure={m} title={`${m.group} · ${m.label}: arraste para a grade (gráfico novo) ou para um gráfico (comparar)`} onDrop={(d) => dropMetric(m.id, d)} onPick={() => pickMetric(m.id)} />
+          ))}
+        </div>
+      )}
       {editing && applied && (
         <div className="notice" role="status">
           <span><strong>{applied.name}</strong> aplicado. Ajuste o que quiser abaixo.</span>
@@ -273,66 +290,31 @@ export default function Dashboard() {
           <button type="button" className="btn btn-solid" onClick={() => { setEditing(true); setCatalogOpen(true); }}><Plus size={14} /> Adicionar widget</button>
         </EmptyState>
       ) : (
-        <div className="dash-wrap"><div className="dash-grid" data-editing={editing}>
-          {layout.map((item, index) => {
-            const base = WIDGET_BY_ID.get(item.id);
-            const chart = isCustomId(item.id) ? item.config : undefined;
-            const def = base ?? (chart ? { title: chartTitle(chart), spans: CUSTOM_SPANS, render: () => <ChartWidget cfg={chart} ctx={chartCtx} /> } : null);
-            if (!def) return null;
-            return (
-              <div
-                key={item.id}
-                className="dash-item"
-                data-span={item.span}
-                data-id={item.id}
-                data-dragging={dragId === item.id}
-                data-over={editing && overId === item.id && dragId !== item.id}
-              >
-                {editing && (
-                  <div className="dash-edit-bar">
-                    <span
-                      className="dash-grip"
-                      role="button"
-                      aria-label={`Arrastar ${def.title}`}
-                      title="Arraste para mudar a posição"
-                      onPointerDown={(e) => {
-                        // Arrastar por ponteiro (mouse, toque e caneta): o arrastar nativo do HTML falha com
-                        // toque e em vários navegadores. O bloco sob o ponteiro vira o destino.
-                        if (e.button !== 0) return;
-                        e.preventDefault();
-                        e.currentTarget.setPointerCapture(e.pointerId);
-                        setDragId(item.id);
-                        setOverId(null);
-                      }}
-                      onPointerMove={(e) => {
-                        if (dragId !== item.id) return;
-                        const el = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('.dash-item');
-                        const target = el?.dataset.id ?? null;
-                        if (target !== overId) setOverId(target);
-                      }}
-                      onPointerUp={() => { if (dragId === item.id && overId) onDrop(overId); setDragId(null); setOverId(null); }}
-                      onPointerCancel={() => { setDragId(null); setOverId(null); }}
-                    ><GripVertical size={15} /></span>
-                    <span className="dash-edit-title" title={def.title}>{def.title}</span>
-                    <CustomSelect
-                      className="select select-sm dash-width"
-                      value={String(item.span)}
-                      onChange={(e) => update(setSpan(layout, item.id, Number(e.target.value) as Span, WIDGETS))}
-                      aria-label={`Largura de ${def.title}`}
-                    >
-                      {SPANS.filter((s) => def.spans.includes(s)).map((s) => <option key={s} value={String(s)}>{SPAN_LABEL[s]}</option>)}
-                    </CustomSelect>
-                    {chart && <button type="button" className="icon-btn bare" onClick={() => setBuilder({ id: item.id })} aria-label={`Editar ${def.title}`} title="Editar gráfico"><Pencil size={14} /></button>}
-                    <button type="button" className="icon-btn bare" disabled={index === 0} onClick={() => update(moveItem(layout, index, index - 1))} aria-label={`Mover ${def.title} para antes`} title="Mover para antes"><ChevronLeft size={15} /></button>
-                    <button type="button" className="icon-btn bare" disabled={index === layout.length - 1} onClick={() => update(moveItem(layout, index, index + 1))} aria-label={`Mover ${def.title} para depois`} title="Mover para depois"><ChevronRight size={15} /></button>
-                    <button type="button" className="icon-btn bare" onClick={() => update(removeItem(layout, item.id))} aria-label={`Tirar ${def.title}`} title="Tirar da Dashboard"><X size={15} /></button>
-                  </div>
-                )}
-                <div className="dash-body">{def.render(data)}</div>
-              </div>
-            );
-          })}
-        </div></div>
+        <div className="dash-wrap">
+          <DashGrid
+            layout={layout}
+            editing={editing}
+            limits={(id) => limitsOf(id, WIDGETS)}
+            onChange={update}
+            render={(item) => {
+              const base = WIDGET_BY_ID.get(item.id);
+              const chart = isCustomId(item.id) ? item.config : undefined;
+              if (!base && !chart) return null;
+              const title = base?.title ?? chartTitle(chart!);
+              return {
+                title,
+                body: base ? base.render(data) : <ChartWidget cfg={chart!} ctx={chartCtx} />,
+                accepts: chart ? comparableMeasures(chart).filter((m) => canCompare(chart, m.id)).map((m) => m.id) : undefined,
+                tools: (
+                  <>
+                    {chart && <button type="button" className="icon-btn bare" onClick={() => setBuilder({ id: item.id })} aria-label={`Editar ${title}`} title="Editar gráfico"><Pencil size={14} /></button>}
+                    <button type="button" className="icon-btn bare" onClick={() => update(removeItem(layout, item.id))} aria-label={`Tirar ${title}`} title="Tirar da Dashboard"><X size={15} /></button>
+                  </>
+                ),
+              };
+            }}
+          />
+        </div>
       )}
 
       {builder && (
@@ -379,7 +361,7 @@ export default function Dashboard() {
       {saveOpen && (
         <PopupDialog
           title="Salvar esta visão"
-          description="Guarda a Dashboard como está agora (widgets, ordem, larguras e gráficos) com um nome, para voltar a ela com um clique."
+          description="Guarda a Dashboard como está agora (widgets, posições, tamanhos e gráficos) com um nome, para voltar a ela com um clique."
           onClose={() => setSaveOpen(false)}
           footer={(
             <>
@@ -399,7 +381,7 @@ export default function Dashboard() {
       {resetOpen && (
         <PopupDialog
           title="Restaurar o layout padrão?"
-          description="Os widgets voltam para a ordem e a largura de fábrica. O layout que você montou é descartado."
+          description="Os widgets voltam para a posição e o tamanho de fábrica. O layout que você montou é descartado."
           tone="warning"
           onClose={() => setResetOpen(false)}
           footer={(

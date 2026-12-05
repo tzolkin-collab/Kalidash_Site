@@ -46,7 +46,8 @@ func materialFields() []arg {
 		opt("seoTitle", "string", "Título para o Google."),
 		opt("seoDescription", "string", "Descrição para o Google."),
 		opt("noindex", "boolean", "Fora do Google."),
-		opt("requireForm", "boolean", "Pedir nome, e-mail e WhatsApp (formulário \"material\") antes de abrir; o envio vira lead. Ligado por padrão."),
+		opt("requireForm", "boolean", "Pedir os dados num formulário antes de abrir; o envio vira lead. Ligado por padrão."),
+		opt("formId", "string", "Qual formulário o material pede (id de listar_formularios, do grupo materiais). Vazio = o formulário \"material\" padrão."),
 	}
 }
 
@@ -188,17 +189,25 @@ func mcpContentTools() []mcpTool {
 		).fixing(textsFromCampos("texts")).needs("blog:read").openWorld(),
 
 		// ---- formulários do site ----
-		api("listar_formularios", "Listar formulários do site", "Formulários que o site desenha (diagnóstico, newsletter, código do material e o formulário que pede os dados antes de abrir um material), com perguntas, textos, onde aparecem e para onde vão as respostas.",
+		api("listar_formularios", "Listar formulários do site", "Formulários que o site desenha (diagnóstico, newsletter, código do material, o formulário que pede os dados antes de abrir um material e os formulários de material criados no admin), com perguntas, textos, etapas, onde aparecem e para onde vão as respostas.",
 			http.MethodGet, "/api/forms"),
-		api("ver_formulario", "Ver um formulário", "Abre um formulário pelo id, com as perguntas (fields), os textos, os padrões e os tipos de campo aceitos.",
+		api("ver_formulario", "Ver um formulário", "Abre um formulário pelo id, com as perguntas (fields), os textos, os padrões, os tipos de campo aceitos, a quantidade de etapas (steps; stepsEditable diz se dá para mudar), se aceita perguntas novas (allowCustom) e a regra de pular (skip, quando skipAllowed).",
 			http.MethodGet, "/api/forms/{id}", need("id", "string", "Id do formulário (de listar_formularios).")),
-		merge("editar_formulario", "Editar formulário", "Muda as perguntas e/ou os textos de um formulário. Vai ao ar no site. \"perguntas\" substitui a lista inteira, na ordem do site (pegue a atual em ver_formulario e mude); pergunta nova vai sem key. \"textos\" muda só as chaves enviadas.",
+		api("criar_formulario", "Criar formulário de material", "Cria um formulário de material novo (em branco ou copiando outro). Ele só aparece no site depois de escolhido num material (formId em editar_material).",
+			http.MethodPost, "/api/forms",
+			need("name", "string", "Nome do formulário (até 80 caracteres)."),
+			opt("from", "string", "Id de um formulário de material para copiar as perguntas e os textos."),
+		),
+		merge("editar_formulario", "Editar formulário", "Muda as perguntas, as etapas e/ou os textos de um formulário. Vai ao ar no site. \"perguntas\" substitui a lista inteira, na ordem do site (pegue a atual em ver_formulario e mude); pergunta nova vai sem key e só entra em formulário com allowCustom (diagnóstico, newsletter e os de material). As respostas das perguntas novas ficam no lead (customData.formAnswers) ou, na newsletter, na inscrição (answers em listar_inscritos). \"textos\" muda só as chaves enviadas.",
 			"/api/forms/{id}", http.MethodPut, "/api/forms/{id}",
 			need("id", "string", "Id do formulário."),
-			listOf("perguntas", "object", "Lista inteira de perguntas: {key, type, label, placeholder, error, short, required, hidden, options, step}."),
-			opt("textos", "object", "Textos a mudar (chaves de textDefs em ver_formulario)."),
+			listOf("perguntas", "object", "Lista inteira de perguntas: {key, type, label, placeholder, error, short, required, hidden, options, step}. step é a etapa da pergunta (de 1 até etapas); etapa sem pergunta à mostra é recusada."),
+			opt("textos", "object", "Textos a mudar (chaves de textDefs em ver_formulario). Cada etapa tem stepNTitle e stepNText."),
+			opt("etapas", "integer", "Quantidade de etapas, de 1 a 6, só em formulário com stepsEditable (o diagnóstico). Ao diminuir, mande junto \"perguntas\" com as perguntas nas etapas que ficam."),
+			opt("pular", "string", "Só nos formulários de material (skipAllowed): \"\" sempre pede os dados; \"full\" não pede de novo a quem já deixou nome, e-mail e WhatsApp em outro formulário do site; \"contact\" também a quem só deixou nome e e-mail no blog."),
+			opt("nome", "string", "Novo nome, só nos formulários criados no admin (removable)."),
 		).fixing(formFromArgs).openWorld(),
-		api("restaurar_formulario", "Voltar formulário ao padrão", "Apaga a personalização de um formulário: perguntas e textos voltam ao padrão do site.",
+		api("restaurar_formulario", "Voltar formulário ao padrão", "Apaga a personalização de um formulário do site: perguntas, etapas e textos voltam ao padrão. Num formulário criado no admin (removable), exclui o formulário de vez; os materiais que usavam voltam ao formulário padrão.",
 			http.MethodDelete, "/api/forms/{id}", need("id", "string", "Id do formulário.")).destructive(),
 
 		// ---- links de campanha ----
@@ -324,6 +333,11 @@ func formFromArgs(cur, a map[string]any) {
 	body := map[string]any{"texts": changedTexts(cur["texts"], defaults, a["textos"])}
 	if p, ok := a["perguntas"].([]any); ok {
 		body["fields"] = p
+	}
+	for arg, key := range map[string]string{"etapas": "steps", "pular": "skip", "nome": "name"} {
+		if v, ok := a[arg]; ok {
+			body[key] = v
+		}
 	}
 	for k := range cur {
 		delete(cur, k)
