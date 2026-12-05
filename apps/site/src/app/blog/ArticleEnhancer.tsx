@@ -93,7 +93,11 @@ function copiar(body: HTMLElement) {
       try {
         await navigator.clipboard.writeText(pre.textContent ?? "");
         b.textContent = "Copiado";
-        setTimeout(() => (b.textContent = "Copiar"), 1600);
+        b.dataset.done = "";
+        setTimeout(() => {
+          b.textContent = "Copiar";
+          delete b.dataset.done;
+        }, 1600);
       } catch {
         b.textContent = "Não deu para copiar";
       }

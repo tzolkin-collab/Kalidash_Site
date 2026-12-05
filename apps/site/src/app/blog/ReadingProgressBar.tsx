@@ -1,36 +1,42 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
 
+/* Barra de progresso da leitura. Acompanha a rolagem direto, sem transição (uma transição aqui só atrasa a barra em
+ * relação ao dedo) e só com transform: a largura fica fixa e a barra estica por scaleX, sem refazer o layout a cada
+ * quadro. O valor vai direto para o elemento, no quadro seguinte, sem passar pelo estado do React. */
 export default function ReadingProgressBar() {
-  const [progress, setProgress] = useState(0);
+  const bar = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const handleScroll = () => {
-      const totalHeight =
-        document.documentElement.scrollHeight - window.innerHeight;
-      if (totalHeight <= 0) {
-        setProgress(0);
-        return;
-      }
-      const currentScroll = window.scrollY;
-      const currentProgress = Math.min(
-        100,
-        Math.max(0, (currentScroll / totalHeight) * 100)
-      );
-      setProgress(currentProgress);
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const el = bar.current;
+      if (!el) return;
+      const total = document.documentElement.scrollHeight - window.innerHeight;
+      const progress = total > 0 ? Math.min(1, Math.max(0, window.scrollY / total)) : 0;
+      el.style.transform = `scaleX(${progress.toFixed(4)})`;
+      el.setAttribute("aria-valuenow", String(Math.round(progress * 100)));
     };
-
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    handleScroll();
-
-    return () => window.removeEventListener("scroll", handleScroll);
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
   }, []);
 
   return (
     <div
+      ref={bar}
       role="progressbar"
-      aria-valuenow={Math.round(progress)}
+      aria-valuenow={0}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-label="Progresso da leitura"
@@ -38,11 +44,12 @@ export default function ReadingProgressBar() {
         position: "fixed",
         top: 0,
         left: 0,
-        width: `${progress}%`,
+        width: "100%",
         height: "3px",
-        backgroundColor: "#a88a58", /* dourado da marca */
+        backgroundColor: "#a88a58" /* dourado da marca */,
         zIndex: 100,
-        transition: "width 0.1s ease-out",
+        transform: "scaleX(0)",
+        transformOrigin: "left center",
         pointerEvents: "none",
       }}
     />
