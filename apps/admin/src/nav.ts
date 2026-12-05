@@ -32,8 +32,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { path: '/materiais', label: 'Materiais', Icon: FolderDown },
       { path: '/formularios', label: 'Formulários', Icon: ClipboardList, beta: true },
       { path: '/newsletter', label: 'Newsletter', Icon: MailOpen },
-      { path: '/automacoes', label: 'Automações', Icon: Zap, beta: true },
-      { path: '/projetos', label: 'Projetos conectados', Icon: Plug, beta: true },
+      { path: '/automacoes', label: 'Automações', Icon: Zap },
+      { path: '/projetos', label: 'Projetos conectados', Icon: Plug },
     ],
   },
   {

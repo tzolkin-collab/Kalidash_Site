@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { ArrowDown, ArrowRight, ArrowUp, Copy, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { Lifecycle, Step, StepAction, StepPhase } from '../../../shared/domain';
-import { LIFECYCLE_LABEL, actionText } from '../lib/steps';
+import { LIFECYCLE_LABEL, actionText, setDetailNames } from '../lib/steps';
 import { newId, useStore } from '../../../shared/lib/store';
 import { ACTIONS, CATEGORIES, EVENTS } from '../../email/mocks/automations';
 import { teamStore } from '../../access/mocks/team';
+import { pipelinesStore } from '../mocks/pipelines';
+import { emailStore, useEmailBoot } from '../../email/lib/emailApi';
 import { CustomSelect, EmptyState, Field, SidePanel, Switch } from '../../../shared/components/ui';
 import { LabelBadge } from '../../../shared/components/badges';
 
@@ -16,7 +18,26 @@ const FIELD_OPTIONS = [
   { value: 'cnpj', label: 'CNPJ' }, { value: 'cpf', label: 'CPF' }, { value: 'email', label: 'E-mail' },
   { value: 'telefone', label: 'Telefone' }, { value: 'segmento', label: 'Segmento' }, { value: 'valor', label: 'Valor' },
 ];
+/** Modelos antigos ("Modelo: nome"), de antes dos modelos do servidor. O servidor ainda acha o modelo pelo nome. */
 const EMAIL_TEMPLATES = ['Boas-vindas (Inbound)', 'Follow-up Reunião', 'Boas-vindas ao cliente'];
+
+// Mostra o nome no lugar do id guardado no detalhe: modelo de e-mail (et_…), etapa e "funil|etapa" do pós-venda.
+setDetailNames((a) => {
+  if (a.actionId === 'email.enviar') return emailStore.get().templates.find((t) => t.id === a.detail)?.name;
+  const pipelines = pipelinesStore.get();
+  if (a.actionId === 'oportunidade.mover') {
+    for (const p of pipelines) { const s = p.stages.find((x) => x.id === a.detail); if (s) return s.name; }
+    return undefined;
+  }
+  if (a.actionId === 'oportunidade.abrir') {
+    const [pid, sid] = a.detail.split('|');
+    const p = pipelines.find((x) => x.id === pid);
+    if (!p) return undefined;
+    const s = sid ? p.stages.find((x) => x.id === sid) : undefined;
+    return s ? `${p.name} → ${s.name}` : p.name;
+  }
+  return undefined;
+});
 const CREATED_EVENTS = ['empresa.criada', 'pessoa.criada'];
 
 const eventLabel = (id: string) => EVENTS.find((e) => e.id === id)?.label ?? id;
@@ -128,13 +149,50 @@ export default function StepsEditor({ steps, onChange, stageOptions, phases, exi
 
 /* ------------------------------ painel do passo ------------------------------ */
 
-function ActionDetail({ action, onChange }: { action: StepAction; onChange: (detail: string) => void }) {
+function ActionDetail({ action, onChange, stageOptions }: { action: StepAction; onChange: (detail: string) => void; stageOptions: { value: string; label: string }[] }) {
   const [team] = useStore(teamStore);
+  const [pipelines] = useStore(pipelinesStore);
+  const email = useEmailBoot();
   switch (action.actionId) {
     case 'ciclo.definir':
       return <CustomSelect className="select" value={action.detail || 'LEAD'} onChange={(e) => onChange(e.target.value)} aria-label="Ciclo de vida">{(Object.keys(LIFECYCLE_LABEL) as Lifecycle[]).map((k) => <option key={k} value={k}>{LIFECYCLE_LABEL[k]}</option>)}</CustomSelect>;
-    case 'email.enviar':
+    case 'email.enviar': {
+      // Com a API de e-mail, o detalhe é o id do modelo (et_…); um valor antigo "Modelo: nome" continua aparecendo.
+      const legacy = action.detail.startsWith('Modelo: ') ? action.detail : '';
+      if (email.mode === 'api') {
+        return (
+          <CustomSelect className="select" value={action.detail} onChange={(e) => onChange(e.target.value)} aria-label="Modelo">
+            <option value="">{email.templates.length ? 'Escolha um modelo…' : 'Crie um modelo na página E-mails'}</option>
+            {legacy && <option value={legacy}>{legacy.slice(8)} (modelo antigo)</option>}
+            {email.templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </CustomSelect>
+        );
+      }
       return <CustomSelect className="select" value={action.detail} onChange={(e) => onChange(e.target.value)} aria-label="Modelo"><option value="">Escolha um modelo…</option>{EMAIL_TEMPLATES.map((t) => <option key={t} value={`Modelo: ${t}`}>{t}</option>)}</CustomSelect>;
+    }
+    case 'oportunidade.mover':
+      if (stageOptions.length === 0) return <input className="input" value={action.detail} onChange={(e) => onChange(e.target.value)} placeholder="Nome da etapa de destino" aria-label="Etapa de destino" />;
+      return <CustomSelect className="select" value={action.detail} onChange={(e) => onChange(e.target.value)} aria-label="Etapa de destino"><option value="">Escolha a etapa…</option>{stageOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</CustomSelect>;
+    case 'oportunidade.abrir': {
+      const [pid = '', sid = ''] = action.detail.split('|');
+      const target = pipelines.find((p) => p.id === pid);
+      return (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <CustomSelect className="select" value={pid} onChange={(e) => onChange(e.target.value)} aria-label="Funil de destino">
+            <option value="">Escolha o funil…</option>
+            {pipelines.filter((p) => !p.archivedAt).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </CustomSelect>
+          {target && (
+            <CustomSelect className="select" value={sid} onChange={(e) => onChange(e.target.value ? `${pid}|${e.target.value}` : pid)} aria-label="Etapa de destino">
+              <option value="">Primeira etapa aberta</option>
+              {target.stages.filter((s) => s.kind !== 'LEAD').map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </CustomSelect>
+          )}
+        </div>
+      );
+    }
+    case 'webhook.chamar':
+      return <input className="input mono" value={action.detail} onChange={(e) => onChange(e.target.value)} placeholder="https://… (recebe o mesmo corpo dos webhooks de saída)" aria-label="Endereço do webhook" />;
     case 'responsavel.atribuir':
       return <CustomSelect className="select" value={action.detail} onChange={(e) => onChange(e.target.value)} aria-label="Responsável"><option value="">Escolha…</option>{team.map((m) => <option key={m.id}>{m.name}</option>)}</CustomSelect>;
     case 'tarefa.criar':
@@ -223,7 +281,7 @@ function StepPanel({ initial, isNew, phases, stageOptions, onClose, onSave }: { 
                     </CustomSelect>
                   </Field>
                   <Field label="Detalhe">
-                    <ActionDetail action={a} onChange={(detail) => setAction(a.id, { detail })} />
+                    <ActionDetail action={a} stageOptions={stageOptions} onChange={(detail) => setAction(a.id, { detail })} />
                   </Field>
                 </div>
                 <label className="action-delay" title={a.actionId === 'tarefa.criar' ? 'Prazo da tarefa, em dias' : 'Espera antes de executar, em dias'}>

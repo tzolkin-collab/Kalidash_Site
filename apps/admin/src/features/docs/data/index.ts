@@ -1,8 +1,10 @@
-import { DEV_DOCS } from './devDocs.ts';
-import { TEAM_DOCS } from './teamDocs.ts';
+import { DEV_DOCS as BASE_DEV_DOCS } from './devDocs.ts';
+import { TEAM_DOCS as BASE_TEAM_DOCS } from './teamDocs.ts';
+import { AUTOMATION_DEV_DOC, AUTOMATION_TEAM_DOC } from './automationDocs.ts';
 import type { DocAudience, DocBlock, DocSection, TeamPersona } from './types.ts';
 
-export { DEV_DOCS, TEAM_DOCS };
+export const TEAM_DOCS: DocSection[] = [...BASE_TEAM_DOCS, AUTOMATION_TEAM_DOC];
+export const DEV_DOCS: DocSection[] = [...BASE_DEV_DOCS, AUTOMATION_DEV_DOC];
 export const ALL_DOCS: DocSection[] = [...TEAM_DOCS, ...DEV_DOCS];
 export const TEAM_PERSONAS: readonly TeamPersona[] = ['Carol', 'Iago', 'Cezar'] as const;
 

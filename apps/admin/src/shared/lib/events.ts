@@ -8,9 +8,11 @@ import { logChange } from '../../features/crm/lib/history';
 import { pushNotificacao } from './notify';
 import { canAdvance } from '../../features/crm/lib/lifecycle';
 import { newId } from './store';
+import { automationStore } from '../../features/email/lib/automationsApi';
 
 // Motor de eventos do protótipo. Cada ação da tela emite um evento padronizado (`objeto.ação`);
-// os passos das pipelines e as automações ligadas a ele rodam. Tudo em memória, sem servidor.
+// os passos das pipelines e as automações ligadas a ele rodam. Tudo em memória. Os passos de funil dos eventos que
+// o servidor escuta rodam lá quando as automações de funil estão ligadas (apps/api/funnel_automations.go).
 
 export type EventContext = {
   /** O registro onde o evento aconteceu. */
@@ -43,7 +45,12 @@ function collect(eventId: string, ctx: EventContext): Runnable[] {
   const seen = new Set<string>();
   const out: Runnable[] = [];
 
-  for (const p of pipelines) {
+  // Com as automações de funil ligadas na API, o servidor roda os passos deste evento (também para o que chega
+  // do site e dos webhooks) e registra as ações que só existem aqui como não executadas: o navegador não repete.
+  const server = automationStore.get();
+  const stepsOnServer = server.mode === 'api' && !!server.status?.funnel && server.status.serverEvents.includes(eventId);
+
+  for (const p of stepsOnServer ? [] : pipelines) {
     for (const s of p.steps) {
       if (!s.enabled || s.triggerId !== eventId) continue;
       if (s.stageId && s.stageId !== ctx.stageId) continue;

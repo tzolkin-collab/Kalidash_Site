@@ -36,6 +36,7 @@ import { initials } from './shared/lib/format';
 import { localUserStore } from './features/access/mocks/team';
 import { useStore } from './shared/lib/store';
 import { LoadingState } from './shared/components/LoadingState';
+import { loadAutomationServer } from './features/email/lib/automationsApi';
 
 // O editor de e-mail é pesado: só é baixado quando a página de E-mails é aberta.
 const Emails = lazy(() => import('./features/email/Emails'));
@@ -95,6 +96,8 @@ export default function App() {
     if (!authSettled) return;
     if (auth.status === 'in') void loadTeam();
     void initWorkflowSync().then(initCrmSync).then(startProjectSources).then(startTaskNotifications);
+    // Se o servidor roda os passos de funil, o motor do navegador (events.ts) não repete esses passos.
+    void loadAutomationServer();
   }, [authSettled]); // eslint-disable-line react-hooks/exhaustive-deps
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
