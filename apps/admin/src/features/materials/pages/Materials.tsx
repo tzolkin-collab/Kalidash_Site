@@ -8,6 +8,7 @@ import '@blocknote/mantine/style.css';
 import '@blocknote/core/fonts/inter.css';
 import { ArrowDown, ArrowLeft, ArrowUp, Check, ClipboardList, Copy, Columns, Crop, Divide, ExternalLink, FileText, ImagePlus, KeyRound, Layout, Link2, MousePointerClick, Plus, Trash2, Unlock, Upload, X } from 'lucide-react';
 import { blogSchema, CTA_TYPE, RICH_HTML_RE, SPLIT_MEDIA_TYPE, TWO_COLUMNS_TYPE } from '../../blog/pages/articleCardBlock';
+import { guideSlashItems } from '../../blog/pages/guideBlocks';
 import { FormattingToolbarWithCrop } from '../../blog/pages/ImageCropToolbar';
 import { uploadImageNotifying } from '../../blog/lib/blog';
 import { ImageEditor } from '../../../shared/components/ImageEditor';
@@ -515,6 +516,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
                     onItemClick: () => editor.insertBlocks([{ type: TWO_COLUMNS_TYPE }], editor.getTextCursorPosition().block, 'after') },
                   { title: 'Chamada com botão', subtext: 'Frase em destaque e um botão', aliases: ['cta', 'botao', 'chamada'], group: 'Layout e Mídia', icon: <MousePointerClick size={16} />,
                     onItemClick: () => editor.insertBlocks([{ type: CTA_TYPE }], editor.getTextCursorPosition().block, 'after') },
+                  ...guideSlashItems(editor),
                 ], query)}
               />
             </BlockNoteView>

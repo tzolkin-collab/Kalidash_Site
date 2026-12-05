@@ -4,6 +4,7 @@ import { BlockNoteView } from '@blocknote/mantine';
 import { filterSuggestionItems } from '@blocknote/core';
 import type { PartialBlock } from '@blocknote/core';
 import { ArticleCardsContext, blogSchema, CARD_TYPE, CTA_TYPE, FORM_TYPE, RICH_HTML_RE, SPLIT_MEDIA_TYPE, TWO_COLUMNS_TYPE, syncCards } from './articleCardBlock';
+import { guideSlashItems } from './guideBlocks';
 import { pt as blockNoteLocalePt } from '@blocknote/core/locales';
 import '@blocknote/mantine/style.css';
 import '@blocknote/core/fonts/inter.css';
@@ -1112,6 +1113,7 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
               editor.insertBlocks([{ type: CTA_TYPE }], current, 'after');
             },
           },
+          ...(!isGlobal ? guideSlashItems(editor) : []),
           ...(!isGlobal ? [{
             title: 'Formulário',
             subtext: 'Inscrição na newsletter neste ponto do artigo, com título e botão próprios',

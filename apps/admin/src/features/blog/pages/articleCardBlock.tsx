@@ -10,6 +10,7 @@ import { ImageEditor } from '../../../shared/components/ImageEditor';
 import { ImageDropZone } from '../../../shared/components/ImageDropZone';
 import { BODY_PRESETS, COVER_GUIDES, COVER_MIN_WIDTH, COVER_PRESETS } from '../../../shared/lib/imagePresets';
 import { useImagePicker } from '../../../shared/lib/useImagePicker';
+import { guideBlockSpecs } from './guideBlocks';
 
 /** Foto em edição dentro de um bloco: arquivo/endereço novo ou a atual para reenquadrar. */
 type Editing = { source: File | string; mode: 'new' | 'edit' } | null;
@@ -654,6 +655,7 @@ export const blogSchema = BlockNoteSchema.create({
     [TWO_COLUMNS_TYPE]: createTwoColumnsBlock(),
     [CTA_TYPE]: createInlineCtaBlock(),
     [FORM_TYPE]: createSiteFormBlock(),
+    ...guideBlockSpecs,
   },
 });
 

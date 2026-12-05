@@ -26,7 +26,7 @@ const bodyPieces = ` Não entregue só títulos e parágrafos: o site tem peças
 	` chamada com botão <div class="inline-cta"><p><strong>Frase</strong> complemento</p><a class="btn" href="/diagnostico">Texto do botão</a></div>;` +
 	` sumário no começo <nav class="toc"><p class="toc-title">Neste guia</p><ol><li><a href="#id-do-titulo">…</a></li></ol></nav> (ponha id em cada <h2>).` +
 	` Texto longo: sumário no começo, uma peça a cada dois ou três títulos e perguntas frequentes no fim.` +
-	` O editor de blocos do admin não conhece estas peças: quem abrir o texto lá vê um aviso e só deve mexer em título, capa e SEO.`
+	` No editor do admin estas peças são blocos com texto simples: negrito e link DENTRO de uma peça se perdem se alguém mexer no texto por lá (a calculadora e o bloco de material não existem no editor).`
 
 func articleFields() []arg {
 	return []arg{
