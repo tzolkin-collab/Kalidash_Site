@@ -21,6 +21,7 @@ test("o que conta como CTA", () => {
   assert.deepEqual(ctaOf({ href: "/diagnostico", text: " Quero meu  diagnóstico ", origin }), { label: "Quero meu diagnóstico", href: "/diagnostico", kind: "diagnostico" });
   assert.equal(ctaOf({ href: "/#diagnostico", text: "Agendar", origin })?.kind, "diagnostico");
   assert.deepEqual(ctaOf({ href: "https://wa.me/5511999999999?text=oi", text: "", origin }), { label: "", href: "wa.me", kind: "whatsapp" });
+  assert.deepEqual(ctaOf({ href: "https://wa.link/v9grih", text: "Conversar no WhatsApp", origin }), { label: "Conversar no WhatsApp", href: "wa.link", kind: "whatsapp" });
   // botão de compartilhar no WhatsApp não é CTA
   assert.equal(ctaOf({ href: "https://api.whatsapp.com/send?text=artigo", text: "WhatsApp", origin }), null);
   assert.equal(ctaOf({ href: "mailto:contato@kalidash.com.br", text: "E-mail", origin })?.href, "mailto");

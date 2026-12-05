@@ -11,7 +11,7 @@
  *   com data-cta="rótulo". Etapas de formulário de várias páginas: trackFormStep.
  * - Fora: /preview e /admin (lib/untracked.ts), como as outras tags. */
 
-import { ctaOf, randomId, scrollMarks, sessionToUse, type StoredSession } from "./sessionCore";
+import { ctaOf, randomId, scrollMarks, sessionToUse, type Cta, type StoredSession } from "./sessionCore";
 import { isUntracked } from "./untracked";
 
 type EventName = "page_view" | "cta_click" | "scroll" | "form_start" | "form_step" | "form_error" | "form_submit" | "lead" | "signup" | "ping";
@@ -166,7 +166,19 @@ function placementOf(el: Element): string {
   return block || el.closest("section[id]")?.id || "";
 }
 
+/* Quem mais quer saber dos CTAs clicados (components/Analytics: o WhatsApp vira Contact no Pixel e no GA4). A mesma regra
+ * do ctaOf vale para a sessão e para a mídia. */
+type CtaListener = (cta: Cta & { placement: string }) => void;
+const ctaListeners = new Set<CtaListener>();
+export function onCtaClick(fn: CtaListener): () => void {
+  ctaListeners.add(fn);
+  return () => {
+    ctaListeners.delete(fn);
+  };
+}
+
 function onClick(e: MouseEvent) {
+  if (off()) return;
   const el = (e.target as Element | null)?.closest?.("a, button, [data-cta]");
   if (!el) return;
   const cta = ctaOf({
@@ -180,6 +192,13 @@ function onClick(e: MouseEvent) {
   const placement = placementOf(el);
   // Link que sai da página: vai na hora (o beacon da saída cobre o resto).
   enqueue({ name: "cta_click", data: { label: cta.label, href: cta.href, ...(placement ? { placement } : {}) } }, true);
+  for (const fn of ctaListeners) {
+    try {
+      fn({ ...cta, placement });
+    } catch {
+      /* um ouvinte com erro não derruba o clique */
+    }
+  }
 }
 
 function formNameOf(el: Element | null): { form: HTMLFormElement; name: string } | null {

@@ -100,8 +100,10 @@ func TestHandlePublicLeadNoDB(t *testing.T) {
 	if c := do("POST", "https://kalidash.com.br", "9.0.0.3", `{"name":"Ana","email":"x","phone":"1"}`).Code; c != 422 {
 		t.Errorf("validação: %d", c)
 	}
-	if c := do("POST", "https://kalidash.com.br", "9.0.0.4", `{"website":"http://spam"}`).Code; c != 201 {
-		t.Errorf("honeypot deve responder 201 sem gravar: %d", c)
+	if rec := do("POST", "https://kalidash.com.br", "9.0.0.4", `{"website":"http://spam"}`); rec.Code != 201 {
+		t.Errorf("honeypot deve responder 201 sem gravar: %d", rec.Code)
+	} else if !strings.Contains(rec.Body.String(), `"ignored":true`) {
+		t.Errorf("honeypot deve avisar o site para não disparar conversão: %s", rec.Body.String())
 	}
 	big := `{"challenge":"` + strings.Repeat("x", leadBodyLimit) + `"}`
 	if c := do("POST", "https://kalidash.com.br", "9.0.0.5", big).Code; c != 400 {

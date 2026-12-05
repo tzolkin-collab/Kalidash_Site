@@ -198,6 +198,8 @@ interface LeadResponse {
   eventId?: string;
   duplicate?: boolean;
   pending?: boolean;
+  /** Honeypot preenchido: a API respondeu sucesso para o robô, mas não gravou nada. Não é conversão. */
+  ignored?: boolean;
   serverSide?: { meta?: boolean; ga4?: boolean };
 }
 
@@ -208,9 +210,14 @@ type Win = Window & {
 };
 
 /* Conversão no navegador, depois que a API confirmou o lead. Reenvio já registrado (duplicate) ou ainda em
- * andamento (pending) não dispara de novo: a 1ª resposta e a camada servidor já cobrem. */
+ * andamento (pending) não dispara de novo: a 1ª resposta e a camada servidor já cobrem. Envio de robô (ignored, o
+ * honeypot) e resposta sem eventId (a API não gravou) não são conversão. */
+function isConversion(res: LeadResponse): boolean {
+  return !res.duplicate && !res.pending && !res.ignored && !!res.eventId;
+}
+
 export function trackLead(eventId: string, formName: string, res: LeadResponse, extra: Record<string, unknown> = {}) {
-  if (typeof window === "undefined" || res.duplicate || res.pending) return;
+  if (typeof window === "undefined" || !isConversion(res)) return;
   const w = window as Win;
   const id = res.eventId || eventId;
   trackSessionEvent("lead", { form: formName, event_id: id }, true);
@@ -247,7 +254,7 @@ export function trackLead(eventId: string, formName: string, res: LeadResponse, 
  *   GA4:  sign_up (method = newsletter | material), por UMA camada só (serverSide.ga4 diz se o servidor mandou).
  * A camada servidor está em apps/api/tracking.go (buildSignupConversion). */
 export function trackSignup(eventId: string, kind: "newsletter" | "material", source: string, res: LeadResponse, extra: Record<string, unknown> = {}) {
-  if (typeof window === "undefined" || res.duplicate || res.pending) return;
+  if (typeof window === "undefined" || !isConversion(res)) return;
   const w = window as Win;
   const id = res.eventId || eventId;
   trackSessionEvent("signup", { form: source, event_id: id }, true);
@@ -273,6 +280,33 @@ export function trackSignup(eventId: string, kind: "newsletter" | "material", so
   clarity("set", "event_id", id);
   clarity("event", `${kind}_signup`);
   clarity("upgrade", `${kind}_signup`);
+}
+
+/* Clique para conversar no WhatsApp (botão flutuante, Home, menu). Não é Lead: a conversa ainda não aconteceu e não
+ * há dado de contato para a API de Conversões, então sai só do navegador e sem event_id.
+ *   Meta: Contact (evento padrão), para público e para conversão personalizada.
+ *   GA4:  contact (method = whatsapp, placement = onde estava o botão).
+ * O clique também entra na sessão como cta_click (lib/sessionTracker.ts). */
+export function trackContact(method: "whatsapp", placement = "") {
+  if (typeof window === "undefined") return;
+  const w = window as Win;
+  try {
+    w.fbq?.("track", "Contact", { content_name: method, ...(placement ? { content_category: placement } : {}) });
+  } catch {
+    /* Pixel bloqueado */
+  }
+  try {
+    w.gtag?.("event", "contact", { method, ...(placement ? { placement } : {}) });
+  } catch {
+    /* gtag bloqueado */
+  }
+  try {
+    w.dataLayer = w.dataLayer || [];
+    w.dataLayer.push({ event: "whatsapp_click", contact_method: method, placement });
+  } catch {
+    /* sem dataLayer */
+  }
+  clarity("event", "whatsapp_click");
 }
 
 /* Botão de compartilhar do blog (ShareButtons): GA4 "share" (evento recomendado do Google), dataLayer para as tags

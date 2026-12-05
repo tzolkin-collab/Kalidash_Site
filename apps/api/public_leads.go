@@ -248,9 +248,10 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "corpo inválido"})
 		return
 	}
-	// Honeypot: responde sucesso para o robô não tentar de novo, mas não grava nada.
+	// Honeypot: responde sucesso para o robô não tentar de novo, mas não grava nada. "ignored" avisa o site para não
+	// disparar Pixel, GA4 nem Clarity: antes o navegador contava o robô como Lead (sem par na API de Conversões).
 	if strings.TrimSpace(in.Website) != "" {
-		writeJSON(w, http.StatusCreated, map[string]bool{"ok": true})
+		writeJSON(w, http.StatusCreated, map[string]bool{"ok": true, "ignored": true})
 		return
 	}
 	// Formulário de um material (origem "site-material-<slug>"): vira lead como o Diagnóstico e devolve o

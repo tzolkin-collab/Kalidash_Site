@@ -123,11 +123,15 @@ Cada envio de formulário tem um `event_id` (UUID gerado no navegador, repetido 
 | Formulário de LP (`connect.js`) | `Lead` | `generate_lead` | `lead_form_submitted` | `lead_submitted` |
 | Newsletter do blog | `CompleteRegistration` (`content_category: newsletter`) | `sign_up` (`method: newsletter`) | `newsletter_signup` | `newsletter_signup` |
 | Material gratuito (banner do artigo) | `CompleteRegistration` (`content_category: material`) | `sign_up` (`method: material`) | `material_signup` | `material_signup` |
+| Clique no WhatsApp (botão flutuante, Home, menu) | `Contact` (só navegador, sem `event_id`; `content_category` = lugar do botão) | `contact` (`method: whatsapp`, `placement`) | `whatsapp_click` | `whatsapp_click` |
 | Lead qualificado no CRM (offline) | `QualifiedLead` (`system_generated`, valor estimado) | `qualify_lead` | — | — |
 | Oportunidade em etapa Ganha (offline) | `Purchase` (`system_generated`, valor, BRL) | `close_convert_lead` | — | — |
 
 - **GA4, uma camada só**: com `GA4_MEASUREMENT_ID` + `GA4_API_SECRET` na API, o evento sai do servidor (Measurement
   Protocol, com o `client_id` do navegador) e a resposta avisa o navegador para não repetir. Sem eles, sai do gtag.
+- **Robô (honeypot)**: com o campo escondido `website` preenchido, a API responde `{"ok":true,"ignored":true}` sem
+  gravar, e o site não dispara Pixel, GA4, dataLayer, Clarity nem o `lead` da sessão. O site só conta conversão
+  quando a resposta traz o `eventId` gravado (antes o robô virava `Lead` só do navegador, sem par na CAPI).
 - **`Lead` é só diagnóstico/contato**: inscrição não é Lead, para as campanhas que otimizam por Lead não se misturarem.
   Desde 30/11 a inscrição também não vira Lead no CRM: vai para a lista da newsletter (Admin > Newsletter), com a
   origem, as UTMs e o material pedido. O material do banner é escolhido no editor do artigo (**Material do banner**) e
@@ -187,14 +191,17 @@ Para subir a nota: pedir cidade/estado/CEP nos formulários (`ct`, `st`, `zp`) e
 | site | `NEXT_PUBLIC_META_PIXEL_ID` | Pixel no navegador |
 | site | `NEXT_PUBLIC_CLARITY_PROJECT_ID` | Clarity |
 | site | `NEXT_PUBLIC_GTM_ID` | GTM, só para tags extras (seção 1) |
+| site | `TRACKING_ENABLED` | `1` liga as tags fora do deploy de produção (local, prévia), com os ids das variáveis |
 | site | `LEAD_UPSTREAM_URL` | Destino do proxy `/api/leads` (só servidor). Vazio: `API_URL` + `/api/public/leads`. Aceita o nome antigo `NEXT_PUBLIC_LEAD_ENDPOINT` até o ambiente trocar |
 | api | `META_PIXEL_ID`, `META_CAPI_ACCESS_TOKEN` | API de Conversões |
 | api | `META_TEST_EVENT_CODE` | Validar na aba "Testar eventos" (apague depois) |
 | api | `GA4_MEASUREMENT_ID`, `GA4_API_SECRET` | GA4 pelo servidor (Measurement Protocol) |
 | api | `OFFLINE_CONVERSIONS` | `0` desliga as conversões offline |
 
-**Ambiente local:** use ids de GA4/Pixel de teste (ou deixe vazio) no `.env.local` do site; com os de produção, as
-visitas de `localhost` entram nos relatórios reais.
+**Só produção:** o `next.config.ts` do site só repassa os ids de GA4, Pixel, Clarity e GTM no deploy de produção da
+Vercel (`VERCEL_ENV=production`). No local e nas prévias as tags não carregam, mesmo com os ids no `.env.local` ou
+herdados da Vercel (antes as visitas de `localhost` entravam no GA4 e no Pixel reais; o `*.vercel.app` também fica fora pela regra do endereço, acima). Para testar as
+tags fora da produção, `TRACKING_ENABLED=1` com ids **de teste**.
 
 ## 8. Como verificar
 
@@ -278,8 +285,9 @@ agora" do **Tempo real**. Os leads continuam na Dashboard e no CRM.
   Etapas de formulário longo: `trackFormStep(form, etapa)`; erros de validação: `trackFormError(form, campos)`.
   **Nunca** o que foi digitado: só o nome do formulário, da etapa e dos campos com erro. Lead parcial = começou e
   não enviou.
-- **CTAs** contados sozinhos: links para `/diagnostico` (ou `#diagnostico`), WhatsApp (menos o compartilhar), e-mail
-  e download. Outro botão entra com `data-cta="rótulo"`.
+- **CTAs** contados sozinhos: links para `/diagnostico` (ou `#diagnostico`), WhatsApp (`wa.me`, `wa.link`,
+  `whatsapp.com`; menos o compartilhar), e-mail e download. O clique no WhatsApp também dispara `Contact`/`contact`
+  (seção 4). Outro botão entra com `data-cta="rótulo"`.
 - **Origem da visita**: UTMs e ids de clique (só "teve clique") da primeira página com campanha e o site que mandou
   (sem a busca). O canal é calculado no admin com a mesma regra dos leads (`lib/sessions.ts` → `channels.ts`), no
   último toque da visita.

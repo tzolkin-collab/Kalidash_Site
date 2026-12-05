@@ -1,13 +1,25 @@
 import type { NextConfig } from "next";
 import { ADMIN_ORIGINS } from "./src/lib/adminOrigins";
 
-// Projeto da Kalidash no Microsoft Clarity. O ID é público (vai no HTML). Vale só no deploy de produção, para o
-// local e as prévias não gravarem sessões; a variável NEXT_PUBLIC_CLARITY_PROJECT_ID, se preenchida, tem prioridade.
-const CLARITY_PROJECT_ID =
-  process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID || (process.env.VERCEL_ENV === "production" ? "zk8398z5in" : "");
+// Tags de medição (GA4, Meta Pixel, Clarity, GTM) só no deploy de produção da Vercel. O local e as prévias usavam os
+// mesmos ids de produção (o .env.local e as variáveis herdadas da Vercel) e as visitas de localhost e *.vercel.app
+// entravam no GA4 e no Pixel reais (auditoria de 05/12, F2). TRACKING_ENABLED=1 liga as tags fora da produção, com os
+// ids que estiverem nas variáveis (use ids de teste).
+const IS_PRODUCTION = process.env.VERCEL_ENV === "production";
+const TRACKING_ON = IS_PRODUCTION || process.env.TRACKING_ENABLED === "1";
+const tagId = (value: string | undefined) => (TRACKING_ON ? (value ?? "").trim() : "");
+
+// Projeto da Kalidash no Microsoft Clarity. O ID é público (vai no HTML). A variável NEXT_PUBLIC_CLARITY_PROJECT_ID, se
+// preenchida, tem prioridade; o id padrão vale só em produção.
+const CLARITY_PROJECT_ID = tagId(process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID) || (IS_PRODUCTION ? "zk8398z5in" : "");
 
 const nextConfig: NextConfig = {
-  env: { NEXT_PUBLIC_CLARITY_PROJECT_ID: CLARITY_PROJECT_ID },
+  env: {
+    NEXT_PUBLIC_CLARITY_PROJECT_ID: CLARITY_PROJECT_ID,
+    NEXT_PUBLIC_GA_MEASUREMENT_ID: tagId(process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID),
+    NEXT_PUBLIC_META_PIXEL_ID: tagId(process.env.NEXT_PUBLIC_META_PIXEL_ID),
+    NEXT_PUBLIC_GTM_ID: tagId(process.env.NEXT_PUBLIC_GTM_ID),
+  },
   images: {
     qualities: [75, 90], // 90 só na foto de abertura da Advisory
     remotePatterns: [

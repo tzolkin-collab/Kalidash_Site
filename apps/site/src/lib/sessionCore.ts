@@ -42,7 +42,10 @@ export function ctaOf(input: { href: string; text: string; marked?: string; down
   if (input.download) return { label, href: short, kind: "download" };
   if (url.protocol === "mailto:") return { label, href: short, kind: "email" };
   const host = url.host.replace(/^www\./, "");
-  if (host === "wa.me" || (host.endsWith("whatsapp.com") && !url.searchParams.has("text"))) return { label, href: short, kind: "whatsapp" };
+  // wa.link é o encurtador que o site usa (config.whatsappUrl): antes ficava de fora e nenhum clique de WhatsApp contava.
+  if (host === "wa.me" || host === "wa.link" || (host.endsWith("whatsapp.com") && !url.searchParams.has("text"))) {
+    return { label, href: short, kind: "whatsapp" };
+  }
   if (url.origin === input.origin && (url.pathname.replace(/\/+$/, "") === "/diagnostico" || url.hash === "#diagnostico")) {
     return { label, href: short, kind: "diagnostico" };
   }

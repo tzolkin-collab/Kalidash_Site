@@ -3,8 +3,8 @@
 import Script from "next/script";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { captureAttribution, tagClarityAttribution } from "@/lib/tracking";
-import { startSessionTracking, trackPageView } from "@/lib/sessionTracker";
+import { captureAttribution, tagClarityAttribution, trackContact } from "@/lib/tracking";
+import { onCtaClick, startSessionTracking, trackPageView } from "@/lib/sessionTracker";
 import { isUntracked } from "@/lib/untracked";
 import { internalCookie, internalFlagFrom, trackingScope, type TrackingScope } from "@/lib/trackingScope";
 
@@ -82,6 +82,13 @@ export default function Analytics(props: Props) {
     const t = setTimeout(trackPageView, 150);
     return () => clearTimeout(t);
   }, [pathname, isPublic]);
+
+  // Clique no WhatsApp vira Contact no Pixel e contact no GA4 (a mesma regra de CTA das sessões, lib/sessionCore.ts).
+  // Só para o público: a equipe (internal) não conta como contato.
+  useEffect(() => {
+    if (!isPublic) return;
+    return onCtaClick((cta) => cta.kind === "whatsapp" && trackContact("whatsapp", cta.placement));
+  }, [isPublic]);
 
   // PageView do Pixel nas trocas de rota do Next (a primeira já sai no script de init).
   // O GA4 não precisa disto: a medição otimizada do fluxo registra as mudanças de histórico sozinha.
