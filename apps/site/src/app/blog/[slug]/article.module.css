@@ -1508,10 +1508,35 @@
 .page .body :global(.faq) { margin: 1.4em 0 2em; border-bottom: 1px solid var(--rule); }
 .page .body :global(.faq) details { margin: 0; padding: 16px 0; border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: transparent; }
 .page .body :global(.faq) summary { font-weight: 400; font-size: 19px; line-height: 1.4; }
-.page .body :global(.faq) summary::marker { color: var(--gold); }
+/* Sinal de abrir à direita ("+" que vira "–"), igual ao das perguntas das páginas institucionais; a seta padrão do
+ * navegador deixava a segunda linha da pergunta sem recuo. Vale também para os itens que abrem do editor de blocos. */
+.page .body summary { position: relative; display: block; padding-right: 36px; list-style: none; }
+.page .body summary::-webkit-details-marker { display: none; }
+.page .body summary::after { content: "+"; position: absolute; right: 2px; top: 50%; transform: translateY(-50%); font-family: var(--font-body, system-ui), sans-serif; font-size: 24px; font-weight: 300; line-height: 1; color: var(--gold); }
+.page .body details[open] > summary::after { content: "−"; }
 .page .body :global(.faq) details p { margin: 10px 0 0; }
 
 @media (max-width: 767px) {
+  /* Tabela de duas colunas cabe na tela: sem a largura mínima, as células quebram linha em vez de cortar o texto.
+   * Com três ou mais, continua a rolagem lateral e a borda direita esmaece para avisar que há mais. */
+  .page .body :global(.table-scroll) table:not(:has(tr > :nth-child(3))) { min-width: 0; }
+  .page .body :global(.table-scroll) table:not(:has(tr > :nth-child(3))) :is(th, td):first-child { width: 38%; }
+  .page .body :global(.table-scroll):has(tr > :nth-child(3)) { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+  .page .body :global(.table-scroll) :is(th, td) { font-size: 14.5px; }
+  /* Três colunas ou mais (marcadas pelo ArticleEnhancer): cada linha vira um bloco, sem rolagem lateral. */
+  .page .body :global(.table-scroll):has(table[data-stack]) { overflow: visible; -webkit-mask-image: none; mask-image: none; }
+  .page .body table[data-stack] { display: block; min-width: 0; margin: 1.6em 0 2em; overflow: visible; border: 0; border-radius: 0; background: transparent; border-bottom: 1px solid var(--rule); }
+  .page .body :global(.table-scroll) table[data-stack] { margin: 0; min-width: 0; }
+  .page .body table[data-stack] > :is(thead, tbody, tfoot), .page .body table[data-stack] tr { display: block; width: auto; }
+  .page .body table[data-stack] [data-stack-head], .page .body table[data-stack] thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .page .body table[data-stack] tr { padding: 16px 0; border-top: 1px solid var(--rule); }
+  .page .body table[data-stack] :is(td, th) { display: block; min-width: 0; padding: 0; border: 0; background: transparent; font-size: 15.5px; line-height: 1.5; }
+  .page .body table[data-stack] tr > :first-child { font-family: var(--font-title); font-size: 19px; line-height: 1.3; color: var(--ink); }
+  .page .body table[data-stack] [data-label] { margin-top: 10px; }
+  .page .body table[data-stack] [data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; font-family: var(--font-label); font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold-text); }
+  /* Passo a passo da fórmula: quebra a linha em vez de esconder o fim dela atrás de uma rolagem lateral. */
+  .page .body :global(.formula-lines) { padding: 16px 18px; white-space: pre-wrap; overflow-x: visible; font-size: 13px; line-height: 1.6; }
+  .page .body :global(.stat-label) { font-size: 11px; letter-spacing: 0.1em; }
   .page .body :global(.cards), .page .body :global(.compare), .page .body :global(.gate-grid), .page .body :global(.inline-cta) { grid-template-columns: minmax(0, 1fr); }
   .page .body :global(.inline-cta) a:global(.btn) { justify-self: start; }
   .page .body :global(.compare) > div { padding-right: 0; }
@@ -1561,3 +1586,26 @@
 @media (min-width: 1440px) {
   .page .body { font-size: 19px; }
 }
+
+/* Bloco "Formulário" do editor: a faixa de inscrição dentro do texto, na largura da coluna. Antes de o site montar o
+ * formulário, aparece o texto de reserva (título e frase) com o mesmo fundo. */
+.page .body [data-block="form"] { margin: 2em 0 2.2em; }
+.page .body [data-block="form"]:not(:has([data-block="newsletter"])) { padding: 24px; background: var(--limestone, #f1ece4); border-top: 1px solid var(--gold, #a88a58); }
+.page .body [data-block="form"] > p { margin: 0; }
+/* Dentro do texto a faixa não sangra até as bordas da tela nem tem o respiro da faixa do fim do artigo: é uma caixa
+ * na largura da coluna. Os textos voltam aos tamanhos da faixa (o corpo do artigo deixaria tudo com 18px). */
+.page .body [data-block="form"] [data-block="newsletter"] { margin: 0; width: 100%; max-width: none; padding: 36px 32px; gap: 20px 40px; box-shadow: none; clip-path: none; }
+.page .body [data-block="form"] [data-block="newsletter"] h2 { margin: 0 0 12px; padding: 0; border: 0; font-size: clamp(1.5rem, 2.2vw, 1.9rem); line-height: 1.1; }
+.page .body [data-block="form"] [data-block="newsletter"] p { margin: 0; font-size: 1rem; line-height: 1.6; }
+.page .body [data-block="form"] [data-block="newsletter"] p:first-child:not(:last-child) { margin-bottom: 14px; font-size: 12px; line-height: 1.4; }
+/* Na coluna do texto não cabem dois campos e o botão numa linha: os campos dividem a linha e o botão vai embaixo. */
+.page .body [data-block="form"] [data-block="newsletter"] form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.page .body [data-block="form"] [data-block="newsletter"] form input { width: 100%; min-width: 0; box-sizing: border-box; }
+.page .body [data-block="form"] [data-block="newsletter"] form > button { grid-column: 1 / -1; justify-self: start; }
+@media (max-width: 767px) {
+  .page .body [data-block="form"] [data-block="newsletter"] { grid-template-columns: minmax(0, 1fr); padding: 26px 20px; }
+  .page .body [data-block="form"] [data-block="newsletter"] form { grid-template-columns: minmax(0, 1fr); }
+  .page .body [data-block="form"] [data-block="newsletter"] form > button { justify-self: stretch; }
+}
+.page .body [data-block="form"] [data-block="newsletter"] form p { margin-top: 4px; font-size: 13px; color: rgba(40, 24, 59, 0.62); }
+.page .body [data-block="form"] [data-block="newsletter"] form p a { color: inherit; text-decoration-color: var(--gold, #a88a58); }

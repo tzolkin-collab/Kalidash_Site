@@ -451,7 +451,7 @@ export const DEMO_FORMS: SiteFormView[] = [
     "id": "newsletter",
     "name": "Inscrição na newsletter",
     "group": "blog",
-    "where": "Nos quatro pontos do blog que pedem o e-mail: topo e fim de cada artigo, fim da página /blog e o banner \"Material gratuito\" dos artigos.",
+    "where": "Nos quatro pontos do blog que pedem o e-mail (topo e fim de cada artigo, fim da página /blog e o banner \"Material gratuito\" dos artigos) e em cada bloco \"Formulário\" colocado no meio de um artigo pelo editor.",
     "pages": [
       "/blog"
     ],

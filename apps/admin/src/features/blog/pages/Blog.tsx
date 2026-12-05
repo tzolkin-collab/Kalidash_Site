@@ -3,11 +3,12 @@ import { getDefaultReactSlashMenuItems, SuggestionMenuController, useCreateBlock
 import { BlockNoteView } from '@blocknote/mantine';
 import { filterSuggestionItems } from '@blocknote/core';
 import type { PartialBlock } from '@blocknote/core';
-import { ArticleCardsContext, blogSchema, CARD_TYPE, CTA_TYPE, SPLIT_MEDIA_TYPE, TWO_COLUMNS_TYPE, syncCards } from './articleCardBlock';
+import { ArticleCardsContext, blogSchema, CARD_TYPE, CTA_TYPE, FORM_TYPE, RICH_HTML_RE, SPLIT_MEDIA_TYPE, TWO_COLUMNS_TYPE, syncCards } from './articleCardBlock';
+import { guideSlashItems } from './guideBlocks';
 import { pt as blockNoteLocalePt } from '@blocknote/core/locales';
 import '@blocknote/mantine/style.css';
 import '@blocknote/core/fonts/inter.css';
-import { AlertTriangle, Plus, Star, Trash2, ImagePlus, Divide, Globe, Tag, Link2, Clock, Columns, Crop, Layout, ArrowUp, ArrowDown, Eye, EyeOff, Edit2, Gift, MousePointerClick } from 'lucide-react';
+import { AlertTriangle, Plus, Star, Trash2, ImagePlus, Divide, Globe, Tag, Link2, Clock, Columns, Crop, Layout, ArrowUp, ArrowDown, Eye, EyeOff, Edit2, Gift, Mail, MousePointerClick } from 'lucide-react';
 import { ImageEditor } from '../../../shared/components/ImageEditor';
 import { ImageDropZone } from '../../../shared/components/ImageDropZone';
 import { COVER_GUIDES, COVER_MIN_WIDTH, COVER_PRESETS } from '../../../shared/lib/imagePresets';
@@ -683,8 +684,8 @@ function clientSlugify(s: string): string {
 const GATE_RE = /<section\b[^>]*class=["'][^"']*\bgate\b/i;
 // HTML que o editor de blocos não mantém: os guias longos trazem calculadora, checklist, sumário, cartões e o bloco
 // de material em marcação própria (o site desenha em article.module.css e ArticleEnhancer). Converter para blocos
-// apaga tudo isso, então o corpo desses artigos só é regravado se a pessoa mexer no texto (ver keepBody).
-const RICH_HTML_RE = /<(section|nav|dl|form|input|select|label)\b|class=["'][^"']*\b(answer|formula|cards|steps|checklist|check-result|prompt|calc|gate|error-card|toc)\b/i;
+// apaga tudo isso, então o corpo desses artigos só é regravado se a pessoa mexer no texto (ver keepBody). A expressão
+// (RICH_HTML_RE) fica em articleCardBlock.tsx, porque o editor de Materiais usa a mesma proteção.
 
 // Escolha do material que o banner entrega. Só materiais publicados abrem no site; rascunho fica marcado.
 function MaterialBannerDialog({ value, materials, error, hasBanner, onChange, onClose }: {
@@ -893,7 +894,7 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
   const heroHtml = () => editor.blocksToHTMLLossy(editor.document.filter((b) => b.type !== CARD_TYPE));
   // O HTML que vai para o site: o original, enquanto o texto de um artigo em HTML próprio não foi mexido.
   const bodyHtml = () => (keepBody ? article.body : heroHtml());
-  /** Volta o texto ao que estava salvo (desfaz o que apagaria os blocos especiais). */
+  /** Volta o texto ao que estava salvo (desfaz o que tiraria as partes que o editor não guarda). */
   const restoreRichBody = () => {
     parsedHtmlRef.current = null;
     editor.replaceBlocks(editor.document, editor.tryParseHTMLToBlocks(article.body));
@@ -1052,11 +1053,11 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
     <div className="blog-rich-notice" data-changed={bodyChanged} role={bodyChanged ? 'alert' : 'note'}>
       {bodyChanged ? (
         <>
-          <span><strong>Salvar agora apaga os blocos especiais deste artigo</strong> (calculadora, checklist, sumário, cartões e o bloco de material). Você mudou o texto, e este editor não consegue manter esses blocos.</span>
+          <span><strong>Salvar agora tira partes deste artigo que o editor não guarda:</strong> a calculadora, o bloco de material, o quadro do autor, a chamada no meio do texto e os negritos e links dentro das peças. Você mudou o texto.</span>
           <button type="button" className="btn btn-sm" onClick={restoreRichBody}>Desfazer a mudança no texto</button>
         </>
       ) : (
-        <span>Este artigo tem blocos especiais (calculadora, checklist, sumário, cartões ou bloco de material) que este editor não mostra. Título, resumo, capa, categorias, SEO e publicação podem ser mudados à vontade. <strong>Mexer no texto abaixo apaga esses blocos.</strong></span>
+        <span>Este artigo foi escrito em HTML. As peças dele (resposta curta, cartões, passo a passo, checklist, perguntas) abrem aqui como blocos, mas o editor não guarda a calculadora, o bloco de material, o quadro do autor, a chamada no meio do texto nem negrito e link dentro das peças. Título, resumo, capa, categorias, SEO e publicação podem ser mudados à vontade. <strong>Mexer no texto abaixo e salvar tira essas partes.</strong></span>
       )}
     </div>
   );
@@ -1112,6 +1113,18 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
               editor.insertBlocks([{ type: CTA_TYPE }], current, 'after');
             },
           },
+          ...(!isGlobal ? guideSlashItems(editor) : []),
+          ...(!isGlobal ? [{
+            title: 'Formulário',
+            subtext: 'Inscrição na newsletter neste ponto do artigo, com título e botão próprios',
+            aliases: ['formulario', 'formulário', 'form', 'newsletter', 'inscricao', 'inscrição', 'email', 'e-mail', 'captura'],
+            group: 'Layout e Mídia',
+            icon: <Mail size={16} />,
+            onItemClick: () => {
+              const current = editor.getTextCursorPosition().block;
+              editor.insertBlocks([{ type: FORM_TYPE }], current, 'after');
+            },
+          }] : []),
           ...(isGlobal ? [{
             title: 'Cartão de artigo',
             subtext: 'Um artigo do blog na galeria',
@@ -1180,19 +1193,15 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
       <PageHeader
         title={title || (isGlobal ? 'Galeria Principal do Blog' : 'Novo artigo')}
         subtitle={
-          <>
-            <StatusBadge tone={published ? 'success' : 'neutral'}>
-              {published ? 'Publicado' : 'Rascunho'}
-            </StatusBadge>
-            {featured && <LabelBadge tone="warning"><Star size={10} /> Destaque</LabelBadge>}
-            {saveError ? (
-              <span style={{ color: '#ef4444' }}>{saveError}</span>
-            ) : saved ? (
-              <span className="text-muted">Salvo agora.</span>
-            ) : dirty ? (
-              <span className="text-muted">Alterações não salvas</span>
-            ) : null}
-          </>
+          saveError ? (
+            <span className="editor-save-state" data-state="error" role="alert">{saveError}</span>
+          ) : saved ? (
+            <span className="editor-save-state" data-state="saved">Salvo agora</span>
+          ) : dirty ? (
+            <span className="editor-save-state" data-state="dirty">Alterações não salvas</span>
+          ) : (
+            <span className="editor-save-state">{isNew ? 'Ainda não salvo' : published ? 'Publicado no site' : 'Rascunho, fora do site'}</span>
+          )
         }
         actions={
           <>

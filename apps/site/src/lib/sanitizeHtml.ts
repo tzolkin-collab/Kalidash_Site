@@ -79,5 +79,7 @@ const OPTIONS: sanitize.IOptions = {
 
 export function sanitizeArticleHtml(html: string | null | undefined): string {
   if (!html) return "";
-  return sanitize(html, OPTIONS);
+  // O editor de blocos exporta o parágrafo vazio com um caractere de reserva (U+FFFC), que no site aparecia como um
+  // quadradinho solto. Sai aqui para valer também para os textos já gravados.
+  return sanitize(html.replace(/￼/g, ""), OPTIONS);
 }

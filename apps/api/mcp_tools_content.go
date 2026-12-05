@@ -9,12 +9,31 @@ import (
 // Ferramentas do MCP para o conteúdo do site: blog (artigos, categorias, imagens, configuração), materiais ricos,
 // links de campanha, criativos e lugares orgânicos.
 
+// bodyPieces ensina ao agente as peças de desenho que o site já sabe mostrar no corpo de um artigo ou material
+// (classes de apps/site/src/app/blog/[slug]/article.module.css). Sem isto o agente só escreve título e parágrafo, e a
+// página sai como um texto corrido ao lado dos guias montados à mão. Mudou uma peça no site, muda aqui.
+const bodyPieces = ` Não entregue só títulos e parágrafos: o site tem peças prontas, use a que couber em cada trecho (HTML exato):` +
+	` resposta curta ou destaque <div class="answer"><p>…</p></div>;` +
+	` alerta com lista <div class="warn"><ul><li>…</li></ul></div>;` +
+	` cartões lado a lado <div class="cards"><div class="card"><h4>…</h4><p>…</p></div>…</div>;` +
+	` passo a passo <ol class="steps"><li><strong>Título</strong><span>Texto</span></li></ol>;` +
+	` erro numerado <div class="error-card"><span class="num">1</span><h3>…</h3><dl><dt>Como aparece</dt><dd>…</dd><dt>Como evitar</dt><dd class="fix">…</dd></dl></div>;` +
+	` comparação <div class="compare"><div class="bad"><h4>…</h4><p>…</p></div><div class="good"><h4>…</h4><p>…</p></div></div>;` +
+	` tabela (sempre com cabeçalho) <div class="table-scroll"><table><thead><tr><th>…</th></tr></thead><tbody>…</tbody></table></div>;` +
+	` checklist que a pessoa marca <ul class="checklist"><li><label><input type="checkbox"><span>…</span></label></li></ul><p class="check-result"></p>;` +
+	` perguntas frequentes <div class="faq"><details><summary>Pergunta</summary><p>Resposta</p></details></div>;` +
+	` fórmula <div class="formula">…</div>; prompt com botão Copiar <div class="prompt"><pre>…</pre></div>;` +
+	` chamada com botão <div class="inline-cta"><p><strong>Frase</strong> complemento</p><a class="btn" href="/diagnostico">Texto do botão</a></div>;` +
+	` sumário no começo <nav class="toc"><p class="toc-title">Neste guia</p><ol><li><a href="#id-do-titulo">…</a></li></ol></nav> (ponha id em cada <h2>).` +
+	` Texto longo: sumário no começo, uma peça a cada dois ou três títulos e perguntas frequentes no fim.` +
+	` No editor do admin estas peças são blocos com texto simples: negrito e link DENTRO de uma peça se perdem se alguém mexer no texto por lá (a calculadora e o bloco de material não existem no editor).`
+
 func articleFields() []arg {
 	return []arg{
 		opt("title", "string", "Título."),
 		opt("slug", "string", "Endereço (/blog/<slug>). Vazio: sai do título."),
 		opt("excerpt", "string", "Resumo (aparece na lista e no Google)."),
-		opt("body", "string", "Texto do artigo em HTML (<h2>, <p>, <ul>, <img src>, <a>). Ao mudar o texto, o editor reabre a partir deste HTML."),
+		opt("body", "string", "Texto do artigo em HTML (<h2>, <h3>, <p>, <ul>, <blockquote>, <img src>, <a>). Ao mudar o texto, o editor reabre a partir deste HTML."+bodyPieces+` Formulário de inscrição no meio do texto: <div data-block="form" data-title="Título" data-text="Frase" data-button="Texto do botão"></div>.`),
 		opt("coverImageUrl", "string", "Capa (url de enviar_imagem)."),
 		opt("coverImagePos", "integer", "Posição vertical da capa, 0 a 100 (padrão 50)."),
 		listOf("categories", "string", "Nomes das categorias (listar_categorias_do_blog)."),
@@ -34,7 +53,7 @@ func materialFields() []arg {
 		opt("title", "string", "Título."),
 		opt("slug", "string", "Endereço (/materiais/<slug>). Trava depois da primeira publicação."),
 		opt("excerpt", "string", "Resumo."),
-		opt("body", "string", "Conteúdo em HTML. Ao mudar, o editor reabre a partir deste HTML."),
+		opt("body", "string", "Conteúdo em HTML (<h2>, <h3>, <p>, <ul>, <blockquote>, <img src>, <a>). Ao mudar, o editor reabre a partir deste HTML."+bodyPieces),
 		opt("coverImageUrl", "string", "Capa (url de enviar_imagem)."),
 		oneOf("access", "FREE (aberto) ou CODE (pede código).", "FREE", "CODE"),
 		listOf("codes", "string", "Códigos que liberam (access CODE)."),

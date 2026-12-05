@@ -45,7 +45,7 @@ A tela lista os formulários que o site já tem, separados pelo lugar onde apare
 ## 📰 Blog
 
 - O editor de blocos grava o texto e a estrutura do artigo.
-- **Artigos montados em HTML** (guias com calculadora, checklist, cartões, sumário, formulário de material): o editor de blocos não sabe representar essas peças. Abrir e salvar um artigo desses no editor antigo achatava tudo em parágrafos. Agora o editor avisa numa faixa no topo e, enquanto o texto não for alterado, **salvar mantém o HTML original** (dá para mudar título, capa, categoria e SEO sem risco). Se o texto for alterado, a faixa avisa que as peças serão perdidas e oferece **Desfazer a mudança no texto**.
+- **Artigos montados em HTML** (guias com calculadora, checklist, cartões, sumário, formulário de material): a maior parte das peças abre no editor como bloco (ver Peças de guia), mas calculadora, bloco de material, quadro do autor, chamada no meio do texto e negrito ou link dentro das peças o editor não guarda. O editor avisa numa faixa no topo e, enquanto o texto não for alterado, **salvar mantém o HTML original** (dá para mudar título, capa, categoria e SEO sem risco). Se o texto for alterado, a faixa avisa o que será perdido e oferece **Desfazer a mudança no texto**.
 - No site: links do sumário dentro do texto levam ao título de mesmo nome; perguntas frequentes dentro de lista não ganham marcador; o título não fica escondido atrás do menu ao chegar por um link.
 - Endereço que não existe mostra a página 404 do site, com saída para o início e para o blog.
 
@@ -75,3 +75,13 @@ Nenhum dos cinco tem material ligado (`gateMaterial` vazio), porque os PDFs aind
 - **Linha divisória** (`/linha`): régua fina entre seções.
 - **Citação:** no site, fio dourado à esquerda e corpo pouco maior que o texto (antes era do tamanho de um subtítulo).
 - **Itens que abrem e fecham (FAQ):** no site começam sempre fechados, mesmo que tenham sido salvos abertos no editor (o sanitizador tira o `open`).
+- **Formulário** (`/formulario`, só no blog): inscrição na newsletter no ponto do artigo em que o bloco for colocado, com frase pequena, título, frase de apoio e texto do botão próprios de cada bloco. As perguntas continuam vindo de Formulários > Newsletter. Sai como `div[data-block="form"]` e o site monta o formulário ali (`ArticleEnhancer`); a origem do envio é `<slug>-bloco1`, `<slug>-bloco2`… Ainda não existe em Materiais nem deixa escolher outro formulário.
+- **Peças de guia** (blog e materiais, grupo "Peças de guia" no menu `/`): `/sumario`, `/resposta`, `/alerta`, `/cartoes`, `/passos`, `/erro`, `/comparacao`, `/checklist`, `/faq`, `/formula` e `/prompt`. No editor cada bloco tem o desenho da peça no site e a pessoa escreve direto nela; o nome do bloco, o botão de tirar e os de subir/descer item aparecem ao passar o mouse. Saem com o mesmo HTML dos guias escritos à mão (`div.answer`, `div.warn`, `div.cards`, `ol.steps`, `div.error-card`, `div.compare`, `ul.checklist`, `div.faq`, `div.formula`, `div.prompt`, `nav.toc`), e um texto que o agente escreveu com essas peças abre no editor já como blocos. O sumário se monta sozinho com os títulos grandes. Limites: o texto dentro da peça é simples (sem negrito nem link) e a calculadora e o bloco de material continuam só em HTML. Código em `apps/admin/src/features/blog/pages/guideBlocks.tsx`, desenho em `pages.css` (`.gp`).
+
+### ✅ Ajustes de 05/12/2026
+
+- **Tabelas no celular:** tabela de 2 colunas cabe na tela; tabela com cabeçalho e 3 colunas ou mais vira uma pilha (cada linha é um cartão, a primeira célula é o título e as outras levam o nome da coluna).
+- **Sumário lateral no celular:** os tracinhos ficam dentro de uma pílula branca, em vez de soltos por cima do texto.
+- **Barra do topo no celular:** ao rolar, a barra toma a cor da seção que está embaixo (antes era sempre branca).
+- **Texto montado em HTML (guias):** o editor de **Materiais** ganhou a mesma proteção do Blog. Enquanto o texto não for mexido, salvar regrava o HTML original; se for mexido, aparece o aviso vermelho com "Desfazer a mudança no texto".
+- **Agente (MCP):** a descrição do campo `body` de artigos e materiais agora traz o HTML exato das peças dos guias (resposta curta, alerta, cartões, passo a passo, erro e correção, comparação, tabela, checklist, perguntas frequentes, fórmula, prompt, chamada com botão, sumário). Antes só citava título, parágrafo, lista, imagem e link, por isso o agente da Carol entregava texto liso.
