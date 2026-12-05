@@ -41,9 +41,13 @@ export default function PrivacyNotice() {
 
   return (
     <aside className={styles.notice} role="region" aria-label="Aviso de privacidade">
+      {/* No celular sai a versão curta, numa linha com o botão: a longa ocupava um terço da tela e cobria formulários. */}
       <p className={styles.text}>
-        Usamos cookies e ferramentas de medição (Google Analytics, Meta e Microsoft Clarity) para entender como o site é
-        usado e melhorar os conteúdos. Ao continuar navegando, você concorda com isso e com a nossa{" "}
+        <span className={styles.long}>
+          Usamos cookies e ferramentas de medição (Google Analytics, Meta e Microsoft Clarity) para entender como o site
+          é usado e melhorar os conteúdos. Ao continuar navegando, você concorda com isso e com a nossa{" "}
+        </span>
+        <span className={styles.short}>Usamos cookies para medir o uso do site. Ao continuar, você concorda com a </span>
         <Link href="/privacidade#cookies" className={styles.link}>
           Política de Privacidade
         </Link>

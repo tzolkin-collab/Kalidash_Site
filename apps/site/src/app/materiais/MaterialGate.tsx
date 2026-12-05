@@ -241,8 +241,9 @@ function MaterialLeadForm({ material, code, form, onOpen }: {
 
   return (
     <form className={styles.leadCard} onSubmit={submit} noValidate data-track-form="material">
-      {/* O que a pessoa vai receber: capa (quando tem) e nome do material, como o produto num checkout. */}
-      <div className={styles.leadItem} data-has-cover={material.coverImageUrl ? "" : undefined}>
+      {/* Capa pequena (quando tem) ao lado do título do formulário, como o produto num checkout. O nome do material já
+          está grande no cabeçalho logo acima, então não se repete aqui. */}
+      <div className={styles.leadHead}>
         {material.coverImageUrl && (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -252,13 +253,11 @@ function MaterialLeadForm({ material, code, form, onOpen }: {
             style={{ objectPosition: `50% ${material.coverImagePos ?? 50}%` }}
           />
         )}
-        <div className={styles.leadItemText}>
-          <span className={styles.leadItemLabel}>Você vai receber</span>
-          <strong className={styles.leadItemTitle}>{material.title}</strong>
+        <div>
+          <p className={styles.leadEyebrow}>{t("eyebrow")}</p>
+          <h2 className={styles.leadTitle}>{t("title")}</h2>
         </div>
       </div>
-      <p className={styles.leadEyebrow}>{t("eyebrow")}</p>
-      <h2 className={styles.leadTitle}>{t("title")}</h2>
       {t("text") && <p className={styles.leadText}>{t("text")}</p>}
       <div className={styles.leadFields}>
         {form.fields.map((f) => {
