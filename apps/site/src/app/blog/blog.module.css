@@ -837,3 +837,8 @@
   .page .layout .filters button::after { left: 0; right: auto; top: 8px; bottom: 8px; width: 2px; height: auto; }
   .page .layout .posts, .page .layout .posts[data-count] { max-width: none; margin: 0; padding-left: 0; padding-right: 0; padding-top: 0; }
 }
+
+/* Celular: "Ler artigo" com área de toque de 44 px (o link tinha 28 px de altura). */
+@media (max-width: 767px) {
+  .page .posts article > [data-role="read-more"] { display: inline-flex; align-items: center; min-height: 44px; padding-top: 8px; }
+}

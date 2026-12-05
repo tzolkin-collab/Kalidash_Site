@@ -7,7 +7,7 @@ import { pt as blockNoteLocalePt } from '@blocknote/core/locales';
 import '@blocknote/mantine/style.css';
 import '@blocknote/core/fonts/inter.css';
 import { ArrowDown, ArrowLeft, ArrowUp, Check, ClipboardList, Copy, Columns, Crop, Divide, ExternalLink, FileText, ImagePlus, KeyRound, Layout, Link2, MousePointerClick, Plus, Trash2, Unlock, Upload, X } from 'lucide-react';
-import { blogSchema, CTA_TYPE, SPLIT_MEDIA_TYPE, TWO_COLUMNS_TYPE } from '../../blog/pages/articleCardBlock';
+import { blogSchema, CTA_TYPE, RICH_HTML_RE, SPLIT_MEDIA_TYPE, TWO_COLUMNS_TYPE } from '../../blog/pages/articleCardBlock';
 import { FormattingToolbarWithCrop } from '../../blog/pages/ImageCropToolbar';
 import { uploadImageNotifying } from '../../blog/lib/blog';
 import { ImageEditor } from '../../../shared/components/ImageEditor';
@@ -278,12 +278,24 @@ function MaterialEditor({ initial }: { initial: Material }) {
   // Prévia ao lado do texto, como no blog (pedido da Carol na call de 04/12): o site desenha o material já aberto.
   const [view, setView] = useState<'edit' | 'split' | 'preview'>(() => (window.innerWidth >= 1280 ? 'split' : 'edit'));
   const [tick, setTick] = useState(0); // a cada edição: reenvia o rascunho para a prévia
-  useEffect(() => editor.onChange(() => { setDirty(true); setTick((t) => t + 1); }), [editor]);
+  // Material montado em HTML com as peças dos guias (pelo agente, por exemplo): este editor não mantém essas peças.
+  // Enquanto o texto não for mexido, salvar regrava o HTML original (mesma proteção do Blog).
+  const richSource = !initial.bodyJson && RICH_HTML_RE.test(initial.body ?? '');
+  const parsedHtmlRef = useRef<string | null>(null);
+  const [bodyChanged, setBodyChanged] = useState(false);
+  const keepBody = richSource && !bodyChanged;
+  const bodyHtml = () => (keepBody ? initial.body ?? '' : editor.blocksToHTMLLossy(editor.document));
+  useEffect(() => editor.onChange(() => {
+    setDirty(true);
+    setTick((t) => t + 1);
+    if (richSource && parsedHtmlRef.current !== null) setBodyChanged(editor.blocksToHTMLLossy(editor.document) !== parsedHtmlRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [editor]);
   useEffect(() => setTick((t) => t + 1), [m]);
   const buildPayload = () => ({
     id: m.id, slug: m.slug, title: m.title || 'Título do material', excerpt: m.excerpt, coverImageUrl: m.coverImageUrl || null,
     coverImagePos: m.coverImagePos, access: m.access, files: m.files, links: m.links.filter((l) => l.url.trim()),
-    noindex: m.noindex, updatedAt: m.updatedAt, body: editor.blocksToHTMLLossy(editor.document),
+    noindex: m.noindex, updatedAt: m.updatedAt, body: bodyHtml(),
   });
   /** Clique na prévia: o título e o resumo vão para os campos; um trecho do texto vai para o bloco dele no editor. */
   const onPreviewFocus = (msg: PreviewFocus) => {
@@ -309,6 +321,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
       editor.replaceBlocks(editor.document, editor.tryParseHTMLToBlocks(initial.body));
       setDirty(false);
     }
+    if (richSource) parsedHtmlRef.current = editor.blocksToHTMLLossy(editor.document);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -373,7 +386,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
         setM((p) => ({ ...p, codes: pendingCodes }));
       }
       const saved = await saveMaterial(isNew ? null : m.id, {
-        title: m.title, slug: m.slug, excerpt: m.excerpt, body: editor.blocksToHTMLLossy(editor.document), bodyJson: JSON.stringify(editor.document),
+        title: m.title, slug: m.slug, excerpt: m.excerpt, body: bodyHtml(), bodyJson: keepBody ? undefined : JSON.stringify(editor.document),
         coverImageUrl: m.coverImageUrl ?? '', coverImagePos: m.coverImagePos, published: m.published, access: m.access, codes: pendingCodes,
         files: m.files, links: m.links.filter((l) => l.url.trim()), gateTitle: m.gateTitle, gateText: m.gateText, buttonLabel: m.buttonLabel,
         seoTitle: m.seoTitle ?? '', seoDescription: m.seoDescription ?? '', noindex: m.noindex, requireForm: m.requireForm !== false, formId: m.formId ?? '',
@@ -472,6 +485,22 @@ function MaterialEditor({ initial }: { initial: Material }) {
             )}
           </div>
           <div className="material-body">
+            {richSource && (
+              <div className="blog-rich-notice" data-changed={bodyChanged} role={bodyChanged ? 'alert' : 'note'}>
+                {bodyChanged ? (
+                  <>
+                    <span><strong>Salvar agora apaga os blocos especiais deste material</strong> (sumário, cartões, passo a passo, checklist, perguntas frequentes). Você mudou o texto, e este editor não consegue manter esses blocos.</span>
+                    <button type="button" className="btn btn-sm" onClick={() => {
+                      editor.replaceBlocks(editor.document, editor.tryParseHTMLToBlocks(initial.body ?? ''));
+                      parsedHtmlRef.current = editor.blocksToHTMLLossy(editor.document);
+                      setBodyChanged(false);
+                    }}>Desfazer a mudança no texto</button>
+                  </>
+                ) : (
+                  <span>Este material tem blocos especiais (sumário, cartões, passo a passo, checklist ou perguntas frequentes) que este editor não mostra. Título, resumo, capa, arquivos, acesso e SEO podem ser mudados à vontade. <strong>Mexer no texto abaixo apaga esses blocos.</strong></span>
+                )}
+              </div>
+            )}
             <BlockNoteView editor={editor} theme={shell.dark ? 'dark' : 'light'} slashMenu={false} formattingToolbar={false}>
               <FormattingToolbarWithCrop />
               <SuggestionMenuController

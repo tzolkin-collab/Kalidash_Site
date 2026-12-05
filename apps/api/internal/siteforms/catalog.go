@@ -163,7 +163,7 @@ var Catalog = []Definition{
 		ID:              "newsletter",
 		Group:           GroupBlog,
 		Name:            "Inscrição na newsletter",
-		Where:           "Nos quatro pontos do blog que pedem o e-mail: topo e fim de cada artigo, fim da página /blog e o banner \"Material gratuito\" dos artigos.",
+		Where:           "Nos quatro pontos do blog que pedem o e-mail (topo e fim de cada artigo, fim da página /blog e o banner \"Material gratuito\" dos artigos) e em cada bloco \"Formulário\" colocado no meio de um artigo pelo editor.",
 		Pages:           []string{"/blog"},
 		Core:            []string{"name", "email"},
 		AllowCustom:     true,

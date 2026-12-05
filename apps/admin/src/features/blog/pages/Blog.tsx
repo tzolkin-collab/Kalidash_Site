@@ -3,11 +3,11 @@ import { getDefaultReactSlashMenuItems, SuggestionMenuController, useCreateBlock
 import { BlockNoteView } from '@blocknote/mantine';
 import { filterSuggestionItems } from '@blocknote/core';
 import type { PartialBlock } from '@blocknote/core';
-import { ArticleCardsContext, blogSchema, CARD_TYPE, CTA_TYPE, SPLIT_MEDIA_TYPE, TWO_COLUMNS_TYPE, syncCards } from './articleCardBlock';
+import { ArticleCardsContext, blogSchema, CARD_TYPE, CTA_TYPE, FORM_TYPE, RICH_HTML_RE, SPLIT_MEDIA_TYPE, TWO_COLUMNS_TYPE, syncCards } from './articleCardBlock';
 import { pt as blockNoteLocalePt } from '@blocknote/core/locales';
 import '@blocknote/mantine/style.css';
 import '@blocknote/core/fonts/inter.css';
-import { AlertTriangle, Plus, Star, Trash2, ImagePlus, Divide, Globe, Tag, Link2, Clock, Columns, Crop, Layout, ArrowUp, ArrowDown, Eye, EyeOff, Edit2, Gift, MousePointerClick } from 'lucide-react';
+import { AlertTriangle, Plus, Star, Trash2, ImagePlus, Divide, Globe, Tag, Link2, Clock, Columns, Crop, Layout, ArrowUp, ArrowDown, Eye, EyeOff, Edit2, Gift, Mail, MousePointerClick } from 'lucide-react';
 import { ImageEditor } from '../../../shared/components/ImageEditor';
 import { ImageDropZone } from '../../../shared/components/ImageDropZone';
 import { COVER_GUIDES, COVER_MIN_WIDTH, COVER_PRESETS } from '../../../shared/lib/imagePresets';
@@ -683,8 +683,8 @@ function clientSlugify(s: string): string {
 const GATE_RE = /<section\b[^>]*class=["'][^"']*\bgate\b/i;
 // HTML que o editor de blocos não mantém: os guias longos trazem calculadora, checklist, sumário, cartões e o bloco
 // de material em marcação própria (o site desenha em article.module.css e ArticleEnhancer). Converter para blocos
-// apaga tudo isso, então o corpo desses artigos só é regravado se a pessoa mexer no texto (ver keepBody).
-const RICH_HTML_RE = /<(section|nav|dl|form|input|select|label)\b|class=["'][^"']*\b(answer|formula|cards|steps|checklist|check-result|prompt|calc|gate|error-card|toc)\b/i;
+// apaga tudo isso, então o corpo desses artigos só é regravado se a pessoa mexer no texto (ver keepBody). A expressão
+// (RICH_HTML_RE) fica em articleCardBlock.tsx, porque o editor de Materiais usa a mesma proteção.
 
 // Escolha do material que o banner entrega. Só materiais publicados abrem no site; rascunho fica marcado.
 function MaterialBannerDialog({ value, materials, error, hasBanner, onChange, onClose }: {
@@ -1112,6 +1112,17 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
               editor.insertBlocks([{ type: CTA_TYPE }], current, 'after');
             },
           },
+          ...(!isGlobal ? [{
+            title: 'Formulário',
+            subtext: 'Inscrição na newsletter neste ponto do artigo, com título e botão próprios',
+            aliases: ['formulario', 'formulário', 'form', 'newsletter', 'inscricao', 'inscrição', 'email', 'e-mail', 'captura'],
+            group: 'Layout e Mídia',
+            icon: <Mail size={16} />,
+            onItemClick: () => {
+              const current = editor.getTextCursorPosition().block;
+              editor.insertBlocks([{ type: FORM_TYPE }], current, 'after');
+            },
+          }] : []),
           ...(isGlobal ? [{
             title: 'Cartão de artigo',
             subtext: 'Um artigo do blog na galeria',
