@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { getAttribution, newEventId, trackLead } from "@/lib/tracking";
-import { trackFormError, trackFormStep, trackSessionEvent } from "@/lib/sessionTracker";
+import { trackFormError, trackFormStep, trackFormSubmit } from "@/lib/sessionTracker";
 import type { FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -110,7 +110,7 @@ export default function DiagnosticoClient({ form = DEFAULT_FORMS.diagnostico }: 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!validateStep(step)) return;
-    trackSessionEvent("form_submit", { form: "diagnostico" }, true);
+    trackFormSubmit("diagnostico");
 
     const attribution = getAttribution();
     if (interest) attribution.interest = interest;
@@ -375,7 +375,7 @@ export default function DiagnosticoClient({ form = DEFAULT_FORMS.diagnostico }: 
                 </div>
               </div>
             ) : (
-              <form onSubmit={step === totalSteps ? handleSubmit : (e) => { e.preventDefault(); handleNext(); }} noValidate data-track-form="diagnostico" data-track-multistep>
+              <form onSubmit={step === totalSteps ? handleSubmit : (e) => { e.preventDefault(); handleNext(); }} noValidate data-track-form="diagnostico">
                 {/* Honeypot anti-spam */}
                 <div aria-hidden="true" style={{ position: "absolute", left: "-9999px", width: 1, height: 1, overflow: "hidden" }}>
                   <label>

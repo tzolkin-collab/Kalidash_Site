@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { campaignForSlug, cookieValue, gaClientIdFrom, gaSessionIdFrom, normalizeUTM, shareUrl } from "../src/lib/trackingCore.ts";
+import { campaignForSlug, cookieValue, gaClientIdFrom, gaSessionIdFrom, nextLastTouch, normalizeUTM, shareUrl, type LastTouch } from "../src/lib/trackingCore.ts";
 
 // Testes de unidade do rastreio do site (node --test). Ficam fora de tests/, que é do Playwright.
 
@@ -51,4 +51,30 @@ test("compartilhar: UTM por rede, campanha pelo slug e o link copiado como indic
   // Sem slug (pré-visualização) não manda campanha vazia; URL relativa volta como veio.
   assert.equal(new URL(shareUrl(url, "x", "")).searchParams.has("utm_campaign"), false);
   assert.equal(shareUrl("/blog/x", "linkedin", "x"), "/blog/x");
+});
+
+/* Último toque (auditoria de 05/12, F4): os mesmos casos no site e no connect.js. */
+type NextLastTouch = (prev: LastTouch | undefined, urlTouch: LastTouch, referrer: string, landing: boolean, now: number) => LastTouch | undefined;
+const ad: LastTouch = { utm_source: "meta", utm_medium: "paid_social", utm_campaign: "promo", at: 1000 };
+const lastTouchCases: { name: string; args: Parameters<NextLastTouch>; want: LastTouch | undefined }[] = [
+  { name: "campanha na URL vira o último toque", args: [undefined, { utm_source: "meta", utm_campaign: "promo" }, "", true, 5000], want: { utm_source: "meta", utm_campaign: "promo", at: 5000 } },
+  { name: "volta pela busca: o último toque vira a busca", args: [ad, {}, "https://www.google.com/", true, 9000], want: { referrer: "https://www.google.com/", at: 9000 } },
+  { name: "volta direto: mantém a campanha", args: [ad, {}, "", true, 9000], want: ad },
+  { name: "segunda página da visita (referrer da entrada): mantém a campanha", args: [ad, {}, "https://www.google.com/", false, 9000], want: ad },
+  { name: "campanha na URL vence o site de origem", args: [ad, { utm_source: "instagram" }, "https://l.instagram.com/", true, 9000], want: { utm_source: "instagram", at: 9000 } },
+  { name: "mesmo fbclid guarda a hora do clique", args: [{ fbclid: "abc", fbclid_at: 1000, at: 1000 }, { fbclid: "abc" }, "", true, 9000], want: { fbclid: "abc", at: 9000, fbclid_at: 1000 } },
+  { name: "fbclid novo ganha a hora de agora", args: [{ fbclid: "abc", fbclid_at: 1000, at: 1000 }, { fbclid: "xyz" }, "", true, 9000], want: { fbclid: "xyz", at: 9000, fbclid_at: 9000 } },
+  { name: "sem nada guardado e visita direta: continua sem último toque", args: [undefined, {}, "", true, 9000], want: undefined },
+];
+
+test("último toque do site: busca e indicação trocam a campanha antiga", () => {
+  for (const c of lastTouchCases) assert.deepEqual(nextLastTouch(...c.args), c.want, c.name);
+});
+
+test("último toque do connect.js (ES5): mesmos casos", () => {
+  const source = readFileSync(new URL("../../api/connect_script.js", import.meta.url), "utf8");
+  const block = source.match(/\/\* lasttouch:begin[\s\S]*?\/\* lasttouch:end \*\//);
+  assert.ok(block, "o connect.js precisa do trecho lasttouch:begin … lasttouch:end");
+  const fn = new Function(`${block[0]}\nreturn nextLastTouch;`)() as NextLastTouch;
+  for (const c of lastTouchCases) assert.deepEqual(fn(...c.args), c.want, `connect.js: ${c.name}`);
 });

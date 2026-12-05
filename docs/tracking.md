@@ -97,7 +97,12 @@ sempre um caminho do próprio site, nunca um endereço externo (o link curto nã
 Site (`apps/site/src/lib/tracking.ts`) e LPs (`apps/api/connect_script.js`) usam a mesma lógica, guardada no
 `localStorage` do domínio (`kld_attr`) na primeira página vista, antes de qualquer navegação:
 
-- **Último toque**: `utm_*` e ids de clique. Troca inteiro quando chega uma nova campanha; expira em 90 dias.
+- **Último toque**: `utm_*` e ids de clique. Troca inteiro quando chega uma nova campanha; expira em 90 dias. Uma
+  visita que chega de outro site sem UTM (busca, indicação) também troca o último toque, que passa a ser esse site
+  (vai como `referrer` no envio), como o "último clique não direto" do GA4. Visita direta mantém o que estava. Só a
+  primeira página de cada carregamento conta como chegada, porque o `document.referrer` não muda na navegação interna
+  do Next. Regra em `trackingCore.nextLastTouch`, a mesma no `connect.js`, conferida pelos mesmos casos. Até 05/12 a
+  campanha antiga valia por 90 dias, e uma conversão vinda da busca contava para o anúncio de semanas antes.
 - **Primeiro toque**: `first_utm_source/medium/campaign/content/term`, `first_click` (o tipo do clique de anúncio da
   primeira visita: `gclid`, `gbraid`, `wbraid` ou `fbclid`), `first_referrer` (o site de onde veio a primeira visita),
   `landing_page`, `first_seen_at`. Gravado uma vez, nunca muda. Até 30/11 só iam fonte, meio e campanha: a peça do
@@ -284,7 +289,9 @@ agora" do **Tempo real**. Os leads continuam na Dashboard e no CRM.
 - **Formulários**: entram com `data-track-form="nome"` no `<form>`; o foco no primeiro campo marca `form_start`.
   Etapas de formulário longo: `trackFormStep(form, etapa)`; erros de validação: `trackFormError(form, campos)`.
   **Nunca** o que foi digitado: só o nome do formulário, da etapa e dos campos com erro. Lead parcial = começou e
-  não enviou.
+  não enviou. O envio (`form_submit`) é avisado pelo próprio formulário com `trackFormSubmit(form)`, depois da
+  validação dele. Até 05/12 o `submit` do documento contava também os envios barrados pela validação, e o formulário
+  de material contava duas vezes. Formulário novo com `data-track-form` precisa chamar `trackFormSubmit`.
 - **CTAs** contados sozinhos: links para `/diagnostico` (ou `#diagnostico`), WhatsApp (`wa.me`, `wa.link`,
   `whatsapp.com`; menos o compartilhar), e-mail e download. O clique no WhatsApp também dispara `Contact`/`contact`
   (seção 4). Outro botão entra com `data-cta="rótulo"`.

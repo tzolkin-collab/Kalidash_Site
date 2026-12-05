@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { getAttribution, newEventId, trackLead } from "@/lib/tracking";
-import { trackFormError } from "@/lib/sessionTracker";
+import { trackFormError, trackFormSubmit } from "@/lib/sessionTracker";
 import styles from "./home.module.css";
 import { config, diagnostico } from "./content";
 
@@ -56,6 +56,7 @@ export default function DiagnosticoForm() {
       trackFormError("home_diagnostico", Object.keys(next));
       return;
     }
+    trackFormSubmit("home_diagnostico");
 
     setStatus("sending");
     const eventId = (eventIdRef.current ??= newEventId());

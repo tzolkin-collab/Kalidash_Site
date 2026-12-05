@@ -6,9 +6,11 @@
  *   parada; vale para todas as abas da visita. Nenhum cookie, nenhum dado pessoal: formulário registra o nome do
  *   formulário e da etapa, nunca o que foi digitado.
  * - Os eventos vão em lotes para /api/track (mesma origem, app/api/track/route.ts); ao sair da página, por sendBeacon.
- * - CTAs, início e envio de formulário são lidos sozinhos (cliques e foco no documento): um formulário entra no
- *   rastreio com data-track-form="nome"; um botão que não é link de diagnóstico, WhatsApp, e-mail ou download entra
- *   com data-cta="rótulo". Etapas de formulário de várias páginas: trackFormStep.
+ * - CTAs e início de formulário são lidos sozinhos (cliques e foco no documento): um formulário entra no rastreio com
+ *   data-track-form="nome"; um botão que não é link de diagnóstico, WhatsApp, e-mail ou download entra com
+ *   data-cta="rótulo". Etapas de formulário de várias páginas: trackFormStep.
+ * - O envio (form_submit) é avisado pelo próprio formulário, com trackFormSubmit, depois da validação dele. Antes o
+ *   submit do documento contava também os envios barrados pela validação (e o de material contava duas vezes).
  * - Fora: /preview e /admin (lib/untracked.ts), como as outras tags. */
 
 import { ctaOf, randomId, scrollMarks, sessionToUse, type Cta, type StoredSession } from "./sessionCore";
@@ -157,6 +159,11 @@ export function trackFormStep(form: string, step: string) {
 }
 
 /** Campos com erro de validação (só os nomes). */
+/** Envio de formulário que passou na validação (chamado pelo formulário, antes de mandar para a API). */
+export function trackFormSubmit(form: string) {
+  enqueue({ name: "form_submit", data: { form } }, true);
+}
+
 export function trackFormError(form: string, fields: string[]) {
   if (fields.length) enqueue({ name: "form_error", data: { form, field: fields.join(",").slice(0, 160) } });
 }
@@ -216,13 +223,6 @@ function onFocusIn(e: FocusEvent) {
   enqueue({ name: "form_start", data: { form: f.name, ...(placementOf(f.form) ? { placement: placementOf(f.form) } : {}) } });
 }
 
-function onSubmit(e: SubmitEvent) {
-  const f = formNameOf(e.target as Element | null);
-  // Formulário de várias etapas avisa o envio ele mesmo (o submit dispara a cada etapa).
-  if (!f || f.form.hasAttribute("data-track-multistep")) return;
-  enqueue({ name: "form_submit", data: { form: f.name } }, true);
-}
-
 let scrollQueued = false;
 function onScroll() {
   lastActivity = Date.now();
@@ -268,7 +268,6 @@ export function startSessionTracking() {
   };
   document.addEventListener("click", onClick, { capture: true });
   document.addEventListener("focusin", onFocusIn);
-  document.addEventListener("submit", onSubmit, { capture: true });
   window.addEventListener("scroll", onScroll, { passive: true });
   for (const ev of ["pointerdown", "keydown", "mousemove", "touchstart"]) window.addEventListener(ev, active, { passive: true });
   document.addEventListener("visibilitychange", onHide);

@@ -126,13 +126,26 @@
     return '';
   }
 
+  /* lasttouch:begin — a mesma regra do site (trackingCore.nextLastTouch), conferida pelos mesmos casos.
+   * URL com UTM ou id de clique vira o último toque; a primeira página vinda de outro site sem UTM (busca, indicação)
+   * troca o último toque por esse site; o resto mantém o que estava. */
+  function nextLastTouch(prev, urlTouch, referrer, landing, now) {
+    var next = {}, k, has = false;
+    for (k in urlTouch) if (Object.prototype.hasOwnProperty.call(urlTouch, k)) { next[k] = urlTouch[k]; has = true; }
+    if (has) {
+      next.at = now;
+      if (urlTouch.fbclid) next.fbclid_at = prev && prev.fbclid === urlTouch.fbclid && prev.fbclid_at ? prev.fbclid_at : now;
+      return next;
+    }
+    if (landing && referrer) return { referrer: referrer, at: now };
+    return prev;
+  }
+  /* lasttouch:end */
+
+  // Roda uma vez por carregamento (a LP troca de página recarregando): é sempre a primeira página da visita à página.
   function captureAttribution() {
     var now = Date.now(), store = readStore(), touch = touchFromUrl(), referrer = externalReferrer();
-    if (hasTouch(touch)) {
-      touch.at = now;
-      if (touch.fbclid) touch.fbclid_at = store.last && store.last.fbclid === touch.fbclid && store.last.fbclid_at ? store.last.fbclid_at : now;
-      store.last = touch;
-    }
+    store.last = nextLastTouch(store.last, touch, referrer, true, now);
     if (!store.first) {
       var first = {}, k;
       for (k in touch) if (Object.prototype.hasOwnProperty.call(touch, k)) first[k] = touch[k];
@@ -203,8 +216,9 @@
       if (first.at) a.first_seen_at = new Date(first.at).toISOString();
     }
 
-    var referrer = '';
-    try { referrer = sessionStorage.getItem(REFERRER_KEY) || ''; } catch (e) { /* sem sessionStorage */ }
+    // Último toque vindo de outro site (busca, indicação) é a origem da conversão; sem ele, o site de origem da sessão.
+    var referrer = !hasTouch(last) && last.referrer ? last.referrer : '';
+    try { referrer = referrer || sessionStorage.getItem(REFERRER_KEY) || ''; } catch (e) { /* sem sessionStorage */ }
     if (!referrer && document.referrer && document.referrer.indexOf(location.origin) !== 0) referrer = document.referrer;
     if (referrer) a.referrer = referrer;
 

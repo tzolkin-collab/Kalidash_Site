@@ -13,7 +13,7 @@
  *   avisar que envia pelo Measurement Protocol (serverSide.ga4), o navegador não dispara.
  * A camada servidor está em apps/api/tracking.go. */
 
-import { cookieValue, gaClientIdFrom, gaSessionIdFrom, normalizeUTM } from "./trackingCore";
+import { cookieValue, gaClientIdFrom, gaSessionIdFrom, nextLastTouch, normalizeUTM, type LastTouch } from "./trackingCore";
 import type { ShareMethod } from "./trackingCore";
 import { currentSessionId, trackSessionEvent } from "./sessionTracker";
 
@@ -24,7 +24,8 @@ const STORE_KEY = "kld_attr";
 const REFERRER_KEY = "kld_referrer";
 const LAST_TOUCH_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
-type Touch = Partial<Record<(typeof LAST_KEYS)[number], string>> & { at?: number; fbclid_at?: number };
+// referrer: último toque vindo de outro site sem UTM (busca, indicação), trackingCore.nextLastTouch.
+type Touch = Partial<Record<(typeof LAST_KEYS)[number], string>> & { at?: number; fbclid_at?: number; referrer?: string };
 interface Stored {
   first?: Touch & { landing_page?: string; referrer?: string };
   last?: Touch;
@@ -71,19 +72,21 @@ function externalReferrer(): string {
   return "";
 }
 
+/* Primeira página deste carregamento já vista? Na navegação do Next o document.referrer continua o da entrada: só a
+ * primeira página conta como chegada de outro site (trackingCore.nextLastTouch). */
+let landingSeen = false;
+
 /* Chamado a cada página vista (components/Analytics). Grava primeiro e último toque. */
 export function captureAttribution() {
   if (typeof window === "undefined") return;
   const now = Date.now();
   const store = readStore();
   const touch = touchFromUrl(window.location.search);
-
-  if (hasTouch(touch)) {
-    touch.at = now;
-    if (touch.fbclid) touch.fbclid_at = store.last?.fbclid === touch.fbclid ? store.last.fbclid_at ?? now : now;
-    store.last = touch;
-  }
   const referrer = externalReferrer();
+  const landing = !landingSeen;
+  landingSeen = true;
+
+  store.last = nextLastTouch(store.last as LastTouch | undefined, touch as LastTouch, referrer, landing, now) as Touch | undefined;
   if (!store.first) {
     store.first = { ...touch, at: now, landing_page: window.location.pathname + window.location.search, ...(referrer ? { referrer } : {}) };
   }
@@ -130,9 +133,11 @@ export function getAttribution(): Record<string, string> {
     if (first.at) attr.first_seen_at = new Date(first.at).toISOString();
   }
 
-  let referrer = "";
+  // Último toque vindo de outro site (busca, indicação) é a origem da conversão, mesmo numa visita direta depois; sem
+  // ele, o site de origem desta visita.
+  let referrer = !hasTouch(last) && last.referrer ? last.referrer : "";
   try {
-    referrer = sessionStorage.getItem(REFERRER_KEY) || "";
+    referrer ||= sessionStorage.getItem(REFERRER_KEY) || "";
   } catch {
     /* sem sessionStorage */
   }

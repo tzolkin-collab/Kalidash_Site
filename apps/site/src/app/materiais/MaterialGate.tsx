@@ -8,7 +8,7 @@ import { MATERIAL_ACCESS_HASH, materialAccessKey, materialLeadSource, type Mater
 import { DEFAULT_FORMS, answersList, answersMessage, fieldError, fieldOf, type Answers, type FormField, type SiteForm } from "@/lib/siteForms";
 import { getVisitorPass, saveVisitorPass } from "@/lib/visitor";
 import { getAttribution, newEventId, trackLead } from "@/lib/tracking";
-import { trackFormError, trackSessionEvent } from "@/lib/sessionTracker";
+import { trackFormError, trackFormSubmit, trackSessionEvent } from "@/lib/sessionTracker";
 import styles from "./materiais.module.css";
 
 // Código do link (?codigo=agente7). Desde 04/12/2026 ninguém digita código: ele vai no link que a automação manda
@@ -201,7 +201,7 @@ function MaterialLeadForm({ material, code, form, onOpen }: {
     }
     setErrors(found);
     if (Object.keys(found).length) { trackFormError("material", Object.keys(found)); return; }
-    trackSessionEvent("form_submit", { form: "material" }, true);
+    trackFormSubmit("material");
     const eventId = (eventIdRef.current ??= newEventId());
     const text = (k: string) => (typeof answers[k] === "string" ? (answers[k] as string).trim() : "");
     setBusy(true);
@@ -374,7 +374,9 @@ export function CodeScreen({ settings, wanted, initialCode = "", form = DEFAULT_
   }
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!busy) void open(code);
+    if (busy || !code.trim()) return;
+    trackFormSubmit("material_codigo");
+    void open(code);
   }
   const autoOpened = useRef(false);
   useEffect(() => {

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { config } from "../home/content";
 import { getAttribution, newEventId, trackSignup } from "@/lib/tracking";
-import { trackFormError } from "@/lib/sessionTracker";
+import { trackFormError, trackFormSubmit } from "@/lib/sessionTracker";
 import type { NewsletterCta } from "@/lib/newsletterCtas";
 import { DEFAULT_FORMS, answersList, fieldError, type Answers, type FormField, type SiteForm } from "@/lib/siteForms";
 import { getVisitorPass, saveVisitorPass } from "@/lib/visitor";
@@ -81,6 +81,7 @@ export default function NewsletterSignup({ placement, variant = "band", origem, 
       trackFormError(`newsletter_${placement}`, Object.keys(next));
       return;
     }
+    trackFormSubmit(`newsletter_${placement}`);
 
     setStatus("sending");
     const eventId = (eventIdRef.current ??= newEventId());

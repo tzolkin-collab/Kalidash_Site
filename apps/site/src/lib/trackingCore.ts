@@ -108,3 +108,29 @@ export function shareUrl(url: string, method: ShareMethod, slug: string): string
   u.searchParams.set("utm_content", method === "copiar" ? "copiar_link" : "compartilhar");
   return u.toString();
 }
+
+/** Último toque guardado (lib/tracking.ts e connect.js): UTMs e ids de clique da campanha, ou o site de onde veio a
+ *  visita. `at` é quando chegou; `fbclid_at`, quando o fbclid apareceu (monta o _fbc). */
+export type LastTouch = Record<string, string | number | undefined> & { at?: number; fbclid_at?: number; referrer?: string };
+
+/* A mesma regra está no connect.js (ES5, trecho lasttouch:begin … lasttouch:end), conferida pelos mesmos casos em
+ * test-unit/trackingCore.test.ts. */
+/**
+ * Último toque depois de uma página vista.
+ * - URL com UTM ou id de clique: vira o último toque inteiro (o fbclid repetido guarda a hora em que chegou).
+ * - Primeira página da visita vinda de outro site, sem UTM: o último toque passa a ser esse site (busca, indicação),
+ *   como o "último clique não direto" do GA4. Antes a campanha antiga ficava valendo por 90 dias e uma conversão vinda
+ *   da busca contava para o anúncio de semanas atrás.
+ * - Resto (visita direta, navegação dentro do site): mantém o que estava.
+ * `landing` é a primeira página deste carregamento: na navegação do Next o document.referrer não muda, e sem essa
+ * trava o site de origem apagaria a campanha da URL de entrada na segunda página.
+ */
+export function nextLastTouch(prev: LastTouch | undefined, urlTouch: LastTouch, referrer: string, landing: boolean, now: number): LastTouch | undefined {
+  if (Object.keys(urlTouch).length) {
+    const next: LastTouch = { ...urlTouch, at: now };
+    if (urlTouch.fbclid) next.fbclid_at = prev && prev.fbclid === urlTouch.fbclid && prev.fbclid_at ? prev.fbclid_at : now;
+    return next;
+  }
+  if (landing && referrer) return { referrer, at: now };
+  return prev;
+}
