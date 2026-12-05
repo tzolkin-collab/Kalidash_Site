@@ -45,7 +45,8 @@ export function MaterialContent({ material, html }: { material: PublicMaterial; 
 export function MaterialHead({ material, cover = true }: { material: PublicMaterial; cover?: boolean }) {
   return (
     <>
-      <header className={articleStyles.articleHead} data-tone="dark">
+      {/* data-gated: formulário na tela; o cabeçalho entra na mesma coluna centrada dele (materiais.module.css). */}
+      <header className={articleStyles.articleHead} data-tone="dark" data-gated={cover ? undefined : ""}>
         <p className={styles.crumbs}>Material Kalidash</p>
         <h1 className={articleStyles.title}>{material.title}</h1>
         {material.excerpt && <div className={articleStyles.excerpt}>{material.excerpt}</div>}
