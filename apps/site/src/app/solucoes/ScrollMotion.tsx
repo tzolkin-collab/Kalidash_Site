@@ -30,7 +30,11 @@ export default function ScrollMotion() {
       /* Peças soltas fora de capítulos (ex.: cartões do blog) marcadas para surgir. */
       .concat([...document.querySelectorAll<HTMLElement>('[data-motion="surge"]')])
       /* Blocos de texto vindos do editor (corpo do artigo): títulos, citações e imagens surgem. */
-      .concat([...document.querySelectorAll<HTMLElement>('[data-motion="surge-within"] > :is(h2, h3, figure, blockquote, img)')]);
+      .concat([...document.querySelectorAll<HTMLElement>('[data-motion="surge-within"] > :is(h2, h3, figure, blockquote, img)')])
+      /* E as peças dos guias: as caixas inteiras e, nas listas (cartões, passo a passo), cada item. */
+      .concat([...document.querySelectorAll<HTMLElement>(
+        '[data-motion="surge-within"] > :is(.answer, .warn, .error-card, .compare, .formula, .prompt, .inline-cta, .table-scroll, .form-block), [data-motion="surge-within"] > .cards > .card, [data-motion="surge-within"] > ol.steps > li',
+      )]);
     surge.forEach((el) => (el.dataset.surge = ""));
 
     const io = new IntersectionObserver(

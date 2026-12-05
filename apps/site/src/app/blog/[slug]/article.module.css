@@ -800,7 +800,7 @@
   cursor: pointer;
   display: grid !important;
   place-content: center !important;
-  transition: all 0.15s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .body li input[type="checkbox"]:checked,
@@ -1345,6 +1345,9 @@
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
     :global(html:not([data-motion="js"])) .page .body > :is(h2, h3, figure, blockquote, img),
+    :global(html:not([data-motion="js"])) .page .body > :is(:global(.answer), :global(.warn), :global(.error-card), :global(.compare), :global(.formula), :global(.prompt), :global(.inline-cta), :global(.table-scroll), :global(.form-block)),
+    :global(html:not([data-motion="js"])) .page .body > :global(.cards) > :global(.card),
+    :global(html:not([data-motion="js"])) .page .body > :global(ol.steps) > li,
     :global(html:not([data-motion="js"])) .page .relatedCard { animation: articleSurge ease-out both; animation-timeline: view(); animation-range: entry 0% cover 24%; }
   }
 }
@@ -1514,6 +1517,18 @@
 .page .body summary::-webkit-details-marker { display: none; }
 .page .body summary::after { content: "+"; position: absolute; right: 2px; top: 50%; transform: translateY(-50%); font-family: var(--font-body, system-ui), sans-serif; font-size: 24px; font-weight: 300; line-height: 1; color: var(--gold); }
 .page .body details[open] > summary::after { content: "−"; }
+/* Abrir uma pergunta: a resposta desce um pouco e aparece, em vez de pular na tela. Só na abertura (fechar é na hora,
+ * quem fecha já leu) e, com movimento reduzido, só a opacidade. */
+@keyframes detailsIn { from { opacity: 0; transform: translate3d(0, -6px, 0); } to { opacity: 1; transform: none; } }
+@keyframes detailsFade { from { opacity: 0; } to { opacity: 1; } }
+.page .body details[open] > :not(summary) { animation: detailsIn 240ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+@media (prefers-reduced-motion: reduce) { .page .body details[open] > :not(summary) { animation: detailsFade 160ms ease both; } }
+/* Botões respondem ao toque: encolhem um pouco enquanto estão apertados. `scale` é propriedade própria, então não mexe
+ * no transform nem nas transições de cor que cada botão já tem. */
+.page :is(.body a:global(.btn), .body :global(.copy), .ctaPrimaryBtn, .shareCopyBtn, .shareIconBtn) { transition-property: background-color, border-color, color, scale; transition-duration: 160ms; transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1); }
+.page :is(.body a:global(.btn), .body :global(.copy), .ctaPrimaryBtn, .shareCopyBtn, .shareIconBtn):active { scale: 0.97; }
+/* Copiar: o rótulo muda para "Copiado" e fica no dourado até voltar. */
+.page .body :global(.prompt) :global(.copy)[data-done], .page .body :global(.prompt) :global(.copy)[data-done]:hover { border-color: var(--gold); background: var(--gold); color: #fff; }
 .page .body :global(.faq) details p { margin: 10px 0 0; }
 
 @media (max-width: 767px) {
