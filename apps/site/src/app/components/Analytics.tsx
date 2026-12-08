@@ -1,8 +1,8 @@
 "use client";
 
 import Script from "next/script";
-import { usePathname } from "next/navigation";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useSyncExternalStore } from "react";
 import { captureAttribution, tagClarityAttribution, trackContact } from "@/lib/tracking";
 import { onCtaClick, startSessionTracking, trackPageView } from "@/lib/sessionTracker";
 import { isUntracked } from "@/lib/untracked";
@@ -43,9 +43,31 @@ type Props = { gaId?: string; pixelId?: string; clarityId?: string; gtmId?: stri
 // Endereço e cookie não avisam quando mudam; o componente já renderiza de novo a cada troca de rota.
 const noSubscribe = () => () => {};
 
+/* PageView do Pixel nas trocas de página do Next. A primeira já sai no script de init. Chave = caminho + busca: antes só
+ * o caminho contava, e /diagnostico?interesse=x vindo de /diagnostico não gerava PageView no Pixel (o GA4 contava). Uma
+ * URL já contada não conta de novo (efeito duplo do StrictMode, novo render), e enquanto o Pixel está desligado (antes de
+ * decidir o escopo, rota fora do rastreio) a URL é só anotada: quando ele liga, o script de init manda o PageView dela.
+ * O GA4 não precisa disto: a medição otimizada registra as mudanças de histórico sozinha.
+ * Fica num componente à parte, dentro de um Suspense: useSearchParams fora dele quebra a pré-renderização das páginas. */
+function PixelPageViews({ enabled }: { enabled: boolean }) {
+  const pathname = usePathname() ?? "/";
+  const search = useSearchParams()?.toString() ?? "";
+  const last = useRef<string | null>(null);
+  useEffect(() => {
+    const url = search ? `${pathname}?${search}` : pathname;
+    if (!enabled || last.current === null) {
+      last.current = enabled ? url : null;
+      return;
+    }
+    if (last.current === url) return;
+    last.current = url;
+    window.fbq?.("track", "PageView");
+  }, [pathname, search, enabled]);
+  return null;
+}
+
 export default function Analytics(props: Props) {
   const pathname = usePathname() ?? "/";
-  const firstView = useRef(true);
   const untracked = isUntracked(pathname);
   const gaId = valid(props.gaId, "ga");
   const pixelId = valid(props.pixelId, "pixel");
@@ -90,36 +112,38 @@ export default function Analytics(props: Props) {
     return onCtaClick((cta) => cta.kind === "whatsapp" && trackContact("whatsapp", cta.placement));
   }, [isPublic]);
 
-  // PageView do Pixel nas trocas de rota do Next (a primeira já sai no script de init).
-  // O GA4 não precisa disto: a medição otimizada do fluxo registra as mudanças de histórico sozinha.
-  useEffect(() => {
-    if (firstView.current) {
-      firstView.current = false;
-      return;
-    }
-    if (pixelId && isPublic) window.fbq?.("track", "PageView");
-  }, [pathname, pixelId, isPublic]);
+  const pageViews = (
+    <Suspense fallback={null}>
+      <PixelPageViews enabled={!!pixelId && isPublic} />
+    </Suspense>
+  );
 
-  if (untracked || scope === null || scope === "off") return null;
+  if (untracked || scope === null || scope === "off") return pageViews;
 
   // Equipe: só o GA4, com traffic_type=internal (o filtro "Tráfego interno" do GA4 tira dos relatórios).
   if (scope === "internal") {
-    return gaId ? (
+    return (
       <>
-        <Script src={`https://www.googletagmanager.com/gtag/js?id=${gaId}`} strategy="afterInteractive" />
-        <Script
-          id="ga4-init"
-          strategy="afterInteractive"
-          dangerouslySetInnerHTML={{
-            __html: `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${gaId}',{traffic_type:'internal'});`,
-          }}
-        />
+        {pageViews}
+        {gaId ? (
+          <>
+            <Script src={`https://www.googletagmanager.com/gtag/js?id=${gaId}`} strategy="afterInteractive" />
+            <Script
+              id="ga4-init"
+              strategy="afterInteractive"
+              dangerouslySetInnerHTML={{
+                __html: `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${gaId}',{traffic_type:'internal'});`,
+              }}
+            />
+          </>
+        ) : null}
       </>
-    ) : null;
+    );
   }
 
   return (
     <>
+      {pageViews}
       {gtmId ? (
         <>
           <Script

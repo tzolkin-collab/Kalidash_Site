@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ctaOf, randomId, scrollMarks, sessionToUse, SESSION_IDLE_MS } from "../src/lib/sessionCore.ts";
+import { ctaOf, originSearch, randomId, scrollMarks, sessionToUse, SESSION_IDLE_MS } from "../src/lib/sessionCore.ts";
 
 const origin = "https://kalidash.com.br";
 
@@ -36,4 +36,10 @@ test("marcos de rolagem contam uma vez", () => {
   const done = new Set([25]);
   assert.deepEqual(scrollMarks(80, done), [50, 75]);
   assert.deepEqual(scrollMarks(10, new Set()), []);
+});
+
+test("busca da sessão: só UTMs e ids de clique", () => {
+  assert.equal(originSearch("?utm_source=meta&email=ana%40x.com&fbclid=abc&token=1"), "?utm_source=meta&fbclid=abc");
+  assert.equal(originSearch("?interesse=ia&email=ana%40x.com"), "");
+  assert.equal(originSearch(""), "");
 });

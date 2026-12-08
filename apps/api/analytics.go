@@ -37,6 +37,32 @@ type healthReport struct {
 	Offline    bool            `json:"offline"`    // conversões offline ligadas (OFFLINE_CONVERSIONS)
 	Counts     []healthCount   `json:"counts"`
 	Errors     []healthError   `json:"errors"`
+	// Origins: eventos por API que gravou (TrackingEvent.origin; vazio = antes de 05/12). Mais de uma origem no período
+	// = outra API (local, teste) gravando no mesmo banco. Ausente se a leitura falhar: não derruba o resto.
+	Origins []healthOrigin `json:"origins,omitempty"`
+}
+
+type healthOrigin struct {
+	Origin string `json:"origin"`
+	Count  int    `json:"count"`
+}
+
+// trackingOriginsQuery: eventos por origem desde `since`. Trocável nos testes.
+var trackingOriginsQuery = func(since time.Time) ([]healthOrigin, error) {
+	rows, err := db.Query(`SELECT origin, COUNT(*) FROM TrackingEvent WHERE createdAt >= ? GROUP BY origin ORDER BY COUNT(*) DESC`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []healthOrigin{}
+	for rows.Next() {
+		var o healthOrigin
+		if err := rows.Scan(&o.Origin, &o.Count); err != nil {
+			return out, err
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
 }
 
 // trackingHealthQuery: SELECTs em TrackingEvent desde `since`. Trocável nos testes.
@@ -121,7 +147,8 @@ func handleTrackingHealth(w http.ResponseWriter, r *http.Request) {
 		days = 30
 	}
 	cfg := loadTrackingConfig()
-	counts, errs, err := trackingHealthQuery(time.Now().AddDate(0, 0, -days))
+	since := time.Now().AddDate(0, 0, -days)
+	counts, errs, err := trackingHealthQuery(since)
 	if err != nil {
 		log.Println("❌ analytics (tracking-health):", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "não consegui ler os envios de conversão"})
@@ -133,5 +160,10 @@ func handleTrackingHealth(w http.ResponseWriter, r *http.Request) {
 	if errs == nil {
 		errs = []healthError{}
 	}
-	writeJSON(w, http.StatusOK, healthReport{Days: days, Configured: cfg.serverSide(), Offline: offlineConversionsOn(cfg), Counts: counts, Errors: errs})
+	origins, oerr := trackingOriginsQuery(since)
+	if oerr != nil {
+		log.Println("⚠️ analytics (tracking-health, origens):", oerr)
+		origins = nil
+	}
+	writeJSON(w, http.StatusOK, healthReport{Days: days, Configured: cfg.serverSide(), Offline: offlineConversionsOn(cfg), Counts: counts, Errors: errs, Origins: origins})
 }

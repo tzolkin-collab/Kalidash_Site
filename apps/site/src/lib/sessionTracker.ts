@@ -13,7 +13,7 @@
  *   submit do documento contava também os envios barrados pela validação (e o de material contava duas vezes).
  * - Fora: /preview e /admin (lib/untracked.ts), como as outras tags. */
 
-import { ctaOf, randomId, scrollMarks, sessionToUse, type Cta, type StoredSession } from "./sessionCore";
+import { ctaOf, originSearch, randomId, scrollMarks, sessionToUse, type Cta, type StoredSession } from "./sessionCore";
 import { isUntracked } from "./untracked";
 
 type EventName = "page_view" | "cta_click" | "scroll" | "form_start" | "form_step" | "form_error" | "form_submit" | "lead" | "signup" | "ping";
@@ -37,7 +37,8 @@ let scrollDone = new Set<number>();
 let formsStarted = new Set<string>();
 
 const off = () => typeof window === "undefined" || isUntracked(window.location.pathname);
-const here = () => window.location.pathname + window.location.search;
+// Caminho e, da busca, só a origem (sessionCore.originSearch): antes ia a busca inteira, com o que viesse nela.
+const here = () => window.location.pathname + originSearch(window.location.search);
 
 function readJSON<T>(key: string): T | null {
   try {

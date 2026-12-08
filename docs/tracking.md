@@ -130,6 +130,14 @@ Cada envio de formulário tem um `event_id` (UUID gerado no navegador, repetido 
 | Material gratuito (banner do artigo) | `CompleteRegistration` (`content_category: material`) | `sign_up` (`method: material`) | `material_signup` | `material_signup` |
 | Clique no WhatsApp (botão flutuante, Home, menu) | `Contact` (só navegador, sem `event_id`; `content_category` = lugar do botão) | `contact` (`method: whatsapp`, `placement`) | `whatsapp_click` | `whatsapp_click` |
 | Lead qualificado no CRM (offline) | `QualifiedLead` (`system_generated`, valor estimado) | `qualify_lead` | — | — |
+
+**PageView do Pixel na navegação do site:** o `fbq('init')` já conta a primeira página; cada troca de rota do Next
+(caminho **ou** query, ex.: `/blog?categoria=x`) dispara um `PageView` a mais. Antes da auditoria de 05/12 só a troca
+de caminho contava. O GA4 conta sozinho (`page_view` com histórico do navegador).
+
+**Sessões do nosso banco (`/api/track`):** o tracker manda só o caminho e, da query, apenas `utm_*`, `gclid`,
+`gbraid`, `wbraid` e `fbclid` (`originSearch` em `sessionCore.ts`). E-mail, token ou qualquer outro parâmetro da URL
+não sai do navegador; a API, de todo modo, grava só as UTMs e um "1" para o clique.
 | Oportunidade em etapa Ganha (offline) | `Purchase` (`system_generated`, valor, BRL) | `close_convert_lead` | — | — |
 
 - **GA4, uma camada só**: com `GA4_MEASUREMENT_ID` + `GA4_API_SECRET` na API, o evento sai do servidor (Measurement
@@ -215,8 +223,11 @@ tags fora da produção, `TRACKING_ENABLED=1` com ids **de teste**.
 2. **Meta**: preencha `META_TEST_EVENT_CODE` na API e veja o evento chegar em "Testar eventos", com "Navegador" e
    "Servidor" deduplicados.
 3. **GA4**: DebugView (Admin > DebugView) ou o relatório Tempo real.
-4. **Banco**: `SELECT name, source, metaStatus, ga4Status, lastError FROM TrackingEvent ORDER BY createdAt DESC LIMIT 20;`
-   (`sent` = entregue, `skipped` = camada sem configuração, `failed` = ver `lastError`).
+4. **Banco**: `SELECT name, source, origin, metaStatus, ga4Status, lastError FROM TrackingEvent ORDER BY createdAt DESC LIMIT 20;`
+   (`sent` = entregue, `skipped` = camada sem configuração, `failed` = ver `lastError`). `origin` diz qual API gravou
+   (`API_ENV@máquina`, ou só a máquina sem `API_ENV`; vazio = antes de 05/12/2026). A saúde do rastreio devolve
+   `origins` (eventos por origem no período): mais de uma origem = outra API (local, teste) gravando no mesmo banco
+   com outra configuração, como a que mostrou GA4 entregue e CAPI pulada na auditoria de 05/12.
 
 ## 9. Analytics (admin, `/analytics`)
 

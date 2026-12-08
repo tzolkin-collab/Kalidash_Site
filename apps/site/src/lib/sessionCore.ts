@@ -20,6 +20,20 @@ export function randomId(prefix: string, rand: () => number = Math.random): stri
   return out;
 }
 
+/** Busca que vai para a sessão: só as UTMs e os ids de clique (a API tira daí a origem da visita e grava o resto como
+ *  "teve clique"). O resto da busca (?email=, tokens, códigos) não sai do navegador. */
+const ORIGIN_PARAMS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "gclid", "gbraid", "wbraid", "fbclid"];
+export function originSearch(search: string): string {
+  const q = new URLSearchParams(search);
+  const out = new URLSearchParams();
+  for (const k of ORIGIN_PARAMS) {
+    const v = q.get(k);
+    if (v) out.set(k, v);
+  }
+  const s = out.toString();
+  return s ? `?${s}` : "";
+}
+
 export type Cta = { label: string; href: string; kind: "diagnostico" | "whatsapp" | "email" | "download" | "marcado" };
 
 /**

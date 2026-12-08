@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"kalidash-logs/internal/platform/meta"
+	"kalidash-logs/internal/platform/migrate"
 )
 
 // Camada servidor do rastreamento de conversão (formulários do site, POST /api/public/leads).
@@ -118,8 +119,25 @@ func ensureTrackingSchema() {
 		)`)
 	if err != nil {
 		log.Println("⚠️ TrackingEvent:", err)
+		return
+	}
+	// origin: qual API gravou o evento (auditoria de 05/12, F7). A saúde do rastreio mostrou eventos de uma API com
+	// outra configuração (GA4 ligado, CAPI desligada) na mesma tabela, e não havia como saber de onde vieram.
+	if _, err := migrate.AddColumn(db, colSpec{Table: "TrackingEvent", Name: "origin", DDL: "VARCHAR(80) NOT NULL DEFAULT '' AFTER source"}); err != nil {
+		log.Println("⚠️ TrackingEvent.origin:", err)
 	}
 }
+
+// trackingOrigin: API_ENV (opcional, ex.: producao, local) e o nome da máquina, para separar o servidor de produção de
+// uma API local ou de teste ligada ao mesmo banco.
+var trackingOrigin = sync.OnceValue(func() string {
+	host, _ := os.Hostname()
+	env := strings.TrimSpace(os.Getenv("API_ENV"))
+	if env == "" {
+		return clean(host, 80)
+	}
+	return clean(env+"@"+host, 80)
+})
 
 type sqlTrackingStore struct{}
 
@@ -130,8 +148,8 @@ func (sqlTrackingStore) Claim(eventID, name, source string) (claimResult, error)
 		return claimNew, errNoTrackingDB
 	}
 	now := time.Now().UTC()
-	res, err := db.Exec(`INSERT IGNORE INTO TrackingEvent (eventId, name, source, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)`,
-		eventID, name, clean(source, 60), now, now) // source VARCHAR(60); a origem completa fica no lead
+	res, err := db.Exec(`INSERT IGNORE INTO TrackingEvent (eventId, name, source, origin, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)`,
+		eventID, name, clean(source, 60), trackingOrigin(), now, now) // source VARCHAR(60); a origem completa fica no lead
 	if err != nil {
 		return claimNew, err
 	}
