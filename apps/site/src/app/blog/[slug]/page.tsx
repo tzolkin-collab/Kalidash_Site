@@ -102,7 +102,7 @@ export default async function ArticlePage({ params }: PageProps) {
       coverImageUrl: a.coverImageUrl,
       coverImagePos: a.coverImagePos,
       meta: `${a.categories?.[0] || texts.defaultCategory} · ${
-        a.publishedAt ? new Date(a.publishedAt).toLocaleDateString("pt-BR") : ""
+        a.publishedAt ? new Date(a.publishedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : ""
       }`,
       authorName: a.authorName || texts.defaultAuthor,
       href: `/blog/${a.slug}`,

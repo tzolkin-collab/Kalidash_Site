@@ -219,6 +219,7 @@ export default function HomeHeader({
               className={styles.headerFilters}
               data-active={filtersActive ? "true" : "false"}
               aria-hidden={!filtersActive}
+              inert={!filtersActive}
             >
               {filterSlot}
             </div>

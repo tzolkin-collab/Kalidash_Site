@@ -422,7 +422,7 @@ export function ArticleView({
   const url = shareUrl ?? `${SITE_URL}/blog`;
   const readingTime = estimateReadingTime(article.body || article.excerpt);
   const formattedDate = article.publishedAt
-    ? new Date(article.publishedAt).toLocaleDateString("pt-BR", {
+    ? new Date(article.publishedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo",
         day: "numeric",
         month: "long",
         year: "numeric",
@@ -430,7 +430,7 @@ export function ArticleView({
     : "";
   const updatedDate =
     article.contentUpdatedAt && formatDay(article.contentUpdatedAt) !== formatDay(article.publishedAt)
-      ? new Date(article.contentUpdatedAt).toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: "numeric" })
+      ? new Date(article.contentUpdatedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", day: "numeric", month: "long", year: "numeric" })
       : "";
   const primaryCategory = article.categories?.[0] || texts.defaultCategory;
 

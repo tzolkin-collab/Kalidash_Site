@@ -53,7 +53,7 @@ const toItem = (a: Article, defaultAuthor: string): GalleryItem => {
 	const readMins = Math.max(1, Math.ceil(words / 200));
 	const category = a.categories?.[0] || "Kalidash";
 	const dateStr = a.publishedAt
-		? new Date(a.publishedAt).toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" })
+		? new Date(a.publishedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short", year: "numeric" })
 		: "Em breve";
 
 	return {
