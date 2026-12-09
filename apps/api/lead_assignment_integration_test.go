@@ -25,9 +25,16 @@ func seedRodizioPipeline(t *testing.T, mode string, slaMinutes int) {
 	if err := validatePipeline(p); err != nil {
 		t.Fatal(err)
 	}
+	// Cada subteste recria o funil do zero, com o estado que ele precisa: limpa antes para o id `rz` poder nascer.
+	db.Exec(`DELETE FROM Task`)
+	db.Exec(`DELETE FROM ` + leadTbl)
+	db.Exec(`DELETE FROM StageRequirement`)
+	db.Exec(`DELETE FROM PipelineStage`)
+	db.Exec(`DELETE FROM Pipeline`)
 	if err := writePipeline(p, false, nil); err != nil {
 		t.Fatal(err)
 	}
+	ensureAuthSchema() // TeamMember vive no módulo do login, que o crmDB não cria
 	db.Exec(`DELETE FROM TeamMember`)
 	for _, m := range []struct{ id, name, role, active string }{
 		{"mb-ana", "Ana", roleSeller, "1"},
@@ -50,7 +57,8 @@ func seedRodizioProject(t *testing.T) {
 	db.Exec(`DELETE FROM TrackedForm`)
 	db.Exec(`DELETE FROM ConnectedProject`)
 	for _, id := range []string{"pr-a", "pr-b"} {
-		p := &Project{ID: id, Name: "Projeto " + id, PipelineID: nullableID("rz"), StageID: nullableID("rz:novos"), SourceName: "LP " + id}
+		p := &Project{ID: id, Name: "Projeto " + id, URL: "https://" + id + ".exemplo.com.br",
+			PipelineID: nullableID("rz"), StageID: nullableID("rz:novos"), SourceName: "LP " + id}
 		if err := validateProject(p); err != nil {
 			t.Fatal(err)
 		}
@@ -62,6 +70,10 @@ func seedRodizioProject(t *testing.T) {
 
 func TestIntegrationRodizioDedupESLA(t *testing.T) {
 	crmDB(t) // abre `db` e recria Contact/Company/Lead/ChangeLog e as tabelas do funil
+	// ensureAuthSchema (TeamMember) exige o mínimo de configuração do login; nada aqui fala com o Google.
+	t.Setenv("SESSION_SECRET", strings.Repeat("s", 40))
+	t.Setenv("AUTH_DEV_LOGIN", "1")
+	t.Setenv("ALLOWED_ORIGINS", testAdminOrigin)
 	old := connectDB
 	connectDB = sqlConnectStore{}
 	t.Cleanup(func() { connectDB = old })

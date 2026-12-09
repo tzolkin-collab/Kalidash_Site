@@ -58,13 +58,47 @@ type slaOverdueLead struct {
 	Minutes    int
 }
 
+// minSLAMinutes: o MENOR prazo entre os funis ativos, que é o corte grosso correto da consulta de atrasados. Usar
+// o padrão de 60 aqui seria um bug silencioso: um funil configurado com 30 minutos nunca entraria na lista, porque
+// o lead de 45 minutos ficaria de fora do corte. Foi o que o teste de integração pegou.
+func minSLAMinutes() (int, error) {
+	rows, err := db.Query(`SELECT id, config FROM Pipeline WHERE archivedAt IS NULL`)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	smallest := slaDefaultMinutes
+	for rows.Next() {
+		var id string
+		var raw sql.NullString
+		if err := rows.Scan(&id, &raw); err != nil {
+			return 0, err
+		}
+		if !raw.Valid || raw.String == "" {
+			continue // sem config: vale o padrão, que já é o ponto de partida
+		}
+		cfg, err := parseLeadAssignConfig(raw.String, id)
+		if err != nil {
+			continue // funil com config ilegível não encurta o corte dos outros
+		}
+		if m := slaMinutesOf(cfg); m < smallest {
+			smallest = m
+		}
+	}
+	return smallest, rows.Err()
+}
+
 // overdueFirstContact lista os leads ativos, não arquivados e sem primeiro contato cujo prazo do funil já passou.
-// O prazo é por funil, então o corte sai em Go: a consulta traz os candidatos mais antigos que o MENOR prazo
-// possível e o filtro fino é feito aqui, com o prazo de cada funil.
+// O prazo é por funil, então o corte sai em dois passos: a consulta traz os candidatos mais antigos que o MENOR
+// prazo configurado em qualquer funil, e o filtro fino é feito aqui, com o prazo do funil de cada lead.
 func overdueFirstContact(now time.Time) ([]slaOverdueLead, error) {
+	cut, err := minSLAMinutes()
+	if err != nil {
+		return nil, err
+	}
 	rows, err := db.Query(`SELECT id, name, pipelineId, COALESCE(ownerMemberId, ''), createdAt FROM `+leadTbl+`
 		WHERE status = 'ACTIVE' AND archivedAt IS NULL AND firstContactAt IS NULL AND createdAt <= ?
-		ORDER BY createdAt LIMIT ?`, now.Add(-time.Duration(slaDefaultMinutes)*time.Minute), slaBatch)
+		ORDER BY createdAt LIMIT ?`, now.Add(-time.Duration(cut)*time.Minute), slaBatch)
 	if err != nil {
 		return nil, err
 	}

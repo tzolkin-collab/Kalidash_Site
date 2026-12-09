@@ -22,6 +22,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log"
 	"strings"
 	"time"
 )
@@ -136,14 +137,15 @@ func consolidateSubmission(tx *sql.Tx, lead LeadDTO, in inboundLead, now time.Ti
 		return fresh, err
 	}
 	fresh.Deduped, fresh.Returning = true, true
-	// Histórico (só-acréscimo), melhor esforço: o envio já está gravado.
-	if !in.Test {
-		via, _ := in.Custom["via"].(string)
-		c := ChangeDTO{Actor: in.Actor, Entity: "lead", EntityID: fresh.ID, EntityName: fresh.Name, Kind: "event",
-			Note: "Novo envio do mesmo e-mail neste projeto (" + via + "): registrado no lead que já existia, sem criar outro"}
-		if validateChange(&c, now) == nil {
-			_, _ = saveChanges([]ChangeDTO{c}, in.ClientIP)
-		}
+	// Histórico (só-acréscimo), melhor esforço: o envio já está gravado. Vale também para envio de teste, como o
+	// "create" do IngestLead — é registro de auditoria, e quem testa a LP também precisa ver o que entrou.
+	via, _ := in.Custom["via"].(string)
+	c := ChangeDTO{Actor: in.Actor, Entity: "lead", EntityID: fresh.ID, EntityName: fresh.Name, Kind: "event",
+		Note: "Novo envio do mesmo e-mail neste projeto (" + via + "): registrado no lead que já existia, sem criar outro"}
+	if err := validateChange(&c, now); err != nil {
+		log.Printf("⚠️ histórico do envio consolidado (%s): %v", fresh.ID, err)
+	} else if _, err := saveChanges([]ChangeDTO{c}, in.ClientIP); err != nil {
+		log.Printf("⚠️ histórico do envio consolidado (%s): %v", fresh.ID, err)
 	}
 	return fresh, nil
 }

@@ -154,9 +154,17 @@ func TestIntegrationConnect(t *testing.T) {
 	if rec.Code != 200 || len(listed) != 1 || listed[0].ID != sent.ID {
 		t.Errorf("lista de leads: %d %s", rec.Code, rec.Body)
 	}
-	// mesma pessoa = não duplica o contato; mas é um lead novo
-	if rec := send(body); rec.Code != 201 {
+	// Mesma pessoa e mesmo projeto: desde o D29 o segundo envio NÃO cria outro lead — consolida no que está
+	// ativo, marcado como retornando, e a resposta diz isso. O contato tambem continua um so, e o envio conta
+	// no projeto e no formulario como contaria um lead novo.
+	rec = send(body)
+	if rec.Code != 201 {
 		t.Fatalf("segundo envio: %d", rec.Code)
+	}
+	var second map[string]any
+	json.Unmarshal(rec.Body.Bytes(), &second)
+	if second["deduped"] != true || second["returning"] != true || second["id"] != sent.ID {
+		t.Errorf("D29: o segundo envio devia consolidar no lead %s: %#v", sent.ID, second)
 	}
 	var contacts, leads, projSub, formSub, hist int
 	db.QueryRow(`SELECT COUNT(*) FROM Contact WHERE LOWER(email) = 'maria@exemplo.com'`).Scan(&contacts)
@@ -164,8 +172,14 @@ func TestIntegrationConnect(t *testing.T) {
 	db.QueryRow(`SELECT submissions FROM ConnectedProject WHERE id = ?`, proj.ID).Scan(&projSub)
 	db.QueryRow(`SELECT submissions FROM TrackedForm WHERE id = ?`, form.ID).Scan(&formSub)
 	db.QueryRow(`SELECT COUNT(*) FROM ChangeLog WHERE entity = 'lead' AND kind = 'create' AND actor LIKE 'Connect:%'`).Scan(&hist)
-	if contacts != 1 || leads != 2 || projSub != 2 || formSub != 2 || hist != 2 {
+	// hist = 1: o historico de "create" e do lead que nasceu; o envio consolidado entra como "event".
+	if contacts != 1 || leads != 1 || projSub != 2 || formSub != 2 || hist != 1 {
 		t.Errorf("contatos=%d leads=%d envios do projeto=%d do formulário=%d histórico=%d", contacts, leads, projSub, formSub, hist)
+	}
+	var consolidado int
+	db.QueryRow(`SELECT COUNT(*) FROM ChangeLog WHERE entity = 'lead' AND entityId = ? AND kind = 'event'`, sent.ID).Scan(&consolidado)
+	if consolidado != 1 {
+		t.Errorf("o envio consolidado devia deixar uma linha de evento no histórico; achei %d", consolidado)
 	}
 	// o token mostra o último uso e o projeto; a listagem de projetos traz os envios
 	rec = do(cookie, "GET", "/api/projects", adminHdr, "")
@@ -214,7 +228,8 @@ func TestIntegrationConnect(t *testing.T) {
 	if rec := send(body); rec.Code != 201 {
 		t.Errorf("envio depois de reconectar: %d %s", rec.Code, rec.Body)
 	}
-	db.Exec(`DELETE FROM ` + leadTbl + ` WHERE id IN (SELECT id FROM (SELECT id FROM ` + leadTbl + ` ORDER BY createdAt DESC LIMIT 1) x)`)
+	// (Antes do D29 era aqui que o lead do envio de reconexão era apagado. Hoje aquele envio consolida no lead
+	// que já existia, então não há lead extra para limpar.)
 
 	rec = do(cookie, "POST", "/api/tokens", adminHdr, `{"name":"Leitor","scopes":["leads:read"]}`)
 	var reader struct{ Token string }
@@ -233,7 +248,7 @@ func TestIntegrationConnect(t *testing.T) {
 		t.Errorf("desconectar: %d", rec.Code)
 	}
 	db.QueryRow(`SELECT COUNT(*) FROM ` + leadTbl).Scan(&leads)
-	if leads != 2 {
+	if leads != 1 {
 		t.Errorf("os leads já criados ficam: %d", leads)
 	}
 	if rec := do(cookie, "GET", "/api/projects", adminHdr, ""); strings.Contains(rec.Body.String(), proj.ID) {
