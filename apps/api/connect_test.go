@@ -18,6 +18,9 @@ type memConnect struct {
 	projects map[string]*Project
 	forms    map[string]*TrackedForm
 	leads    []inboundLead
+	// dedupeNext finge a consolidação do D29 no próximo envio, para provar o que a resposta HTTP devolve sem
+	// precisar de banco (o caminho com SQL está em lead_assignment_integration_test.go).
+	dedupeNext bool
 }
 
 func newMemConnect() *memConnect {
@@ -103,7 +106,11 @@ func (s *memConnect) IngestLead(in inboundLead) (LeadDTO, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.leads = append(s.leads, in)
-	return LeadDTO{ID: "l-test", Name: in.Name, Email: in.Email}, nil
+	lead := LeadDTO{ID: "l-test", Name: in.Name, Email: in.Email}
+	if s.dedupeNext {
+		lead.Deduped, lead.Returning, lead.ReturningClient = true, true, true
+	}
+	return lead, nil
 }
 
 type connectEnv struct {

@@ -214,3 +214,49 @@ func TestContadorDeEnvioComeçaDoLeadQueJaExistia(t *testing.T) {
 		t.Fatalf("customData consolidado não serializa: %v", err)
 	}
 }
+
+// A resposta do connect.js é o ponto de contato com o site e as LPs: o envio normal tem de responder exatamente
+// como antes, e a consolidação do D29 só acrescenta campos. Este teste é o que garante o combinado.
+func TestRespostaDoConnectSoAcrescentaNaConsolidacao(t *testing.T) {
+	c := setupConnect(t)
+	tok := c.snippetKey("live")
+
+	envio := func() map[string]any {
+		rec := c.post(tok, testLPOrigin, okLead)
+		if rec.Code != 201 {
+			t.Fatalf("envio: %d %s", rec.Code, rec.Body.String())
+		}
+		var body map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+
+	primeiro := envio()
+	for _, k := range []string{"ok", "id", "eventId", "serverSide"} {
+		if _, ok := primeiro[k]; !ok {
+			t.Errorf("a resposta perdeu o campo %q que o connect.js espera: %#v", k, primeiro)
+		}
+	}
+	if _, ok := primeiro["deduped"]; ok {
+		t.Errorf("envio normal não pode trazer deduped: %#v", primeiro)
+	}
+	if _, ok := primeiro["returning"]; ok {
+		t.Errorf("envio normal não pode trazer returning: %#v", primeiro)
+	}
+
+	c.cs.dedupeNext = true
+	segundo := envio()
+	if segundo["deduped"] != true || segundo["returning"] != true {
+		t.Errorf("a consolidação devia marcar deduped e returning: %#v", segundo)
+	}
+	if segundo["id"] != primeiro["id"] {
+		t.Errorf("na consolidação o id é o do lead que já existia: %v x %v", segundo["id"], primeiro["id"])
+	}
+	for _, k := range []string{"ok", "eventId", "serverSide"} {
+		if _, ok := segundo[k]; !ok {
+			t.Errorf("a consolidação não pode tirar o campo %q: %#v", k, segundo)
+		}
+	}
+}

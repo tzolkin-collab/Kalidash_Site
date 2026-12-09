@@ -451,7 +451,16 @@ func handleConnectLead(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "id": lead.ID, "eventId": eventID, "serverSide": serverSide})
+	out := map[string]any{"ok": true, "id": lead.ID, "eventId": eventID, "serverSide": serverSide}
+	// D29: só aparecem quando são verdade, então o envio normal responde exatamente como antes. `id` é o do lead
+	// existente, o que o connect.js já usa sem distinguir — não há nada a mudar no cliente.
+	if lead.Deduped {
+		out["deduped"] = true
+	}
+	if lead.Returning {
+		out["returning"] = true
+	}
+	writeJSON(w, http.StatusCreated, out)
 }
 
 // mediaOn: os leads deste envio viram conversão pelo servidor (pixel e GA4 do Kalidash)? Só com chave live e com o
