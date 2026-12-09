@@ -147,6 +147,18 @@ servindo as capas do blog. Estado completo e o que ainda depende de olhar o Easy
    não tem projeto — então o formulário do diagnóstico **não deduplica**. Decisão do PO: virar projeto conectado ou
    estender a regra para funil + fonte.
 
+**Pontas soltas do WP4-4, pequenas e conhecidas** (achadas pela própria sessão que fez a tela, 09/12):
+- **Tarefa criada pelo admin não ganha `assigneeMemberId`.** O servidor manda o id e o filtro novo usa, mas
+  `workflowSync` e o compositor de tarefa ainda enviam só o texto `assignee`. O filtro acha a tarefa pelo nome, então
+  **homônimo quebra**. Vale um item próprio para ligar o compositor ao id.
+- **D42 continua aberto:** o admin não manda `If-Match`/`expectedUpdatedAt` no `PUT /api/pipelines/{id}`, então o 409
+  de edição concorrente nunca é exercitado pela tela. Já estava registrado em 25/10 e segue assim.
+- **`filterTasks` (`taskGrouping.ts`) tem um filtro por responsável que ficou sem uso**: a página passa `assignee: ''`
+  e filtra por id depois. Não foi unificado de propósito — o filtro novo está testado e conferido na tela, e mexer
+  nele no fechamento seria trocar risco por elegância. Fica para um passe de limpeza.
+- **O admin não está adaptado a 390px.** A seção nova empilha certo, mas o transbordo horizontal é pré-existente
+  (conferido em telas que ninguém tocou, como Pessoas & Empresas).
+
 **Depende do Gustavo (decisão, não código):** valor final do SLA de primeiro contato com a Carol, destino do
 webhook de Ganho, `/consultoria-governanca-ia` + 301 de `/advisory`, tipografia do blog, revisão jurídica do aviso
 de privacidade e da política, domínio verificado no Resend (libera o D38).
