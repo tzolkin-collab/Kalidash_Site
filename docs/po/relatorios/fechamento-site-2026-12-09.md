@@ -1,6 +1,6 @@
 # Relatório de fechamento — Site e Conteúdo (09/12/2026)
 
-> Base verificada: `origin/main` (`5bc9cec`) + correções técnicas desta rodada (`apps/site` + envio de `assigneeMemberId` nas tarefas do admin fechado antes do PR).
+> Base verificada: `origin/main` (`703b874`, push de 09/12 às 15:32 — site e admin já publicados pela Vercel) + as correções desta rodada (`apps/site`, envio de `assigneeMemberId` nas tarefas do admin e hardening da newsletter/honeypot).
 > Produção consultada **somente por leitura** (zero gravação no banco real, zero alteração de variáveis).
 > Artefatos operacionais prontos para uso (mensagem fechada para a Carol + roteiro de 20 minutos para o Gustavo): [`pacote-entrega-carol-2026-12-09.md`](./pacote-entrega-carol-2026-12-09.md).
 
@@ -53,10 +53,10 @@
 
 > Roteiro pronto na ordem de execução em [`pacote-entrega-carol-2026-12-09.md`](./pacote-entrega-carol-2026-12-09.md).
 
-1. **Subir os commits locais (PR / push) e manter backup até o merge:** abrir PR (ou push) com os commits locais (7 anteriores + o fechamento de `assigneeMemberId` e docs); configurar `git config user.name` e `user.email` nesta pasta e **manter o branch `backup/arvore-2026-12-01` até o PR entrar em `origin/main`**.
+1. **Publicar o que já está no GitHub — o push entrou:** `origin/main` está em `703b874` (09/12 às 15:32, árvore limpa, zero commits à frente) e a Vercel publicou **site e admin** automaticamente. A **API Go no EasyPanel não tem deploy automático**: disparar o redeploy é o que falta para o log do honeypot e o `parseDT` da newsletter chegarem em produção (item 4). O branch `backup/arvore-2026-12-01` já cumpriu o papel e pode ser apagado.
 2. **Emitir a NF de R$ 1.600 e lançar no sistema da Kalidash:** prazo duro **22/12/2026** (recebimento previsto 25/12/2026).
 3. **`NEXT_PUBLIC_ADMIN_ORIGINS` na Vercel (`kalidash-site`):** incluir `https://admin.kalidash.com` junto de `https://kalidash-site-admin.vercel.app` e fazer redeploy para liberar o iframe de `/preview/*` no domínio oficial do admin.
-4. **Conferência de envs no EasyPanel (API Go):** `WORKFLOW_API=1`, `EMAIL_AUTOMATIONS=1` (sem `FUNNEL_AUTOMATIONS=0`), `DATA_KEY`, `AUTH_ROOT_ADMIN`, `RESEND_API_KEY` + domínio verificado + `RESEND_FROM_EMAIL`, `GA4_PROPERTY_ID` + `GA4_SERVICE_ACCOUNT`, `CLARITY_API_TOKEN`, troca `META_ADS_GRAPH_VERSION` → `META_GRAPH_VERSION` + tokens Meta, `HUBSPOT_TOKEN` e `REVALIDATE_SECRET`.
+4. **Redeploy da API Go no EasyPanel + conferência de envs:** disparar o redeploy (sem ele o hardening da newsletter não sobe) e conferir `WORKFLOW_API=1`, `EMAIL_AUTOMATIONS=1` (sem `FUNNEL_AUTOMATIONS=0`), `DATA_KEY`, `AUTH_ROOT_ADMIN`, `RESEND_API_KEY` + domínio verificado + `RESEND_FROM_EMAIL`, `GA4_PROPERTY_ID` + `GA4_SERVICE_ACCOUNT`, `CLARITY_API_TOKEN`, troca `META_ADS_GRAPH_VERSION` → `META_GRAPH_VERSION` + tokens Meta, `HUBSPOT_TOKEN` e `REVALIDATE_SECRET`.
 5. **Acessos no Admin (`analytics:read`):** conceder **Ver Analytics** a quem não é Admin nem Gerente e precisa continuar vendo a tela.
 6. **Revisão jurídica do aviso de privacidade e da política (`/privacidade` + `PrivacyNotice.tsx`) — em paralelo:** única pendência com **risco regulatório (LGPD)**; encaminhar em paralelo sem deixar para o fim da fila.
 7. **Decisões opcionais de produto/SEO (mantidas como padrão atual até aprovação expressa):**

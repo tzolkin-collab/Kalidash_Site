@@ -1,6 +1,6 @@
 # Checklist do briefing da Carol
 
-Conferido em 05/11/2026 e revisado em 09/12/2026 contra `origin/main` (`5bc9cec`), o código atual de `apps/site` e os ambientes publicados. Fontes:
+Conferido em 05/11/2026 e revisado em 09/12/2026 contra `origin/main` (`703b874`, push de 09/12 às 15:32), o código atual de `apps/site` e os ambientes publicados. Fontes:
 
 - [Ajustes V3](https://docs.google.com/document/d/1sUzCu63zpL_ixYLf9gI4Vbtcqbo2rRB_-4PengYw_Sk/edit) (doc da Carol, 02/11, abas e comentários)
 - Vídeo da Carol, 04/11 (`docs/po/briefs/ajustes-video-carol.md`, itens 1 a 22)
@@ -110,7 +110,7 @@ Conferido em 05/11/2026 e revisado em 09/12/2026 contra `origin/main` (`5bc9cec`
 | Revisão jurídica do aviso de privacidade e política | ⚠️ **Único item com risco regulatório (LGPD) — rodar em paralelo**, sem deixar para o fim da fila (consentimento ao continuar navegando já implementado em `PrivacyNotice.tsx` e `/privacidade`). |
 | Deduplicação D29 no `/diagnostico` | D29 consolida leads ativos apenas em projetos conectados (`/api/connect/leads` / `connect.js`); decidir se `/diagnostico` vira `ConnectedProject` ou segue por `POST /api/public/leads`. |
 | `NEXT_PUBLIC_ADMIN_ORIGINS` na Vercel (`kalidash-site`) | Adicionar `https://admin.kalidash.com` junto de `https://kalidash-site-admin.vercel.app` e fazer redeploy para liberar o iframe `/preview/*`. |
-| Corte unificado de entrega (09/12) | WP3a rebaixado para dívida técnica pós-entrega (API já roda em MySQL real em produção); único ajuste de código antes do PR é enviar `assigneeMemberId` em tarefas (com `assignee` mantido para retrocompatibilidade). Mensagem pronta para a Carol e roteiro de 20 min em `docs/po/relatorios/pacote-entrega-carol-2026-12-09.md`. |
+| Corte unificado de entrega (09/12) | ✅ Fechado e publicado: WP3a rebaixado para dívida técnica pós-entrega (a API já roda em MySQL real em produção) e o envio de `assigneeMemberId` em tarefas (com `assignee` mantido para retrocompatibilidade) entrou em `703b874`. Site e admin já saíram pela Vercel; **falta o redeploy da API Go no EasyPanel**, que não tem deploy automático. Mensagem pronta para a Carol e roteiro de 20 min em `docs/po/relatorios/pacote-entrega-carol-2026-12-09.md`; o que falta, em versão curta, no cofre (`Projetos/Kalidash/features/o-que-falta-para-fechar.md`). |
 
 ## Em aberto — (b) Pendências aguardando a Carol
 

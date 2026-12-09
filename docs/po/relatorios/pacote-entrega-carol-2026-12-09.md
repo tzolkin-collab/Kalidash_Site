@@ -11,6 +11,8 @@
 >
 > O site institucional e o painel interno (CRM, Blog, Materiais, Formulários, Newsletter, Automações, Analytics e Tráfego) já estão no ar e prontos para o time usar no dia a dia. Nesta reta final também fechamos a distribuição automática de leads entre vendedores por funil, o aviso de prazo para primeiro contato, o filtro por responsável nas telas de Leads e Tarefas e o agrupamento automático quando a mesma pessoa envia outro formulário no mesmo projeto (para não duplicar lead).
 >
+> Sobre o teste da newsletter do blog: as inscrições do blog não caem mais na lista de Leads — desde o ajuste recente elas entram direto em **Newsletter → Inscritos**, no painel. Também corrigimos um detalhe que fazia o navegador preencher sozinho um campo escondido do formulário e descartar a inscrição em silêncio, e a tela de Inscritos ganhou um botão de atualizar. Se puder refazer o teste, me conta se o seu e-mail aparece lá.
+>
 > Para deixarmos os últimos detalhes afinados sem travar o uso, reuni numa lista curta só as 6 definições e materiais que dependem de você:
 >
 > 1. **Prazo de primeiro contato (SLA):** deixamos 60 minutos como padrão por funil (vocês já conseguem ajustar esse tempo direto no painel). Esse prazo inicial faz sentido para o comercial?
@@ -26,16 +28,12 @@
 
 ## 2. Roteiro de 20 minutos para o Gustavo (ordem de execução)
 
-> **Corte fechado:** WP3a (rodar suíte em MySQL/MariaDB local) foi rebaixado para dívida técnica pós-entrega (a API já opera em MySQL real em produção diariamente). O único ajuste de código desta rodada é o envio de `assigneeMemberId` ao criar/editar tarefas no admin (mantendo `assignee` junto para compatibilidade com tarefas antigas). **Nada foi enviado ao GitHub nem alterado em produção.**
+> **Corte fechado:** WP3a (rodar suíte em MySQL/MariaDB local) foi rebaixado para dívida técnica pós-entrega (a API já opera em MySQL real em produção diariamente). Os ajustes de código desta rodada — envio de `assigneeMemberId` ao criar/editar tarefas (mantendo `assignee` junto para compatibilidade com tarefas antigas) e o hardening da newsletter/honeypot — **já foram enviados ao GitHub em `703b874` (09/12 às 15:32)**. Site e admin saíram pela Vercel; **nada foi alterado à mão em produção** e a API Go ainda espera redeploy (passo 1).
 
-### Passo 1 — Tirar os commits do disco único (~5 min)
-1. Configurar a identidade do git na pasta `D:\Códigos\Tzolkin\Projetos\carol\kalidash`:
-   ```powershell
-   git config user.name "Gustavo"
-   git config user.email "brtzolkin@gmail.com"
-   ```
-2. Conferir os commits locais (`git log --oneline origin/main..HEAD`), enviar para uma branch de PR (ou `main`, conforme preferência) e revisar/mergear no GitHub.
-3. **Rede de segurança:** manter o branch local `backup/arvore-2026-12-01` intacto **até o PR entrar em `origin/main`**. Só apagar depois do merge confirmado.
+### Passo 1 — Publicar a API Go no EasyPanel (~3 min)
+1. **O push já entrou:** `origin/main` está em `703b874` (09/12 às 15:32), a árvore local está limpa e a Vercel publicou **site e admin** sozinha. Nada a fazer no git.
+2. **O que falta publicar:** a API Go no EasyPanel **não tem deploy automático**. Abrir o serviço da API e disparar o **redeploy** — é o que leva para produção o log de descarte do honeypot (`public_leads.go`) e o `parseDT` tolerante da newsletter (`subscribers.go` / `crm_newsletter.go`). Conferir as envs do passo 4 na mesma visita.
+3. **Rede de segurança:** o branch local `backup/arvore-2026-12-01` já cumpriu o papel e pode ser apagado (`git branch -D backup/arvore-2026-12-01`).
 
 ### Passo 2 — Emitir a nota fiscal (~3 min, prioridade financeira)
 - **Prazo duro:** **22/12/2026** (`tarefas:849d2ff2-3b09-4c6d-a8a8-d654718d8edb`).
@@ -49,8 +47,8 @@
   ```
 - Disparar redeploy (sem isso, o cabeçalho `Content-Security-Policy: frame-ancestors` bloqueia a pré-visualização `/preview/*` quando o admin é aberto em `https://admin.kalidash.com`).
 
-### Passo 4 — EasyPanel, serviço da API Go (~5 min)
-Conferir em **Environment** (e logs de subida) as 5 pendências que não são visíveis por fora:
+### Passo 4 — EasyPanel, envs da API Go (~5 min)
+Na mesma visita do redeploy (passo 1), conferir em **Environment** (e nos logs de subida) as 5 pendências que não são visíveis por fora:
 1. **Flags de módulos:** `WORKFLOW_API=1`, `EMAIL_AUTOMATIONS=1` e ausência de `FUNNEL_AUTOMATIONS=0`.
 2. **Criptografia:** `DATA_KEY` definida (64 hex) e guardada em dois cofres independentes.
 3. **Admin raiz:** `AUTH_ROOT_ADMIN` preenchido.

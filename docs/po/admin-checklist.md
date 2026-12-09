@@ -282,4 +282,4 @@ Ordem a executar: **WP4-0 (higiene de produção) e WP4-1 (integridade do servid
 | D42 | `If-Match` no front | O admin passa a enviar o `updatedAt` esperado em `PUT /api/pipelines/{id}`; em 409 mostra "Este funil foi alterado por outra pessoa" com opção de recarregar |
 | D43 | D36 completo (Função → responsável do registro; sem dono → fila do Gerente) | Entra com o **rodízio (WP4-4)**, não antes |
 
-Próximos: **WP4-1b** (D40, D41, D42; pequeno) em paralelo com **WP4-2** (qualificar lead real + motivo de perda; resolve o B-01, que também impede ligar as flags). Depois WP4-3 (eventos e jobs) e WP4-4.
+Estado desta lista (09/12/2026): o roteiro por pacotes encerrou no **WP4-4**; a linha "Próximos: WP4-1b / WP4-2" que ficava aqui era de 25/10 e não vale mais. O que falta para fechar o projeto está na **§7** acima — e, em versão curta e sempre atualizada, no cofre, em `Projetos/Kalidash/features/o-que-falta-para-fechar.md`. **D42** (`If-Match`) segue como backlog declarado fora desta entrega.
