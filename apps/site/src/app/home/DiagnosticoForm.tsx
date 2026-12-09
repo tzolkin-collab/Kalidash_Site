@@ -41,7 +41,7 @@ export default function DiagnosticoForm() {
         details ? `Desafio informado:\n${details}` : "",
       ].filter(Boolean).join("\n\n"),
       source: "site-home-diagnostico",
-      website: String(form.get("website") ?? ""),
+      website: String(form.get("kld_hp_url") ?? ""),
     };
     const next: Record<string, string> = {};
     if (data.name.split(/\s+/).filter(Boolean).length < 2) next.name = "Informe nome e sobrenome.";
@@ -133,7 +133,7 @@ export default function DiagnosticoForm() {
       <div aria-hidden="true" style={{ position: "absolute", left: "-9999px", width: 1, height: 1, overflow: "hidden" }}>
         <label>
           Não preencha este campo
-          <input name="website" tabIndex={-1} autoComplete="off" />
+          <input name="kld_hp_url" tabIndex={-1} autoComplete="new-password" />
         </label>
       </div>
       <button type="submit" disabled={status === "sending"}>

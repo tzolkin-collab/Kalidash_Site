@@ -1,5 +1,6 @@
 import type { Pipeline, TaskItem, TaskStatus } from '../../../shared/domain.ts';
 import { addDays, isoToDateKey } from '../../../shared/components/calendar/calendarDates.ts';
+import { matchesOwner, taskOwnerRef } from './assignment.ts';
 import { TASK_STATUSES, statusOf } from './taskStatus.ts';
 
 export type ScheduleBucket = 'overdue' | 'today' | 'week' | 'later' | 'nodate' | 'done';
@@ -8,10 +9,17 @@ export type TaskScopeFilter = 'open' | 'mine' | 'overdue' | 'today' | 'blocking'
 export type TaskFilterState = {
   scope: TaskScopeFilter;
   search: string;
+  /**
+   * Responsável (D19): o **id da pessoa da equipe**, `NO_OWNER` para "sem responsável" ou vazio para não filtrar.
+   * Quem compara é `matchesOwner` (lib/assignment.ts), que também acha a tarefa antiga pelo nome quando ela não
+   * tem id — nenhuma tarefa que está em produção some do filtro por causa disso.
+   */
   assignee: string;
   tag: string;
   source: '' | TaskItem['source'];
   currentUserName?: string;
+  /** Nome de uma pessoa da equipe pelo id, para casar o filtro com a tarefa antiga que só tem texto. */
+  nameOfMember?: (id: string) => string | undefined;
 };
 
 export type BlockingInfo = {
@@ -132,11 +140,7 @@ export function filterTasks(
         break;
     }
 
-    if (filters.assignee === '__none__') {
-      if (t.assignee?.trim()) return false;
-    } else if (filters.assignee) {
-      if (norm(t.assignee) !== norm(filters.assignee)) return false;
-    }
+    if (!matchesOwner(filters.assignee, taskOwnerRef(t), filters.nameOfMember ?? (() => undefined))) return false;
 
     if (filters.tag && t.tag !== filters.tag) return false;
     if (filters.source && t.source !== filters.source) return false;

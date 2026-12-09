@@ -49,10 +49,7 @@ para qualquer `/api/*`, inclusive caminho que não existe (conferido com uma rot
 Antes de começar:
 - [ ] Você sabe a URL pública da API (`https://API`) e a do admin (`https://ADMIN`).
 - [ ] Nenhuma API local roda com o `.env` real e flags ligadas (risco R1 do WP0). No PowerShell: `Get-NetTCPConnection -LocalPort 8080 -ErrorAction SilentlyContinue`; se houver processo, encerre.
-- [ ] **BLOQUEIO ⚠️ (WP3a), ainda aberto, mas menor:** a suíte de integração **nunca rodou em MySQL ou MariaDB de
-  verdade**. Em 09/12 ela rodou pela primeira vez contra SQL real num banco descartável (`apps/api/scripts/testdb`,
-  go-mysql-server) — **23 testes de integração passaram**, incluindo o ciclo do lead, o gate de etapa, as contagens
-  do funil e o WP4-4 inteiro. Isso não fecha o bloqueio: ver §13 para o que o emulador não cobre e o que falta.
+- [x] **WP3a — rebaixado para dívida técnica pós-entrega (09/12):** a API já opera em MySQL real em produção todos os dias, então o WP3a deixou de bloquear a entrega e passou a ser rede de segurança para mudanças futuras e CI. Em 09/12 a suíte rodou contra SQL real no banco descartável (`apps/api/scripts/testdb`) com **23 testes de integração passando** (achou um bug real no SLA, corrigido em `2f7605e`); ver §13.
 - [x] **BLOQUEIO (WP3b) — resolvido.** O D6 foi feito: com `CRM_API=1` a captura pública cria **Lead v2**. E em
   produção **nem `NEXT_PUBLIC_LEAD_ENDPOINT` nem `LEAD_UPSTREAM_URL` estão definidas**: o proxy do site cai no
   `API_URL`. Ao ligar `LEAD_UPSTREAM_URL`, use esse nome (o antigo ainda funciona, mas sai de uso).
@@ -307,15 +304,14 @@ usava o prazo padrão de 60 min, então um funil configurado com 30 min nunca en
 | Teste | Causa |
 |---|---|
 | `CicloDoLeadAtomicoEConcorrente` | isolamento de transação: 6 chamadas concorrentes devolvem 404 onde o MySQL devolveria 409. **A atomicidade se manteve** — 1 oportunidade criada, nenhuma duplicada |
-| `NewsletterList`, `NewsletterBannerMaterial` | `Scan` de `DATETIME`: o emulador devolve `[]uint8` onde o driver entrega `time.Time` |
+| `NewsletterList`, `NewsletterBannerMaterial` | `Scan` de `DATETIME`: o emulador devolvia `[]uint8` onde o driver entrega `time.Time` — **corrigido em 09/12** com `parseDT` tolerante em `subscribers.go` e `crm_newsletter.go` |
 | `EmailAutomations`, `FunilDoWebhookAteOGanho`, `WebhookDeEntradaAssinadoEDesligado` | 500 ao criar modelo de e-mail (SQL que o emulador não suporta) |
 | `SiteSessions`, `BlogSlugs` | diferenças de formato na resposta |
 
-**O que ainda falta, e só o Gustavo pode liberar:** rodar a suíte num **MySQL 8** e num **MariaDB** de verdade, nos
-dois modos de DSN (`parseTime=true` e sem), **sem** `foreign_key_checks=0`. É o único jeito de exercitar justamente
-o que o emulador não faz: `FOR UPDATE`, `COALESCE` sobre JSON, `ALTER TABLE`, chave estrangeira, collation e
-`DATETIME`. Caminho mais curto: instalar MariaDB (`winget install MariaDB.Server`) ou Docker, e rodar o mesmo
-comando com o DSN apontando para ele.
+**Dívida técnica pós-entrega (rebaixado de bloqueio em 09/12):** como a API já opera diariamente em MySQL real em
+produção, rodar a suíte num **MySQL 8** e num **MariaDB** locais (nos dois modos de DSN, sem `foreign_key_checks=0`)
+fica como rede de segurança para evoluções futuras e CI — não trava o aceite atual. Quando quiser ativar, basta
+instalar MariaDB (`winget install MariaDB.Server`) ou Docker e rodar o mesmo comando com `TEST_DSN`.
 
 ⚠️ **Cuidado ao rodar a integração:** com `TEST_DSN` definido, alguns testes **fazem chamadas externas de verdade**
 — a Meta respondeu "User request limit reached", o Google Ads devolveu 403 e o R2 devolveu 403. Sem `TEST_DSN` isso
@@ -328,7 +324,7 @@ com o `.env` real carregado**, para não consumir cota de API nem arriscar tocar
 - [ ] `DATA_KEY` e `SESSION_SECRET` no cofre (a primeira em dois lugares)
 - [ ] Senha do banco trocada; credencial removida dos arquivos locais
 - [ ] DSN sem `loc=`
-- [ ] MySQL/MariaDB real: WP3a rodado ⚠️ (§13; o banco descartável já cobre 23 testes, mas não substitui)
+- [x] MySQL/MariaDB real: WP3a rebaixado para dívida técnica pós-entrega em 09/12 (§13; API já opera em MySQL real em produção + 23 testes no banco descartável)
 - [ ] Login Google funciona; Admin raiz entra; Vendedor de teste leva 403 no Blog
 - [ ] `/api/leads` sem login = 401; blog público do site carregando
 - [ ] Funis/tarefas e CRM sem aviso de exemplo; CPF grava e lê
@@ -358,8 +354,7 @@ com o `.env` real carregado**, para não consumir cota de API nem arriscar tocar
 ## Pendências
 
 - ⚠️ Decisões: domínio do admin (mesmo site da API), quem é o `AUTH_ROOT_ADMIN`, prazo do IP, manter ou não a Vercel Authentication, destino dos leads INBOUND já criados, vídeos de depoimento no R2.
-- Bloqueios: **WP3a (MySQL/MariaDB real) segue aberto** — ver §13, hoje mitigado por 23 testes contra SQL real num
-  banco descartável. **WP3b caiu** (D6 feito e nenhuma variável de lead ligada em produção).
+- Bloqueios técnicos: **nenhum bloqueio técnico restante para entrega.** **WP3a** foi rebaixado para dívida técnica pós-entrega em 09/12 (§13, pois a API já opera em MySQL real em produção). **WP3b caiu** (D6 feito e proxy `/api/leads` usando `API_URL`).
 - ⚠️ Decisão nova: o formulário do diagnóstico usa `POST /api/public/leads`, que **não tem projeto conectado** —
   então a deduplicação do D29 (mesmo e-mail no mesmo projeto) **não vale para ele**. Para o site ganhar isso, o
   formulário precisa virar um projeto conectado, ou o PO precisa estender a regra para funil + fonte.

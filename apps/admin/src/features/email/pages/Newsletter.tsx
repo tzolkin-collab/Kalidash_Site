@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, LayoutTemplate, Send, Upload, UserPlus } from 'lucide-react';
+import { Download, LayoutTemplate, RefreshCw, Send, Upload, UserPlus } from 'lucide-react';
 import { formatDate } from '../../../shared/lib/format';
 import { useCrmMode } from '../../../shared/lib/crmMode';
 import { usePaged } from '../../../shared/lib/usePaged';
@@ -180,11 +180,19 @@ export default function Newsletter() {
         title="Newsletter"
         subtitle={`Quem se inscreveu pelo blog para receber os conteúdos por e-mail ou pediu um material. A lista é da newsletter, fora do funil de vendas; cada pessoa também é um contato no ${hubspotOn ? 'HubSpot' : 'Resend'}. Aqui a mesma pessoa aparece uma vez só, com todos os lugares onde se inscreveu.`}
         actions={
-          <button type="button" className="btn btn-solid" onClick={exportar} disabled={!filtrados.length}>
-            <Download size={14} /> Exportar CSV
-          </button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            {crmMode === 'api' && (
+              <button type="button" className="btn" onClick={() => setAttempt((n) => n + 1)} disabled={lista.status === 'loading'}>
+                <RefreshCw size={14} /> Atualizar
+              </button>
+            )}
+            <button type="button" className="btn btn-solid" onClick={exportar} disabled={!filtrados.length}>
+              <Download size={14} /> Exportar CSV
+            </button>
+          </div>
         }
       />
+      {lista.status === 'error' && <ErrorBanner title="Não consegui ler a lista da newsletter" onRetry={() => setAttempt((n) => n + 1)}>{lista.error}</ErrorBanner>}
       {lista.status === 'ok' && lista.sample && <SampleBanner offline>A lista da newsletter vem da API, que não está ligada aqui: os inscritos abaixo são exemplos.</SampleBanner>}
       {notice && (
         <div className="notice" role="status">
@@ -224,13 +232,16 @@ export default function Newsletter() {
           { id: 'material' as const, label: 'Pediram material', count: stats.material },
         ]}
         value={aba}
-        onChange={(id) => { setAba(id); paged.setPage(1); }}
+        onChange={(id) => {
+          setAba(id);
+          paged.setPage(1);
+          if (crmMode === 'api' && id !== aba && (id === 'todos' || id === 'material')) setAttempt((n) => n + 1);
+        }}
       />
 
       {aba === 'edicoes' ? (hubspotOn ? <HubspotNewsletter /> : <NewsletterEditions onOpenTemplates={() => navigate('/emails')} />) : aba === 'ctas' ? (
         <NewsletterCtas signups={inscritos.flatMap((r) => r.sub.signups)} offline={crmMode !== 'api'} canEdit={can.manageBlog} />
       ) : <>
-      {lista.status === 'error' && <ErrorBanner title="Não consegui ler a lista da newsletter" onRetry={() => setAttempt((n) => n + 1)}>{lista.error}</ErrorBanner>}
       {lista.status === 'loading' && <LoadingState prefix="Lendo" items={['a lista da newsletter']} />}
       {lista.status === 'ok' && <>
       <div className="toolbar">

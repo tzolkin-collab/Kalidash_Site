@@ -372,6 +372,19 @@ func decodeAttribution(raw sql.NullString) map[string]string {
 	return out
 }
 
+// parseDT lê DATETIME vindo como texto (DSN sem parseTime) ou RFC3339 (DSN com parseTime=true), sempre em UTC.
+func parseDT(raw sql.NullString) time.Time {
+	if !raw.Valid || raw.String == "" {
+		return time.Time{}
+	}
+	for _, layout := range []string{"2006-01-02 15:04:05.999999", "2006-01-02 15:04:05", time.RFC3339Nano} {
+		if t, err := time.ParseInLocation(layout, raw.String, time.UTC); err == nil {
+			return t.UTC()
+		}
+	}
+	return time.Time{}
+}
+
 // List devolve a lista inteira, a inscrição mais recente primeiro.
 func (mod *Module) List() ([]SubscriberDTO, error) {
 	rows, err := mod.db.Query(`SELECT id, name, email, phone, status, subscribedAt, lastSignupAt, unsubscribedAt
@@ -383,13 +396,14 @@ func (mod *Module) List() ([]SubscriberDTO, error) {
 	index := map[string]int{}
 	for rows.Next() {
 		var s SubscriberDTO
-		var unsub sql.NullTime
-		if err := rows.Scan(&s.ID, &s.Name, &s.Email, &s.Phone, &s.Status, &s.SubscribedAt, &s.LastSignupAt, &unsub); err != nil {
+		var subscribedAt, lastSignupAt, unsub sql.NullString
+		if err := rows.Scan(&s.ID, &s.Name, &s.Email, &s.Phone, &s.Status, &subscribedAt, &lastSignupAt, &unsub); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		if unsub.Valid {
-			t := unsub.Time
+		s.SubscribedAt = parseDT(subscribedAt)
+		s.LastSignupAt = parseDT(lastSignupAt)
+		if t := parseDT(unsub); !t.IsZero() {
 			s.UnsubscribedAt = &t
 		}
 		s.Signups = []SignupDTO{}
@@ -409,10 +423,11 @@ func (mod *Module) List() ([]SubscriberDTO, error) {
 	for srows.Next() {
 		var g SignupDTO
 		var sub string
-		var attr, ans sql.NullString
-		if err := srows.Scan(&g.ID, &sub, &g.Source, &g.Placement, &g.Material, &attr, &ans, &g.LeadID, &g.CreatedAt); err != nil {
+		var attr, ans, createdAt sql.NullString
+		if err := srows.Scan(&g.ID, &sub, &g.Source, &g.Placement, &g.Material, &attr, &ans, &g.LeadID, &createdAt); err != nil {
 			return nil, err
 		}
+		g.CreatedAt = parseDT(createdAt)
 		g.Attribution, g.Answers = decodeAttribution(attr), decodeAnswers(ans)
 		if i, ok := index[sub]; ok {
 			out[i].Signups = append(out[i].Signups, g)
@@ -486,10 +501,11 @@ func (mod *Module) Facts(from, to time.Time) ([]SignupFact, error) {
 	out := []SignupFact{}
 	for rows.Next() {
 		var f SignupFact
-		var attr sql.NullString
-		if err := rows.Scan(&f.Source, &f.Placement, &f.Material, &attr, &f.CreatedAt); err != nil {
+		var attr, createdAt sql.NullString
+		if err := rows.Scan(&f.Source, &f.Placement, &f.Material, &attr, &createdAt); err != nil {
 			return nil, err
 		}
+		f.CreatedAt = parseDT(createdAt)
 		for k, v := range decodeAttribution(attr) {
 			if factKeys[k] {
 				if f.Attribution == nil {

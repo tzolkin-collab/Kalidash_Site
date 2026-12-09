@@ -42,7 +42,7 @@ export function setTaskStatus(task: TaskItem, next: TaskStatus, ctx?: EventConte
   if (completing) emit('tarefa.concluida', ctxOf(task, ctx));
 }
 
-export type TaskEdit = { title: string; assignee?: string; dueAt?: string };
+export type TaskEdit = { title: string; assignee?: string; assigneeMemberId?: string; dueAt?: string };
 
 /** Edita título, responsável e prazo. Só registra no histórico o que de fato mudou. */
 export function editTask(task: TaskItem, edit: TaskEdit) {
@@ -50,11 +50,13 @@ export function editTask(task: TaskItem, edit: TaskEdit) {
   if (!title) return;
   const changes = [
     title !== task.title && 'título',
-    edit.assignee !== task.assignee && 'responsável',
+    (edit.assignee !== task.assignee || edit.assigneeMemberId !== task.assigneeMemberId) && 'responsável',
     (edit.dueAt?.slice(0, 10) ?? '') !== (task.dueAt?.slice(0, 10) ?? '') && 'prazo',
   ].filter(Boolean);
   if (changes.length === 0) return;
-  tasksStore.set((prev) => prev.map((x) => (x.id === task.id ? { ...x, title, assignee: edit.assignee, dueAt: edit.dueAt } : x)));
+  tasksStore.set((prev) => prev.map((x) => (
+    x.id === task.id ? { ...x, title, assignee: edit.assignee, assigneeMemberId: edit.assigneeMemberId, dueAt: edit.dueAt } : x
+  )));
   logChange({ ...ref(task), kind: 'event', note: `Tarefa editada (${changes.join(', ')}): ${title}` });
 }
 

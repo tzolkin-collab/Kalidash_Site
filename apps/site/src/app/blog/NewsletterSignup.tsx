@@ -95,7 +95,7 @@ export default function NewsletterSignup({ placement, variant = "band", origem, 
           email,
           source,
           answers: answersList(fields, answers),
-          website: String(form.get("website") ?? ""),
+          website: String(form.get("kld_hp_url") ?? ""),
           event_id: eventId,
           attribution: getAttribution(),
           visitor: getVisitorPass() || undefined,
@@ -183,8 +183,8 @@ export default function NewsletterSignup({ placement, variant = "band", origem, 
             </label>
           );
         })}
-        {/* honeypot: fica fora da tela, só robô preenche */}
-        <input className={styles.trap} name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />
+        {/* honeypot: fica fora da tela, só robô preenche (nome não semântico para evitar autofill do navegador) */}
+        <input className={styles.trap} name="kld_hp_url" tabIndex={-1} autoComplete="new-password" aria-hidden="true" />
         <button type="submit" className={styles.submit} disabled={status === "sending"}>
           {status === "sending" ? text("sending") : (botao ?? cta?.button ?? "Quero receber")}
         </button>

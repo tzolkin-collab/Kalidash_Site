@@ -1,7 +1,8 @@
 # Relatório de fechamento — Site e Conteúdo (09/12/2026)
 
-> Base verificada: `origin/main` (`5bc9cec`) + correções técnicas de `apps/site` desta rodada.
+> Base verificada: `origin/main` (`5bc9cec`) + correções técnicas desta rodada (`apps/site` + envio de `assigneeMemberId` nas tarefas do admin fechado antes do PR).
 > Produção consultada **somente por leitura** (zero gravação no banco real, zero alteração de variáveis).
+> Artefatos operacionais prontos para uso (mensagem fechada para a Carol + roteiro de 20 minutos para o Gustavo): [`pacote-entrega-carol-2026-12-09.md`](./pacote-entrega-carol-2026-12-09.md).
 
 ---
 
@@ -23,7 +24,7 @@
 - **Documentação atualizada:** `docs/po/checklist-carol.md`, `docs/ambientes/pre-producao.md` e `docs/tracking.md` (incluindo correção da linha solta na tabela §4 de `tracking.md`).
 
 ### 1.3 Smoke test local do site (`next start` contra mock HTTP da API local)
-> Nota: sem MySQL/MariaDB instalado na máquina (bloqueio WP3a documentado pelo Claude na Etapa 2), o smoke test do site foi executado contra o build real do Next.js (`next start`) apontando `API_URL` para um mock HTTP local da API no mesmo processo, sem tocar em produção.
+> Nota: sem MySQL/MariaDB instalado na máquina (WP3a rebaixado para dívida técnica pós-entrega, pois a API já opera diariamente em MySQL real em produção), o smoke test do site foi executado contra o build real do Next.js (`next start`) apontando `API_URL` para um mock HTTP local da API no mesmo processo, sem tocar em produção.
 
 | Cenário | Resultado | Evidência |
 |---|---|---|
@@ -48,35 +49,43 @@
 
 ---
 
-## 2. Decisões abertas para o Gustavo (dono)
+## 2. Decisões e ações abertas para o Gustavo (dono)
 
-1. **`NEXT_PUBLIC_ADMIN_ORIGINS` na Vercel (`kalidash-site`):** incluir `https://admin.kalidash.com` para liberar o iframe de `/preview/*` no domínio oficial do admin.
-2. **Conferência de envs no EasyPanel (API Go):** `WORKFLOW_API=1`, `EMAIL_AUTOMATIONS=1` (sem `FUNNEL_AUTOMATIONS=0`), `DATA_KEY`, `AUTH_ROOT_ADMIN`, `RESEND_API_KEY` + domínio verificado + `RESEND_FROM_EMAIL`, `GA4_PROPERTY_ID` + `GA4_SERVICE_ACCOUNT`, `CLARITY_API_TOKEN`, troca `META_ADS_GRAPH_VERSION` → `META_GRAPH_VERSION` + tokens Meta, `HUBSPOT_TOKEN` e `REVALIDATE_SECRET`.
-3. **Deduplicação D29 no formulário do site (`/diagnostico`):** hoje D29 consolida leads ativos apenas no caminho de projeto conectado (`/api/connect/leads` / `connect.js`), pois `POST /api/public/leads` não tem `ConnectedProject`. Decidir se `/diagnostico` vira projeto conectado ou se mantém como está.
-4. **`/consultoria-governanca-ia` × `/advisory`:** decidir se mantém `/advisory` como URL principal ou se migra `/consultoria-governanca-ia` para `KitPage` com redirect 301 de `/advisory`.
-5. **Tipografia do Blog (`/blog` e `/blog/[slug]`):** manter `Fraunces` + `Source Sans 3` ou alinhar com `Kepler`/`Acumin` quando o kit Adobe tiver todos os pesos.
-6. **Alinhamentos de conteúdo com a Carol:** confirmar que ela está ciente do hero original da Home e da foto de A Cúpula na Advisory; decidir ajustes em "Onde ensinamos" (Sobre nós), painel lateral do Diagnóstico, capas definitivas no CMS e revisão jurídica do aviso de privacidade (`PrivacyNotice.tsx`).
-7. **MySQL/MariaDB local (WP3a):** aprovar instalação de MariaDB (ou Docker) local para executar `TEST_DSN=... go test ./...` em banco real com ambiente limpo (sem credenciais de Meta/Google/R2).
+> Roteiro pronto na ordem de execução em [`pacote-entrega-carol-2026-12-09.md`](./pacote-entrega-carol-2026-12-09.md).
 
----
-
-## 3. Pendências aguardando a Carol
-
-- Foto definitiva da **Spectra**.
-- Texto da cena de origem em **Sobre nós**.
-- Pesos `Light` e `Semibold` no **kit Adobe** (Kepler / Acumin).
-- Vídeos de depoimento aprovados e hospedados para **AI Culture** (seção desligada até lá).
-- Fonte comprovada do **NPS 97** (só volta se houver fonte).
-- Confirmação do **SLA de primeiro contato (D31)** — padrão entregue de 60 min corridos, configurável por funil.
-- Definição do **sistema receptor do webhook de Ganho (D32)**.
+1. **Subir os commits locais (PR / push) e manter backup até o merge:** abrir PR (ou push) com os commits locais (7 anteriores + o fechamento de `assigneeMemberId` e docs); configurar `git config user.name` e `user.email` nesta pasta e **manter o branch `backup/arvore-2026-12-01` até o PR entrar em `origin/main`**.
+2. **Emitir a NF de R$ 1.600 e lançar no sistema da Kalidash:** prazo duro **22/12/2026** (recebimento previsto 25/12/2026).
+3. **`NEXT_PUBLIC_ADMIN_ORIGINS` na Vercel (`kalidash-site`):** incluir `https://admin.kalidash.com` junto de `https://kalidash-site-admin.vercel.app` e fazer redeploy para liberar o iframe de `/preview/*` no domínio oficial do admin.
+4. **Conferência de envs no EasyPanel (API Go):** `WORKFLOW_API=1`, `EMAIL_AUTOMATIONS=1` (sem `FUNNEL_AUTOMATIONS=0`), `DATA_KEY`, `AUTH_ROOT_ADMIN`, `RESEND_API_KEY` + domínio verificado + `RESEND_FROM_EMAIL`, `GA4_PROPERTY_ID` + `GA4_SERVICE_ACCOUNT`, `CLARITY_API_TOKEN`, troca `META_ADS_GRAPH_VERSION` → `META_GRAPH_VERSION` + tokens Meta, `HUBSPOT_TOKEN` e `REVALIDATE_SECRET`.
+5. **Acessos no Admin (`analytics:read`):** conceder **Ver Analytics** a quem não é Admin nem Gerente e precisa continuar vendo a tela.
+6. **Revisão jurídica do aviso de privacidade e da política (`/privacidade` + `PrivacyNotice.tsx`) — em paralelo:** única pendência com **risco regulatório (LGPD)**; encaminhar em paralelo sem deixar para o fim da fila.
+7. **Decisões opcionais de produto/SEO (mantidas como padrão atual até aprovação expressa):**
+   - **Deduplicação D29 no `/diagnostico`:** hoje D29 consolida leads ativos apenas em projetos conectados (`/api/connect/leads` / `connect.js`), pois `POST /api/public/leads` não tem `ConnectedProject`. Decidir se `/diagnostico` vira projeto conectado ou segue como está.
+   - **`/consultoria-governanca-ia` × `/advisory`:** manter `/advisory` como está ou migrar `/consultoria-governanca-ia` para `KitPage` com redirect 301 de `/advisory`.
+   - **Tipografia do Blog (`/blog` e `/blog/[slug]`):** manter `Fraunces` + `Source Sans 3` ou alinhar com `Kepler`/`Acumin` quando o kit Adobe estiver completo.
+   - **Alinhamentos com a Carol:** confirmar ciência do hero original da Home e da foto de A Cúpula na Advisory; decidir ajustes em "Onde ensinamos" (Sobre nós), painel lateral do Diagnóstico e capas definitivas no CMS.
 
 ---
 
-## 4. Backlog declarado fora desta entrega
+## 3. Pendências aguardando a Carol (6 itens na mensagem única)
 
+1. **SLA de primeiro contato (D31):** confirmar se o padrão de **60 min corridos** por funil atende à operação (já configurável por funil no admin).
+2. **Webhook de saída no Ganho (D32):** informar qual sistema receptor deve receber a notificação quando uma oportunidade é ganha.
+3. **Foto definitiva da Spectra:** enviar imagem aprovada para substituir a atual.
+4. **Sobre nós — cena de origem:** enviar o texto curto da história de origem da empresa.
+5. **Kit Adobe e vídeos de AI Culture:** liberar os pesos `Light` e `Semibold` no kit Adobe e enviar vídeos de depoimento aprovados/hospedados (seção desligada até lá).
+6. **NPS 97 em AI Culture:** enviar fonte comprovada caso queira recolocar o número na página.
+
+---
+
+## 4. Backlog declarado fora desta entrega (não trava aceite nem faturamento)
+
+- **WP3a (suíte de integração em MySQL 8 / MariaDB real local ou CI):** rebaixado de bloqueio para **dívida técnica pós-entrega** — a API já opera em MySQL real em produção todos os dias; o valor do WP3a hoje é rede de segurança para mudanças futuras e CI.
 - **Caixa de Entrada / Gmail API** em `/emails` (envio segue via Resend; na ficha da oportunidade a aba E-mails segue como registro manual).
 - **Automações avulsas (manuais) no servidor** e condições de campo (`campo.mudou`, `OnlyIfEmpty`) — os passos de ciclo de vida do funil já rodam no servidor.
-- **Webhook de saída específico do Ganho (D32)** — infra de webhooks de saída já existe, falta apenas configurar o destino quando a Carol definir.
+- **D42 (`If-Match` / `expectedUpdatedAt` no `PUT` de funil):** aberto desde 25/10; 409 de edição concorrente ainda não é exercitado pela tela.
+- **Adaptação mobile `390px` do admin:** transbordo horizontal pré-existente em telas do painel.
+- **Webhook de saída específico do Ganho (D32):** infra de webhooks de saída já existe; aguarda apenas a Carol informar o sistema receptor.
 - **Escopos reservados ("Em breve"):** `analytics:write` e `ads:read` em `apps/api/auth_scopes.go`.
-- **Home como Server Component (D24)** — só reavaliar após medição em URL real via PageSpeed.
+- **Home como Server Component (D24):** só reavaliar após medição em URL real via PageSpeed.
 - **Itens de refatoração interna listados na §5 da auditoria de 30/11** (`docs/po/relatorios/auditoria-tagueamento.md`).

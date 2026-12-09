@@ -86,3 +86,15 @@ test('groupTasksBySchedule e groupTasksByStatus ordenam grupos e colunas', () =>
     ['DONE', ['t6']],
   ]);
 });
+
+test('filterTasks separa homônimos por assigneeMemberId e mantém tarefa legada sem id', () => {
+  const homonimos: TaskItem[] = [
+    { id: 'h1', entity: 'lead', entityId: 'l1', entityName: 'A', title: 'Tarefa Ana 1', tag: 'Comercial', assignee: 'Ana Silva', assigneeMemberId: 'm1', done: false, status: 'TODO', source: 'manual', createdAt: '2026-12-01T10:00:00Z' },
+    { id: 'h2', entity: 'lead', entityId: 'l2', entityName: 'B', title: 'Tarefa Ana 2', tag: 'Comercial', assignee: 'Ana Silva', assigneeMemberId: 'm2', done: false, status: 'TODO', source: 'manual', createdAt: '2026-12-01T10:00:00Z' },
+    { id: 'h-legacy', entity: 'lead', entityId: 'l3', entityName: 'C', title: 'Tarefa legada', tag: 'Comercial', assignee: 'Ana Silva', done: false, status: 'TODO', source: 'manual', createdAt: '2026-12-01T10:00:00Z' },
+  ];
+  const nameOfMember = (id: string) => (id === 'm1' || id === 'm2' ? 'Ana Silva' : undefined);
+  const base = { scope: 'open' as const, search: '', tag: '', source: '' as const, nameOfMember };
+  assert.deepEqual(filterTasks(homonimos, { ...base, assignee: 'm1' }, pipelines, TODAY).map((t) => t.id), ['h1', 'h-legacy']);
+  assert.deepEqual(filterTasks(homonimos, { ...base, assignee: 'm2' }, pipelines, TODAY).map((t) => t.id), ['h2', 'h-legacy']);
+});

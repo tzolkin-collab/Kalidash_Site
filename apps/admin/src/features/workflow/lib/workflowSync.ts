@@ -142,7 +142,7 @@ async function flushPipelines() {
 async function flushTasks() {
   const { create, update, remove } = diffTasks(taskSnap, tasksStore.get(), crmModeStore.get() === 'api');
   for (const t of create) {
-    const res = await apiFetch('/api/tasks', { method: 'POST', json: { title: t.title, tag: t.tag, entity: t.entity, entityId: t.entityId, entityName: t.entityName, assignee: t.assignee, dueAt: t.dueAt, source: t.source, requirementId: t.requirementId } });
+    const res = await apiFetch('/api/tasks', { method: 'POST', json: { title: t.title, tag: t.tag, entity: t.entity, entityId: t.entityId, entityName: t.entityName, assignee: t.assignee, assigneeMemberId: t.assigneeMemberId, dueAt: t.dueAt, source: t.source, requirementId: t.requirementId } });
     if (!res.ok) { pushErro('Não consegui salvar a tarefa', await serverError(res)); continue; }
     const saved = (await res.json()) as TaskItem;
     taskSnap.set(saved.id, taskProjection(t));

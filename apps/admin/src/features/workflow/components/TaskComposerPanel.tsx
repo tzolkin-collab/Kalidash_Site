@@ -12,6 +12,7 @@ import { leadsStore } from '../../crm/mocks/leads';
 import { companiesStore, peopleStore } from '../../crm/mocks/people';
 import { CustomSelect, Field, SidePanel } from '../../../shared/components/ui';
 import { LabelBadge, StatusBadge, TaskStatusPicker } from '../../../shared/components/badges';
+import { LEGACY_OWNER, memberIdOfTask, ownerFields } from '../lib/assignment';
 import { canDeleteTask, dateToDueAt, deleteTask, editTask, setTaskStatus } from '../lib/taskActions';
 import { resolveBlockingInfo } from '../lib/taskGrouping';
 import { useSyncMode } from '../lib/workflowSync';
@@ -71,7 +72,9 @@ export default function TaskComposerPanel({ task, initialDueDate, onClose }: Tas
   const [title, setTitle] = useState(task?.title ?? '');
   const [entityKind, setEntityKind] = useState<EntityKind>(task?.entity ?? defaultKind);
   const [entityId, setEntityId] = useState<string>(() => task?.entityId ?? entityOptions[defaultKind][0]?.id ?? '');
-  const [assignee, setAssignee] = useState(task?.assignee ?? '');
+  // Responsável agora é o id da pessoa da equipe. Tarefa antiga só tem o nome: resolvemos o id pelo nome ao abrir,
+  // e quem não está mais na equipe fica com `LEGACY` — o texto é preservado em vez de virar "Sem responsável".
+  const [assigneeId, setAssigneeId] = useState(() => memberIdOfTask(task, teamStore.get()));
   const [due, setDue] = useState(() => (task?.dueAt ? isoToDateKey(task.dueAt) ?? '' : initialDueDate ?? ''));
   const [tag, setTag] = useState(task?.tag ?? tags[0] ?? 'Comercial');
   const [status, setStatus] = useState<TaskStatus>(task?.done ? 'DONE' : task?.status ?? 'TODO');
@@ -96,11 +99,11 @@ export default function TaskComposerPanel({ task, initialDueDate, onClose }: Tas
     const cleanTitle = title.trim();
     if (!cleanTitle) return;
     const dueIso = dateToDueAt(due);
-    const cleanAssignee = assignee || undefined;
+    const { assignee: cleanAssignee, assigneeMemberId } = ownerFields(assigneeId, team, task);
 
     if (task) {
-      editTask(task, { title: cleanTitle, assignee: cleanAssignee, dueAt: dueIso });
-      const updated = { ...task, title: cleanTitle, assignee: cleanAssignee, dueAt: dueIso };
+      editTask(task, { title: cleanTitle, assignee: cleanAssignee, assigneeMemberId, dueAt: dueIso });
+      const updated = { ...task, title: cleanTitle, assignee: cleanAssignee, assigneeMemberId, dueAt: dueIso };
       setTaskStatus(updated, status);
       onClose();
       return;
@@ -114,6 +117,7 @@ export default function TaskComposerPanel({ task, initialDueDate, onClose }: Tas
       title: cleanTitle,
       tag,
       assignee: cleanAssignee,
+      assigneeMemberId,
       dueAt: dueIso,
       source: 'manual',
     });
@@ -250,14 +254,15 @@ export default function TaskComposerPanel({ task, initialDueDate, onClose }: Tas
           <Field label="Responsável">
             <CustomSelect
               className="select"
-              value={assignee}
-              onChange={(e) => setAssignee(e.target.value)}
+              value={assigneeId}
+              onChange={(e) => setAssigneeId(e.target.value)}
               aria-label="Responsável"
             >
               <option value="">Sem responsável</option>
               {team.map((m) => (
-                <option key={m.id} value={m.name}>{m.name}</option>
+                <option key={m.id} value={m.id}>{m.name}</option>
               ))}
+              {assigneeId === LEGACY_OWNER && <option value={LEGACY_OWNER}>{task?.assignee} (fora da equipe)</option>}
             </CustomSelect>
           </Field>
 

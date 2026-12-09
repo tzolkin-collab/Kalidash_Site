@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"regexp"
 	"time"
@@ -69,9 +70,13 @@ func legacyNewsletterSignups() ([]newsletter.LegacySignup, error) {
 	for rows.Next() {
 		var l newsletter.LegacySignup
 		var sourceName, attr string
+		var createdAt sql.NullString
 		var tagged bool
-		if err := rows.Scan(&l.LeadID, &l.Name, &l.Email, &l.Phone, &l.Source, &sourceName, &tagged, &attr, &l.At); err != nil {
+		if err := rows.Scan(&l.LeadID, &l.Name, &l.Email, &l.Phone, &l.Source, &sourceName, &tagged, &attr, &createdAt); err != nil {
 			return nil, err
+		}
+		if createdAt.Valid {
+			l.At = parseDT(createdAt.String)
 		}
 		if l.Source == "" {
 			l.Source = sourceNameSignup.FindString(sourceName)

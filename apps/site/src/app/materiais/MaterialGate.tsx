@@ -331,7 +331,7 @@ function MaterialLeadForm({ material, code, form, onOpen }: {
             </div>
           );
         })}
-        <input className={styles.srOnly} tabIndex={-1} autoComplete="off" aria-hidden="true" name="website" value={website} onChange={(e) => setWebsite(e.target.value)} />
+        <input className={styles.srOnly} tabIndex={-1} autoComplete="new-password" aria-hidden="true" name="kld_hp_url" value={website} onChange={(e) => setWebsite(e.target.value)} />
       </div>
       <button className={styles.leadButton} type="submit" disabled={busy}>{busy ? t("sending") : t("submit")}</button>
       {failure && <p className={styles.leadFailure} role="alert">{failure}</p>}

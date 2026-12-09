@@ -7,7 +7,7 @@ import type { EntityKind, TaskItem } from '../../../shared/domain';
 
 export const tasksStore = createStore<TaskItem[]>([]);
 
-type NewTask = { entity: EntityKind; entityId: string; entityName: string; title: string; tag: string; assignee?: string; dueAt?: string; source: TaskItem['source'] };
+type NewTask = { entity: EntityKind; entityId: string; entityName: string; title: string; tag: string; assignee?: string; assigneeMemberId?: string; dueAt?: string; source: TaskItem['source'] };
 
 export function addTask(t: NewTask): TaskItem {
   const task: TaskItem = { ...t, id: newId('task'), done: false, createdAt: new Date().toISOString() };

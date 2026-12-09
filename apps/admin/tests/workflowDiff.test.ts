@@ -117,13 +117,19 @@ test('B-10: com a API ligada, oportunidade de exemplo nunca aparece; fora dela, 
   assert.equal(isRealOpportunityId('1790000000000000001'), true);
 });
 
-test('B-07: limpar prazo ou responsável envia null no PUT; preenchidos seguem como estão', () => {
-  const limpa = JSON.parse(JSON.stringify(taskUpdateBody(task({ assignee: undefined, dueAt: undefined, done: true }))));
-  assert.deepEqual(limpa, { title: 'Ligar', tag: 'Comercial', assignee: null, dueAt: null, done: true, status: 'DONE' });
-  assert.ok('dueAt' in limpa && 'assignee' in limpa); // as chaves existem no JSON (undefined sumiria)
-  const cheia = taskUpdateBody(task({ assignee: 'Diego', dueAt: '2026-10-30T00:00:00Z' }));
+test('B-07: limpar prazo ou responsável envia null no PUT; preenchidos seguem com assignee e assigneeMemberId juntos', () => {
+  const limpa = JSON.parse(JSON.stringify(taskUpdateBody(task({ assignee: undefined, assigneeMemberId: undefined, dueAt: undefined, done: true }))));
+  assert.deepEqual(limpa, { title: 'Ligar', tag: 'Comercial', assignee: null, assigneeMemberId: null, dueAt: null, done: true, status: 'DONE' });
+  assert.ok('dueAt' in limpa && 'assignee' in limpa && 'assigneeMemberId' in limpa); // as chaves existem no JSON (undefined sumiria)
+  const cheia = taskUpdateBody(task({ assignee: 'Diego', assigneeMemberId: 'm-diego', dueAt: '2026-10-30T00:00:00Z' }));
   assert.equal(cheia.assignee, 'Diego');
+  assert.equal(cheia.assigneeMemberId, 'm-diego');
   assert.equal(cheia.dueAt, '2026-10-30T00:00:00Z');
+  // Trocar só o assigneeMemberId (homônimo) conta como alteração na projeção.
+  assert.notEqual(
+    taskProjection(task({ assignee: 'Ana Silva', assigneeMemberId: 'm1' })),
+    taskProjection(task({ assignee: 'Ana Silva', assigneeMemberId: 'm2' })),
+  );
 });
 
 test('status da tarefa vai no PUT e mudar só o status já conta como alteração (sincroniza)', () => {

@@ -385,7 +385,7 @@ export default function DiagnosticoClient({ form = DEFAULT_FORMS.diagnostico }: 
                 <div aria-hidden="true" style={{ position: "absolute", left: "-9999px", width: 1, height: 1, overflow: "hidden" }}>
                   <label>
                     Não preencha este campo
-                    <input name="website" value={website} onChange={(e) => setWebsite(e.target.value)} tabIndex={-1} autoComplete="off" />
+                    <input name="kld_hp_url" value={website} onChange={(e) => setWebsite(e.target.value)} tabIndex={-1} autoComplete="new-password" />
                   </label>
                 </div>
 

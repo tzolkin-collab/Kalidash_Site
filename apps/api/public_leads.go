@@ -251,6 +251,7 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 	// Honeypot: responde sucesso para o robô não tentar de novo, mas não grava nada. "ignored" avisa o site para não
 	// disparar Pixel, GA4 nem Clarity: antes o navegador contava o robô como Lead (sem par na API de Conversões).
 	if strings.TrimSpace(in.Website) != "" {
+		log.Printf("ℹ️ honeypot ignorou envio em %s", clean(in.Source, leadMaxSource))
 		writeJSON(w, http.StatusCreated, map[string]bool{"ok": true, "ignored": true})
 		return
 	}

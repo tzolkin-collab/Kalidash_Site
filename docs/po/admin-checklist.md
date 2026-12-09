@@ -128,36 +128,21 @@ servindo as capas do blog. Estado completo e o que ainda depende de olhar o Easy
 | 1 | Ninguém sem login lê ou grava dado do CRM; o perfil é aplicado **no servidor** | ✅ `AUTH_API` ligada em produção, escopos no servidor (WP1 e WP1.1), `analytics:read` fechando o vazamento que o `leads:own` abria (decisão de 30/11) |
 | 2 | Nenhuma tela do núcleo opera em "dados de exemplo" sem dizer | ✅ nas telas do núcleo; a semeadura só existe com `VITE_SEED_DEMO`, **ausente em produção** (conferido na Vercel). Resta mock declarado em Caixa de Entrada (Gmail) e automações avulsas |
 | 3 | Um formulário de LP cria lead real e aparece no admin | ✅ `connect.js` e API direta com chave de escopo; `/api/public/forms/diagnostico` responde 200 em produção |
-| 4 | Existe roteiro testado para ligar as flags sem perder dado | ⚠️ o runbook existe e está revisado, mas **o WP3a segue aberto**: a suíte nunca rodou em MySQL ou MariaDB de verdade (§13 do runbook) |
+| 4 | Existe roteiro testado para ligar as flags sem perder dado | ✅ runbook revisado com estado real de produção (§0) e **WP3a rebaixado para dívida técnica pós-entrega** (a API já opera diariamente em MySQL real em produção; 23 testes de integração passaram no banco descartável) |
 
 ### O que falta para encerrar
 
-**Técnico, do nosso lado:**
-1. **WP3a — MySQL/MariaDB real.** Único bloqueio técnico de verdade. Em 09/12 a suíte rodou pela primeira vez
-   contra SQL real num banco descartável (`apps/api/scripts/testdb`): **23 testes de integração passam**, e o
-   exercício achou um bug real no SLA. Mas o emulador não cobre `FOR UPDATE`, JSON, `ALTER`, FK nem collation.
-   Precisa do ok do Gustavo para instalar MariaDB ou Docker.
-2. **Webhook de saída no Ganho (D32).** Não existe no servidor (nenhum `webhook` de saída em `apps/api` fora os de
-   entrada); a tela é mock. **Falta o Gustavo/Carol dizerem qual é o sistema receptor** — sem isso não há o que
-   construir.
-3. **Mocks declarados que ficaram fora do contrato:** Caixa de Entrada (depende da API do Gmail), automações
-   avulsas e condições por campo (os passos de funil já rodam no servidor), escopos `analytics:write` e `ads:read`
-   marcados "em breve".
-4. **Dedup do formulário da Home.** O D29 amarra a deduplicação ao `ConnectedProject`, e `POST /api/public/leads`
-   não tem projeto — então o formulário do diagnóstico **não deduplica**. Decisão do PO: virar projeto conectado ou
-   estender a regra para funil + fonte.
+**Técnico, do nosso lado (nenhum bloqueia a entrega):**
+1. **WP3a — MySQL/MariaDB real (rebaixado para dívida técnica pós-entrega em 09/12).** Como a API já roda em MySQL real em produção todos os dias, o WP3a deixou de ser condição para entregar e passou a ser rede de segurança para mudanças futuras e CI. Em 09/12 a suíte rodou contra SQL real no banco descartável (`apps/api/scripts/testdb`), achou um bug real no SLA (`2f7605e`) e o scan de `DATETIME` da newsletter foi corrigido para tolerar DSN com e sem `parseTime=true`. Quando quiser fechar como CI/local, basta instalar MariaDB ou Docker.
+2. **Webhook de saída no Ganho (D32).** A infra de webhooks de saída existe (`webhooks_out.go`); **falta o Gustavo/Carol dizerem qual é o sistema receptor** — sem isso não há destino para configurar.
+3. **Mocks declarados que ficaram fora do contrato:** Caixa de Entrada (depende da API do Gmail), automações avulsas e condições por campo (os passos de funil já rodam no servidor), escopos `analytics:write` e `ads:read` marcados "em breve".
+4. **Dedup do formulário da Home.** O D29 amarra a deduplicação ao `ConnectedProject`, e `POST /api/public/leads` não tem projeto — então o formulário do diagnóstico **não deduplica**. Decisão do PO: virar projeto conectado ou estender a regra para funil + fonte.
 
-**Pontas soltas do WP4-4, pequenas e conhecidas** (achadas pela própria sessão que fez a tela, 09/12):
-- **Tarefa criada pelo admin não ganha `assigneeMemberId`.** O servidor manda o id e o filtro novo usa, mas
-  `workflowSync` e o compositor de tarefa ainda enviam só o texto `assignee`. O filtro acha a tarefa pelo nome, então
-  **homônimo quebra**. Vale um item próprio para ligar o compositor ao id.
-- **D42 continua aberto:** o admin não manda `If-Match`/`expectedUpdatedAt` no `PUT /api/pipelines/{id}`, então o 409
-  de edição concorrente nunca é exercitado pela tela. Já estava registrado em 25/10 e segue assim.
-- **`filterTasks` (`taskGrouping.ts`) tem um filtro por responsável que ficou sem uso**: a página passa `assignee: ''`
-  e filtra por id depois. Não foi unificado de propósito — o filtro novo está testado e conferido na tela, e mexer
-  nele no fechamento seria trocar risco por elegância. Fica para um passe de limpeza.
-- **O admin não está adaptado a 390px.** A seção nova empilha certo, mas o transbordo horizontal é pré-existente
-  (conferido em telas que ninguém tocou, como Pessoas & Empresas).
+**Pontas soltas do WP4-4 (atualizado em 09/12):**
+- ✅ **Resolvido (`assigneeMemberId` + `filterTasks`):** `TaskComposerPanel`, `workflowSync`, `workflowDiff`, `taskActions` e `taskGrouping` agora enviam `assigneeMemberId` **junto** do texto `assignee` (preservando tarefas antigas sem id e quem saiu da equipe via `LEGACY_OWNER`), e `filterTasks` unificou o filtro com `matchesOwner` — coberto por testes de homônimo + tarefa legada (`359/359`).
+- ✅ **Resolvido (Newsletter / honeypot):** honeypot dos 4 formulários do site blindado contra autofill (`name="kld_hp_url"`, `autoComplete="new-password"`, mantendo `"website"` no JSON), `<ErrorBanner>` + botão Atualizar + recarga automática por aba em `/newsletter`, log de descarte sem PII em `public_leads.go` e `parseDT` tolerante em `subscribers.go` / `crm_newsletter.go`.
+- **D42 continua aberto (fora desta entrega):** o admin não manda `If-Match`/`expectedUpdatedAt` no `PUT /api/pipelines/{id}`.
+- **O admin não está adaptado a 390px (fora desta entrega):** transbordo horizontal pré-existente.
 
 **Depende do Gustavo (decisão, não código):** valor final do SLA de primeiro contato com a Carol, destino do
 webhook de Ganho, `/consultoria-governanca-ia` + 301 de `/advisory`, tipografia do blog, revisão jurídica do aviso

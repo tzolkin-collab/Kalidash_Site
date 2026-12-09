@@ -103,3 +103,35 @@ export function ownerOptions(team: TeamMember[], used: { memberId?: string; lega
   }
   return [...out].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 }
+
+/** Valor do seletor quando o responsável da tarefa não é (mais) alguém da equipe: preserva o texto que está lá. */
+export const LEGACY_OWNER = '__legacy__';
+
+/**
+ * Qual id o seletor de responsável mostra ao abrir uma tarefa. A tarefa nova já traz `assigneeMemberId`; a antiga só
+ * tem o nome, então o id é resolvido pelo nome. Nome que não é de ninguém da equipe (alguém que saiu) vira
+ * `LEGACY_OWNER`, para o texto não ser apagado em silêncio ao salvar.
+ */
+export function memberIdOfTask(task: Pick<TaskItem, 'assigneeMemberId' | 'assignee'> | null | undefined, team: TeamMember[]): string {
+  if (!task) return '';
+  if (task.assigneeMemberId) return task.assigneeMemberId;
+  const name = norm(task.assignee);
+  if (!name) return '';
+  return team.find((m) => norm(m.name) === name)?.id ?? LEGACY_OWNER;
+}
+
+/**
+ * O que gravar a partir da escolha do seletor. Manda sempre os DOIS campos: o id identifica a pessoa sem ambiguidade
+ * (homônimo) e o texto mantém a tarefa legível para quem lê pela API ou pelo histórico — e é o que sobra quando a
+ * pessoa sai da equipe.
+ */
+export function ownerFields(
+  selectedId: string,
+  team: TeamMember[],
+  task?: Pick<TaskItem, 'assignee'> | null,
+): { assignee?: string; assigneeMemberId?: string } {
+  if (selectedId === LEGACY_OWNER) return { assignee: task?.assignee || undefined, assigneeMemberId: undefined };
+  const member = team.find((m) => m.id === selectedId);
+  if (!member) return { assignee: undefined, assigneeMemberId: undefined };
+  return { assignee: member.name, assigneeMemberId: member.id };
+}

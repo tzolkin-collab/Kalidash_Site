@@ -107,9 +107,10 @@ Conferido em 05/11/2026 e revisado em 09/12/2026 contra `origin/main` (`5bc9cec`
 | Tipografia do Blog e artigos | Manter `Fraunces` + `Source Sans 3` (atual) ou alinhar com `Kepler`/`Acumin` quando o kit Adobe estiver completo. |
 | "Onde ensinamos" em Sobre nós e painel lateral do Diagnóstico | Decidir se entra ajuste ou se fecha como está. |
 | Capas definitivas dos artigos no CMS | Publicar/revisar diretamente no admin em produção (R2 já está ativo e servindo capas). |
-| Revisão jurídica do aviso de privacidade e política | Validar texto final (decisão de 30/11: consentimento ao continuar navegando já implementado em `PrivacyNotice.tsx`). |
+| Revisão jurídica do aviso de privacidade e política | ⚠️ **Único item com risco regulatório (LGPD) — rodar em paralelo**, sem deixar para o fim da fila (consentimento ao continuar navegando já implementado em `PrivacyNotice.tsx` e `/privacidade`). |
 | Deduplicação D29 no `/diagnostico` | D29 consolida leads ativos apenas em projetos conectados (`/api/connect/leads` / `connect.js`); decidir se `/diagnostico` vira `ConnectedProject` ou segue por `POST /api/public/leads`. |
 | `NEXT_PUBLIC_ADMIN_ORIGINS` na Vercel (`kalidash-site`) | Adicionar `https://admin.kalidash.com` junto de `https://kalidash-site-admin.vercel.app` e fazer redeploy para liberar o iframe `/preview/*`. |
+| Corte unificado de entrega (09/12) | WP3a rebaixado para dívida técnica pós-entrega (API já roda em MySQL real em produção); único ajuste de código antes do PR é enviar `assigneeMemberId` em tarefas (com `assignee` mantido para retrocompatibilidade). Mensagem pronta para a Carol e roteiro de 20 min em `docs/po/relatorios/pacote-entrega-carol-2026-12-09.md`. |
 
 ## Em aberto — (b) Pendências aguardando a Carol
 

@@ -5,7 +5,7 @@ import { isoToDateKey, toDateKey } from '../../../shared/components/calendar/cal
 import CalendarView from '../../../shared/components/calendar/CalendarView';
 import { useAuth } from '../../access/lib/auth';
 import { useCan } from '../../access/lib/permissions';
-import { NO_OWNER, matchesOwner, ownerOptions, taskOwnerRef } from '../lib/assignment';
+import { NO_OWNER, ownerOptions, taskOwnerRef } from '../lib/assignment';
 import { localUserStore, teamStore } from '../../access/mocks/team';
 import { useShell } from '../../../shared/lib/shell';
 import { useStore } from '../../../shared/lib/store';
@@ -71,9 +71,15 @@ export default function Tasks() {
     return [...set].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }, [pipelines, tasks]);
 
+  // O responsável entra no próprio filterTasks (um lugar só): quem é Vendedor já vê apenas o que é dele pelo
+  // escopo do servidor, então o filtro da tela fica vazio para ele.
   const filtered = useMemo(
-    () => filterTasks(tasks, { scope, search, assignee: '', tag, source, currentUserName }, pipelines, todayKey)
-      .filter((t) => !canFilterByOwner || matchesOwner(assignee, taskOwnerRef(t), memberName)),
+    () => filterTasks(
+      tasks,
+      { scope, search, assignee: canFilterByOwner ? assignee : '', tag, source, currentUserName, nameOfMember: memberName },
+      pipelines,
+      todayKey,
+    ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [tasks, scope, search, assignee, canFilterByOwner, team, tag, source, currentUserName, pipelines, todayKey],
   );
