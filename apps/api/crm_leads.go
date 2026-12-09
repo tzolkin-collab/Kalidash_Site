@@ -14,24 +14,24 @@ import (
 // qualificar cria a oportunidade e marca o lead como QUALIFIED (convertedOpportunityId).
 
 type LeadDTO struct {
-	ID                     string         `json:"id"`
-	Name                   string         `json:"name"`
-	Email                  string         `json:"email"`
-	Phone                  string         `json:"phone,omitempty"`
-	PersonID               string         `json:"personId,omitempty"`
-	CompanyID              string         `json:"companyId,omitempty"`
-	PipelineID             string         `json:"pipelineId"`
-	StageID                string         `json:"stageId"`
-	Origin                 string         `json:"origin"`     // INBOUND | OUTBOUND
-	SourceName             string         `json:"sourceName"` // inbound: a fonte; outbound: quem da equipe trouxe
-	Owner                  string         `json:"owner,omitempty"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Email      string `json:"email"`
+	Phone      string `json:"phone,omitempty"`
+	PersonID   string `json:"personId,omitempty"`
+	CompanyID  string `json:"companyId,omitempty"`
+	PipelineID string `json:"pipelineId"`
+	StageID    string `json:"stageId"`
+	Origin     string `json:"origin"`     // INBOUND | OUTBOUND
+	SourceName string `json:"sourceName"` // inbound: a fonte; outbound: quem da equipe trouxe
+	Owner      string `json:"owner,omitempty"`
 	// OwnerID: responsável na equipe (TeamMember.id). Owner segue sendo o texto de quem trouxe um lead outbound.
 	OwnerID                string         `json:"ownerId,omitempty"`
 	EstimatedValue         *float64       `json:"estimatedValue,omitempty"`
 	ExpectedCloseAt        *FlexTime      `json:"expectedCloseAt,omitempty"`
 	Tags                   []string       `json:"tags"`
 	Message                string         `json:"message,omitempty"`
-	Status                 string         `json:"status"` // ACTIVE | QUALIFIED | DISCARDED
+	Status                 string         `json:"status"`                  // ACTIVE | QUALIFIED | DISCARDED
 	DiscardReason          string         `json:"discardReason,omitempty"` // da lista do funil (Pipeline.config.lostReasons), WP4-2
 	DiscardNote            string         `json:"discardNote,omitempty"`   // texto livre; obrigatório quando o motivo é "Outro"
 	WasSeen                bool           `json:"wasSeen"`
@@ -41,6 +41,13 @@ type LeadDTO struct {
 	CustomData             map[string]any `json:"customData,omitempty"`
 	ArchivedAt             *FlexTime      `json:"archivedAt,omitempty"`
 	CreatedAt              *FlexTime      `json:"createdAt,omitempty"`
+	// ProjectID: o ConnectedProject de onde o lead veio (D29). Vazio na captura pública da Home e no lead manual.
+	ProjectID string `json:"projectId,omitempty"`
+	// Deduped e Returning só aparecem na resposta da ENTRADA de lead (connect.js, API direta e captura pública):
+	// não são colunas, não voltam nas listagens e não mudam o payload que o site manda. Deduped=true diz que este
+	// envio foi consolidado num lead ativo que já existia no mesmo projeto, e `id` é o do lead existente.
+	Deduped   bool `json:"deduped,omitempty"`
+	Returning bool `json:"returning,omitempty"`
 }
 
 var (
@@ -105,18 +112,18 @@ func validateLeadRecord(l *LeadDTO) error {
 // LEAD é palavra reservada no MySQL 8: sempre citada.
 const leadTbl = "`Lead`"
 
-const leadCols = `id, name, email, phone, personId, companyId, pipelineId, stageId, origin, sourceName, owner, estimatedValue, expectedCloseAt, tags, message, status, discardReason, wasSeen, firstContactAt, convertedOpportunityId, returningClient, customData, archivedAt, createdAt, ownerMemberId, discardNote`
+const leadCols = `id, name, email, phone, personId, companyId, pipelineId, stageId, origin, sourceName, owner, estimatedValue, expectedCloseAt, tags, message, status, discardReason, wasSeen, firstContactAt, convertedOpportunityId, returningClient, customData, archivedAt, createdAt, ownerMemberId, discardNote, projectId`
 
 func scanLead(sc interface{ Scan(...any) error }) (LeadDTO, error) {
 	var l LeadDTO
-	var discardNote, ownerMember, phone, person, company, owner, expected, message, discard, firstContact, converted, archived, created sql.NullString
+	var discardNote, ownerMember, phone, person, company, owner, expected, message, discard, firstContact, converted, archived, created, project sql.NullString
 	var value sql.NullFloat64
 	var tags, custom []byte
 	if err := sc.Scan(&l.ID, &l.Name, &l.Email, &phone, &person, &company, &l.PipelineID, &l.StageID, &l.Origin, &l.SourceName, &owner, &value, &expected, &tags, &message, &l.Status, &discard,
-		&l.WasSeen, &firstContact, &converted, &l.ReturningClient, &custom, &archived, &created, &ownerMember, &discardNote); err != nil {
+		&l.WasSeen, &firstContact, &converted, &l.ReturningClient, &custom, &archived, &created, &ownerMember, &discardNote, &project); err != nil {
 		return l, err
 	}
-	l.OwnerID, l.DiscardNote = ownerMember.String, discardNote.String
+	l.OwnerID, l.DiscardNote, l.ProjectID = ownerMember.String, discardNote.String, project.String
 	l.Phone, l.PersonID, l.CompanyID, l.Owner, l.Message, l.DiscardReason, l.ConvertedOpportunityID = phone.String, person.String, company.String, owner.String, message.String, discard.String, converted.String
 	if value.Valid {
 		l.EstimatedValue = &value.Float64
@@ -130,16 +137,16 @@ func scanLead(sc interface{ Scan(...any) error }) (LeadDTO, error) {
 func saveLeadRecord(l *LeadDTO, replace bool) error {
 	now := time.Now()
 	if !replace {
-		_, err := db.Exec(`INSERT INTO `+leadTbl+` (id, name, email, phone, personId, companyId, pipelineId, stageId, origin, sourceName, owner, estimatedValue, expectedCloseAt, tags, message, status, discardReason, wasSeen, firstContactAt, convertedOpportunityId, returningClient, customData, archivedAt, createdAt, updatedAt, ownerMemberId, discardNote) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		_, err := db.Exec(`INSERT INTO `+leadTbl+` (id, name, email, phone, personId, companyId, pipelineId, stageId, origin, sourceName, owner, estimatedValue, expectedCloseAt, tags, message, status, discardReason, wasSeen, firstContactAt, convertedOpportunityId, returningClient, customData, archivedAt, createdAt, updatedAt, ownerMemberId, discardNote, projectId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			l.ID, l.Name, l.Email, nullStr(l.Phone), nullStr(l.PersonID), nullStr(l.CompanyID), l.PipelineID, l.StageID, l.Origin, l.SourceName, nullStr(l.Owner), l.EstimatedValue, ptrTime(l.ExpectedCloseAt),
 			jsonOrNull(l.Tags), nullStr(l.Message), l.Status, nullStr(l.DiscardReason), l.WasSeen, ptrTime(l.FirstContactAt), nullStr(l.ConvertedOpportunityID), l.ReturningClient, jsonOrNull(l.CustomData),
-			ptrTime(l.ArchivedAt), now, now, nullStr(l.OwnerID), nullStr(l.DiscardNote))
+			ptrTime(l.ArchivedAt), now, now, nullStr(l.OwnerID), nullStr(l.DiscardNote), nullStr(l.ProjectID))
 		return err
 	}
-	res, err := db.Exec(`UPDATE `+leadTbl+` SET name = ?, email = ?, phone = ?, personId = ?, companyId = ?, pipelineId = ?, stageId = ?, origin = ?, sourceName = ?, owner = ?, estimatedValue = ?, expectedCloseAt = ?, tags = ?, message = ?, status = ?, discardReason = ?, wasSeen = ?, firstContactAt = ?, convertedOpportunityId = ?, returningClient = ?, customData = ?, archivedAt = ?, updatedAt = ?, ownerMemberId = ?, discardNote = ? WHERE id = ?`,
+	res, err := db.Exec(`UPDATE `+leadTbl+` SET name = ?, email = ?, phone = ?, personId = ?, companyId = ?, pipelineId = ?, stageId = ?, origin = ?, sourceName = ?, owner = ?, estimatedValue = ?, expectedCloseAt = ?, tags = ?, message = ?, status = ?, discardReason = ?, wasSeen = ?, firstContactAt = ?, convertedOpportunityId = ?, returningClient = ?, customData = ?, archivedAt = ?, updatedAt = ?, ownerMemberId = ?, discardNote = ?, projectId = ? WHERE id = ?`,
 		l.Name, l.Email, nullStr(l.Phone), nullStr(l.PersonID), nullStr(l.CompanyID), l.PipelineID, l.StageID, l.Origin, l.SourceName, nullStr(l.Owner), l.EstimatedValue, ptrTime(l.ExpectedCloseAt),
 		jsonOrNull(l.Tags), nullStr(l.Message), l.Status, nullStr(l.DiscardReason), l.WasSeen, ptrTime(l.FirstContactAt), nullStr(l.ConvertedOpportunityID), l.ReturningClient, jsonOrNull(l.CustomData),
-		ptrTime(l.ArchivedAt), now, nullStr(l.OwnerID), nullStr(l.DiscardNote), l.ID)
+		ptrTime(l.ArchivedAt), now, nullStr(l.OwnerID), nullStr(l.DiscardNote), nullStr(l.ProjectID), l.ID)
 	if err != nil {
 		return err
 	}

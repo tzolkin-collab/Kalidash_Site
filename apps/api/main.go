@@ -416,6 +416,7 @@ func main() {
 		registerConnectRoutes(mux)
 	}
 	startFunnelAutomations(mux) // passos de funil no servidor, webhooks de saída e de entrada (funnel_automations.go)
+	startLeadSLA()              // WP4-4 (D31): avisa primeiro contato fora do prazo do funil (lead_sla.go)
 	if emailAutomationsEnabled() {
 		automationsModule().Register(mux) // modelos, fluxos prontos e fila de e-mail (internal/automations)
 		newsletterModule().Register(mux)  // edições e envio da newsletter (internal/newsletter)

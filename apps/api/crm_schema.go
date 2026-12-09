@@ -63,11 +63,21 @@ var crmOwnerColumns = []colSpec{
 	{Table: "Opportunity", Name: "lostReason", DDL: "VARCHAR(120) NULL"},
 	{Table: "Opportunity", Name: "lostReasonNote", DDL: "VARCHAR(500) NULL"},
 	{Table: leadTbl, Name: "discardNote", DDL: "VARCHAR(500) NULL"},
+	// WP4-4 (D29): de qual ConnectedProject o lead veio. É o que torna exata a regra "mesmo e-mail no mesmo
+	// projeto": antes só havia pipelineId/stageId/sourceName, que dois projetos podem compartilhar. Nulo no lead
+	// antigo e na captura pública sem projeto — e nulo nunca casa com nulo na consulta de deduplicação.
+	{Table: leadTbl, Name: "projectId", DDL: "VARCHAR(64) NULL"},
 }
 
 var crmIndexes = []migrate.Index{
 	{Table: "Contact", Name: "uq_contact_dochash", Cols: "documentHash", Unique: true},
 	{Table: "Company", Name: "uq_company_document", Cols: "document", Unique: true},
+}
+
+// Índices que dependem de coluna acrescentada em crmOwnerColumns: entram depois dela (ensureCRMSchema).
+var crmOwnerIndexes = []migrate.Index{
+	// D29: a consulta de deduplicação é (projectId, email, status) — o índice evita varrer a tabela a cada envio.
+	{Table: leadTbl, Name: "idx_lead_project_email", Cols: "projectId, email, status"},
 }
 
 const crmTables = `
@@ -144,6 +154,9 @@ func ensureCRMSchema() {
 		}
 	}
 	if err := migrate.AddColumns(db, crmOwnerColumns...); err != nil { // depois das tabelas: Lead nasce acima
+		log.Fatalf("❌ CRM: %v", err)
+	}
+	if err := migrate.AddIndexes(db, crmOwnerIndexes...); err != nil { // depois das colunas que eles indexam
 		log.Fatalf("❌ CRM: %v", err)
 	}
 	if _, err := dataKey(); err != nil {

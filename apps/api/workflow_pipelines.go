@@ -1,11 +1,11 @@
 package main
 
 import (
-	"kalidash-logs/internal/platform/dbx"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"kalidash-logs/internal/platform/dbx"
 	"kalidash-logs/internal/platform/httpx"
 	"net/http"
 	"regexp"
@@ -55,6 +55,12 @@ type pipelineConfig struct {
 	Steps              json.RawMessage `json:"steps,omitempty"`
 	TemplateID         json.RawMessage `json:"templateId,omitempty"`
 	PostSaleTemplateID json.RawMessage `json:"postSaleTemplateId,omitempty"`
+	// WP4-4 (D30): como o lead que entra pelo formulário ganha dono. "manual" (padrão) ou "roundRobin".
+	// Diferente dos campos acima, este a API entende: é ela que distribui (lead_assignment.go).
+	Assignment string `json:"assignment,omitempty"`
+	// WP4-4 (D31): minutos corridos sem primeiro contato até o aviso. 0 ou ausente = slaDefaultMinutes (60).
+	// Sem horário comercial na v1, por decisão do PO; o valor final ainda depende da Carol.
+	SLAFirstContactMinutes int `json:"slaFirstContactMinutes,omitempty"`
 }
 
 type PipelineDTO struct {
@@ -124,6 +130,13 @@ func validatePipeline(p *PipelineDTO) error {
 	}
 	if len([]rune(p.Offer)) > 160 {
 		return errors.New("a oferta passa de 160 caracteres")
+	}
+	p.Assignment = strings.TrimSpace(p.Assignment)
+	if p.Assignment != "" && !assignmentModes[p.Assignment] {
+		return fmt.Errorf("distribuição de leads inválida: %q (use manual ou roundRobin)", p.Assignment)
+	}
+	if p.SLAFirstContactMinutes < 0 || p.SLAFirstContactMinutes > slaMaxMinutes {
+		return fmt.Errorf("o SLA de primeiro contato vai de 0 (padrão de %d min) a %d minutos", slaDefaultMinutes, slaMaxMinutes)
 	}
 	if len(p.Stages) == 0 || len(p.Stages) > maxStages {
 		return fmt.Errorf("o funil precisa de 1 a %d etapas", maxStages)

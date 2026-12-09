@@ -462,16 +462,37 @@ func (sqlConnectStore) IngestLead(in inboundLead) (LeadDTO, error) {
 		}
 	}
 
+	// D29: envio repetido do mesmo e-mail no mesmo projeto conectado não cria outro lead. Dois formulários do
+	// mesmo projeto contam como um, porque a chave é o projeto. Lead já qualificado, perdido ou descartado não
+	// consolida: aí nasce um lead novo, marcado como retornando e ligado à mesma pessoa.
+	if dup, found, err := activeLeadOfProject(tx, in); err != nil {
+		return LeadDTO{}, err
+	} else if found {
+		return consolidateSubmission(tx, dup, in, now)
+	}
+
 	tags, _ := json.Marshal(in.Tags)
 	var custom any
 	if len(in.Custom) > 0 {
 		raw, _ := json.Marshal(in.Custom)
 		custom = string(raw)
 	}
+	// Retornando: já é cliente, ou já deixou lead neste projeto antes (e aquele saiu de ACTIVE).
+	returning := lifecycle == "CLIENT"
+	if !returning {
+		had, err := hadLeadInProject(tx, in)
+		if err != nil {
+			return LeadDTO{}, err
+		}
+		returning = had
+	}
+	// D30: o rodízio do funil escolhe o dono. Desligado, ou sem vendedor ativo elegível, o lead nasce sem dono
+	// para o Gerente distribuir — e o aviso de "ninguém elegível" sai depois do commit (unassignedLeadAlert).
+	ownerMemberID := assignIncomingLead(tx, string(in.Project.PipelineID))
 	id := wfID("l")
-	if _, err := tx.Exec(`INSERT INTO `+leadTbl+` (id, name, email, phone, personId, pipelineId, stageId, origin, sourceName, tags, message, status, wasSeen, returningClient, customData, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, 'INBOUND', ?, ?, ?, 'ACTIVE', 0, ?, ?, ?, ?)`,
+	if _, err := tx.Exec(`INSERT INTO `+leadTbl+` (id, name, email, phone, personId, pipelineId, stageId, origin, sourceName, tags, message, status, wasSeen, returningClient, customData, projectId, ownerMemberId, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, 'INBOUND', ?, ?, ?, 'ACTIVE', 0, ?, ?, ?, ?, ?, ?)`,
 		id, in.Name, in.Email, nullStr(in.Phone), personID, string(in.Project.PipelineID), string(in.Project.StageID), in.Project.SourceName, string(tags), nullStr(in.Message),
-		lifecycle == "CLIENT", custom, now, now); err != nil {
+		returning, custom, nullStr(in.Project.ID), nullStr(ownerMemberID), now, now); err != nil {
 		return LeadDTO{}, err
 	}
 	// Captura pública da Home (WP3b): não há projeto conectado, então não há contadores a atualizar.
@@ -521,7 +542,11 @@ func (sqlConnectStore) IngestLead(in inboundLead) (LeadDTO, error) {
 	if !in.Test {
 		afterLeadCreated(lead)          // passos de funil com gatilho "Lead criado" (funnel_automations.go)
 		emitMaterialRequested(lead, in) // e-mail "Entrega do material", se o lead veio de um material (crm_automations.go)
+		if lead.OwnerID == "" {
+			unassignedLeadAlert(lead, now) // D30: rodízio ligado e ninguém elegível (lead_assignment.go)
+		}
 	}
+	lead.Returning = lead.ReturningClient
 	// Histórico (só-acréscimo): melhor esforço, o lead já está gravado.
 	via, _ := in.Custom["via"].(string)
 	if c := (ChangeDTO{Actor: in.Actor, Entity: "lead", EntityID: id, EntityName: lead.Name, Kind: "create", Note: "Lead criado pelo " + via + " (fonte " + in.Project.SourceName + ")"}); validateChange(&c, now) == nil {
