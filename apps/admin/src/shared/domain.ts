@@ -82,6 +82,10 @@ export type Pipeline = {
   isDefault?: boolean;
   /** Motivos de perda do funil (D28). Vazio: vale a lista padrão (lib/lostReasons.ts, igual à da API). */
   lostReasons?: string[];
+  /** Como o lead que entra pela fonte ganha dono (WP4-4, D30). Ausente ou vazio: "manual". Ver lib/assignment.ts. */
+  assignment?: 'manual' | 'roundRobin';
+  /** Minutos corridos sem primeiro contato até o aviso (WP4-4, D31). 0 ou ausente: o padrão de 60 min da API. */
+  slaFirstContactMinutes?: number;
   /** Template de venda de que esta pipeline foi copiada, e o de pós-venda encadeado ao ganho. */
   templateId?: string;
   postSaleTemplateId?: string;
@@ -151,6 +155,8 @@ export type TaskItem = {
   title: string;
   tag: string;
   assignee?: string;
+  /** Responsável como pessoa da equipe (TeamMember.id), que o servidor manda junto do texto (D19/D36). */
+  assigneeMemberId?: string;
   dueAt?: string;
   done: boolean;
   doneAt?: string;

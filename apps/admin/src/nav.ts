@@ -30,7 +30,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { path: '/blog', label: 'Blog', Icon: Newspaper },
       { path: '/materiais', label: 'Materiais', Icon: FolderDown },
-      { path: '/formularios', label: 'Formulários', Icon: ClipboardList, beta: true },
+      { path: '/formularios', label: 'Formulários', Icon: ClipboardList },
       { path: '/newsletter', label: 'Newsletter', Icon: MailOpen },
       { path: '/automacoes', label: 'Automações', Icon: Zap },
       { path: '/projetos', label: 'Projetos conectados', Icon: Plug },

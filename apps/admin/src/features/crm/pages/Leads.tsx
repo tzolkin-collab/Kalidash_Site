@@ -10,6 +10,8 @@ import { createLead } from '../lib/leadFlow';
 import { useStore } from '../../../shared/lib/store';
 import { useCrmMode } from '../../../shared/lib/crmMode';
 import { useAuth } from '../../access/lib/auth';
+import { useCan } from '../../access/lib/permissions';
+import { NO_OWNER, leadOwnerRef, matchesOwner, ownerOptions } from '../../workflow/lib/assignment';
 import { useLeadActions } from '../lib/useLeadActions';
 import { usePaged } from '../../../shared/lib/usePaged';
 import { leadsStore } from '../mocks/leads';
@@ -37,12 +39,14 @@ export default function Leads() {
   const [pipelines] = useStore(pipelinesStore);
   const [companies] = useStore(companiesStore);
   const [team] = useStore(teamStore);
+  const can = useCan();
 
   const [status, setStatus] = useState<Status>('ACTIVE');
   const [search, setSearch] = useState('');
   const [pipelineFilter, setPipelineFilter] = useState('');
   const [originFilter, setOriginFilter] = useState<'' | LeadOrigin>('');
   const [tagFilter, setTagFilter] = useState('');
+  const [ownerFilter, setOwnerFilter] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [openLead, setOpenLead] = useState<string | null>(null);
   const [openParty, setOpenParty] = useState<PartyRef>(null);
@@ -54,6 +58,11 @@ export default function Leads() {
   const ownerLabel = (l: Lead) => team.find((m) => m.id === l.ownerId)?.name ?? l.owner;
   const pipelineName = (id: string) => pipelines.find((p) => p.id === id)?.name ?? id;
   const visible = useMemo(() => leads.filter((l) => showArchived || !l.archivedAt), [leads, showArchived]);
+  // Filtrar por responsável é do Gerente e do Admin (D19). O Vendedor tem leads:own e o servidor já lhe manda só os
+  // dele, então para ele o filtro não existe (esconder, não desabilitar).
+  const canFilterByOwner = can.has('leads:read');
+  const memberName = (id: string) => team.find((m) => m.id === id)?.name;
+  const owners = useMemo(() => ownerOptions(team, visible.map(leadOwnerRef)), [team, visible]);
   const allTags = useMemo(() => [...new Set(leads.flatMap((l) => l.tags))].sort(), [leads]);
 
   const counts = useMemo(() => ({
@@ -72,10 +81,11 @@ export default function Leads() {
       if (pipelineFilter && l.pipelineId !== pipelineFilter) return false;
       if (originFilter && l.origin !== originFilter) return false;
       if (tagFilter && !l.tags.includes(tagFilter)) return false;
+      if (canFilterByOwner && !matchesOwner(ownerFilter, leadOwnerRef(l), memberName)) return false;
       const comp = companyOfLead(l)?.name ?? '';
       return !q || [l.name, comp, l.email, l.sourceName, ownerLabel(l) ?? ''].some((v) => v.toLowerCase().includes(q));
     });
-  }, [visible, status, search, pipelineFilter, originFilter, tagFilter, team, companies]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [visible, status, search, pipelineFilter, originFilter, tagFilter, ownerFilter, canFilterByOwner, team, companies]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const paged = usePaged(filtered, 10);
 
@@ -113,6 +123,13 @@ export default function Leads() {
           <option value="">Todas as tags</option>
           {allTags.map((t) => <option key={t} value={t}>{t}</option>)}
         </CustomSelect>
+        {canFilterByOwner && (
+          <CustomSelect className="select select-sm" value={ownerFilter} onChange={(e) => setOwnerFilter(e.target.value)} aria-label="Filtrar por responsável">
+            <option value="">Todos os responsáveis</option>
+            <option value={NO_OWNER}>Sem responsável</option>
+            {owners.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </CustomSelect>
+        )}
         <label className="check-inline"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Mostrar arquivados</label>
         <span className="toolbar-end"><TagManagerButton /></span>
       </div>

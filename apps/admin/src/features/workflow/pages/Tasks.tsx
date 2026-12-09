@@ -4,6 +4,8 @@ import type { TaskItem } from '../../../shared/domain';
 import { isoToDateKey, toDateKey } from '../../../shared/components/calendar/calendarDates';
 import CalendarView from '../../../shared/components/calendar/CalendarView';
 import { useAuth } from '../../access/lib/auth';
+import { useCan } from '../../access/lib/permissions';
+import { NO_OWNER, matchesOwner, ownerOptions, taskOwnerRef } from '../lib/assignment';
 import { localUserStore, teamStore } from '../../access/mocks/team';
 import { useShell } from '../../../shared/lib/shell';
 import { useStore } from '../../../shared/lib/store';
@@ -40,6 +42,7 @@ export default function Tasks() {
   const [team] = useStore(teamStore);
   const [localUser] = useStore(localUserStore);
   const auth = useAuth();
+  const can = useCan();
   const syncMode = useSyncMode();
 
   const [todayKey] = useState(() => toDateKey(new Date()));
@@ -55,12 +58,11 @@ export default function Tasks() {
 
   const summary = useMemo(() => summarizeTasks(tasks, pipelines, todayKey), [tasks, pipelines, todayKey]);
 
-  const assigneeOptions = useMemo(() => {
-    const names = new Set<string>();
-    team.forEach((m) => names.add(m.name));
-    tasks.forEach((t) => { if (t.assignee?.trim()) names.add(t.assignee.trim()); });
-    return [...names].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  }, [team, tasks]);
+  // Filtrar por responsável é do Gerente e do Admin (D19): o Vendedor já recebe do servidor só as tarefas dos
+  // registros dele, então para ele o filtro não aparece (esconder, não desabilitar).
+  const canFilterByOwner = can.has('leads:read');
+  const memberName = (id: string) => team.find((m) => m.id === id)?.name;
+  const assigneeOptions = useMemo(() => ownerOptions(team, tasks.map(taskOwnerRef)), [team, tasks]);
 
   const tagOptions = useMemo(() => {
     const set = new Set<string>();
@@ -70,8 +72,10 @@ export default function Tasks() {
   }, [pipelines, tasks]);
 
   const filtered = useMemo(
-    () => filterTasks(tasks, { scope, search, assignee, tag, source, currentUserName }, pipelines, todayKey),
-    [tasks, scope, search, assignee, tag, source, currentUserName, pipelines, todayKey],
+    () => filterTasks(tasks, { scope, search, assignee: '', tag, source, currentUserName }, pipelines, todayKey)
+      .filter((t) => !canFilterByOwner || matchesOwner(assignee, taskOwnerRef(t), memberName)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tasks, scope, search, assignee, canFilterByOwner, team, tag, source, currentUserName, pipelines, todayKey],
   );
 
   const groups = useMemo(() => groupTasksBySchedule(filtered, todayKey), [filtered, todayKey]);
@@ -244,11 +248,13 @@ export default function Tasks() {
 
       <div className="toolbar">
         <SearchBox value={search} onChange={setSearch} placeholder="Buscar tarefa, registro ou tag…" />
-        <CustomSelect className="select select-sm" value={assignee} onChange={(e) => setAssignee(e.target.value)} aria-label="Filtrar por responsável">
-          <option value="">Todos os responsáveis</option>
-          <option value="__none__">Sem responsável</option>
-          {assigneeOptions.map((name) => <option key={name} value={name}>{name}</option>)}
-        </CustomSelect>
+        {canFilterByOwner && (
+          <CustomSelect className="select select-sm" value={assignee} onChange={(e) => setAssignee(e.target.value)} aria-label="Filtrar por responsável">
+            <option value="">Todos os responsáveis</option>
+            <option value={NO_OWNER}>Sem responsável</option>
+            {assigneeOptions.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </CustomSelect>
+        )}
         <CustomSelect className="select select-sm" value={tag} onChange={(e) => setTag(e.target.value)} aria-label="Filtrar por tag">
           <option value="">Todas as tags</option>
           {tagOptions.map((tg) => <option key={tg} value={tg}>{tg}</option>)}

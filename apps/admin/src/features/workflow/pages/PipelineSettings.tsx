@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  Archive, ArchiveRestore, Bell, BookOpen, Check, Copy, ExternalLink, Globe, Link2, Lock, Pencil, Plus, Radar, ShieldCheck, SlidersHorizontal, Trash2, Users, X, Zap,
+  Archive, ArchiveRestore, Bell, BookOpen, Check, Copy, ExternalLink, Globe, Link2, Lock, Pencil, Plus, Radar, ShieldCheck, SlidersHorizontal, Timer, Trash2, Users, X, Zap,
 } from 'lucide-react';
 import type { CustomField, CustomFieldType, Pipeline, Requirement, Role, Source, Stage, StageKind } from '../../../shared/domain';
 import { API_URL } from '../../../shared/api/http';
@@ -27,6 +27,7 @@ import { MAX_TAG_LENGTH } from '../../tags/lib/tags';
 import { ConnectSourcePanel, DisconnectSourceButton, GATE_LABEL, RequirementPanel, SOURCE_TYPE_LABEL } from '../components/PipelineEditors';
 import StageConfigDialog from '../components/StageConfigDialog';
 import type { StageDraft } from '../components/StageConfigDialog';
+import { ASSIGNMENT_LABEL, SLA_DEFAULT_MINUTES, SLA_MAX_MINUTES, assignmentOf, minutesLabel, readSlaMinutes, roundRobinPool, slaMinutesOf } from '../lib/assignment';
 import { isDefaultPipeline } from '../lib/workflowDiff';
 import { hardDeletePipeline, useSyncMode } from '../lib/workflowSync';
 import { pipelinesStore } from '../mocks/pipelines';
@@ -134,6 +135,18 @@ function GeneralTab({ pipeline, patch, onArchived }: { pipeline: Pipeline; patch
     [ownerIds, team],
   );
   const availableOwners = useMemo(() => activeTeam.filter((m) => !ownerIds.includes(m.id)), [activeTeam, ownerIds]);
+  // Distribuição e SLA (WP4-4, D30/D31). O campo de minutos tem rascunho próprio: valor fora da faixa viraria 422 na
+  // gravação automática e a tela perderia o que foi digitado, então só o válido vai para o funil.
+  const assignment = assignmentOf(pipeline);
+  const rotation = useMemo(() => roundRobinPool(team, ownerIds), [team, ownerIds]);
+  const [slaText, setSlaText] = useState(() => String(pipeline.slaFirstContactMinutes || ''));
+  const sla = readSlaMinutes(slaText);
+  const slaInUse = sla.problem ? slaMinutesOf(pipeline) : (sla.value ?? SLA_DEFAULT_MINUTES);
+  const changeSla = (text: string) => {
+    setSlaText(text);
+    const { value, problem } = readSlaMinutes(text);
+    if (!problem) patch((p) => ({ ...p, slaFirstContactMinutes: value }));
+  };
   const addOwner = (id: string) => {
     if (!id || ownerIds.includes(id)) return;
     patch((p) => ({ ...p, ownerIds: [...(p.ownerIds ?? []), id] }));
@@ -223,6 +236,76 @@ function GeneralTab({ pipeline, patch, onArchived }: { pipeline: Pipeline; patch
             ))}
           </CustomSelect>
         </div>
+      </section>
+
+      <section className="panel-card">
+        <div className="pane-head" style={{ marginBottom: '12px' }}>
+          <div>
+            <h3 className="section-title" style={{ marginBottom: '4px' }}>Distribuição e prazo de atendimento</h3>
+            <p className="section-sub" style={{ margin: 0 }}>
+              Quem fica com o lead que entra neste funil e em quanto tempo ele precisa de um primeiro contato.
+            </p>
+          </div>
+        </div>
+
+        <div className="form-grid">
+          <Field
+            label="Distribuição de leads"
+            hint={assignment === 'roundRobin' ? (
+              <>
+                Cada lead novo que entra pela fonte vai para o próximo vendedor ativo da vez. Só <strong>Vendedor ativo</strong> entra
+                no rodízio: Gerente e Admin ficam fora, mesmo podendo ser dono de um lead à mão.
+                {ownerMembers.length > 0 && ' Como este funil tem responsáveis definidos acima, só os vendedores dessa lista entram na vez.'}
+                {' '}Sem ninguém elegível, o lead fica sem dono e o Gerente é avisado por uma tarefa.
+              </>
+            ) : (
+              'O lead entra sem dono e o Gerente distribui à mão, na tela de Leads.'
+            )}
+          >
+            <CustomSelect
+              className="select"
+              value={assignment}
+              onChange={(e) => patch((p) => ({ ...p, assignment: e.target.value === 'roundRobin' ? 'roundRobin' : 'manual' }))}
+              aria-label="Distribuição de leads"
+            >
+              <option value="manual">{ASSIGNMENT_LABEL.manual}</option>
+              <option value="roundRobin">{ASSIGNMENT_LABEL.roundRobin}</option>
+            </CustomSelect>
+          </Field>
+
+          <Field
+            label="SLA de primeiro contato (minutos)"
+            hint={
+              <>
+                {sla.problem
+                  ? <span className="text-xs" role="alert" style={{ color: 'var(--danger, #b42318)', display: 'block' }}>{sla.problem} Vale {minutesLabel(slaInUse)} até você corrigir.</span>
+                  : null}
+                Passado esse tempo sem primeiro contato, o responsável recebe a tarefa “Primeiro contato atrasado”; sem
+                responsável, ela fica na fila do Gerente. São <strong>minutos corridos</strong>, sem horário comercial.
+                {' '}Em branco vale o padrão de {SLA_DEFAULT_MINUTES} minutos; o máximo é {SLA_MAX_MINUTES} (7 dias).
+              </>
+            }
+          >
+            <input
+              className="input"
+              type="text"
+              inputMode="numeric"
+              value={slaText}
+              placeholder={String(SLA_DEFAULT_MINUTES)}
+              onChange={(e) => changeSla(e.target.value)}
+              aria-label="Minutos do SLA de primeiro contato"
+            />
+          </Field>
+        </div>
+
+        <p className="text-sm text-muted" style={{ margin: '12px 0 0', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <Timer size={14} aria-hidden="true" /> Prazo em uso: <strong>{minutesLabel(slaInUse)}</strong>
+          {assignment === 'roundRobin' && (
+            rotation.length > 0
+              ? <>· No rodízio ({rotation.length}): {rotation.map((m) => m.name).join(', ')}</>
+              : <StatusBadge tone="danger">Nenhum vendedor ativo no rodízio</StatusBadge>
+          )}
+        </p>
       </section>
 
       <section className="panel-card">
