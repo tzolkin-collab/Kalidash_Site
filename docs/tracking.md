@@ -130,6 +130,7 @@ Cada envio de formulário tem um `event_id` (UUID gerado no navegador, repetido 
 | Material gratuito (banner do artigo) | `CompleteRegistration` (`content_category: material`) | `sign_up` (`method: material`) | `material_signup` | `material_signup` |
 | Clique no WhatsApp (botão flutuante, Home, menu) | `Contact` (só navegador, sem `event_id`; `content_category` = lugar do botão) | `contact` (`method: whatsapp`, `placement`) | `whatsapp_click` | `whatsapp_click` |
 | Lead qualificado no CRM (offline) | `QualifiedLead` (`system_generated`, valor estimado) | `qualify_lead` | — | — |
+| Oportunidade em etapa Ganha (offline) | `Purchase` (`system_generated`, valor, BRL) | `close_convert_lead` | — | — |
 
 **PageView do Pixel na navegação do site:** o `fbq('init')` já conta a primeira página; cada troca de rota do Next
 (caminho **ou** query, ex.: `/blog?categoria=x`) dispara um `PageView` a mais. Antes da auditoria de 05/12 só a troca
@@ -138,7 +139,6 @@ de caminho contava. O GA4 conta sozinho (`page_view` com histórico do navegador
 **Sessões do nosso banco (`/api/track`):** o tracker manda só o caminho e, da query, apenas `utm_*`, `gclid`,
 `gbraid`, `wbraid` e `fbclid` (`originSearch` em `sessionCore.ts`). E-mail, token ou qualquer outro parâmetro da URL
 não sai do navegador; a API, de todo modo, grava só as UTMs e um "1" para o clique.
-| Oportunidade em etapa Ganha (offline) | `Purchase` (`system_generated`, valor, BRL) | `close_convert_lead` | — | — |
 
 - **GA4, uma camada só**: com `GA4_MEASUREMENT_ID` + `GA4_API_SECRET` na API, o evento sai do servidor (Measurement
   Protocol, com o `client_id` do navegador) e a resposta avisa o navegador para não repetir. Sem eles, sai do gtag.
@@ -202,10 +202,10 @@ Para subir a nota: pedir cidade/estado/CEP nos formulários (`ct`, `st`, `zp`) e
 |---|---|---|
 | site | `NEXT_PUBLIC_GA_MEASUREMENT_ID` | GA4 no navegador |
 | site | `NEXT_PUBLIC_META_PIXEL_ID` | Pixel no navegador |
-| site | `NEXT_PUBLIC_CLARITY_PROJECT_ID` | Clarity |
-| site | `NEXT_PUBLIC_GTM_ID` | GTM, só para tags extras (seção 1) |
+| site | `NEXT_PUBLIC_CLARITY_PROJECT_ID` | Clarity (opcional em produção: `apps/site/next.config.ts` já aplica o fallback `zk8398z5in` quando `VERCEL_ENV=production`) |
+| site | `NEXT_PUBLIC_GTM_ID` | GTM, só para tags extras (seção 1; opcional — ausente em produção em 09/12/2026) |
 | site | `TRACKING_ENABLED` | `1` liga as tags fora do deploy de produção (local, prévia), com os ids das variáveis |
-| site | `LEAD_UPSTREAM_URL` | Destino do proxy `/api/leads` (só servidor). Vazio: `API_URL` + `/api/public/leads`. Aceita o nome antigo `NEXT_PUBLIC_LEAD_ENDPOINT` até o ambiente trocar |
+| site | `LEAD_UPSTREAM_URL` | Destino do proxy `/api/leads` (só servidor). Vazio: `API_URL` + `/api/public/leads` (modo ativo em produção em 09/12/2026). Aceita o nome antigo `NEXT_PUBLIC_LEAD_ENDPOINT` até o ambiente trocar |
 | api | `META_PIXEL_ID`, `META_CAPI_ACCESS_TOKEN` | API de Conversões |
 | api | `META_TEST_EVENT_CODE` | Validar na aba "Testar eventos" (apague depois) |
 | api | `GA4_MEASUREMENT_ID`, `GA4_API_SECRET` | GA4 pelo servidor (Measurement Protocol) |
@@ -332,4 +332,5 @@ no fim, o que cada canal gerou. Três fontes, cada uma lida por conta própria (
 - A resposta do Clarity é gravada como veio e lida no admin (`lib/clarity.ts`), tolerante a número em texto e a nomes
   de campo diferentes. Os percentuais (`sessionsWithMetricPercentage`) vêm de 0 a 100. 🟡 HIPÓTESE: os nomes dos campos
   de rolagem, tempo e páginas populares seguem o padrão do exemplo da documentação; conferir com a primeira foto real.
+- **Estado em 09/12/2026:** no site (`www.kalidash.com`), o script do Clarity já está ativo em produção com o projeto `zk8398z5in` (`apps/site/next.config.ts`). Para a Visão geral do Analytics ler os dados no admin e validar a primeira foto real em `ClarityDay`, falta confirmar `CLARITY_API_TOKEN` (e `GA4_PROPERTY_ID` + `GA4_SERVICE_ACCOUNT` para o GA4) no EasyPanel.
 - Rastreamento › Fontes do site mostra se cada fonte está conectada.

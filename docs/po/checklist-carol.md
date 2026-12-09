@@ -1,6 +1,6 @@
 # Checklist do briefing da Carol
 
-Conferido em 05/11/2026 contra o código, o git e as telas. Fontes:
+Conferido em 05/11/2026 e revisado em 09/12/2026 contra `origin/main` (`5bc9cec`), o código atual de `apps/site` e os ambientes publicados. Fontes:
 
 - [Ajustes V3](https://docs.google.com/document/d/1sUzCu63zpL_ixYLf9gI4Vbtcqbo2rRB_-4PengYw_Sk/edit) (doc da Carol, 02/11, abas e comentários)
 - Vídeo da Carol, 04/11 (`docs/po/briefs/ajustes-video-carol.md`, itens 1 a 22)
@@ -87,14 +87,38 @@ Conferido em 05/11/2026 contra o código, o git e as telas. Fontes:
 | Holograma no celular | 05/11 | `6c23cca` | Só no computador |
 | Foto do Drive e arco no hero da Advisory | 05/11 | Pendente de commit | Foto de A Cúpula na lateral |
 
-## Em aberto
+## Auditoria técnica do site (09/12/2026)
 
-| Item | Quem decide |
+| Item | Situação no código atual |
 |---|---|
-| A Carol sabe que o hero pedido no Ajuste 1 da Home não foi? E a foto do Drive na Advisory? | Dono |
-| Blog e artigo ainda usam Fraunces; o briefing não os incluiu | Dono |
-| `/consultoria-governanca-ia` ainda tem o desenho antigo; a Carol sugeriu essa URL com redirecionamento 301 de `/advisory` | Dono |
-| "Onde ensinamos" em Sobre nós e painel lateral do Diagnóstico | Dono |
-| Capas dos artigos: é escrita no CMS de produção | Dono |
-| Foto definitiva da Spectra | Carol |
-| Pesos Light e Semibold no kit Adobe | Carol |
+| BC-5 (`--font-inter` e `--font-source-sans` em `/blog/<slug>`) | ✅ Resolvido: `RootLayout` (`apps/site/src/app/layout.tsx`) carrega `Archivo`, `Inter`, `Source Sans 3` e `Google Sans Flex` no `<html>` para todas as rotas. |
+| Tipografia do Blog (`/blog` e `/blog/[slug]`) | Títulos em `Fraunces` (`kit-font.ts`) e corpo em `Source Sans 3` (`article.module.css`). Segue fora do briefing da Carol; não alterado sem aprovação do dono. |
+| `/consultoria-governanca-ia` × `/advisory` | `/advisory` usa `KitPage` (novo); `/consultoria-governanca-ia` ainda usa `SitePage` (desenho antigo) e não há redirect 301. Mantido sem alteração até decisão do dono. |
+| Rastreamento em produção (`apps/site`) | GA4 (`G-SJM3L0HWF8`), Meta Pixel (`NEXT_PUBLIC_META_PIXEL_ID`), Clarity (ID padrão `zk8398z5in` em `next.config.ts`) e sessões próprias ativos em `www.kalidash.com`. `NEXT_PUBLIC_GTM_ID` não configurada (opcional, só tags extras). |
+| Qualidade de código (`apps/site`) | ✅ `DiagnosticoClient.tsx` sem `setState` em `useEffect` (usa `useSyncExternalStore`) e erro `react-hooks/refs` em `AdvisoryMotion.tsx:236` corrigido; `tsc`, `lint`, `test-unit` e `next build` verdes. |
+| Produção (`/preview/*` CSP) | ⚠️ `NEXT_PUBLIC_ADMIN_ORIGINS` na Vercel só libera `https://kalidash-site-admin.vercel.app`; falta incluir `https://admin.kalidash.com` para o preview embutido funcionar no domínio oficial do admin. |
+
+## Em aberto — (a) Decisões pendentes do Gustavo (dono)
+
+| Item | Situação |
+|---|---|
+| Hero da Home (Ajuste 1) e foto do Drive na Advisory | Confirmar se a Carol está ciente da volta ao hero original e da foto de A Cúpula na Advisory. |
+| `/consultoria-governanca-ia` + redirect 301 de `/advisory` | Definir se mantém `/advisory` como URL principal ou se migra `/consultoria-governanca-ia` para `KitPage` com 301 de `/advisory`. |
+| Tipografia do Blog e artigos | Manter `Fraunces` + `Source Sans 3` (atual) ou alinhar com `Kepler`/`Acumin` quando o kit Adobe estiver completo. |
+| "Onde ensinamos" em Sobre nós e painel lateral do Diagnóstico | Decidir se entra ajuste ou se fecha como está. |
+| Capas definitivas dos artigos no CMS | Publicar/revisar diretamente no admin em produção (R2 já está ativo e servindo capas). |
+| Revisão jurídica do aviso de privacidade e política | Validar texto final (decisão de 30/11: consentimento ao continuar navegando já implementado em `PrivacyNotice.tsx`). |
+| Deduplicação D29 no `/diagnostico` | D29 consolida leads ativos apenas em projetos conectados (`/api/connect/leads` / `connect.js`); decidir se `/diagnostico` vira `ConnectedProject` ou segue por `POST /api/public/leads`. |
+| `NEXT_PUBLIC_ADMIN_ORIGINS` na Vercel (`kalidash-site`) | Adicionar `https://admin.kalidash.com` junto de `https://kalidash-site-admin.vercel.app` e fazer redeploy para liberar o iframe `/preview/*`. |
+
+## Em aberto — (b) Pendências aguardando a Carol
+
+| Item | O que falta |
+|---|---|
+| Foto definitiva da Spectra | Enviar imagem aprovada para substituir a atual. |
+| Sobre nós — cena de origem | Enviar o texto do trecho de origem da empresa. |
+| Kit Adobe (Kepler / Acumin) | Liberar os pesos `Light` e `Semibold` no kit Adobe. |
+| AI Culture — depoimentos em vídeo | Enviar vídeo aprovado e hospedado (seção fica desligada até lá). |
+| AI Culture — NPS 97 | Saiu junto da troca de números; só volta se houver fonte comprovada. |
+| SLA de primeiro contato (D31) | Confirmar se o padrão de **60 min corridos** por funil atende à operação comercial (já configurável por funil). |
+| Webhook de saída no Ganho (D32) | Informar qual sistema receptor deve receber o payload quando uma oportunidade é ganha. |

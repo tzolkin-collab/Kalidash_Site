@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { getAttribution, newEventId, trackLead } from "@/lib/tracking";
 import { trackFormError, trackFormStep, trackFormSubmit } from "@/lib/sessionTracker";
 import type { FormEvent } from "react";
@@ -26,6 +26,7 @@ const stepName = (n: number) => STEP_NAMES[n] ?? `etapa-${n}`;
 
 /* autocomplete dos campos conhecidos (as perguntas novas ficam sem) */
 const AUTOCOMPLETE: Record<string, string> = { name: "name", email: "email", phone: "tel", company: "organization", role: "organization-title" };
+const noSubscribe = () => () => {};
 
 /* Formulário do diagnóstico em etapas. As perguntas, a ordem, as etapas e os textos vêm do admin (Formulários >
  * Diagnóstico, apps/api/internal/siteforms); sem a API, o padrão de lib/siteForms.ts. Nome, e-mail e WhatsApp vão
@@ -42,12 +43,16 @@ export default function DiagnosticoClient({ form = DEFAULT_FORMS.diagnostico }: 
   const [answers, setAnswers] = useState<Answers>({});
   const [website, setWebsite] = useState("");
   /* Assunto vindo do CTA da página (?interesse=spectra). Só chaves conhecidas; o resto é ignorado. */
-  const [interest, setInterest] = useState<string | null>(null);
-  useEffect(() => {
-    const key = new URLSearchParams(window.location.search).get("interesse");
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (key && key in INTERESTS) setInterest(key);
-  }, []);
+  const urlInterest = useSyncExternalStore<string | null>(
+    noSubscribe,
+    () => {
+      const key = new URLSearchParams(window.location.search).get("interesse");
+      return key && key in INTERESTS ? key : null;
+    },
+    () => null,
+  );
+  const [interestDismissed, setInterestDismissed] = useState(false);
+  const interest = interestDismissed ? null : urlInterest;
 
   const fieldsOf = (n: number) => form.fields.filter((f) => (totalSteps > 1 ? (f.step ?? 1) === n : true));
 
@@ -392,7 +397,7 @@ export default function DiagnosticoClient({ form = DEFAULT_FORMS.diagnostico }: 
                     {step === 1 && interest && (
                       <p className={styles.interestChip}>
                         Assunto: <strong>{INTERESTS[interest]}</strong>
-                        <button type="button" onClick={() => setInterest(null)} aria-label="Remover assunto">×</button>
+                        <button type="button" onClick={() => setInterestDismissed(true)} aria-label="Remover assunto">×</button>
                       </p>
                     )}
                     {t(`step${step}Text`) && <p className={styles.stepDesc}>{t(`step${step}Text`)}</p>}

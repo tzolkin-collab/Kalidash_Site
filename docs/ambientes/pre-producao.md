@@ -3,6 +3,20 @@
 > **Contexto:** Nesta fase, a **VPS (EasyPanel / Docker)** e o **Banco de Dados (MySQL)** pertencem à infraestrutura do Gustavo.  
 > Este documento fornece o roteiro passo a passo para colocar a API Go, o Admin PWA e o Site Next.js no ar em ambiente isolado de pré-produção antes do repasse final para a infraestrutura do cliente.
 
+> **Atualizado em 09/12/2026:** produção já está no ar na Vercel (`https://www.kalidash.com` e `https://admin.kalidash.com`, com a API Go atrás do proxy de `admin.kalidash.com`; `api.kalidash.com` ainda não resolve DNS). Veja a seção 0 abaixo antes de usar o roteiro de staging.
+
+---
+
+## 0. Estado atual em produção (conferido em 09/12/2026)
+
+| Serviço / Camada | Estado real em 09/12 | Observação |
+|---|---|---|
+| **Site** (`kalidash-site`, Vercel) | No ar (`https://www.kalidash.com`, deploy `5bc9cec`) | Envs configuradas: `API_URL`, `SITE_URL`, `REVALIDATE_SECRET`, `NEXT_PUBLIC_ADMIN_ORIGINS`, `NEXT_PUBLIC_GA_MEASUREMENT_ID`, `NEXT_PUBLIC_META_PIXEL_ID`. Sem `NEXT_PUBLIC_LEAD_ENDPOINT`/`LEAD_UPSTREAM_URL` (proxy `/api/leads` usa `API_URL` automaticamente). Clarity ativo em produção via ID padrão `zk8398z5in` em `next.config.ts`; `NEXT_PUBLIC_GTM_ID` ausente (opcional). |
+| **Admin** (`kalidash-site-admin`, Vercel) | No ar (`https://admin.kalidash.com`, deploy `ac61dba`) | Envs configuradas: `VITE_SITE_URL`, `VITE_API_URL`. `VITE_SEED_DEMO` confirmada **ausente** em `production` e `preview`. |
+| **API Go** (EasyPanel, atrás de `admin.kalidash.com`) | No ar com `AUTH_API`, Google OAuth e `CRM_API=1` confirmados | `GET /auth/me` → `401 {"dev":false,"google":true}`; `GET /connect.js` → `200`; `OPTIONS` libera `admin.kalidash.com`, `www.kalidash.com` e `kalidash.com`; `/api/public/forms/diagnostico`, `/api/public/newsletter/ctas` e `/.well-known/oauth-protected-resource` → `200`. |
+| **Cloudflare R2** | Ativo | Capas do `/blog` servidas por `https://pub-9acd41de25ee4f00a8926c6c29f8a223.r2.dev/blog/...`. |
+| **Conferência interna no EasyPanel (Gustavo)** | A confirmar | `WORKFLOW_API=1`, `EMAIL_AUTOMATIONS=1` (e ausência de `FUNNEL_AUTOMATIONS=0`), `DATA_KEY`, `AUTH_ROOT_ADMIN`, `RESEND_API_KEY` + domínio verificado + `RESEND_FROM_EMAIL`, `GA4_PROPERTY_ID` + `GA4_SERVICE_ACCOUNT`, `CLARITY_API_TOKEN`, troca de `META_ADS_GRAPH_VERSION` → `META_GRAPH_VERSION` + tokens Meta, `HUBSPOT_TOKEN` e `REVALIDATE_SECRET`. |
+
 ---
 
 ## 1. Topologia de Pré-Produção
@@ -107,6 +121,7 @@ DSN=usuario:senha@tcp(host-banco:3306)/kalidash_pre?parseTime=true
 WORKFLOW_API=1
 CRM_API=1
 AUTH_API=1
+EMAIL_AUTOMATIONS=1
 
 # Criptografia e Sessão
 DATA_KEY=coloque_a_chave_hex_64_gerada_acima
@@ -140,6 +155,16 @@ R2_PUBLIC_URL=https://pub-xxxx.r2.dev
 CONNECT_RATE_IP=10
 CONNECT_RATE_TOKEN=60
 CONNECT_RATE_CONFIG=60
+
+# Analytics, Mídia Paga e Integrações (opcionais — cada uma liga quando preenchida)
+GA4_PROPERTY_ID=
+GA4_SERVICE_ACCOUNT=
+CLARITY_API_TOKEN=
+META_GRAPH_VERSION=v26.0
+META_PIXEL_ID=
+META_CAPI_ACCESS_TOKEN=
+META_ADS_ACCESS_TOKEN=
+HUBSPOT_TOKEN=
 ```
 
 ---
@@ -153,7 +178,9 @@ CONNECT_RATE_CONFIG=60
 4. **Environment Variables:**
    ```ini
    VITE_API_URL=https://api.kalidash.com
+   VITE_SITE_URL=https://www.kalidash.com
    ```
+   > Não defina `VITE_SEED_DEMO` em produção/homologação: sem ela, banco vazio permanece vazio.
 5. Cadastre o domínio personalizado `admin.kalidash.com` (ou subdomínio de preview).
 
 ### Opção B: Deploy no EasyPanel (Static Nginx)
@@ -173,14 +200,19 @@ CONNECT_RATE_CONFIG=60
 4. **Environment Variables:**
    ```ini
    API_URL=https://api.kalidash.com
-   NEXT_PUBLIC_LEAD_ENDPOINT=https://api.kalidash.com/api/public/leads
+   # Opcional (só servidor): se vazio, /api/leads usa API_URL + /api/public/leads
+   LEAD_UPSTREAM_URL=https://api.kalidash.com/api/public/leads
    NEXT_PUBLIC_ADMIN_ORIGINS=https://admin.kalidash.com
-   NEXT_PUBLIC_SITE_URL=https://kalidash.com
+   SITE_URL=https://www.kalidash.com
    REVALIDATE_SECRET=mesmo_revalidate_secret_definido_na_api
-   NEXT_PUBLIC_GTM_ID=GTM-XXXXXXX
+   NEXT_PUBLIC_GA_MEASUREMENT_ID=G-XXXXXXXXXX
+   NEXT_PUBLIC_META_PIXEL_ID=000000000000000
+   # Opcionais: Clarity já usa fallback zk8398z5in em produção; GTM só para tags extras
+   NEXT_PUBLIC_CLARITY_PROJECT_ID=
+   NEXT_PUBLIC_GTM_ID=
    ```
-5. Cadastre o domínio principal `kalidash.com`.
-5. Cadastre o domínio personalizado `pre.kalidash.com.br`.
+5. Cadastre o domínio principal `www.kalidash.com` (e `kalidash.com` com redirect para `www`).
+6. Para homologação separada, cadastre o subdomínio de preview (ex.: `pre.kalidash.com.br`).
 
 ---
 

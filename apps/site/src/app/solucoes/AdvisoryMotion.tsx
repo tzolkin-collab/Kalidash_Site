@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import v3 from "./advisory-v3.module.css";
 import m from "./advisory-motion.module.css";
 
@@ -228,12 +228,12 @@ export function LeadStage({ intro, items, soft }: { intro: ReactNode; items: { t
   const [hover, setHover] = useState<number | null>(null);
   const [sel, setSel] = useState(-1);
   const n = items.length;
-  const apply = useRef((p: number, el: HTMLElement) => {
+  const apply = useCallback((p: number, el: HTMLElement) => {
     el.style.setProperty("--draw", seg(p, 0.0, 0.12).toFixed(4));
     const idx = p < 0.08 ? -1 : Math.min(n - 1, Math.floor(seg(p, 0.08, 0.68) * n)); /* acaba em 68% do palco: o último item fica aceso antes de a seção soltar */
     setScrollActive((prev) => (prev === idx ? prev : idx));
-  });
-  const ref = useStage(live, apply.current);
+  }, [n]);
+  const ref = useStage(live, apply);
   useReveal(ref, armed && !live);
   /* Fora do palco o desenho do pentágono entra quando ele aparece na tela. */
   const figRef = useRef<HTMLElement>(null);
