@@ -109,7 +109,60 @@ Regra: pacotes que escrevem código não rodam ao mesmo tempo nos mesmos arquivo
 - **≥ 9** aceito. **7–8,9** aceito com correções listadas, devolvo ao mesmo worker. **< 7** refazer o ponto fraco. Qualquer item de segurança ❌, ou ter tocado produção, limita a nota a 6.
 - O PO confere a entrega por conta própria (lê o diff, roda testes, olha o navegador) antes de dar a nota; o relatório do worker é só o ponto de partida.
 
-## 7. Registro de entregas
+## 7. Onde o projeto está (09/12/2026)
+
+> Esta seção foi reescrita em 09/12. Antes dela, a §7 era só a tabela de entregas, que parou em 25/10 dizendo
+> "próximos: WP4-1b e WP4-2" — e desde então o WP4-2 entrou, a auditoria do tagueamento de 30/11 mudou o rumo e o
+> sistema subiu. A tabela histórica continua na §7.1, intacta: ela é o registro de quem entregou o quê.
+
+**O sistema está em produção e funcionando.** Site em `www.kalidash.com`, admin em `admin.kalidash.com`, API no
+EasyPanel atrás do login Google. `AUTH_API` e `CRM_API` ligadas (provado de fora, sem tocar em nada: `/auth/me`
+responde `{"dev":false,"google":true}` e `/connect.js` responde 200, e essa rota só existe com as duas). R2 ativo
+servindo as capas do blog. Estado completo e o que ainda depende de olhar o EasyPanel: §0 do
+[runbook](../runbooks/ligar-em-producao.md).
+
+### A definição de pronto da §1, item por item
+
+| # | Critério | Situação |
+|---|---|---|
+| 1 | Ninguém sem login lê ou grava dado do CRM; o perfil é aplicado **no servidor** | ✅ `AUTH_API` ligada em produção, escopos no servidor (WP1 e WP1.1), `analytics:read` fechando o vazamento que o `leads:own` abria (decisão de 30/11) |
+| 2 | Nenhuma tela do núcleo opera em "dados de exemplo" sem dizer | ✅ nas telas do núcleo; a semeadura só existe com `VITE_SEED_DEMO`, **ausente em produção** (conferido na Vercel). Resta mock declarado em Caixa de Entrada (Gmail) e automações avulsas |
+| 3 | Um formulário de LP cria lead real e aparece no admin | ✅ `connect.js` e API direta com chave de escopo; `/api/public/forms/diagnostico` responde 200 em produção |
+| 4 | Existe roteiro testado para ligar as flags sem perder dado | ⚠️ o runbook existe e está revisado, mas **o WP3a segue aberto**: a suíte nunca rodou em MySQL ou MariaDB de verdade (§13 do runbook) |
+
+### O que falta para encerrar
+
+**Técnico, do nosso lado:**
+1. **WP3a — MySQL/MariaDB real.** Único bloqueio técnico de verdade. Em 09/12 a suíte rodou pela primeira vez
+   contra SQL real num banco descartável (`apps/api/scripts/testdb`): **23 testes de integração passam**, e o
+   exercício achou um bug real no SLA. Mas o emulador não cobre `FOR UPDATE`, JSON, `ALTER`, FK nem collation.
+   Precisa do ok do Gustavo para instalar MariaDB ou Docker.
+2. **Webhook de saída no Ganho (D32).** Não existe no servidor (nenhum `webhook` de saída em `apps/api` fora os de
+   entrada); a tela é mock. **Falta o Gustavo/Carol dizerem qual é o sistema receptor** — sem isso não há o que
+   construir.
+3. **Mocks declarados que ficaram fora do contrato:** Caixa de Entrada (depende da API do Gmail), automações
+   avulsas e condições por campo (os passos de funil já rodam no servidor), escopos `analytics:write` e `ads:read`
+   marcados "em breve".
+4. **Dedup do formulário da Home.** O D29 amarra a deduplicação ao `ConnectedProject`, e `POST /api/public/leads`
+   não tem projeto — então o formulário do diagnóstico **não deduplica**. Decisão do PO: virar projeto conectado ou
+   estender a regra para funil + fonte.
+
+**Depende do Gustavo (decisão, não código):** valor final do SLA de primeiro contato com a Carol, destino do
+webhook de Ganho, `/consultoria-governanca-ia` + 301 de `/advisory`, tipografia do blog, revisão jurídica do aviso
+de privacidade e da política, domínio verificado no Resend (libera o D38).
+
+**Depende da Carol:** foto definitiva da Spectra, cena de origem em "Sobre nós", pesos do kit Adobe, vídeos de
+depoimento de AI Culture, fonte do NPS 97. Lista viva em [checklist-carol.md](./checklist-carol.md).
+
+### Entregas de 09/12/2026 (WP4-4)
+
+| Pacote | Commits | Situação |
+|---|---|---|
+| WP4-4 D29, D30, D31 | `3bc2905`, `f155651`, `2f7605e` | Rodízio por funil (só Vendedor ativo, avisa o Gerente quando não há elegível), SLA de primeiro contato de 60 min configurável por funil, e envio repetido do mesmo e-mail no mesmo projeto consolidando num lead só. `go vet` e `go test ./...` verdes; 10 testes de unidade novos e 8 de integração; 23 testes de integração passando contra SQL real pela primeira vez |
+| Banco descartável + WP3a parcial | `3bc2905` | `apps/api/scripts/testdb` sobe um MySQL em memória sem Docker. Não substitui MySQL real (§13 do runbook), mas tirou a suíte de integração do limbo e achou um bug no SLA |
+| Higiene do repositório | — | `main` local sincronizada (estava 52 commits atrás), 18 worktrees antigas removidas, `scripts/test.go` fora do build (destravou `go vet`/`go test ./...`, que falhavam por `func main` duplicado) |
+
+## 7.1 Registro de entregas (histórico)
 
 | Pacote | Sessão | Nota | Situação |
 |---|---|---|---|

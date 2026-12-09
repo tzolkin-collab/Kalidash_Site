@@ -1,7 +1,41 @@
 # Runbook — ligar o admin/CRM em produção (WP3c)
 
-> Para o Gustavo executar. **Nada aqui foi executado contra produção.** Legenda: ⚠️ depende de decisão do PO ou do Gustavo · 🟡 HIPÓTESE (não confirmado no código) · "a confirmar após o WP3b" = o WP3b altera o núcleo em paralelo.
+> Para o Gustavo executar. **Nada aqui foi executado contra produção.** Legenda: ⚠️ depende de decisão do PO ou do Gustavo · 🟡 HIPÓTESE (não confirmado no código).
 > Fontes: `docs/po/admin-checklist.md`, relatórios WP0/WP1/WP1.1/WP-B/WP2, handoff de 14/10, `docs/r2-setup.md`, `apps/api/.env.example` e o código que lê cada variável (`os.Getenv` em `apps/api`).
+>
+> **Revisado em 09/12/2026.** O runbook foi escrito em 18/10, quando nada estava no ar. Hoje **o sistema já está em
+> produção e funcionando** — ver §0. O que sobrou aqui é a conferência do que ainda não foi verificado e a rotina de
+> rollback, não um roteiro de primeira subida.
+
+## 0. Onde o sistema está hoje (09/12/2026)
+
+Levantado por leitura, sem alterar nada em produção. O que foi provado de fora e o que ainda depende de olhar o
+painel está separado de propósito.
+
+| Camada | Estado | Como foi provado |
+|---|---|---|
+| Site (Vercel, `kalidash-site`) | no ar em `www.kalidash.com`, deploy `5bc9cec` READY | `GET https://www.kalidash.com` → 200; `kalidash.com` → 308 para `www` |
+| Admin (Vercel, `kalidash-site-admin`) | no ar em `admin.kalidash.com`, deploy `ac61dba` READY | `GET https://admin.kalidash.com` → 200 |
+| API (EasyPanel) | no ar, atrás do login | `GET /api/health` → 401 `{"error":"faça login"}` |
+| `AUTH_API` | **ligada** | `GET /auth/me` → 401 com `{"dev":false,"google":true}` |
+| `AUTH_DEV_LOGIN` | **desligada** (correto) | `"dev":false` na mesma resposta |
+| Google OAuth + `SESSION_SECRET` | **configurados** | `"google":true`; a API não sobe sem eles com o login ligado |
+| `CRM_API` | **ligada** | `GET /connect.js` → 200: a rota só existe com `CRM_API=1` **e** `AUTH_API=1` |
+| `ALLOWED_ORIGINS` | **configurada** | `OPTIONS` devolve a origem exata do admin e do site, com `Allow-Credentials` |
+| R2 | **ativo** | capas do `/blog` servidas de `pub-…​.r2.dev` |
+| Formulários, CTAs da newsletter, OAuth do MCP | **ativos** | `/api/public/forms/diagnostico`, `/api/public/newsletter/ctas`, `/.well-known/oauth-protected-resource` → 200 |
+| `VITE_SEED_DEMO` | **ausente** em produção e preview (correto) | inventário das variáveis na Vercel |
+| `NEXT_PUBLIC_LEAD_ENDPOINT` / `LEAD_UPSTREAM_URL` | **nenhuma das duas definida**; o proxy `/api/leads` do site cai no `API_URL` | inventário das variáveis na Vercel |
+
+**Topologia, que não é a planejada em 18/10:** `api.kalidash.com` **não resolve**. A API é alcançada pelo
+rewrite do `admin.kalidash.com` (`apps/admin/vercel.json`), que repassa `/api/*` e `/auth/*`. Qualquer rota da API
+**fora desses dois prefixos precisa de rewrite próprio** — foi o caso do `/connect.js`, que está lá.
+
+**Ainda não verificado (exige login no EasyPanel; só o Gustavo):** `WORKFLOW_API=1`, `EMAIL_AUTOMATIONS=1`,
+`DATA_KEY`, `AUTH_ROOT_ADMIN`, `RESEND_API_KEY` + domínio verificado no Resend, `GA4_PROPERTY_ID` +
+`GA4_SERVICE_ACCOUNT`, `CLARITY_API_TOKEN`, tokens da Meta, `HUBSPOT_TOKEN` e `REVALIDATE_SECRET` igual ao da
+Vercel. De fora não dá para distinguir **rota desligada de rota protegida**: o middleware do login responde 401
+para qualquer `/api/*`, inclusive caminho que não existe (conferido com uma rota inventada).
 
 ## 1. Pré-condições e quem faz o quê
 
@@ -15,8 +49,13 @@
 Antes de começar:
 - [ ] Você sabe a URL pública da API (`https://API`) e a do admin (`https://ADMIN`).
 - [ ] Nenhuma API local roda com o `.env` real e flags ligadas (risco R1 do WP0). No PowerShell: `Get-NetTCPConnection -LocalPort 8080 -ErrorAction SilentlyContinue`; se houver processo, encerre.
-- [ ] **BLOQUEIO ⚠️ (WP3a):** o Docker **não está instalado** na máquina do Gustavo, então a suíte de integração nunca rodou em MySQL/MariaDB real (só em MySQL em memória). Instale o Docker (ou um MariaDB descartável) e rode o WP3a antes de ligar em produção. Se decidir ligar mesmo assim, a ordem gradual do §7 e o backup do §2 são a única mitigação.
-- [ ] **BLOQUEIO ⚠️ (WP3b):** não ligar `NEXT_PUBLIC_LEAD_ENDPOINT` com tráfego real antes de o WP3b migrar a captura pública para Lead v2 (D6). Hoje o formulário do diagnóstico usa `POST /api/public/leads`, que cria Oportunidade INBOUND.
+- [ ] **BLOQUEIO ⚠️ (WP3a), ainda aberto, mas menor:** a suíte de integração **nunca rodou em MySQL ou MariaDB de
+  verdade**. Em 09/12 ela rodou pela primeira vez contra SQL real num banco descartável (`apps/api/scripts/testdb`,
+  go-mysql-server) — **23 testes de integração passaram**, incluindo o ciclo do lead, o gate de etapa, as contagens
+  do funil e o WP4-4 inteiro. Isso não fecha o bloqueio: ver §13 para o que o emulador não cobre e o que falta.
+- [x] **BLOQUEIO (WP3b) — resolvido.** O D6 foi feito: com `CRM_API=1` a captura pública cria **Lead v2**. E em
+  produção **nem `NEXT_PUBLIC_LEAD_ENDPOINT` nem `LEAD_UPSTREAM_URL` estão definidas**: o proxy do site cai no
+  `API_URL`. Ao ligar `LEAD_UPSTREAM_URL`, use esse nome (o antigo ainda funciona, mas sai de uso).
 
 ## 2. Backup e teste de restauração (antes de qualquer flag)
 
@@ -93,7 +132,7 @@ Regras vistas no código: com o login ligado a API **não sobe** se faltar `SESS
 |---|---|---|
 | `VITE_SITE_URL` | URL do site (pré-visualização do blog); já criada | Gustavo |
 | `VITE_SEED_DEMO` | **Não crie esta variável em produção.** Só para desenvolvimento (WP4-0, D37): com ela em `1`, o admin grava funis, leads, pessoas e empresas **de exemplo** no servidor quando as tabelas estão vazias. Sem ela, banco vazio continua vazio e as telas mostram estados vazios ("Nenhum funil ainda. Crie o primeiro") | — |
-| URL da API | 🟡 HIPÓTESE: o nome da variável que aponta o admin para a API não foi conferido; procure `import.meta.env` em `apps/admin/src` antes do deploy | Gustavo |
+| `VITE_API_URL` | aponta o admin para a API; **já existe em produção** (conferido em 09/12, não é mais hipótese) | Gustavo |
 
 ### Site (Vercel)
 
@@ -239,18 +278,78 @@ Regra geral: desligar a flag e reiniciar. Tabelas e colunas criadas **ficam** (s
 | Perdeu o acesso ao admin | reiniciar a API: o `AUTH_ROOT_ADMIN` volta a ser Admin ativo | — |
 | Chave ou token vazado | Admin → revogar (vale na hora) | leads criados trazem `tokenId`/`via` para filtrar |
 
+## 13. MySQL real: o que já foi provado e o que falta (WP3a, 09/12/2026)
+
+Em 18/10 o bloqueio era "não há Docker nesta máquina". Em 09/12 continua não havendo Docker, MySQL nem MariaDB —
+só o `winget`. Em vez de parar, a suíte passou a rodar contra um **banco descartável** que não exige instalação:
+
+```bash
+cd apps/api && go run ./scripts/testdb -port 3391 &
+TEST_DSN='root:@tcp(127.0.0.1:3391)/kalidash_test?foreign_key_checks=0' go test -count=1 ./...
+```
+
+`foreign_key_checks=0` **é obrigatório**: sem ele o schema não nasce, porque o emulador exige índice explícito na
+tabela referenciada por chave estrangeira, onde o MySQL aceita a chave primária. Qualquer parâmetro desconhecido no
+DSN é enviado como `SET`, então ele vai pela própria string de conexão.
+
+**Resultado (primeira vez que esta suíte roda contra SQL de verdade): 23 testes de integração passam.** Entre eles o
+ciclo do lead (qualificar, descartar e restaurar, motivo de perda, escopo `leads:own`), o gate de etapa, as
+contagens e a concorrência do funil, as tarefas órfãs, por dono e de campo, a captura pública v2, o histórico, o
+connect ponta a ponta e o WP4-4 inteiro (rodízio, dedup e SLA).
+
+**O emulador achou um bug de verdade**, que a suíte com mocks não pegava: o corte da consulta de leads atrasados
+usava o prazo padrão de 60 min, então um funil configurado com 30 min nunca entrava na lista. Corrigido em
+`2f7605e`. É a melhor justificativa para fechar o WP3a de vez.
+
+**7 testes falham, e nenhum é regressão.** Conferido rodando os mesmos testes num worktree do commit base
+`5bc9cec`, contra o mesmo banco: falham idênticos lá. São limites do emulador, não do código:
+
+| Teste | Causa |
+|---|---|
+| `CicloDoLeadAtomicoEConcorrente` | isolamento de transação: 6 chamadas concorrentes devolvem 404 onde o MySQL devolveria 409. **A atomicidade se manteve** — 1 oportunidade criada, nenhuma duplicada |
+| `NewsletterList`, `NewsletterBannerMaterial` | `Scan` de `DATETIME`: o emulador devolve `[]uint8` onde o driver entrega `time.Time` |
+| `EmailAutomations`, `FunilDoWebhookAteOGanho`, `WebhookDeEntradaAssinadoEDesligado` | 500 ao criar modelo de e-mail (SQL que o emulador não suporta) |
+| `SiteSessions`, `BlogSlugs` | diferenças de formato na resposta |
+
+**O que ainda falta, e só o Gustavo pode liberar:** rodar a suíte num **MySQL 8** e num **MariaDB** de verdade, nos
+dois modos de DSN (`parseTime=true` e sem), **sem** `foreign_key_checks=0`. É o único jeito de exercitar justamente
+o que o emulador não faz: `FOR UPDATE`, `COALESCE` sobre JSON, `ALTER TABLE`, chave estrangeira, collation e
+`DATETIME`. Caminho mais curto: instalar MariaDB (`winget install MariaDB.Server`) ou Docker, e rodar o mesmo
+comando com o DSN apontando para ele.
+
+⚠️ **Cuidado ao rodar a integração:** com `TEST_DSN` definido, alguns testes **fazem chamadas externas de verdade**
+— a Meta respondeu "User request limit reached", o Google Ads devolveu 403 e o R2 devolveu 403. Sem `TEST_DSN` isso
+não acontece. Não há credencial envolvida nas chamadas que vimos, mas rode a integração num ambiente limpo, **nunca
+com o `.env` real carregado**, para não consumir cota de API nem arriscar tocar o bucket.
+
 ## 12. Checklist final de "pronto" e monitoramento
 
 - [ ] Backup feito **e restauração testada** (§2), cópia fora do servidor
 - [ ] `DATA_KEY` e `SESSION_SECRET` no cofre (a primeira em dois lugares)
 - [ ] Senha do banco trocada; credencial removida dos arquivos locais
 - [ ] DSN sem `loc=`
-- [ ] Docker/MySQL real: WP3a rodado ⚠️ (bloqueio)
+- [ ] MySQL/MariaDB real: WP3a rodado ⚠️ (§13; o banco descartável já cobre 23 testes, mas não substitui)
 - [ ] Login Google funciona; Admin raiz entra; Vendedor de teste leva 403 no Blog
 - [ ] `/api/leads` sem login = 401; blog público do site carregando
 - [ ] Funis/tarefas e CRM sem aviso de exemplo; CPF grava e lê
 - [ ] LP de teste com `kld_test_` cria lead; a chave `kld_live_` só depois
-- [ ] `ALLOWED_ORIGINS` correta; `NEXT_PUBLIC_LEAD_ENDPOINT` **não** ligado (bloqueio WP3b)
+- [ ] `ALLOWED_ORIGINS` correta (✅ conferida em 09/12); `LEAD_UPSTREAM_URL` ligada quando quiser que o
+      formulário do site vá para a API (o bloqueio do WP3b caiu, ver §0)
+- [ ] **Acessos:** quem não é Admin nem Gestor e via o Analytics por ter `leads:read` precisa ganhar **Ver
+      Analytics** (`analytics:read`) em Acessos. Desde a decisão de 30/11 o escopo é só `analytics:read`, e o
+      Vendedor **deixou de ver** o Analytics — o que era o vazamento que a mudança fechou. Confira caso a caso antes
+      de alguém reclamar que perdeu a tela
+- [ ] **`META_GRAPH_VERSION`** no lugar de `META_ADS_GRAPH_VERSION` (o antigo ainda funciona, com aviso no log)
+- [ ] **`NEXT_PUBLIC_ADMIN_ORIGINS` no projeto `kalidash-site` da Vercel: acrescentar `https://admin.kalidash.com`.**
+      Hoje só há `https://kalidash-site-admin.vercel.app`, e é essa variável que monta o
+      `Content-Security-Policy: frame-ancestors` de `/preview/*`. Com o domínio oficial de fora, **a pré-visualização
+      do blog dentro do admin é bloqueada pelo navegador** quando a equipe usa `admin.kalidash.com`. Achado no smoke
+      test de produção de 09/12 (resposta real de `GET https://www.kalidash.com/preview/blog`)
+- [ ] **Rodízio e SLA (WP4-4, novo em 09/12):** nos funis que usam rodízio, confirme que há **Vendedor ativo**
+      elegível — sem ninguém, o lead entra sem dono e o Gerente recebe tarefa. O SLA de primeiro contato vale 60
+      minutos corridos por padrão; o valor combinado com a Carol ainda não foi confirmado
+- [ ] **Envio repetido (D29):** o mesmo e-mail no mesmo projeto conectado passa a consolidar num lead só, em vez de
+      criar outro. Avise a equipe: um lead que "volta" aparece marcado como retornando e não visto, não como lead novo
 - [ ] R2 funcionando, se usado; prazo de retenção do IP decidido ⚠️
 - [ ] `AUTH_DEV_LOGIN` e `AUTH_COOKIE_INSECURE` não definidas
 
@@ -259,7 +358,11 @@ Regra geral: desligar a flag e reiniciar. Tabelas e colunas criadas **ficam** (s
 ## Pendências
 
 - ⚠️ Decisões: domínio do admin (mesmo site da API), quem é o `AUTH_ROOT_ADMIN`, prazo do IP, manter ou não a Vercel Authentication, destino dos leads INBOUND já criados, vídeos de depoimento no R2.
-- Bloqueios: Docker/WP3a (MySQL real) e WP3b (Lead v2 na captura pública).
+- Bloqueios: **WP3a (MySQL/MariaDB real) segue aberto** — ver §13, hoje mitigado por 23 testes contra SQL real num
+  banco descartável. **WP3b caiu** (D6 feito e nenhuma variável de lead ligada em produção).
+- ⚠️ Decisão nova: o formulário do diagnóstico usa `POST /api/public/leads`, que **não tem projeto conectado** —
+  então a deduplicação do D29 (mesmo e-mail no mesmo projeto) **não vale para ele**. Para o site ganhar isso, o
+  formulário precisa virar um projeto conectado, ou o PO precisa estender a regra para funil + fonte.
 - 🟡 A conferir: variável da URL da API no admin, rota de leitura pública do blog, formato do corpo do `connect`, nome das colunas de IP.
 - A confirmar após o WP3b: captura pública, vínculos de contato/empresa/responsável, `leads:own`, Dashboard.
 
