@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus, Server, Sparkles, Trash2 } from 'lucide-react';
 import type { LifecycleTemplate, StageKind } from '../../shared/domain';
 import { buildPipeline, colorFor, stageDraftsOf } from './lib/pipelineTemplate';
 import type { StageDraft } from './lib/pipelineTemplate';
@@ -8,8 +8,9 @@ import { useSyncMode } from './lib/workflowSync';
 import { useShell } from '../../shared/lib/shell';
 import { pipelinesStore } from './mocks/pipelines';
 import { templatesStore } from '../email/mocks/templates';
+import { classifyStepExecution, useAutomationServerBoot } from '../email/lib/automationsApi';
 import { CustomSelect, Field, Page, PageHeader, SampleBanner } from '../../shared/components/ui';
-import { LabelBadge } from '../../shared/components/badges';
+import { LabelBadge, SampleBadge } from '../../shared/components/badges';
 
 const KIND_LABEL: Record<StageKind, string> = { LEAD: 'Lead', OPEN: 'Aberta', WON: 'Ganha', LOST: 'Perdida' };
 
@@ -25,6 +26,8 @@ export default function PipelineBuilder({ onBack }: { onBack: () => void }) {
   const { navigate } = useShell();
   const [, setPipelines] = useStore(pipelinesStore);
   const syncMode = useSyncMode();
+  const automationServer = useAutomationServerBoot();
+  const serverStatus = automationServer.status ?? null;
   const [templates] = useStore(templatesStore);
   const saleTemplates = useMemo(() => [...templates.filter((t) => t.kind === 'SALE'), BLANK], [templates]);
   const postSaleTemplates = templates.filter((t) => t.kind === 'POST_SALE');
@@ -69,6 +72,23 @@ export default function PipelineBuilder({ onBack }: { onBack: () => void }) {
   const droppedRequirements = template.requirements.filter((r) => !stages.some((s) => s.ref === r.stageName)).length;
   const droppedSteps = template.steps.filter((s) => s.stageName && !stages.some((d) => d.ref === s.stageName)).length;
 
+  const stepSummary = useMemo(() => {
+    const included = [
+      ...template.steps.filter((s) => !s.stageName || stages.some((d) => d.ref === s.stageName)),
+      ...(postSale?.steps ?? []),
+    ];
+    let server = 0;
+    let browser = 0;
+    let emailOff = 0;
+    for (const s of included) {
+      const exec = classifyStepExecution(s, serverStatus);
+      if (exec.mode === 'server') server++;
+      else if (exec.mode === 'browser') browser++;
+      if (exec.emailOff) emailOff++;
+    }
+    return { server, browser, emailOff };
+  }, [template.steps, postSale, stages, serverStatus]);
+
   const save = () => {
     if (problem) return;
     const built = buildPipeline(name, offer, template, stages, postSale);
@@ -90,13 +110,25 @@ export default function PipelineBuilder({ onBack }: { onBack: () => void }) {
         <div>
           <h3 className="section-title">Template de ciclo de vida</h3>
           <div className="template-pick">
-            {saleTemplates.map((t) => (
+            {saleTemplates.map((t) => {
+              const browserOnly = serverStatus ? t.steps.filter((s) => classifyStepExecution(s, serverStatus).mode === 'browser').length : 0;
+              return (
               <button key={t.id} type="button" className={`pick-card ${t.id === templateId ? 'active' : ''}`} onClick={() => pick(t)} aria-pressed={t.id === templateId}>
                 <strong>{t.name}</strong>
                 <span className="text-xs text-muted">{t.description}</span>
-                <span className="tag-row"><LabelBadge>{t.steps.length} passos</LabelBadge><LabelBadge>{t.stages.length} etapas</LabelBadge><LabelBadge>{t.requirements.length} requisitos</LabelBadge></span>
+                <span className="tag-row">
+                  <LabelBadge>{t.steps.length} passos</LabelBadge>
+                  <LabelBadge>{t.stages.length} etapas</LabelBadge>
+                  <LabelBadge>{t.requirements.length} requisitos</LabelBadge>
+                  {browserOnly > 0 && (
+                    <SampleBadge title="Passos deste template que hoje só disparam com o admin aberto no navegador.">
+                      {browserOnly} só no navegador
+                    </SampleBadge>
+                  )}
+                </span>
               </button>
-            ))}
+              );
+            })}
           </div>
           {postSaleTemplates.length > 0 && (
             <label className="check-row" style={{ marginTop: '12px' }}>
@@ -140,6 +172,32 @@ export default function PipelineBuilder({ onBack }: { onBack: () => void }) {
               {template.requirements.length} requisitos de etapa e {template.steps.length + (postSale?.steps.length ?? 0)} passos de ciclo de vida, como cópia editável. Depois, conecte uma fonte e ajuste tudo nas configurações da pipeline.
               {(droppedRequirements > 0 || droppedSteps > 0) && ` Como você removeu etapas do template, ${droppedRequirements} requisitos e ${droppedSteps} passos que dependiam delas ficam de fora.`}
             </div>
+            {serverStatus && (stepSummary.server > 0 || stepSummary.browser > 0) && (
+              <>
+                <div className="tag-row" style={{ marginTop: '6px' }}>
+                  {stepSummary.server > 0 && (
+                    <LabelBadge tone="success" icon={<Server size={10} />} title="Executados pela API mesmo com o admin fechado.">
+                      {stepSummary.server} {stepSummary.server === 1 ? 'passo no servidor' : 'passos no servidor'}
+                    </LabelBadge>
+                  )}
+                  {stepSummary.browser > 0 && (
+                    <SampleBadge title="Estes passos só disparam com o admin aberto no navegador.">
+                      {stepSummary.browser} só no navegador
+                    </SampleBadge>
+                  )}
+                  {stepSummary.emailOff > 0 && (
+                    <LabelBadge tone="warning" title="A fila de e-mail (EMAIL_AUTOMATIONS) está desligada nesta API.">
+                      {stepSummary.emailOff} com e-mail desligado
+                    </LabelBadge>
+                  )}
+                </div>
+                {stepSummary.browser > 0 && (
+                  <div className="text-xs text-muted" style={{ marginTop: '4px' }}>
+                    Passos marcados como “Só no navegador” usam gatilhos, condições de campo ou ações que a API ainda não executa.
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
 

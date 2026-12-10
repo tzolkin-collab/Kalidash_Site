@@ -121,6 +121,20 @@ responde `{"dev":false,"google":true}` e `/connect.js` responde 200, e essa rota
 servindo as capas do blog. Estado completo e o que ainda depende de olhar o EasyPanel: §0 do
 [runbook](../runbooks/ligar-em-producao.md).
 
+**Reconferido em 10/12/2026 (três leituras de produção, zero gravação — detalhe e limites na §1.5 do
+[relatório de fechamento](./relatorios/fechamento-site-2026-12-09.md)):**
+
+| O que | Resultado |
+|---|---|
+| **API Go publicada** | ✅ Confirmado no painel em 10/12: `systembots/apika` (repo `Kalidash_Site`, path `/apps/api`) rodando **`703b874`, deploy de 09/12/2026 às 18:42**. Envs conferidas na mesma visita; restam quatro ajustes — apagar `META_TEST_EVENT_CODE` (marca as conversões da Meta como teste, `tracking.go:403`), ligar `EMAIL_AUTOMATIONS`, pôr `HUBSPOT_TOKEN` e trocar `SUPER_ADMIN_EMAIL` por `AUTH_ROOT_ADMIN`. |
+| **CSP de `/preview/*`** | ⚠️ Ainda sem `admin.kalidash.com` (`frame-ancestors 'self' https://kalidash-site-admin.vercel.app`). É o **passo 1** da fila do dono e o único item que quebra uma função: a pré-visualização embutida do Blog no domínio oficial do admin. Auditoria de `apps/site` em 10/12 descartou correção de código (`adminOrigins.ts` já aceita lista); por ser `NEXT_PUBLIC_*`, o redeploy precisa **rebuild**. |
+| **Newsletter → Inscritos** | ✅ Gravando: 3 inscritos no CRM, o último em 09/12 às 19:02 (origem `blog-newsletter-material-como-calcular-roi-de-ia`). O teste que seria pedido à Carol virou fato conferido. |
+
+**Ordem canônica da fila do dono** (mesma numeração no [pacote de entrega](./relatorios/pacote-entrega-carol-2026-12-09.md),
+no runbook e no cofre): 1) `NEXT_PUBLIC_ADMIN_ORIGINS` na Vercel + redeploy · 2) NF de R$ 1.600 (prazo 22/12,
+`tarefas:849d2ff2-3b09-4c6d-a8a8-d654718d8edb`) · 3) envs da API no EasyPanel · 4) `analytics:read` + smoke test ·
+5) mensagem da Carol · 6) LGPD em paralelo.
+
 ### A definição de pronto da §1, item por item
 
 | # | Critério | Situação |

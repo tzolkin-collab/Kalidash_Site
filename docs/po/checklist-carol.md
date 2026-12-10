@@ -1,6 +1,6 @@
 # Checklist do briefing da Carol
 
-Conferido em 05/11/2026 e revisado em 09/12/2026 contra `origin/main` (`703b874`, push de 09/12 às 15:32), o código atual de `apps/site` e os ambientes publicados. Fontes:
+Conferido em 05/11/2026 e revisado em 09/12/2026 contra `origin/main` (`703b874`, push de 09/12 às 15:32), o código atual de `apps/site` e os ambientes publicados. **Reconferido em produção em 10/12/2026** (somente leitura): a API Go já está publicada em `703b874`, a newsletter está gravando em **Newsletter → Inscritos** e o CSP de `/preview/*` segue sem `admin.kalidash.com` — detalhe e limites na §1.5 do [relatório de fechamento](./relatorios/fechamento-site-2026-12-09.md). Fontes:
 
 - [Ajustes V3](https://docs.google.com/document/d/1sUzCu63zpL_ixYLf9gI4Vbtcqbo2rRB_-4PengYw_Sk/edit) (doc da Carol, 02/11, abas e comentários)
 - Vídeo da Carol, 04/11 (`docs/po/briefs/ajustes-video-carol.md`, itens 1 a 22)
@@ -72,7 +72,7 @@ Conferido em 05/11/2026 e revisado em 09/12/2026 contra `origin/main` (`703b874`
 | AI Culture: logos "Times treinados em" | 🆕 Os arquivos já existiam, faltava ligar |
 | AI Culture: NPS 97 | ⏳ Saiu junto com a troca de números; nunca teve fonte |
 | AI Culture: depoimentos em vídeo | ⏳ Falta vídeo aprovado e hospedado |
-| Home: fotos e legendas da galeria | ✅ Legendas conferem com o doc; Imersão de Claude e Química Anastácio apontam para o mesmo arquivo |
+| Home: fotos e legendas da galeria | ✅ Legendas conferem com o doc. O alerta anterior ("Imersão de Claude e Química Anastácio apontam para o mesmo arquivo") estava **obsoleto** e saiu em 10/12: `ExperienceSyncGallery.tsx` usa `/home/g03-imersao-claude.jpg` (48.794 B) e `/home/g04-quimica.jpg` (82.332 B) — arquivos e fotos distintos |
 | Sobre nós: trecho a preencher com a cena de origem | ⏳ Carol |
 
 ## O que voltamos atrás, e por quê
@@ -96,7 +96,7 @@ Conferido em 05/11/2026 e revisado em 09/12/2026 contra `origin/main` (`703b874`
 | `/consultoria-governanca-ia` × `/advisory` | `/advisory` usa `KitPage` (novo); `/consultoria-governanca-ia` ainda usa `SitePage` (desenho antigo) e não há redirect 301. Mantido sem alteração até decisão do dono. |
 | Rastreamento em produção (`apps/site`) | GA4 (`G-SJM3L0HWF8`), Meta Pixel (`NEXT_PUBLIC_META_PIXEL_ID`), Clarity (ID padrão `zk8398z5in` em `next.config.ts`) e sessões próprias ativos em `www.kalidash.com`. `NEXT_PUBLIC_GTM_ID` não configurada (opcional, só tags extras). |
 | Qualidade de código (`apps/site`) | ✅ `DiagnosticoClient.tsx` sem `setState` em `useEffect` (usa `useSyncExternalStore`) e erro `react-hooks/refs` em `AdvisoryMotion.tsx:236` corrigido; `tsc`, `lint`, `test-unit` e `next build` verdes. |
-| Produção (`/preview/*` CSP) | ⚠️ `NEXT_PUBLIC_ADMIN_ORIGINS` na Vercel só libera `https://kalidash-site-admin.vercel.app`; falta incluir `https://admin.kalidash.com` para o preview embutido funcionar no domínio oficial do admin. |
+| Produção (`/preview/*` CSP) | ⚠️ Reconferido em 10/12: `NEXT_PUBLIC_ADMIN_ORIGINS` na Vercel só libera `https://kalidash-site-admin.vercel.app`; falta incluir `https://admin.kalidash.com`. **Não há código a mexer** — auditoria de `apps/site` em 10/12 confirmou que `adminOrigins.ts` já faz `split(",")` e que o valor é aplicado tanto no `frame-ancestors` (`next.config.ts`) quanto na checagem de `postMessage` (`usePreviewData.ts`). Como é `NEXT_PUBLIC_*`, salvar a variável não basta: precisa **redeploy com rebuild**. |
 
 ## Em aberto — (a) Decisões pendentes do Gustavo (dono)
 
@@ -109,8 +109,8 @@ Conferido em 05/11/2026 e revisado em 09/12/2026 contra `origin/main` (`703b874`
 | Capas definitivas dos artigos no CMS | Publicar/revisar diretamente no admin em produção (R2 já está ativo e servindo capas). |
 | Revisão jurídica do aviso de privacidade e política | ⚠️ **Único item com risco regulatório (LGPD) — rodar em paralelo**, sem deixar para o fim da fila (consentimento ao continuar navegando já implementado em `PrivacyNotice.tsx` e `/privacidade`). |
 | Deduplicação D29 no `/diagnostico` | D29 consolida leads ativos apenas em projetos conectados (`/api/connect/leads` / `connect.js`); decidir se `/diagnostico` vira `ConnectedProject` ou segue por `POST /api/public/leads`. |
-| `NEXT_PUBLIC_ADMIN_ORIGINS` na Vercel (`kalidash-site`) | Adicionar `https://admin.kalidash.com` junto de `https://kalidash-site-admin.vercel.app` e fazer redeploy para liberar o iframe `/preview/*`. |
-| Corte unificado de entrega (09/12) | ✅ Fechado e publicado: WP3a rebaixado para dívida técnica pós-entrega (a API já roda em MySQL real em produção) e o envio de `assigneeMemberId` em tarefas (com `assignee` mantido para retrocompatibilidade) entrou em `703b874`. Site e admin já saíram pela Vercel; **falta o redeploy da API Go no EasyPanel**, que não tem deploy automático. Mensagem pronta para a Carol e roteiro de 20 min em `docs/po/relatorios/pacote-entrega-carol-2026-12-09.md`; o que falta, em versão curta, no cofre (`Projetos/Kalidash/features/o-que-falta-para-fechar.md`). |
+| `NEXT_PUBLIC_ADMIN_ORIGINS` na Vercel (`kalidash-site`) | ⚠️ **Passo 1 da fila do dono.** Reconferido em 10/12: produção devolve `frame-ancestors 'self' https://kalidash-site-admin.vercel.app`. Adicionar `https://admin.kalidash.com` junto do domínio `.vercel.app` e fazer redeploy para liberar o iframe `/preview/*`. |
+| Corte unificado de entrega (09/12) | ✅ Fechado e publicado nos três serviços: WP3a rebaixado para dívida técnica pós-entrega (a API já roda em MySQL real em produção) e o envio de `assigneeMemberId` em tarefas (com `assignee` mantido para retrocompatibilidade) entrou em `703b874`. Site e admin saíram pela Vercel e a **API Go também já aparece publicada em `703b874`** (serviço `systembots/apika`, com `autoDeploy` desligado — resta só confirmar a data na aba *Deployments*). Mensagem pronta para a Carol e roteiro em `docs/po/relatorios/pacote-entrega-carol-2026-12-09.md`; o que falta, em versão curta, no cofre (`Projetos/Kalidash - Site + CRM/features/o-que-falta-para-fechar.md`). |
 
 ## Em aberto — (b) Pendências aguardando a Carol
 

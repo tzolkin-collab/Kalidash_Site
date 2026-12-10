@@ -7,6 +7,7 @@ import { formatCnpj } from './documents.ts';
 import { startHistorySync } from './historySync.ts';
 import { pushAviso, pushErro, pushNotificacao } from '../../../shared/lib/notify.ts';
 import type { Store } from '../../../shared/lib/store.ts';
+import { createStore, useStore } from '../../../shared/lib/store.ts';
 import { SEED_DEMO } from '../../../shared/lib/seedDemo.ts';
 import { diffById, shouldSeedCrm } from '../../workflow/lib/workflowDiff.ts';
 import { reloadPipelines, reloadTasks } from '../../workflow/lib/workflowSync.ts';
@@ -31,12 +32,36 @@ type Spec<T extends { id: string }> = {
   merge: (current: T, sent: T, saved: T) => T;
 };
 
+/** Último erro real de carga do CRM (null quando conectado ou módulo 404 desligado). */
+export const crmErrorStore = createStore<string | null>(null);
+export const useCrmError = () => useStore(crmErrorStore)[0];
+
 const FLUSH_MS = 600;
+const RETRY_DELAYS_MS = [350, 900];
 const snap = { people: new Map<string, string>(), companies: new Map<string, string>(), leads: new Map<string, string>() } as Record<string, Map<string, string>>;
-let started = false;
+let subscribed = false;
+let inFlight: Promise<void> | null = null;
 let silent = false;
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 let flushing: Promise<void> = Promise.resolve();
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const isTransientStatus = (status: number) => status === 401 || status === 408 || status === 429 || status >= 500;
+
+async function fetchWithRetry(path: string): Promise<Response> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+    try {
+      const res = await apiFetch(path);
+      if (res.ok || !isTransientStatus(res.status) || attempt === RETRY_DELAYS_MS.length) return res;
+    } catch (err) {
+      lastErr = err;
+      if (attempt === RETRY_DELAYS_MS.length) throw err;
+    }
+    await sleep(RETRY_DELAYS_MS[attempt]);
+  }
+  throw lastErr;
+}
 
 const projection = (x: unknown) => JSON.stringify(x);
 const withSilence = (fn: () => void) => { silent = true; try { fn(); } finally { silent = false; } };
@@ -49,7 +74,7 @@ const people: Spec<Person> = {
 const companies: Spec<Company> = {
   key: 'companies', label: 'a empresa', path: '/api/crm/companies', store: companiesStore, name: (c) => c.name,
   // o servidor guarda o CNPJ só com letras e números; as telas o mostram formatado
-  fromServer: (c) => (c.document ? { ...c, document: formatCnpj(c.document) } : c),
+  fromServer: (c) => (typeof c.document === 'string' && c.document ? { ...c, document: formatCnpj(c.document) } : c),
   merge: (current) => current,
 };
 const leads: Spec<Lead> = {
@@ -62,17 +87,31 @@ const specs = [people, companies, leads] as unknown as Spec<{ id: string }>[];
 
 const serverError = (res: Response) => errorOf(res, `erro ${res.status}`);
 
-/** Baixa tudo (inclusive arquivados) em páginas de 500; null quando a API falha. */
-const fetchAll = <T,>(path: string): Promise<T[] | null> => fetchAllPages<T>(path, { query: 'archived=1' }).catch(() => null);
+type HydrateResult = { ok: true } | { ok: false; forbidden?: boolean; error: string };
+
+/** Baixa tudo (inclusive arquivados) em páginas de 500, com retry curto em falha transitória e preservando a causa real. */
+async function hydrateDetailed(spec: Spec<{ id: string }>): Promise<HydrateResult> {
+  let lastError = `falha ao carregar ${spec.key}`;
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+    try {
+      const list = await fetchAllPages<{ id: string }>(spec.path, { query: 'archived=1' });
+      const items = list.map(spec.fromServer);
+      snap[spec.key].clear();
+      items.forEach((x) => snap[spec.key].set(x.id, projection(x)));
+      withSilence(() => spec.store.set(items));
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      lastError = msg || lastError;
+      if (/permiss|proibid|403/i.test(msg)) return { ok: false, forbidden: true, error: lastError };
+      if (attempt < RETRY_DELAYS_MS.length) await sleep(RETRY_DELAYS_MS[attempt]);
+    }
+  }
+  return { ok: false, error: lastError };
+}
 
 async function hydrate(spec: Spec<{ id: string }>): Promise<boolean> {
-  const list = await fetchAll<{ id: string }>(spec.path);
-  if (!list) return false;
-  const items = list.map(spec.fromServer);
-  snap[spec.key].clear();
-  items.forEach((x) => snap[spec.key].set(x.id, projection(x)));
-  withSilence(() => spec.store.set(items));
-  return true;
+  return (await hydrateDetailed(spec)).ok;
 }
 
 async function flushSpec(spec: Spec<{ id: string }>) {
@@ -113,7 +152,7 @@ function schedule() {
 }
 
 /** Estado interno, para diagnóstico (console e testes). */
-export const crmSyncState = () => ({ started, silent, pending: flushTimer !== undefined, snapshots: { people: snap.people.size, companies: snap.companies.size, leads: snap.leads.size } });
+export const crmSyncState = () => ({ started: subscribed || crmModeStore.get() === 'api', silent, pending: flushTimer !== undefined, snapshots: { people: snap.people.size, companies: snap.companies.size, leads: snap.leads.size } });
 
 /** Revela o CPF completo de uma pessoa. A store passa a ter o completo (sem contar como edição). */
 export async function revealPersonDocument(id: string): Promise<string | null> {
@@ -204,29 +243,78 @@ async function seed(): Promise<{ failed: boolean; withoutKey: boolean }> {
   return { failed: false, withoutKey };
 }
 
-/** Chamada uma vez na abertura do admin, depois do initWorkflowSync. */
-export async function initCrmSync(): Promise<void> {
-  if (started) return;
-  started = true;
-  try {
-    const probe = await apiFetch('/api/crm/people?limit=1');
-    if (!probe.ok) { crmModeStore.set('local'); return; } // 404: CRM_API desligado
-    // Servidor vazio (contando arquivados) nas três coleções: só semeia com VITE_SEED_DEMO=1 (D37); em produção fica vazio.
-    const counts = await Promise.all(specs.map((s) => apiFetch(`${s.path}?archived=1&limit=1`).then((r) => Number(r.headers.get('X-Total-Count') ?? '1'))));
-    if (shouldSeedCrm(counts, SEED_DEMO)) {
-      const { failed, withoutKey } = await seed();
-      if (!failed) pushNotificacao('Pessoas, empresas e leads de exemplo criados no servidor', 'A partir de agora são salvos na API.');
-      if (withoutKey) pushAviso('CPFs de exemplo não foram salvos', 'O servidor não tem DATA_KEY configurada. Defina-a na API para guardar CPFs.');
+/** Chamada na abertura do admin (depois do initWorkflowSync) e em reconexões. */
+export function initCrmSync(): Promise<void> {
+  if (crmModeStore.get() === 'api') return Promise.resolve();
+  if (inFlight) return inFlight;
+
+  inFlight = (async () => {
+    const activeSpecs: Spec<{ id: string }>[] = [];
+    try {
+      const probe = await fetchWithRetry('/api/crm/people?limit=1');
+      if (probe.status === 404) {
+        crmErrorStore.set(null);
+        crmModeStore.set('local');
+        return; // CRM_API desligado
+      }
+      if (!probe.ok) {
+        const msg = await serverError(probe);
+        crmErrorStore.set(msg);
+        pushErro('Não consegui carregar o CRM do servidor', msg);
+        crmModeStore.set('local');
+        return;
+      }
+
+      // Servidor vazio (contando arquivados) nas três coleções: só semeia com VITE_SEED_DEMO=1 (D37); em produção fica vazio.
+      const countResponses = await Promise.all(specs.map((s) => fetchWithRetry(`${s.path}?archived=1&limit=1`)));
+      if (countResponses.every((r) => r.ok)) {
+        const counts = countResponses.map((r) => Number(r.headers.get('X-Total-Count') ?? '1'));
+        if (shouldSeedCrm(counts, SEED_DEMO)) {
+          const { failed, withoutKey } = await seed();
+          if (!failed) pushNotificacao('Pessoas, empresas e leads de exemplo criados no servidor', 'A partir de agora são salvos na API.');
+          if (withoutKey) pushAviso('CPFs de exemplo não foram salvos', 'O servidor não tem DATA_KEY configurada. Defina-a na API para guardar CPFs.');
+        }
+      }
+
+      for (const s of specs) {
+        const res = await hydrateDetailed(s);
+        if (res.ok) {
+          activeSpecs.push(s);
+        } else if (!res.forbidden) {
+          console.error('[crmSync] falha ao carregar', s.key, res.error);
+          crmErrorStore.set(`${s.key}: ${res.error}`);
+          pushErro('Não consegui carregar o CRM do servidor', `Falha ao carregar ${s.label}: ${res.error}`);
+          crmModeStore.set('local');
+          return;
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Sem conexão com a API.';
+      console.error('[crmSync] erro na inicialização:', err);
+      crmErrorStore.set(msg);
+      pushErro('Não consegui carregar o CRM do servidor', msg);
+      crmModeStore.set('local');
+      return;
+    } finally {
+      inFlight = null;
     }
-    for (const s of specs) if (!(await hydrate(s))) throw new Error('falha ao carregar ' + s.key);
-  } catch {
-    crmModeStore.set('local');
-    return;
-  }
-  crmModeStore.set('api');
-  void reloadTasks(); // agora que o CRM está na API, as tarefas de leads, pessoas e empresas também
-  void startHistorySync(); // e o histórico de mudanças
-  for (const s of specs) s.store.subscribe(schedule);
+
+    crmErrorStore.set(null);
+    crmModeStore.set('api');
+    void reloadTasks(); // agora que o CRM está na API, as tarefas de leads, pessoas e empresas também
+    void startHistorySync(); // e o histórico de mudanças
+    if (!subscribed) {
+      subscribed = true;
+      for (const s of activeSpecs) s.store.subscribe(schedule);
+    }
+  })();
+
+  return inFlight;
+}
+
+/** Tenta reconectar o sync do CRM após falha transitória. */
+export function retryCrmSync(): Promise<void> {
+  return initCrmSync();
 }
 
 /**

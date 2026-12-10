@@ -323,3 +323,44 @@ func TestOppPayloadD32(t *testing.T) {
 		t.Errorf("empresa: %v", m["company"])
 	}
 }
+
+// O admin lê /api/automations/status para dizer, em cada passo do funil, se ele roda no servidor ou só com o admin
+// aberto (automationsApi.ts). Este teste trava esse contrato: se alguém mexer nas listas ou tirar um campo, a tela
+// passaria a mentir para quem monta a automação.
+func TestAutomationStatusPayload(t *testing.T) {
+	rec := httptest.NewRecorder()
+	handleAutomationStatus(rec, httptest.NewRequest(http.MethodGet, "/api/automations/status", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d", rec.Code)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
+		t.Fatalf("json inválido: %v", err)
+	}
+	for _, k := range []string{"funnel", "email", "webhooks", "serverActions", "serverEvents", "fieldConditions"} {
+		if _, ok := m[k]; !ok {
+			t.Errorf("falta o campo %q no payload que a tela consome", k)
+		}
+	}
+	if m["fieldConditions"] != false {
+		t.Errorf("fieldConditions precisa ser false enquanto matchingSteps ignorar campo.mudou e OnlyIfEmpty")
+	}
+	events := m["serverEvents"].([]any)
+	if len(events) != len(serverEvents) {
+		t.Errorf("serverEvents: %d no payload, %d no motor", len(events), len(serverEvents))
+	}
+	// Ordem estável, senão a tela reordena os selos a cada carga.
+	for i := 1; i < len(events); i++ {
+		if events[i-1].(string) > events[i].(string) {
+			t.Errorf("serverEvents fora de ordem: %v", events)
+			break
+		}
+	}
+	// Gatilhos que a Carol usa no funil de evento e que o servidor NÃO executa: se algum dia entrarem, este teste
+	// avisa para atualizar a tela e a documentação.
+	for _, faltante := range []string{"lead.sem_contato", "lead.qualificado", "lead.descartado", "oportunidade.parada", "empresa.criada", "campo.mudou"} {
+		if serverEvents[faltante] {
+			t.Errorf("%q passou a rodar no servidor: atualize a tela e os docs", faltante)
+		}
+	}
+}

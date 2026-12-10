@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  Archive, ArchiveRestore, Bell, BookOpen, Check, Copy, ExternalLink, Globe, Link2, Lock, Pencil, Plus, Radar, ShieldCheck, SlidersHorizontal, Timer, Trash2, Users, X, Zap,
+  Archive, ArchiveRestore, Bell, BookOpen, Check, Copy, ExternalLink, Globe, Link2, Lock, Pencil, Plus, Radar, Server, ShieldCheck, SlidersHorizontal, Timer, Trash2, Users, X, Zap,
 } from 'lucide-react';
 import type { CustomField, CustomFieldType, Pipeline, Requirement, Role, Source, Stage, StageKind } from '../../../shared/domain';
 import { API_URL } from '../../../shared/api/http';
@@ -11,10 +11,11 @@ import { pushErro, pushNotificacao } from '../../../shared/lib/notify';
 import { useShell } from '../../../shared/lib/shell';
 import { newId, useStore } from '../../../shared/lib/store';
 import { LabelBadge, SampleBadge, StatusBadge } from '../../../shared/components/badges';
-import { CustomSelect, EmptyState, Field, Page, PageHeader, PopupDialog, SampleBanner, Switch, Tabs } from '../../../shared/components/ui';
+import { CustomSelect, EmptyState, ErrorBanner, Field, Page, PageHeader, PopupDialog, SampleBanner, Switch, Tabs } from '../../../shared/components/ui';
 import { teamStore } from '../../access/mocks/team';
 import { companiesStore, contactTagsStore, peopleStore } from '../../crm/mocks/people';
 import { leadsStore } from '../../crm/mocks/leads';
+import { classifyStepExecution, useAutomationServerBoot } from '../../email/lib/automationsApi';
 import { automationsStore } from '../../email/mocks/automations';
 import { sourcesKnown, useLiveSources, useProjectsLoad } from '../../projects/lib/projectSources';
 import TagCatalogBoard from '../../tags/components/TagCatalogBoard';
@@ -29,7 +30,7 @@ import StageConfigDialog from '../components/StageConfigDialog';
 import type { StageDraft } from '../components/StageConfigDialog';
 import { ASSIGNMENT_LABEL, SLA_DEFAULT_MINUTES, SLA_MAX_MINUTES, assignmentOf, minutesLabel, readSlaMinutes, roundRobinPool, slaMinutesOf } from '../lib/assignment';
 import { isDefaultPipeline } from '../lib/workflowDiff';
-import { hardDeletePipeline, useSyncMode } from '../lib/workflowSync';
+import { dismissPipelineConflict, hardDeletePipeline, reloadAfterPipelineConflict, retryWorkflowSync, usePipelineConflict, useSyncMode, useWorkflowError } from '../lib/workflowSync';
 import { pipelinesStore } from '../mocks/pipelines';
 import { tasksStore } from '../mocks/tasks';
 
@@ -46,6 +47,8 @@ export default function PipelineSettings({ pipelineId }: { pipelineId?: string }
   const { navigate } = useShell();
   const [pipelines, setPipelines] = useStore(pipelinesStore);
   const syncMode = useSyncMode();
+  const workflowError = useWorkflowError();
+  const conflict = usePipelineConflict();
   const [tab, setTab] = useState<Tab>('general');
   const [showArchived, setShowArchived] = useState(false);
   /** Campo que veio de "Tornar obrigatório" em Campos personalizados — abre Etapas já com a criação da tarefa aberta. */
@@ -72,7 +75,22 @@ export default function PipelineSettings({ pipelineId }: { pipelineId?: string }
         subtitle="Ver, editar, arquivar e criar pipelines. Cada pipeline é um funil, ligado a uma oferta."
         actions={<button type="button" className="btn btn-solid" onClick={() => navigate('/oportunidades/pipelines/nova')}><Plus size={14} /> Nova pipeline</button>}
       />
-      {syncMode !== 'api' && <SampleBanner offline>Os funis não estão sendo salvos no servidor: o que for criado aqui vale só até recarregar a página.</SampleBanner>}
+      {workflowError ? (
+        <ErrorBanner title="Não foi possível sincronizar os funis com o servidor." onRetry={() => void retryWorkflowSync()}>
+          {workflowError}
+        </ErrorBanner>
+      ) : (
+        syncMode !== 'api' && <SampleBanner offline>Os funis não estão sendo salvos no servidor: o que for criado aqui vale só até recarregar a página.</SampleBanner>
+      )}
+      {conflict && (
+        <ErrorBanner
+          title={`O funil "${conflict.pipelineName}" foi alterado por outra pessoa.`}
+          onRetry={() => void reloadAfterPipelineConflict()}
+        >
+          {conflict.message} Suas alterações ainda estão na tela para não se perderem. Clique em “Tentar de novo” para carregar a versão mais recente do servidor, ou{' '}
+          <button type="button" className="link-inline" onClick={dismissPipelineConflict}>fechar aviso</button>.
+        </ErrorBanner>
+      )}
 
       <div className="settings-layout">
         <nav className="pipe-list" aria-label="Pipelines">
@@ -439,11 +457,27 @@ function StagesTab({ pipeline, patch, presetField, onConsumePreset }: {
 }) {
   const { navigate } = useShell();
   const [automations, setAutomations] = useStore(automationsStore);
+  const automationServer = useAutomationServerBoot();
   const [selectedStageId, setSelectedStageId] = useState<string>(() => pipeline.stages[0]?.id ?? '');
-  const [stageModal, setStageModal] = useState<{ mode: 'create' } | { mode: 'edit'; stageId: string } | null>(null);
   const [taskScope, setTaskScope] = useState<'stage' | 'all'>('stage');
   const [marking, setMarking] = useState(false);
   const [editing, setEditing] = useState<Requirement | null>(null);
+  const [stageModal, setStageModal] = useState<{ mode: 'create' } | { mode: 'edit'; stageId: string } | null>(null);
+
+  const stepSummary = useMemo(() => {
+    const status = automationServer.status ?? null;
+    let server = 0;
+    let browser = 0;
+    let emailOff = 0;
+    for (const s of pipeline.steps) {
+      if (!s.enabled) continue;
+      const exec = classifyStepExecution(s, status);
+      if (exec.mode === 'server') server++;
+      else if (exec.mode === 'browser') browser++;
+      if (exec.emailOff) emailOff++;
+    }
+    return { server, browser, emailOff };
+  }, [pipeline.steps, automationServer.status]);
 
   const isDef = isDefaultPipeline(pipeline);
   const selectedStage = pipeline.stages.find((s) => s.id === selectedStageId) ?? pipeline.stages[0];
@@ -715,6 +749,25 @@ function StagesTab({ pipeline, patch, presetField, onConsumePreset }: {
             <p className="text-sm text-muted" style={{ margin: 0 }}>
               Automações, disparos e o desenho visual das etapas e tarefas ficam centralizados em Automações.
             </p>
+            {automationServer.status && (stepSummary.server > 0 || stepSummary.browser > 0) && (
+              <div className="tag-row" style={{ marginTop: '8px' }}>
+                {stepSummary.server > 0 && (
+                  <LabelBadge tone="success" icon={<Server size={10} />} title="Executados pela API mesmo com o admin fechado.">
+                    {stepSummary.server} {stepSummary.server === 1 ? 'passo no servidor' : 'passos no servidor'}
+                  </LabelBadge>
+                )}
+                {stepSummary.browser > 0 && (
+                  <SampleBadge title="Estes passos só disparam com o admin aberto no navegador.">
+                    {stepSummary.browser} só no navegador
+                  </SampleBadge>
+                )}
+                {stepSummary.emailOff > 0 && (
+                  <LabelBadge tone="warning" title="A fila de e-mail (EMAIL_AUTOMATIONS) está desligada nesta API.">
+                    {stepSummary.emailOff} com e-mail desligado
+                  </LabelBadge>
+                )}
+              </div>
+            )}
           </div>
         </div>
         <div className="row-actions">

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowDown, ArrowRight, ArrowUp, Copy, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUp, Copy, Pencil, Plus, Server, Trash2 } from 'lucide-react';
 import type { Lifecycle, Step, StepAction, StepPhase } from '../../../shared/domain';
 import { LIFECYCLE_LABEL, actionText, setDetailNames } from '../lib/steps';
 import { newId, useStore } from '../../../shared/lib/store';
@@ -7,8 +7,9 @@ import { ACTIONS, CATEGORIES, EVENTS } from '../../email/mocks/automations';
 import { teamStore } from '../../access/mocks/team';
 import { pipelinesStore } from '../mocks/pipelines';
 import { emailStore, useEmailBoot } from '../../email/lib/emailApi';
+import { classifyStepExecution, useAutomationServerBoot, type AutomationStatus } from '../../email/lib/automationsApi';
 import { CustomSelect, EmptyState, Field, SidePanel, Switch } from '../../../shared/components/ui';
-import { LabelBadge } from '../../../shared/components/badges';
+import { LabelBadge, SampleBadge } from '../../../shared/components/badges';
 
 // Editor de passos do ciclo de vida. Serve à pipeline (a cópia que roda) e ao template (a receita).
 // Um passo liga um evento a uma lista de ações, com condição simples. Sem ramificação.
@@ -58,6 +59,8 @@ type Props = {
 export default function StepsEditor({ steps, onChange, stageOptions, phases, existingCount, onApplyExisting, readOnly }: Props) {
   const [editing, setEditing] = useState<{ step: Step; isNew: boolean } | null>(null);
   const [pending, setPending] = useState<{ step: Step; count: number } | null>(null);
+  const serverState = useAutomationServerBoot();
+  const serverStatus = serverState.status ?? null;
   const stageName = (id?: string) => stageOptions.find((o) => o.value === id)?.label ?? id;
 
   const blank = (phase: StepPhase): Step => ({ id: newId('step'), key: newId('key'), phase, name: '', triggerId: EVENTS[0].id, actions: [{ id: newId('sa'), actionId: 'tarefa.criar', detail: '', delayDays: 0 }], enabled: true });
@@ -92,10 +95,29 @@ export default function StepsEditor({ steps, onChange, stageOptions, phases, exi
             </div>
             {list.length === 0 && <EmptyState title="Nenhum passo">{phase === 'sale' ? 'Sem passos, nada acontece sozinho no funil.' : 'Sem pós-venda encadeado ao ganho.'}</EmptyState>}
             <ul className="step-list">
-              {list.map((s) => (
+              {list.map((s) => {
+                const exec = classifyStepExecution(s, serverStatus);
+                return (
                 <li key={s.id} className={`step-card ${s.enabled ? '' : 'is-off'}`}>
                   <div className="step-head">
-                    <strong>{s.name || 'Sem nome'}</strong>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', minWidth: 0 }}>
+                      <strong>{s.name || 'Sem nome'}</strong>
+                      {exec.mode === 'server' && (
+                        <LabelBadge tone="success" icon={<Server size={10} />} title="O servidor executa este passo mesmo com o admin fechado.">
+                          No servidor
+                        </LabelBadge>
+                      )}
+                      {exec.mode === 'browser' && (
+                        <SampleBadge title={exec.reason ?? 'Este passo só roda com o admin aberto no navegador.'}>
+                          Só no navegador
+                        </SampleBadge>
+                      )}
+                      {exec.emailOff && (
+                        <LabelBadge tone="warning" title="A fila de e-mail (EMAIL_AUTOMATIONS) está desligada nesta API; os envios de e-mail não saem.">
+                          Fila de e-mail desligada
+                        </LabelBadge>
+                      )}
+                    </div>
                     <div className="step-controls">
                       <Switch checked={s.enabled} onChange={(v) => onChange(steps.map((x) => (x.id === s.id ? { ...x, enabled: v } : x)))} label={`Passo ${s.name} ativo`} />
                       {!readOnly && (
@@ -119,14 +141,21 @@ export default function StepsEditor({ steps, onChange, stageOptions, phases, exi
                     {s.actions.map((a) => <li key={a.id}><ArrowRight size={12} className="text-muted" /> {actionText(a)}</li>)}
                     {s.actions.length === 0 && <li className="text-muted">Sem ações</li>}
                   </ul>
+                  {exec.mode === 'browser' && exec.reason && (
+                    <p className="text-xs text-muted" style={{ margin: '6px 0 0' }}>{exec.reason} Só dispara com o admin aberto.</p>
+                  )}
+                  {exec.emailOff && (
+                    <p className="text-xs" style={{ margin: '4px 0 0', color: '#b45309' }}>A fila de e-mail está desligada neste servidor (EMAIL_AUTOMATIONS): envios de e-mail deste passo não serão entregues.</p>
+                  )}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           </section>
         );
       })}
 
-      {editing && <StepPanel key={editing.step.id} initial={editing.step} isNew={editing.isNew} phases={phases} stageOptions={stageOptions} onClose={() => setEditing(null)} onSave={(s) => save(s, editing.isNew)} />}
+      {editing && <StepPanel key={editing.step.id} initial={editing.step} isNew={editing.isNew} phases={phases} stageOptions={stageOptions} serverStatus={serverStatus} onClose={() => setEditing(null)} onSave={(s) => save(s, editing.isNew)} />}
 
       {pending && (
         <SidePanel
@@ -204,7 +233,7 @@ function ActionDetail({ action, onChange, stageOptions }: { action: StepAction; 
   }
 }
 
-function StepPanel({ initial, isNew, phases, stageOptions, onClose, onSave }: { initial: Step; isNew: boolean; phases: StepPhase[]; stageOptions: { value: string; label: string }[]; onClose: () => void; onSave: (s: Step) => void }) {
+function StepPanel({ initial, isNew, phases, stageOptions, serverStatus, onClose, onSave }: { initial: Step; isNew: boolean; phases: StepPhase[]; stageOptions: { value: string; label: string }[]; serverStatus: AutomationStatus | null; onClose: () => void; onSave: (s: Step) => void }) {
   const [step, setStep] = useState<Step>(initial);
   const patch = (p: Partial<Step>) => setStep((prev) => ({ ...prev, ...p }));
   const setAction = (id: string, change: Partial<StepAction>) => patch({ actions: step.actions.map((a) => (a.id === id ? { ...a, ...change } : a)) });
@@ -220,6 +249,15 @@ function StepPanel({ initial, isNew, phases, stageOptions, onClose, onSave }: { 
   const needsField = step.triggerId === 'campo.mudou' || CREATED_EVENTS.includes(step.triggerId);
   const valid = step.name.trim() !== '' && step.actions.length > 0 && (step.triggerId !== 'campo.mudou' || Boolean(step.fieldKey));
   const missingDetail = step.actions.some((a) => a.actionId !== 'notificar.equipe' && a.detail.trim() === '');
+  const exec = classifyStepExecution(
+    {
+      triggerId: step.triggerId,
+      actions: step.actions,
+      fieldKey: needsField ? step.fieldKey : undefined,
+      onlyIfEmpty: needsField && step.triggerId !== 'campo.mudou' ? step.onlyIfEmpty : undefined,
+    },
+    serverStatus,
+  );
 
   return (
     <SidePanel
@@ -253,6 +291,30 @@ function StepPanel({ initial, isNew, phases, stageOptions, onClose, onSave }: { 
               <label className="check-row"><input type="checkbox" checked={Boolean(step.onlyIfEmpty)} onChange={(e) => patch({ onlyIfEmpty: e.target.checked })} /><span>Só se o campo estiver vazio na criação</span></label>
             )}
           </>
+        )}
+
+        {exec.mode !== 'unknown' && (
+          <div className="task-callout" role="note">
+            <Server size={15} />
+            <div>
+              <div className="tag-row" style={{ marginBottom: '4px' }}>
+                {exec.mode === 'server' ? (
+                  <LabelBadge tone="success">Roda no servidor</LabelBadge>
+                ) : (
+                  <SampleBadge>Só no navegador</SampleBadge>
+                )}
+                {exec.emailOff && (
+                  <LabelBadge tone="warning">Fila de e-mail desligada</LabelBadge>
+                )}
+              </div>
+              <div className="text-xs text-muted">
+                {exec.mode === 'server'
+                  ? 'Este passo executa automaticamente na API, mesmo com o admin fechado.'
+                  : `${exec.reason ?? 'Este passo não roda no servidor.'} Só dispara quando alguém estiver com o admin aberto.`}
+                {exec.emailOff && ' Atenção: a fila de e-mail (EMAIL_AUTOMATIONS) está desligada nesta API, então envios de e-mail deste passo não sairão.'}
+              </div>
+            </div>
+          </div>
         )}
 
         <div>

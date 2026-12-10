@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -874,6 +875,8 @@ func handleAutomationStatus(w http.ResponseWriter, r *http.Request) {
 	for id := range serverEvents {
 		events = append(events, id)
 	}
+	sort.Strings(actions) // ordem estável: a tela lista os selos a partir daqui
+	sort.Strings(events)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"funnel":             funnelAutomationsEnabled(),
 		"email":              emailAutomationsEnabled(),
@@ -881,6 +884,10 @@ func handleAutomationStatus(w http.ResponseWriter, r *http.Request) {
 		"serverActions":      actions,
 		"serverEvents":       events,
 		"offlineConversions": offlineConversionsOn(loadTrackingConfig()),
+		// fieldConditions: passos com condição de campo (campo.mudou, "só se vazio") ainda não rodam no servidor —
+		// matchingSteps os ignora. Sem este sinal a tela não tem como avisar quem monta a automação, e o passo fica
+		// parecendo ligado quando só dispara com o admin aberto.
+		"fieldConditions": false,
 	})
 }
 

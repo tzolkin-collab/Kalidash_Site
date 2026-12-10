@@ -330,7 +330,8 @@ export default function Emails() {
           <div style={{ width: 64, height: 64, background: 'var(--bg-body)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 20 }}>
             <Mail size={32} className="text-muted" opacity={0.5} />
           </div>
-          <h2 style={{ fontSize: '1.25rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: 8 }}>Caixa de entrada ainda não disponível</h2>
+          <LabelBadge tone="warning" title="Depende de ligar uma conta Google Workspace ou Microsoft 365 na API">Em breve</LabelBadge>
+          <h2 style={{ fontSize: '1.25rem', fontWeight: 600, color: 'var(--text-primary)', margin: '8px 0' }}>Caixa de entrada ainda não disponível</h2>
           <p style={{ color: 'var(--text-secondary)', maxWidth: 460, lineHeight: 1.5 }}>
             Ler aqui as respostas dos leads, ligando uma conta Google Workspace ou Microsoft 365, ainda não existe no Kalidash.
             Por enquanto, responda pelo seu e-mail de sempre e registre o contato como anotação no lead ou na oportunidade.

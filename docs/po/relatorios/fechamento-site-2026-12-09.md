@@ -4,6 +4,8 @@
 > Produção consultada **somente por leitura** (zero gravação no banco real, zero alteração de variáveis).
 > Artefatos operacionais prontos para uso (mensagem fechada para a Carol + roteiro de 20 minutos para o Gustavo): [`pacote-entrega-carol-2026-12-09.md`](./pacote-entrega-carol-2026-12-09.md).
 
+> **Reconferido em 10/12/2026 (três leituras de produção, zero gravação) — ver §1.5:** a **API Go já aparece publicada em `703b874`** (serviço `systembots/apika` no EasyPanel, com `autoDeploy` desligado), a **newsletter está gravando** (3 inscritos no CRM, o último em 09/12 às 19:02) e o **CSP de `/preview/*` segue sem `admin.kalidash.com`**. Em consequência, a ordem das ações do dono na §2 mudou: o CSP na Vercel é o **passo 1** e o redeploy da API saiu da frente da fila.
+
 ---
 
 ## 1. O que entrou e foi verificado
@@ -47,19 +49,38 @@
   - **Impacto:** abrir a pré-visualização embutida de Blog/Artigo/Material a partir de `https://admin.kalidash.com` será bloqueado pelo CSP do navegador.
   - **Correção:** na Vercel (`kalidash-site`), atualizar `NEXT_PUBLIC_ADMIN_ORIGINS` para `https://admin.kalidash.com,https://kalidash-site-admin.vercel.app` e fazer redeploy.
 
+### 1.5 Reconferência de produção de 10/12/2026 (somente leitura)
+
+> Três leituras feitas na véspera do envio para a Carol, para não mandar o Gustavo refazer trabalho já feito nem anunciar como pronto algo que ainda está quebrado.
+
+| O que foi conferido | Como | Resultado |
+|---|---|---|
+| Deploy da API Go | EasyPanel (`systembots/apika`, repo `Kalidash_Site`, path `/apps/api`): commit registrado + aba *Implantações* lida no navegador em 10/12 | ✅ **Publicada em `703b874`, com data confirmada: 09/12/2026 às 18:42** (build de 4 min). O log do honeypot e o `parseDT` tolerante estão no ar desde então. A inferência de 10/12 (commit registrado com `autoDeploy` desligado) foi confirmada pela leitura direta do painel; o MCP não servia para isso (`inspectAppService`, `getServiceError` e `queryServiceLogs` devolviam `400`). |
+| CSP de `/preview/*` | `GET https://www.kalidash.com/preview/blog` | ⚠️ **Segue pendente:** `Content-Security-Policy: frame-ancestors 'self' https://kalidash-site-admin.vercel.app`, sem `admin.kalidash.com`. Promovido a passo 1 da §2. **A auditoria de código do mesmo dia descartou qualquer correção em `apps/site`:** `src/lib/adminOrigins.ts` já separa a lista por vírgula e o valor é aplicado no `frame-ancestors` (`next.config.ts`) e na checagem de `event.origin` do `postMessage` (`src/app/preview/usePreviewData.ts`). É só a env — e, sendo `NEXT_PUBLIC_*`, exige **rebuild**, não um redeploy de cache. |
+| Galeria da Home | `ExperienceSyncGallery.tsx` + arquivos em `apps/site/public/home` | O alerta de 09/12 no checklist da Carol ("Imersão de Claude e Química Anastácio apontam para o mesmo arquivo") estava **obsoleto e foi removido**: são `/home/g03-imersao-claude.jpg` (48.794 B) e `/home/g04-quimica.jpg` (82.332 B), arquivos e fotos distintos. |
+| Newsletter gravando em Inscritos | Leitura do CRM de produção (inscritos e suas inscrições) | ✅ **3 inscritos**, o último em **09/12 às 19:02**, origem `blog-newsletter-material-como-calcular-roi-de-ia`, com atribuição de primeiro toque preservada. O item que seria "pedir à Carol para refazer o teste" virou fato conferido na mensagem. |
+| Site em produção | `GET https://www.kalidash.com/` | ✅ `200 OK`. |
+
 ---
 
 ## 2. Decisões e ações abertas para o Gustavo (dono)
 
 > Roteiro pronto na ordem de execução em [`pacote-entrega-carol-2026-12-09.md`](./pacote-entrega-carol-2026-12-09.md).
 
-1. **Publicar o que já está no GitHub — o push entrou:** `origin/main` está em `703b874` (09/12 às 15:32, árvore limpa, zero commits à frente) e a Vercel publicou **site e admin** automaticamente. A **API Go no EasyPanel não tem deploy automático**: disparar o redeploy é o que falta para o log do honeypot e o `parseDT` da newsletter chegarem em produção (item 4). O branch `backup/arvore-2026-12-01` já cumpriu o papel e pode ser apagado.
+> Ordem canônica, revisada em 10/12 depois das leituras da §1.5. É a mesma numeração usada no pacote de entrega, no runbook e no cofre.
+
+1. **`NEXT_PUBLIC_ADMIN_ORIGINS` na Vercel (`kalidash-site`) — único item que ainda quebra uma função:** incluir `https://admin.kalidash.com` junto de `https://kalidash-site-admin.vercel.app` e fazer redeploy para liberar o iframe de `/preview/*` no domínio oficial do admin. Reconferido em 10/12: o cabeçalho de produção segue só com o domínio `.vercel.app`.
 2. **Emitir a NF de R$ 1.600 e lançar no sistema da Kalidash:** prazo duro **22/12/2026** (recebimento previsto 25/12/2026).
-3. **`NEXT_PUBLIC_ADMIN_ORIGINS` na Vercel (`kalidash-site`):** incluir `https://admin.kalidash.com` junto de `https://kalidash-site-admin.vercel.app` e fazer redeploy para liberar o iframe de `/preview/*` no domínio oficial do admin.
-4. **Redeploy da API Go no EasyPanel + conferência de envs:** disparar o redeploy (sem ele o hardening da newsletter não sobe) e conferir `WORKFLOW_API=1`, `EMAIL_AUTOMATIONS=1` (sem `FUNNEL_AUTOMATIONS=0`), `DATA_KEY`, `AUTH_ROOT_ADMIN`, `RESEND_API_KEY` + domínio verificado + `RESEND_FROM_EMAIL`, `GA4_PROPERTY_ID` + `GA4_SERVICE_ACCOUNT`, `CLARITY_API_TOKEN`, troca `META_ADS_GRAPH_VERSION` → `META_GRAPH_VERSION` + tokens Meta, `HUBSPOT_TOKEN` e `REVALIDATE_SECRET`.
-5. **Acessos no Admin (`analytics:read`):** conceder **Ver Analytics** a quem não é Admin nem Gerente e precisa continuar vendo a tela.
+3. **EasyPanel (`systembots/apika`) — o deploy está confirmado; restam quatro ajustes pontuais.** Deploy de `703b874` em **09/12 às 18:42** e envs conferidas no painel em 10/12: `WORKFLOW_API`, `CRM_API`, `AUTH_API`, `DATA_KEY`, `REVALIDATE_SECRET`, `CLARITY_API_TOKEN`, GA4 Data API e Meta (Ads + CAPI) **presentes e ligadas**; automações de funil, webhooks e SLA subiram no boot. O que fazer:
+   1. ⚠️ **Remover `META_TEST_EVENT_CODE`** — com ela preenchida, `apps/api/tracking.go:403` injeta `test_event_code` em toda conversão enviada à Meta, e os eventos entram como **teste** no Gerenciador: não contam para otimização nem para atribuição. É o item de maior impacto comercial desta lista.
+   2. **`EMAIL_AUTOMATIONS=1`** — hoje ausente; sem ela a fila de e-mail não sobe.
+   3. **`HUBSPOT_TOKEN`** — ausente; o worker do HubSpot não iniciou.
+   4. **`AUTH_ROOT_ADMIN`** — existe uma `SUPER_ADMIN_EMAIL` definida, nome que a API **não lê** (`auth_store.go:383` espera `AUTH_ROOT_ADMIN` ou `AUTH_BOOTSTRAP_ADMIN`). Conferir junto, abaixo da linha 36 do editor, `RESEND_API_KEY`/`RESEND_FROM_EMAIL` e `META_GRAPH_VERSION`.
+4. **Acessos no Admin (`analytics:read`) + smoke test:** conceder **Ver Analytics** a quem não é Admin nem Gerente e precisa continuar vendo a tela; depois do redeploy do item 1, abrir a pré-visualização de um artigo no editor do Blog.
+5. **Enviar a mensagem única para a Carol:** texto fechado na §1 do pacote de entrega, já com a newsletter como fato conferido (não pede novo teste).
 6. **Revisão jurídica do aviso de privacidade e da política (`/privacidade` + `PrivacyNotice.tsx`) — em paralelo:** única pendência com **risco regulatório (LGPD)**; encaminhar em paralelo sem deixar para o fim da fila.
-7. **Decisões opcionais de produto/SEO (mantidas como padrão atual até aprovação expressa):**
+7. **Higiene opcional:** o branch local `backup/arvore-2026-12-01` já cumpriu o papel e pode ser apagado.
+8. **Decisões opcionais de produto/SEO (mantidas como padrão atual até aprovação expressa):**
    - **Deduplicação D29 no `/diagnostico`:** hoje D29 consolida leads ativos apenas em projetos conectados (`/api/connect/leads` / `connect.js`), pois `POST /api/public/leads` não tem `ConnectedProject`. Decidir se `/diagnostico` vira projeto conectado ou segue como está.
    - **`/consultoria-governanca-ia` × `/advisory`:** manter `/advisory` como está ou migrar `/consultoria-governanca-ia` para `KitPage` com redirect 301 de `/advisory`.
    - **Tipografia do Blog (`/blog` e `/blog/[slug]`):** manter `Fraunces` + `Source Sans 3` ou alinhar com `Kepler`/`Acumin` quando o kit Adobe estiver completo.

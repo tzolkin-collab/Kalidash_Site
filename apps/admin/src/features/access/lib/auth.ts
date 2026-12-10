@@ -27,7 +27,12 @@ export type AuthState = {
   notice?: string;
 };
 
-const DEV_ADMIN_EMAIL = ((import.meta.env.VITE_DEV_LOGIN_EMAIL as string | undefined) ?? '').trim() || 'brtzolkin@gmail.com';
+/**
+ * E-mail da entrada de desenvolvimento. Exportado porque a tela de entrada precisa do MESMO valor: enquanto ela
+ * repetia a string, o preenchimento automático do navegador trocava por uma variante parecida (brztolkin por
+ * brtzolkin) e a API respondia 403 "não está na equipe", sem ninguém entender o porquê.
+ */
+export const DEV_ADMIN_EMAIL = ((import.meta.env.VITE_DEV_LOGIN_EMAIL as string | undefined) ?? '').trim() || 'brtzolkin@gmail.com';
 const DEV_LOGOUT_KEY = 'kalidash.devLoggedOut';
 const isLocalhost = () =>
   typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
@@ -48,7 +53,18 @@ function installSessionFetch() {
   window.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (!url.startsWith(API_URL)) return original(input, init);
-    const res = await original(input, { ...init, credentials: 'include' });
+    let res: Response;
+    try {
+      res = await original(input, { ...init, credentials: 'include' });
+    } catch (err) {
+      // API fora do ar (reiniciando, por exemplo) não é sessão expirada: a tela de sem conexão tem "Tentar de novo",
+      // a de entrada não. Dizer "sua sessão terminou" aqui manda a pessoa fazer login à toa.
+      const abortado = err instanceof DOMException && err.name === 'AbortError';
+      if (!abortado && authStore.get().status === 'in') {
+        authStore.set((s) => ({ ...s, status: 'unreachable', notice: 'A API não respondeu. Ela pode estar reiniciando.' }));
+      }
+      throw err;
+    }
     if (res.status === 401 && authStore.get().status === 'in') {
       authStore.set((s) => ({ ...s, status: 'anon', user: undefined, notice: 'Sua sessão terminou. Entre de novo.' }));
       // a tela de entrada precisa saber quais formas de entrar a API oferece
@@ -102,7 +118,13 @@ export const startGoogleLogin = () => { window.location.href = `${API_URL}/auth/
 export async function devLogin(email: string): Promise<string | null> {
   try {
     const res = await apiFetch(`/auth/dev/login`, { method: 'POST', credentials: 'include', json: { email } });
-    if (!res.ok) return res.status === 403 ? 'Este e-mail não está na equipe.' : 'Não foi possível entrar.';
+    if (!res.ok) {
+      if (res.status !== 403) return 'Não foi possível entrar.';
+      // Dizer qual e-mail esta instalação espera: em desenvolvimento não é segredo, e poupa a caça ao erro de digitação.
+      return email.trim().toLowerCase() === DEV_ADMIN_EMAIL.toLowerCase()
+        ? `Este e-mail não está na equipe deste servidor (${DEV_ADMIN_EMAIL}). Confira AUTH_ROOT_ADMIN na API.`
+        : `Este e-mail não está na equipe. Em desenvolvimento, use ${DEV_ADMIN_EMAIL}.`;
+    }
     try { sessionStorage.removeItem(DEV_LOGOUT_KEY); } catch { /* ignore */ }
     authStore.set({ status: 'in', user: (await res.json()) as SessionUser, google: false, dev: false });
     return null;

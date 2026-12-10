@@ -129,6 +129,12 @@ export default function Automations({ initialTab = 'emails' }: { initialTab?: Ta
 
       {tab === 'automations' && (
         <>
+          {/* Selo honesto: as automações avulsas desta aba nunca rodam na API (serverEvents não as cobre), então
+              elas só disparam com o admin aberto. Sem isto, montar uma aqui parece montar uma automação de verdade. */}
+          <p className="text-sm text-muted" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '4px 0 12px' }}>
+            <LabelBadge tone="warning" title="Executar automações avulsas no servidor ainda não existe na API">Em breve no servidor</LabelBadge>
+            As automações desta aba rodam só neste navegador, com o admin aberto. Os passos de ciclo de vida do funil é que rodam na API.
+          </p>
           <div className="chip-row" role="group" aria-label="Filtrar por assunto">
             <button type="button" className={`chip ${category === '' ? 'active' : ''}`} onClick={() => setCategory('')}>Todas <span className="tab-count">{rows.length}</span></button>
             {CATEGORIES.map((c) => (

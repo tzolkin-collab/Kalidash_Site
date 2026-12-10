@@ -3,21 +3,27 @@
 > Para o Gustavo executar. **Nada aqui foi executado contra produção.** Legenda: ⚠️ depende de decisão do PO ou do Gustavo · 🟡 HIPÓTESE (não confirmado no código).
 > Fontes: `docs/po/admin-checklist.md`, relatórios WP0/WP1/WP1.1/WP-B/WP2, handoff de 14/10, `docs/r2-setup.md`, `apps/api/.env.example` e o código que lê cada variável (`os.Getenv` em `apps/api`).
 >
-> **Revisado em 09/12/2026.** O runbook foi escrito em 18/10, quando nada estava no ar. Hoje **o sistema já está em
-> produção e funcionando** — ver §0. O que sobrou aqui é a conferência do que ainda não foi verificado e a rotina de
-> rollback, não um roteiro de primeira subida.
+> **Revisado em 10/12/2026.** O runbook foi escrito em 18/10, quando nada estava no ar. Hoje **o sistema já está em
+> produção e funcionando** — ver §0. O que sobrou aqui é a ordem canônica das ações finais do dono, a conferência das
+> envs internas da API e a rotina de rollback, não um roteiro de primeira subida.
 
-## 0. Onde o sistema está hoje (09/12/2026)
+## 0. Onde o sistema está hoje (10/12/2026)
 
-Levantado por leitura, sem alterar nada em produção. O que foi provado de fora e o que ainda depende de olhar o
-painel está separado de propósito.
+Levantado por leitura, sem alterar nada em produção. O que foi provado de fora e o que depende de olhar o painel
+está separado de propósito.
 
 | Camada | Estado | Como foi provado |
 |---|---|---|
-| Site (Vercel, `kalidash-site`) | no ar em `www.kalidash.com`, deploy `5bc9cec` READY | `GET https://www.kalidash.com` → 200; `kalidash.com` → 308 para `www` |
-| Admin (Vercel, `kalidash-site-admin`) | no ar em `admin.kalidash.com`, deploy `ac61dba` READY | `GET https://admin.kalidash.com` → 200 |
-| API (EasyPanel) | no ar, atrás do login | `GET /api/health` → 401 `{"error":"faça login"}` |
-| `AUTH_API` | **ligada** | `GET /auth/me` → 401 com `{"dev":false,"google":true}` |
+| Site (Vercel, `kalidash-site`) | no ar em `www.kalidash.com`, deploy `703b874` READY | `GET https://www.kalidash.com` → 200; `kalidash.com` → 308 para `www` |
+| Preview CSP (`/preview/*` no site) | **pendente na Vercel** (sem `admin.kalidash.com`) | `GET https://www.kalidash.com/preview/blog` → `frame-ancestors 'self' https://kalidash-site-admin.vercel.app`. Código (`apps/site/src/lib/adminOrigins.ts`, `next.config.ts`, `usePreviewData.ts`) já aceita múltiplas origens por vírgula; falta só atualizar `NEXT_PUBLIC_ADMIN_ORIGINS` para `https://admin.kalidash.com,https://kalidash-site-admin.vercel.app` e dar redeploy |
+| Admin (Vercel, `kalidash-site-admin`) | no ar em `admin.kalidash.com`, deploy `703b874` READY | `GET https://admin.kalidash.com` → 200 |
+| API (EasyPanel, `systembots/apika`) | no ar, atrás do login, commit **`703b874`** (`autoDeploy: false`, repo `Kalidash_Site`, `/apps/api`), **deploy confirmado em `09/12/2026 às 18:42`** (4 min) | `GET /api/health` → 401 `{"error":"faça login"}`; conferido no navegador real em *Implantações* e *Logs* de boot (`2026/12/09 18:42:13–14`) |
+| Newsletter em produção | **gravando no CRM** | 3 inscritos no CRM, último em 09/12 às 19:02 (origem `blog-newsletter-material-como-calcular-roi-de-ia`) |
+| `AUTH_API`, `WORKFLOW_API`, `CRM_API` | **todas ligadas (`=1`)** | `GET /auth/me` → 401 com `{"dev":false,"google":true}`; `GET /connect.js` → 200; confirmadas no painel *Ambiente* e log de boot |
+| `FUNNEL_AUTOMATIONS` / Webhooks / SLA | **todos ligados** | Log de boot (09/12 18:42): `Worker das automações de funil ligado (15s)`, `Worker dos webhooks de saída ligado (15s)`, `Worker do SLA ligado (1m0s)` |
+| `EMAIL_AUTOMATIONS` / `HUBSPOT_TOKEN` | **desligados / não subiram** | Ausentes nas linhas 1–36 do painel *Ambiente* e nenhum dos dois workers iniciou após o SLA no log de boot |
+| `DATA_KEY`, `REVALIDATE_SECRET`, `CLARITY_API_TOKEN`, `GA4_PROPERTY_ID` + `GA4_SERVICE_ACCOUNT`, `META_*` | **presentes** (GA4 Data API, Meta Ads + Instagram e Meta CAPI ligadas) | Painel *Ambiente* (linhas 1–36) + log de boot (`GA4 Data API ligada`, `Meta Ads ligada`, `API de Conversões da Meta ligada`). ⚠️ **`META_TEST_EVENT_CODE` está preenchida em produção** (`tracking.go:55` marca eventos CAPI como teste) |
+| `AUTH_ROOT_ADMIN`, `RESEND_API_KEY`/`RESEND_FROM_EMAIL`, `META_GRAPH_VERSION` | **a confirmar (linhas 37+ do editor)** | Não apareceram nas linhas 1–36 virtualizadas do CodeMirror (onde também ficam as vars de Google OAuth). Nas linhas 1–36 consta `SUPER_ADMIN_EMAIL`, nome que a API **não lê** (`auth_store.go:383` exige `AUTH_ROOT_ADMIN`) |
 | `AUTH_DEV_LOGIN` | **desligada** (correto) | `"dev":false` na mesma resposta |
 | Google OAuth + `SESSION_SECRET` | **configurados** | `"google":true`; a API não sobe sem eles com o login ligado |
 | `CRM_API` | **ligada** | `GET /connect.js` → 200: a rota só existe com `CRM_API=1` **e** `AUTH_API=1` |
@@ -27,15 +33,23 @@ painel está separado de propósito.
 | `VITE_SEED_DEMO` | **ausente** em produção e preview (correto) | inventário das variáveis na Vercel |
 | `NEXT_PUBLIC_LEAD_ENDPOINT` / `LEAD_UPSTREAM_URL` | **nenhuma das duas definida**; o proxy `/api/leads` do site cai no `API_URL` | inventário das variáveis na Vercel |
 
-**Topologia, que não é a planejada em 18/10:** `api.kalidash.com` **não resolve**. A API é alcançada pelo
-rewrite do `admin.kalidash.com` (`apps/admin/vercel.json`), que repassa `/api/*` e `/auth/*`. Qualquer rota da API
-**fora desses dois prefixos precisa de rewrite próprio** — foi o caso do `/connect.js`, que está lá.
+**Topologia, que não é a planejada em 18/10:** `api.kalidash.com` **ainda não resolve DNS**. A API (`systembots/apika`)
+é alcançada pelo rewrite do `admin.kalidash.com` (`apps/admin/vercel.json`), que repassa `/api/*` e `/auth/*`. Qualquer
+rota da API **fora desses dois prefixos precisa de rewrite próprio** — foi o caso do `/connect.js`, que está lá.
 
-**Ainda não verificado (exige login no EasyPanel; só o Gustavo):** `WORKFLOW_API=1`, `EMAIL_AUTOMATIONS=1`,
-`DATA_KEY`, `AUTH_ROOT_ADMIN`, `RESEND_API_KEY` + domínio verificado no Resend, `GA4_PROPERTY_ID` +
-`GA4_SERVICE_ACCOUNT`, `CLARITY_API_TOKEN`, tokens da Meta, `HUBSPOT_TOKEN` e `REVALIDATE_SECRET` igual ao da
-Vercel. De fora não dá para distinguir **rota desligada de rota protegida**: o middleware do login responde 401
-para qualquer `/api/*`, inclusive caminho que não existe (conferido com uma rota inventada).
+**Ordem canônica das ações finais do dono (revisada após conferência no navegador em 10/12/2026):**
+1. **`NEXT_PUBLIC_ADMIN_ORIGINS` na Vercel (`kalidash-site`) + redeploy com rebuild:** confirmado na Vercel em 10/12 que ainda vale só `https://kalidash-site-admin.vercel.app` (desde 05/10); atualizar para `https://admin.kalidash.com,https://kalidash-site-admin.vercel.app` e dar redeploy sem cache.
+2. **NF de R$ 1.600** (prazo duro 22/12/2026, pagamento previsto 25/12).
+3. **Ajustes pontuais de envs da API no EasyPanel (`systembots/apika`):** `WORKFLOW_API`, `CRM_API`, `AUTH_API`, `FUNNEL_AUTOMATIONS`, `DATA_KEY`, `CLARITY_API_TOKEN`, `GA4`, `META` e `REVALIDATE_SECRET` **já estão confirmadas**; restam apenas:
+   - remover `META_TEST_EVENT_CODE` em produção (para eventos CAPI não irem marcados como teste);
+   - decidir/ligar `EMAIL_AUTOMATIONS=1` e `HUBSPOT_TOKEN` (hoje desligados no boot);
+   - conferir nas linhas 37+ do editor *Ambiente* se `AUTH_ROOT_ADMIN` (hoje aparece `SUPER_ADMIN_EMAIL`, que a API ignora), `RESEND_API_KEY`/`RESEND_FROM_EMAIL` e `META_GRAPH_VERSION` estão presentes;
+   - higiene opcional: remover `SESSION_SECRET` duplicada e `GA4_PRIVATE_KEY`/`GA4_CLIENT_EMAIL` obsoletos (a API já usa `GA4_SERVICE_ACCOUNT`).
+4. **Admin em produção (`https://admin.kalidash.com`):** fazer login com Google, conceder `analytics:read` a quem precisa ver Analytics sem ser Admin/Gerente e rodar o smoke test rápido (preview do blog, SLA/rodízio e filtro por responsável).
+5. **Enviar a mensagem fechada à Carol** (já registrando a newsletter como conferida e gravando).
+6. **Revisão jurídica (LGPD)** do aviso de privacidade e `/privacidade` em paralelo.
+
+**Nota sobre a conferência no navegador (10/12):** a maior parte das variáveis já foi provada pelo log de boot (`09/12 18:42`) e pelas linhas 1–36 do editor do EasyPanel; apenas o trecho abaixo da linha 36 (virtualizado no CodeMirror) precisa do olhar rápido do Gustavo ao fazer o ajuste de `META_TEST_EVENT_CODE` / `AUTH_ROOT_ADMIN`.
 
 ## 1. Pré-condições e quem faz o quê
 
@@ -135,8 +149,8 @@ Regras vistas no código: com o login ligado a API **não sobe** se faltar `SESS
 
 | Nome | Para que serve | Observação |
 |---|---|---|
-| `NEXT_PUBLIC_ADMIN_ORIGINS` | origens do admin para a pré-visualização; já criada | — |
-| `LEAD_UPSTREAM_URL` (antes `NEXT_PUBLIC_LEAD_ENDPOINT`, ainda aceito) | destino do proxy `/api/leads` → `https://API/api/public/leads`; vazio usa `API_URL` | ⚠️ **BLOQUEADO** até o WP3b (§8) |
+| `NEXT_PUBLIC_ADMIN_ORIGINS` | origens do admin para a pré-visualização (`/preview/*` CSP + `postMessage`) | **Pendente na Vercel (10/12):** hoje só libera `https://kalidash-site-admin.vercel.app`; atualizar para `https://admin.kalidash.com,https://kalidash-site-admin.vercel.app` e dar redeploy |
+| `LEAD_UPSTREAM_URL` (antes `NEXT_PUBLIC_LEAD_ENDPOINT`, ainda aceito) | destino do proxy `/api/leads` → `https://API/api/public/leads`; vazio usa `API_URL` | Bloqueio do WP3b caiu (D6 feito); em produção o proxy já usa `API_URL` |
 | `REVALIDATE_SECRET` | igual ao da API | gerar (§4) |
 
 ## 4. `DATA_KEY` e `SESSION_SECRET`

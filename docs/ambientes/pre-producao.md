@@ -3,19 +3,20 @@
 > **Contexto:** Nesta fase, a **VPS (EasyPanel / Docker)** e o **Banco de Dados (MySQL)** pertencem à infraestrutura do Gustavo.  
 > Este documento fornece o roteiro passo a passo para colocar a API Go, o Admin PWA e o Site Next.js no ar em ambiente isolado de pré-produção antes do repasse final para a infraestrutura do cliente.
 
-> **Atualizado em 09/12/2026:** produção já está no ar na Vercel (`https://www.kalidash.com` e `https://admin.kalidash.com`, com a API Go atrás do proxy de `admin.kalidash.com`; `api.kalidash.com` ainda não resolve DNS). Veja a seção 0 abaixo antes de usar o roteiro de staging.
+> **Atualizado em 10/12/2026:** produção já está no ar na Vercel (`https://www.kalidash.com` e `https://admin.kalidash.com`, ambos em `703b874`), com a API Go (`systembots/apika`, repo `Kalidash_Site`, `/apps/api`, também em `703b874`) atrás do proxy/rewrite de `admin.kalidash.com` (`api.kalidash.com` ainda não resolve DNS). Veja a seção 0 abaixo antes de usar o roteiro de staging.
 
 ---
 
-## 0. Estado atual em produção (conferido em 09/12/2026)
+## 0. Estado atual em produção (conferido em 09–10/12/2026)
 
-| Serviço / Camada | Estado real em 09/12 | Observação |
+| Serviço / Camada | Estado real em 10/12 | Observação |
 |---|---|---|
-| **Site** (`kalidash-site`, Vercel) | No ar (`https://www.kalidash.com`, deploy `5bc9cec`) | Envs configuradas: `API_URL`, `SITE_URL`, `REVALIDATE_SECRET`, `NEXT_PUBLIC_ADMIN_ORIGINS`, `NEXT_PUBLIC_GA_MEASUREMENT_ID`, `NEXT_PUBLIC_META_PIXEL_ID`. Sem `NEXT_PUBLIC_LEAD_ENDPOINT`/`LEAD_UPSTREAM_URL` (proxy `/api/leads` usa `API_URL` automaticamente). Clarity ativo em produção via ID padrão `zk8398z5in` em `next.config.ts`; `NEXT_PUBLIC_GTM_ID` ausente (opcional). |
-| **Admin** (`kalidash-site-admin`, Vercel) | No ar (`https://admin.kalidash.com`, deploy `ac61dba`) | Envs configuradas: `VITE_SITE_URL`, `VITE_API_URL`. `VITE_SEED_DEMO` confirmada **ausente** em `production` e `preview`. |
-| **API Go** (EasyPanel, atrás de `admin.kalidash.com`) | No ar com `AUTH_API`, Google OAuth e `CRM_API=1` confirmados | `GET /auth/me` → `401 {"dev":false,"google":true}`; `GET /connect.js` → `200`; `OPTIONS` libera `admin.kalidash.com`, `www.kalidash.com` e `kalidash.com`; `/api/public/forms/diagnostico`, `/api/public/newsletter/ctas` e `/.well-known/oauth-protected-resource` → `200`. |
+| **Site** (`kalidash-site`, Vercel) | No ar (`https://www.kalidash.com`, deploy `703b874`) | Envs configuradas: `API_URL`, `SITE_URL`, `REVALIDATE_SECRET`, `NEXT_PUBLIC_ADMIN_ORIGINS`, `NEXT_PUBLIC_GA_MEASUREMENT_ID`, `NEXT_PUBLIC_META_PIXEL_ID`. Sem `NEXT_PUBLIC_LEAD_ENDPOINT`/`LEAD_UPSTREAM_URL` (proxy `/api/leads` usa `API_URL` automaticamente). Clarity ativo em produção via ID padrão `zk8398z5in` em `next.config.ts`; `NEXT_PUBLIC_GTM_ID` ausente (opcional). **Pendência real confirmada na Vercel (10/12 — passo 1):** `NEXT_PUBLIC_ADMIN_ORIGINS` segue em `https://kalidash-site-admin.vercel.app` (desde 05/10), sem `admin.kalidash.com`; atualizar para `https://admin.kalidash.com,https://kalidash-site-admin.vercel.app` e dar redeploy com rebuild. |
+| **Admin** (`kalidash-site-admin`, Vercel) | No ar (`https://admin.kalidash.com`, deploy `703b874`) | Envs configuradas: `VITE_SITE_URL`, `VITE_API_URL`. `VITE_SEED_DEMO` confirmada **ausente** em `production` e `preview`. `apps/admin/vercel.json` faz rewrite de `/api/*`, `/auth/*` e `/connect.js` para a API no EasyPanel (`api.kalidash.com` segue sem DNS). |
+| **API Go** (EasyPanel, `systembots/apika`) | No ar em **`703b874`**, **deploy confirmado em `09/12/2026 às 18:42`** (4 min, `autoDeploy: false`) | Provados em 10/12 via navegador (*Implantações*, *Ambiente* linhas 1–36 e *Logs* de boot): `AUTH_API=1`, `WORKFLOW_API=1`, `CRM_API=1`, automações de funil (15 s) + webhooks (15 s) + SLA (1 m), `DATA_KEY`, `REVALIDATE_SECRET`, `CLARITY_API_TOKEN`, `GA4 Data API`, `Meta Ads` + `Instagram` + `Meta CAPI` e `R2` todos **ligados**. |
+| **Newsletter em produção** | **Gravando no CRM** | Conferido em 09/12: 3 inscritos no CRM, último em 09/12 às 19:02 (origem `blog-newsletter-material-como-calcular-roi-de-ia`). |
 | **Cloudflare R2** | Ativo | Capas do `/blog` servidas por `https://pub-9acd41de25ee4f00a8926c6c29f8a223.r2.dev/blog/...`. |
-| **Conferência interna no EasyPanel (Gustavo)** | A confirmar | `WORKFLOW_API=1`, `EMAIL_AUTOMATIONS=1` (e ausência de `FUNNEL_AUTOMATIONS=0`), `DATA_KEY`, `AUTH_ROOT_ADMIN`, `RESEND_API_KEY` + domínio verificado + `RESEND_FROM_EMAIL`, `GA4_PROPERTY_ID` + `GA4_SERVICE_ACCOUNT`, `CLARITY_API_TOKEN`, troca de `META_ADS_GRAPH_VERSION` → `META_GRAPH_VERSION` + tokens Meta, `HUBSPOT_TOKEN` e `REVALIDATE_SECRET`. |
+| **Pendências pontuais no EasyPanel (`systembots/apika`)** | Ajustes finais (Gustavo) | Conferido em 10/12: (1) remover `META_TEST_EVENT_CODE` em produção (hoje preenchida, marca CAPI como teste); (2) decidir/ligar `EMAIL_AUTOMATIONS=1` e `HUBSPOT_TOKEN` (não subiram no boot); (3) checar nas linhas 37+ do editor se há `AUTH_ROOT_ADMIN` (linhas 1–36 têm `SUPER_ADMIN_EMAIL`, ignorado pela API), `RESEND_API_KEY`/`RESEND_FROM_EMAIL` e `META_GRAPH_VERSION`; (4) higiene: `SESSION_SECRET` duplicada e `GA4_PRIVATE_KEY` obsoleta. |
 
 ---
 
@@ -202,7 +203,7 @@ HUBSPOT_TOKEN=
    API_URL=https://api.kalidash.com
    # Opcional (só servidor): se vazio, /api/leads usa API_URL + /api/public/leads
    LEAD_UPSTREAM_URL=https://api.kalidash.com/api/public/leads
-   NEXT_PUBLIC_ADMIN_ORIGINS=https://admin.kalidash.com
+   NEXT_PUBLIC_ADMIN_ORIGINS=https://admin.kalidash.com,https://kalidash-site-admin.vercel.app
    SITE_URL=https://www.kalidash.com
    REVALIDATE_SECRET=mesmo_revalidate_secret_definido_na_api
    NEXT_PUBLIC_GA_MEASUREMENT_ID=G-XXXXXXXXXX

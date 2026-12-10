@@ -17,6 +17,11 @@ export type AutomationStatus = {
   /** Gatilhos que o servidor escuta: lead.criado, oportunidade.criada, mudou_de_etapa, ganha, perdida. */
   serverEvents: string[];
   offlineConversions: boolean;
+  /**
+   * O servidor executa passos com condição de campo (`campo.mudou`, "só se vazio")? Hoje não: `matchingSteps` em
+   * apps/api/funnel_automations.go os ignora. Opcional porque API anterior a 10/12/2026 não manda o campo.
+   */
+  fieldConditions?: boolean;
 };
 
 export type RunStatus = 'QUEUED' | 'RUNNING' | 'DONE' | 'FAILED' | 'SKIPPED' | 'CANCELED';
@@ -211,3 +216,8 @@ export const INBOUND_STATUS: Record<InboundResult['status'], { label: string; to
   IGNORED: { label: 'Ignorado', tone: 'neutral' },
   FAILED: { label: 'Falhou', tone: 'danger' },
 };
+
+// ---- onde cada passo do funil roda ----
+// A regra vive em stepExecution.ts (módulo sem dependências, para o `node --test` conseguir carregar);
+// aqui fica só a reexportação, que é por onde as telas do funil consomem.
+export { classifyStepExecution, type StepExecutionStatus, type StepLike } from './stepExecution.ts';

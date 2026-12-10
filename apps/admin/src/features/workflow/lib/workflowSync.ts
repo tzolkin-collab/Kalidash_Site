@@ -24,34 +24,79 @@ export type SyncMode = 'loading' | 'api' | 'local';
 export const syncModeStore = createStore<SyncMode>('loading');
 export const useSyncMode = () => useStore(syncModeStore)[0];
 
+/** Último erro real de sincronização dos funis (null quando tudo ok ou módulo 404 desligado). */
+export const workflowErrorStore = createStore<string | null>(null);
+export const useWorkflowError = () => useStore(workflowErrorStore)[0];
+
+/** Conflito de edição concorrente (D42, HTTP 409): preserva o rascunho em tela até o usuário recarregar. */
+export type PipelineConflict = { pipelineId: string; pipelineName: string; message: string; serverUpdatedAt?: string };
+export const pipelineConflictStore = createStore<PipelineConflict | null>(null);
+export const usePipelineConflict = () => useStore(pipelineConflictStore)[0];
+export const dismissPipelineConflict = () => pipelineConflictStore.set(null);
+
 // ---- rede ----
 
 const FLUSH_MS = 600;
-let started = false;
+const RETRY_DELAYS_MS = [350, 900];
+let subscribed = false;
+let inFlight: Promise<SyncMode> | null = null;
 const pipeSnap = new Map<string, string>();
+const pipeUpdatedAt = new Map<string, string>();
 const taskSnap = new Map<string, string>();
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 let flushing: Promise<void> = Promise.resolve();
 let silent = false; // mudanças que a própria sincronização faz nas stores não geram nova gravação
 
+type ServerPipeline = Pipeline & { updatedAt?: string };
+
 const withSilence = (fn: () => void) => { silent = true; try { fn(); } finally { silent = false; } };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const isTransientStatus = (status: number) => status === 401 || status === 408 || status === 429 || status >= 500;
+
+async function fetchWithRetry(path: string): Promise<Response> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+    try {
+      const res = await apiFetch(path);
+      if (res.ok || !isTransientStatus(res.status) || attempt === RETRY_DELAYS_MS.length) return res;
+    } catch (err) {
+      lastErr = err;
+      if (attempt === RETRY_DELAYS_MS.length) throw err;
+    }
+    await sleep(RETRY_DELAYS_MS[attempt]);
+  }
+  throw lastErr;
+}
 
 const serverError = (res: Response) => errorOf(res, `erro ${res.status}`);
 
-function adoptPipelines(raw: Pipeline[]) {
+function adoptPipelines(raw: ServerPipeline[]) {
   // As fontes de formulário legadas do `config` saem: a verdade é o projeto conectado (sourceLink.ts, B-05).
   const list = raw.map((p) => ({ ...p, sources: writableSources(p.sources) }));
   pipeSnap.clear();
-  list.forEach((p) => pipeSnap.set(p.id, pipelineProjection(p)));
+  pipeUpdatedAt.clear();
+  list.forEach((p) => {
+    pipeSnap.set(p.id, pipelineProjection(p));
+    if (typeof p.updatedAt === 'string' && p.updatedAt) pipeUpdatedAt.set(p.id, p.updatedAt);
+  });
   withSilence(() => pipelinesStore.set(list));
 }
 
 export async function reloadPipelines(): Promise<boolean> {
   const res = await apiFetch('/api/pipelines?archived=1');
   if (!res.ok) return false;
-  const raw = (await res.json()) as Pipeline[];
-  adoptPipelines(raw.map(normalizePipeline));
+  const raw = (await res.json()) as ServerPipeline[];
+  adoptPipelines(raw.map((p) => ({ ...normalizePipeline(p), updatedAt: p.updatedAt })));
+  pipelineConflictStore.set(null);
   return true;
+}
+
+/** Recarrega do servidor após um conflito D42 (descarta o rascunho local conflitante só por escolha do usuário). */
+export async function reloadAfterPipelineConflict(): Promise<boolean> {
+  const ok = await reloadPipelines();
+  if (ok) pushNotificacao('Funis atualizados', 'A versão mais recente do servidor foi carregada.');
+  else pushErro('Não consegui recarregar os funis', 'Confira a conexão e tente de novo.');
+  return ok;
 }
 
 /** Exclui definitivamente uma pipeline não-padrão sem registros vinculados. */
@@ -119,16 +164,38 @@ function mergeComputed(local: Pipeline, saved: Pipeline): Pipeline {
 async function flushPipelines() {
   for (const { kind, pipeline } of diffPipelines(pipeSnap, pipelinesStore.get())) {
     // A ordem da lista na tela é a ordem dos funis: vai junto como `position`.
-    const json = { ...pipeline, sources: writableSources(pipeline.sources), position: Math.max(0, pipelinesStore.get().findIndex((x) => x.id === pipeline.id)) };
+    const position = Math.max(0, pipelinesStore.get().findIndex((x) => x.id === pipeline.id));
+    const baseJson = { ...pipeline, sources: writableSources(pipeline.sources), position };
+    const expectedUpdatedAt = kind === 'update' ? pipeUpdatedAt.get(pipeline.id) : undefined;
+    const json = expectedUpdatedAt ? { ...baseJson, expectedUpdatedAt } : baseJson;
     const res = kind === 'create'
-      ? await apiFetch('/api/pipelines', { method: 'POST', json })
+      ? await apiFetch('/api/pipelines', { method: 'POST', json: baseJson })
       : await apiFetch(`/api/pipelines/${encodeURIComponent(pipeline.id)}`, { method: 'PUT', json });
     if (res.ok) {
-      const saved = normalizePipeline((await res.json()) as Pipeline);
+      const rawSaved = (await res.json()) as ServerPipeline;
+      const saved = normalizePipeline(rawSaved);
+      if (typeof rawSaved.updatedAt === 'string' && rawSaved.updatedAt) pipeUpdatedAt.set(saved.id, rawSaved.updatedAt);
       pipeSnap.set(pipeline.id, pipelineProjection(pipeline)); // o que foi enviado, não o que voltou
+      if (pipelineConflictStore.get()?.pipelineId === pipeline.id) pipelineConflictStore.set(null);
       // o servidor devolve contagens e prazos calculados: entram sem gerar nova gravação
       withSilence(() => pipelinesStore.set((prev) => prev.map((p) => (p.id === saved.id ? mergeComputed(p, saved) : p))));
-    } else if (res.status === 409 || res.status === 422) {
+    } else if (res.status === 409) {
+      const body = (await res.json().catch(() => null)) as { error?: string; message?: string; current?: ServerPipeline } | null;
+      if (body?.error === 'conflict') {
+        const msg = body.message || 'Alguém alterou este funil. Recarregue para não sobrescrever.';
+        pipelineConflictStore.set({
+          pipelineId: pipeline.id,
+          pipelineName: pipeline.name,
+          message: msg,
+          serverUpdatedAt: body.current?.updatedAt,
+        });
+        pushAviso(`O funil "${pipeline.name}" foi alterado por outra pessoa`, `${msg} Suas edições nesta tela foram mantidas até você recarregar.`);
+        return; // preserva o rascunho digitado em tela
+      }
+      pushAviso(`Não consegui salvar o funil "${pipeline.name}"`, body?.message || 'Conflito ao salvar o funil.');
+      await reloadPipelines(); // volta ao que o servidor tem
+      return;
+    } else if (res.status === 422) {
       pushAviso(`Não consegui salvar o funil "${pipeline.name}"`, await serverError(res));
       await reloadPipelines(); // volta ao que o servidor tem
       return;
@@ -172,37 +239,66 @@ function schedule() {
   }, FLUSH_MS);
 }
 
-/** Chamada uma vez na abertura do admin. Decide o modo e liga a gravação automática. */
-export async function initWorkflowSync(): Promise<SyncMode> {
-  if (started) return syncModeStore.get();
-  started = true;
-  try {
-    const res = await apiFetch('/api/pipelines?archived=1');
-    if (!res.ok) { syncModeStore.set('local'); return 'local'; } // 404: WORKFLOW_API desligado
-    const list = ((await res.json()) as Pipeline[]).map(normalizePipeline);
-    syncModeStore.set('api');
-    const plan = planInitialPipelines(list.length, SEED_DEMO);
-    if (plan === 'seed') {
-      // Só em desenvolvimento (VITE_SEED_DEMO=1): sobe os funis de exemplo que a tela já mostra, uma única vez.
-      const seed = pipelinesStore.get();
-      for (const [position, p] of seed.entries()) {
-        const r = await apiFetch('/api/pipelines', { method: 'POST', json: { ...p, position } });
-        if (!r.ok) { pushErro('Não consegui criar os funis de exemplo', await serverError(r)); break; }
+/** Chamada na abertura do admin e em reconexões. Decide o modo e liga a gravação automática. */
+export function initWorkflowSync(): Promise<SyncMode> {
+  if (syncModeStore.get() === 'api') return Promise.resolve('api');
+  if (inFlight) return inFlight;
+
+  inFlight = (async () => {
+    try {
+      const res = await fetchWithRetry('/api/pipelines?archived=1');
+      if (res.status === 404) {
+        workflowErrorStore.set(null);
+        syncModeStore.set('local');
+        return 'local'; // WORKFLOW_API desligado
       }
-      await reloadPipelines();
-      pushNotificacao('Funis de exemplo criados no servidor', 'A partir de agora os funis e as tarefas de oportunidades são salvos na API.');
-    } else {
-      // Servidor vazio em produção: nada é criado e o exemplo local sai da tela (a lista fica realmente vazia).
-      adoptPipelines(list);
+      if (!res.ok) {
+        const msg = await serverError(res);
+        workflowErrorStore.set(msg);
+        pushErro('Não consegui carregar os funis do servidor', msg);
+        syncModeStore.set('local');
+        return 'local';
+      }
+      const raw = (await res.json()) as ServerPipeline[];
+      const list = raw.map((p) => ({ ...normalizePipeline(p), updatedAt: p.updatedAt }));
+      workflowErrorStore.set(null);
+      syncModeStore.set('api');
+      const plan = planInitialPipelines(list.length, SEED_DEMO);
+      if (plan === 'seed') {
+        // Só em desenvolvimento (VITE_SEED_DEMO=1): sobe os funis de exemplo que a tela já mostra, uma única vez.
+        const seed = pipelinesStore.get();
+        for (const [position, p] of seed.entries()) {
+          const r = await apiFetch('/api/pipelines', { method: 'POST', json: { ...p, position } });
+          if (!r.ok) { pushErro('Não consegui criar os funis de exemplo', await serverError(r)); break; }
+        }
+        await reloadPipelines();
+        pushNotificacao('Funis de exemplo criados no servidor', 'A partir de agora os funis e as tarefas de oportunidades são salvos na API.');
+      } else {
+        // Servidor vazio em produção: nada é criado e o exemplo local sai da tela (a lista fica realmente vazia).
+        adoptPipelines(list);
+      }
+      await applyServerTasks();
+      if (!subscribed) {
+        subscribed = true;
+        pipelinesStore.subscribe(schedule);
+        tasksStore.subscribe(schedule);
+      }
+      return 'api';
+    } catch {
+      workflowErrorStore.set('Sem conexão com a API.');
+      syncModeStore.set('local'); // API fora do ar: segue com os dados de exemplo sem travar nova tentativa
+      return 'local';
+    } finally {
+      inFlight = null;
     }
-    await applyServerTasks();
-  } catch {
-    syncModeStore.set('local'); // API fora do ar: segue com os dados de exemplo
-    return 'local';
-  }
-  pipelinesStore.subscribe(schedule);
-  tasksStore.subscribe(schedule);
-  return 'api';
+  })();
+
+  return inFlight;
+}
+
+/** Tenta reconectar o sync de funis e tarefas após falha transitória. */
+export function retryWorkflowSync(): Promise<SyncMode> {
+  return initWorkflowSync();
 }
 
 // Em desenvolvimento, recarregar este módulo a quente criaria uma segunda sincronização sobre as mesmas

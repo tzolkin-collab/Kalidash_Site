@@ -360,11 +360,20 @@
 .peek-footer .btn-lost { padding: 10px; font-size: calc(14px * var(--crm-fs, 1)); }
 
 @media (max-width: 768px) {
+  .drawer-panel { width: 100vw; max-width: 100vw; }
+  .drawer-header, .drawer-body, .drawer-footer { padding: 16px; }
+  .drawer-footer { flex-wrap: wrap; }
+  .peek-side { width: 100vw; max-width: 100vw; }
   .peek-center-overlay { padding: 0; }
   .peek-center { width: 100%; height: 100%; border-radius: 0; }
   .peek-header, .peek-props, .peek-tabpanel, .peek-footer { padding-left: 16px; padding-right: 16px; }
   .peek-tabs { padding: 0 8px; }
   .peek-prop { grid-template-columns: 96px minmax(0, 1fr) auto; }
+}
+
+@media (max-width: 560px) {
+  .peek-prop { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .peek-topbar { padding: 10px 12px 0; }
 }
 
 /* ==========================================================================
