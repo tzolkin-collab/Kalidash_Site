@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
@@ -192,7 +193,22 @@ func handleOpportunities(w http.ResponseWriter, r *http.Request) {
 
 func validPriority(p string) bool { return p == "LOW" || p == "MEDIUM" || p == "HIGH" }
 
+var validNoteTypes = map[string]bool{
+	"NOTE": true, "EMAIL": true, "CALL": true, "MEETING": true, "WHATSAPP": true, "SYSTEM": true,
+}
+
+func withSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Frame-Options", "DENY")
+		next.ServeHTTP(w, r)
+	})
+}
+
 func handleMoveOpportunity(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	var payload struct {
 		ID    string `json:"lead_id"` // mantido lead_id no payload pra compatibilidade rápida
 		Stage string `json:"column_id"`
@@ -202,7 +218,7 @@ func handleMoveOpportunity(w http.ResponseWriter, r *http.Request) {
 		LostReasonNote string `json:"lostReasonNote"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "corpo inválido"})
 		return
 	}
 
@@ -229,12 +245,15 @@ func handleMoveOpportunity(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleNotes(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost {
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	}
 	oppID := r.URL.Query().Get("opportunityId")
 	var posted *Note // no POST o id também pode vir no corpo (é assim que a ficha do admin envia)
 	if oppID == "" && r.Method == http.MethodPost {
 		var n Note
 		if err := json.NewDecoder(r.Body).Decode(&n); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "corpo inválido"})
 			return
 		}
 		posted, oppID = &n, n.OpportunityID
@@ -259,7 +278,7 @@ func handleNotes(w http.ResponseWriter, r *http.Request) {
 		`
 		rows, err := db.Query(query, oppID)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeErr(w, err)
 			return
 		}
 		defer rows.Close()
@@ -269,7 +288,7 @@ func handleNotes(w http.ResponseWriter, r *http.Request) {
 			var n Note
 			var createdAt string
 			if err := rows.Scan(&n.ID, &n.Content, &n.Type, &n.OpportunityID, &createdAt, &n.AuthorName, &n.AuthorAvatar); err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				writeErr(w, err)
 				return
 			}
 			n.CreatedAt = parseDT(createdAt)
@@ -286,21 +305,31 @@ func handleNotes(w http.ResponseWriter, r *http.Request) {
 		if posted != nil {
 			n = *posted
 		} else if err := json.NewDecoder(r.Body).Decode(&n); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "corpo inválido"})
+			return
+		}
+		n.Content = strings.TrimSpace(n.Content)
+		if n.Content == "" || len([]rune(n.Content)) > 10000 {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "a nota precisa ter entre 1 e 10.000 caracteres"})
 			return
 		}
 		n.OpportunityID = oppID
 		n.ID = wfID("note")
 		n.CreatedAt = time.Now()
+		n.Type = strings.ToUpper(strings.TrimSpace(n.Type))
 		if n.Type == "" {
 			n.Type = "NOTE"
+		}
+		if !validNoteTypes[n.Type] {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "tipo de nota inválido"})
+			return
 		}
 
 		// Insert Note
 		insertQuery := `INSERT INTO Note (id, content, type, opportunityId, createdAt) VALUES (?, ?, ?, ?, ?)`
 		_, err := db.Exec(insertQuery, n.ID, n.Content, n.Type, n.OpportunityID, n.CreatedAt)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeErr(w, err)
 			return
 		}
 
@@ -324,8 +353,9 @@ func handleSendEmail(w http.ResponseWriter, r *http.Request) {
 		Body          string `json:"body"`
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "corpo inválido"})
 		return
 	}
 
@@ -352,7 +382,7 @@ func handleSendEmail(w http.ResponseWriter, r *http.Request) {
 		if err == sql.ErrNoRows {
 			http.Error(w, "Oportunidade não encontrada ou não possui contato vinculado", http.StatusNotFound)
 		} else {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeErr(w, err)
 		}
 		return
 	}
@@ -362,7 +392,8 @@ func handleSendEmail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := resendSend(toEmail.String, req.Subject, req.Body); err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		log.Printf("❌ envio de e-mail para oportunidade %s: %v", req.OpportunityID, err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "não foi possível enviar o e-mail agora"})
 		return
 	}
 
@@ -441,6 +472,7 @@ func main() {
 	if authEnabled() {
 		handler = withAuth(mux) // protege /api/* e restringe o CORS (auth_middleware.go)
 	}
+	handler = withSecurityHeaders(handler)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -451,7 +483,15 @@ func main() {
 	}
 	fmt.Printf("🚀 API do Kalidash (Go + MySQL) rodando em http://localhost:%s\n", port)
 
-	if err := http.ListenAndServe(":"+port, handler); err != nil {
+	srv := &http.Server{
+		Addr:              ":" + port,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	if err := srv.ListenAndServe(); err != nil {
 		log.Fatalf("Erro ao iniciar API: %v", err)
 	}
 }

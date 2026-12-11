@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -161,9 +162,20 @@ func withAuth(next http.Handler) http.Handler {
 			}
 			// Anti-CSRF além do SameSite: escrita com cookie só de origem conhecida (também nas rotas /auth).
 			if isWrite(r.Method) {
-				if origin := r.Header.Get("Origin"); origin != "" && !authOriginOK(origin) {
+				if strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site") {
 					writeAuthErr(w, http.StatusForbidden, "origem não permitida")
 					return
+				}
+				if origin := r.Header.Get("Origin"); origin != "" {
+					if !authOriginOK(origin) {
+						writeAuthErr(w, http.StatusForbidden, "origem não permitida")
+						return
+					}
+				} else if ref := strings.TrimSpace(r.Header.Get("Referer")); ref != "" {
+					if u, err := url.Parse(ref); err != nil || u.Scheme == "" || u.Host == "" || !authOriginOK(u.Scheme+"://"+u.Host) {
+						writeAuthErr(w, http.StatusForbidden, "origem não permitida")
+						return
+					}
 				}
 			}
 		}

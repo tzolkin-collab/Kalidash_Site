@@ -95,8 +95,9 @@ func ensureWebhookSchema() {
 	if err := migrate.AddColumns(db,
 		colSpec{Table: "OutboundWebhook", Name: "headersEnc", DDL: "TEXT NULL"},
 		colSpec{Table: "OutboundWebhook", Name: "bodyTemplate", DDL: "MEDIUMTEXT NULL"},
+		colSpec{Table: "InboundWebhook", Name: "secretEnc", DDL: "TEXT NULL"},
 	); err != nil {
-		log.Println("⚠️ colunas de headers/corpo em OutboundWebhook:", err)
+		log.Println("⚠️ colunas extras em OutboundWebhook/InboundWebhook:", err)
 	}
 	log.Println("✅ Webhooks de saída e de entrada prontos")
 }

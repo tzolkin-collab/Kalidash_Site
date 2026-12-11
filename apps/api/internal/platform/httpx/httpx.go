@@ -8,6 +8,8 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
+	"strconv"
 	"strings"
 
 	"github.com/go-sql-driver/mysql"
@@ -65,10 +67,41 @@ func Err(w http.ResponseWriter, err error) {
 	}
 }
 
-// ClientIP: atrás do proxy (EasyPanel/Traefik) o IP real vem em X-Forwarded-For.
+// trustedProxyHops diz quantos proxies reversos confiáveis (ex.: Traefik/EasyPanel = 1) ficam na frente da API.
+// Com TRUSTED_PROXY_HOPS=0, ignora X-Forwarded-For e usa apenas RemoteAddr.
+func trustedProxyHops() int {
+	raw := strings.TrimSpace(os.Getenv("TRUSTED_PROXY_HOPS"))
+	if raw == "" {
+		return 1
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 {
+		return 1
+	}
+	return n
+}
+
+// ClientIP devolve o IP do cliente considerando o número de proxies confiáveis (TRUSTED_PROXY_HOPS, padrão 1).
+// Lê X-Forwarded-For da direita para a esquerda para impedir que um cliente forje IPs no início do cabeçalho
+// e burle os limitadores de taxa.
 func ClientIP(r *http.Request) string {
-	if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
-		return strings.TrimSpace(strings.Split(xf, ",")[0])
+	hops := trustedProxyHops()
+	if hops > 0 {
+		if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
+			var parts []string
+			for _, p := range strings.Split(xf, ",") {
+				if p = strings.TrimSpace(p); p != "" {
+					parts = append(parts, p)
+				}
+			}
+			if len(parts) > 0 {
+				idx := len(parts) - hops
+				if idx < 0 {
+					idx = 0
+				}
+				return parts[idx]
+			}
+		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

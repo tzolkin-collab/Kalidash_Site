@@ -958,6 +958,15 @@ func handleMCPConnections(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	if !hasScope(m.Scopes, "keys:manage") {
+		mine := make([]oauthGrant, 0, len(list))
+		for _, g := range list {
+			if g.MemberID == m.ID {
+				mine = append(mine, g)
+			}
+		}
+		list = mine
+	}
 	writeJSON(w, http.StatusOK, list)
 }
 

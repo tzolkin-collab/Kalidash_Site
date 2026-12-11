@@ -111,7 +111,7 @@ func handleOpportunityProposal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, found, err := oppOwner(id); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeErr(w, err)
 		return
 	} else if !found {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Oportunidade não encontrada"})
@@ -120,7 +120,7 @@ func handleOpportunityProposal(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method == http.MethodDelete {
 		if _, err := db.Exec(`UPDATE Opportunity SET proposalUrl = NULL, proposalName = NULL, proposalSize = NULL, proposalAt = NULL, updatedAt = ? WHERE id = ?`, time.Now(), id); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeErr(w, err)
 			return
 		}
 		writeOpportunity(w, id)
@@ -176,7 +176,7 @@ func handleOpportunityProposal(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := db.Exec(`UPDATE Opportunity SET proposalUrl = ?, proposalName = ?, proposalSize = ?, proposalAt = ?, updatedAt = ? WHERE id = ?`,
 		url, proposalDisplayName(hdr.Filename), len(data), time.Now().UTC(), time.Now(), id); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeErr(w, err)
 		return
 	}
 	writeOpportunity(w, id)
@@ -188,7 +188,7 @@ func writeOpportunity(w http.ResponseWriter, id string) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Oportunidade não encontrada"})
 		return
 	} else if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, o)
@@ -210,12 +210,12 @@ func deleteOpportunity(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Oportunidade não encontrada"})
 		return
 	} else if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeErr(w, err)
 		return
 	}
 	tx, err := db.Begin()
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeErr(w, err)
 		return
 	}
 	defer tx.Rollback()
@@ -226,12 +226,12 @@ func deleteOpportunity(w http.ResponseWriter, r *http.Request) {
 	stmts = append(stmts, `DELETE FROM Opportunity WHERE id = ?`)
 	for _, q := range stmts {
 		if _, err := tx.Exec(q, id); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeErr(w, err)
 			return
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id, "title": title})

@@ -104,7 +104,7 @@ func listOpportunities(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := db.Query(oppQuery(where), args...)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeErr(w, err)
 		return
 	}
 	defer rows.Close()
@@ -112,7 +112,7 @@ func listOpportunities(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		o, err := scanOpportunity(rows)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeErr(w, err)
 			return
 		}
 		opps = append(opps, o)
@@ -191,7 +191,7 @@ func writeLinkErr(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": string(le)})
 		return
 	}
-	http.Error(w, err.Error(), http.StatusInternalServerError)
+	writeErr(w, err)
 }
 
 // presence: quais campos vieram no corpo (null ou "" limpam o vínculo; ausente mantém).
@@ -243,7 +243,7 @@ func createOpportunity(w http.ResponseWriter, r *http.Request) {
 		}
 		blockers, err := checkGate(gateInput{EntityKind: "opportunity", EntityID: newOpp.ID, EntityName: newOpp.Title, ToStageID: gateStage}, false)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeErr(w, err)
 			return
 		}
 		if len(blockers) > 0 {
@@ -255,7 +255,7 @@ func createOpportunity(w http.ResponseWriter, r *http.Request) {
 		}
 		if lostReasonActive() && gateStage != "" { // WP4-2: nascer já Perdida também pede o motivo
 			if kind, err := stageKindOf(gateStage); err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				writeErr(w, err)
 				return
 			} else if kind == "LOST" {
 				reason, note, err := checkLostReason(pid, pr.linkValue("lostReason"), pr.linkValue("lostReasonNote"))
@@ -291,7 +291,7 @@ func createOpportunity(w http.ResponseWriter, r *http.Request) {
 	}
 	marks := strings.TrimRight(strings.Repeat("?, ", len(cols)), ", ")
 	if _, err := db.Exec(`INSERT INTO Opportunity (`+strings.Join(cols, ", ")+`) VALUES (`+marks+`)`, vals...); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeErr(w, err)
 		return
 	}
 	got, err := getOpportunity(newOpp.ID)
@@ -328,7 +328,7 @@ func updateOpportunity(w http.ResponseWriter, r *http.Request) {
 	if me, restricted := ownRestriction(r, "opportunities", true); restricted {
 		cur, found, err := oppOwner(opp.ID)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeErr(w, err)
 			return
 		}
 		if !found || cur != me {
@@ -401,7 +401,7 @@ func updateOpportunity(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := db.Exec(`UPDATE Opportunity SET `+strings.Join(sets, ", ")+` WHERE id = ?`, append(args, opp.ID)...)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeErr(w, err)
 		return
 	}
 	if n, _ := res.RowsAffected(); n == 0 {

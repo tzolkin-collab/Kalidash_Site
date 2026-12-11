@@ -82,10 +82,10 @@ func TestRotaExigeEscopo(t *testing.T) {
 		{"GET", "/api/tasks", "tasks:read"}, {"POST", "/api/tasks", "tasks:write"}, {"POST", "/api/gate/check", "tasks:read"},
 		{"GET", "/api/blog/articles", "blog:read"}, {"POST", "/api/blog/articles", "blog:write"}, {"POST", "/api/blog/upload", "blog:write"},
 		{"POST", "/api/blog/categories", "blog:write"}, {"PUT", "/api/blog/categories", "blog:write"}, {"DELETE", "/api/blog/categories", "blog:write"},
-		{"POST", "/api/emails/send", "emails:send"},
+		{"POST", "/api/emails/send", "emails:send"}, {"POST", "/api/emails/test", "emails:send"},
 		{"GET", "/api/email/templates", "emails:send"}, {"POST", "/api/email/templates", "automations:manage"}, {"PUT", "/api/email/templates/t1", "automations:manage"},
 		{"GET", "/api/email/automations", "emails:send"}, {"PUT", "/api/email/automations/lead-boas-vindas", "automations:manage"},
-		{"GET", "/api/email/jobs", "emails:send"}, {"POST", "/api/email/jobs/j1/retry", "automations:manage"},
+		{"GET", "/api/email/jobs", "automations:manage"}, {"POST", "/api/email/jobs/j1/retry", "automations:manage"},
 		{"GET", "/api/email/newsletter", "emails:send"}, {"POST", "/api/email/newsletter/editions", "automations:manage"},
 		{"POST", "/api/email/newsletter/editions/e1/test", "automations:manage"}, {"POST", "/api/email/newsletter/editions/e1/send", "automations:manage"},
 		{"POST", "/api/email/newsletter/sync", "automations:manage"}, {"GET", "/api/email/newsletter/subscribers", "leads:read"},
@@ -130,7 +130,7 @@ func TestCadaEscopoAbreSoSuaRota(t *testing.T) {
 		{"GET", "/api/pipelines", "pipelines:read"}, {"POST", "/api/pipelines", "pipelines:manage"},
 		{"GET", "/api/tasks", "tasks:read"}, {"POST", "/api/tasks", "tasks:write"},
 		{"GET", "/api/blog/articles", "blog:read"}, {"POST", "/api/blog/articles", "blog:write"},
-		{"POST", "/api/emails/send", "emails:send"}, {"GET", "/api/team", "team:read"},
+		{"POST", "/api/emails/send", "emails:send"}, {"POST", "/api/emails/test", "emails:send"}, {"GET", "/api/team", "team:read"},
 		{"GET", "/api/tokens", "keys:manage"},
 	}
 	for i, p := range probes {

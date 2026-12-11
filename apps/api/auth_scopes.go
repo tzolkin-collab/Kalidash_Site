@@ -205,9 +205,12 @@ func routeScope(r *http.Request) (scope string, public bool) {
 	case strings.HasPrefix(p, "/api/webhooks/"):
 		// Cadastro dos webhooks de saída e de entrada, envios e reenvio: quem gerencia automações (Admin/Gerente).
 		return "automations:manage", false
+	case read && p == "/api/automations/status":
+		// Catálogo e flags das automações (funnel_automations.go): quem vê os funis pode consultar o status do motor.
+		return "pipelines:read", false
 	case strings.HasPrefix(p, "/api/automations/"):
-		// Execuções das automações de funil (funnel_automations.go): ler como quem vê os funis; reenviar, quem gerencia.
-		return pick("pipelines:read", "automations:manage"), false
+		// Histórico de execuções (/runs), reenvio e simulação (dry-run) expõem leads/oportunidades de toda a base: Admin/Gerente.
+		return "automations:manage", false
 	case strings.HasPrefix(p, "/api/notifications"):
 		// Notificações internas (notifications.go): qualquer pessoa logada lê e marca as próprias notificações.
 		return "", false
@@ -267,7 +270,7 @@ func routeScope(r *http.Request) (scope string, public bool) {
 		return pick("history:read", "history:write"), false
 	case strings.HasPrefix(p, "/api/crm/leads"), strings.HasPrefix(p, "/api/leads"):
 		return pick("leads:read", "leads:write"), false
-	case p == "/api/emails/send":
+	case p == "/api/emails/send" || p == "/api/emails/test":
 		return "emails:send", false
 	case p == "/api/email/newsletter/ctas":
 		// CTAs de inscrição do site: conteúdo do site, como o blog (ler = blog:read, gravar = blog:write).
@@ -279,9 +282,11 @@ func routeScope(r *http.Request) (scope string, public bool) {
 	case strings.HasPrefix(p, "/api/hubspot/"):
 		// Integração com o HubSpot (hubspot.go): ver o status como quem vê as automações; sincronizar: Admin/Gerente.
 		return pick("emails:send", "automations:manage"), false
+	case strings.HasPrefix(p, "/api/email/jobs"):
+		// Fila de e-mails enviados/pendentes expõe destinatários e assuntos de toda a base: apenas Admin/Gerente.
+		return "automations:manage", false
 	case strings.HasPrefix(p, "/api/email/"):
-		// Modelos, fluxos prontos e fila de e-mail (email_automations.go). Ler: quem envia e-mails; ligar fluxo,
-		// editar modelo e reenviar: Admin/Gerente (D35).
+		// Modelos e fluxos prontos (email_automations.go). Ler: quem envia e-mails; ligar fluxo e editar modelo: Admin/Gerente (D35).
 		return pick("emails:send", "automations:manage"), false
 	}
 	// Rota sem escopo mapeado: pessoas logadas passam (como antes); token nunca (nega por padrão).

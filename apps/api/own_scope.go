@@ -59,7 +59,7 @@ func canTouchOpportunity(w http.ResponseWriter, r *http.Request, oppID string, w
 	}
 	owner, found, err := oppOwner(oppID)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeErr(w, err)
 		return false
 	}
 	if !found || owner != me {

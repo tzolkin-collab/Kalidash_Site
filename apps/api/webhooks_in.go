@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS InboundWebhook (
 	stageId VARCHAR(128) NOT NULL,
 	token VARCHAR(80) NOT NULL,
 	secret VARCHAR(80) NOT NULL,
+	secretEnc TEXT NULL,
 	requireSignature TINYINT(1) NOT NULL DEFAULT 0,
 	mapping JSON NOT NULL,
 	active TINYINT(1) NOT NULL DEFAULT 1,
@@ -495,16 +496,37 @@ func recordInbound(hookID, status, note, email, oppID string, body []byte) {
 
 // ---- cadastro (tela Configurações → Webhooks) ----
 
-const inboundCols = `id, name, pipelineId, stageId, token, secret, requireSignature, mapping, active, received, lastReceivedAt, updatedAt, updatedBy`
+const inboundCols = `id, name, pipelineId, stageId, token, secret, secretEnc, requireSignature, mapping, active, received, lastReceivedAt, updatedAt, updatedBy`
+
+// encryptInboundSecret cifra o segredo HMAC com DATA_KEY quando configurada; sem DATA_KEY (dev/testes) grava em
+// `secret` para manter compatibilidade.
+func encryptInboundSecret(plain string) (plainCol string, encCol any) {
+	if enc, err := encryptDoc(plain); err == nil {
+		return "", enc
+	}
+	return plain, nil
+}
+
+// redactedInbound omite o segredo HMAC na listagem e na edição (ele só aparece na criação e na rotação).
+func redactedInbound(h inboundWebhook) inboundWebhook {
+	h.Secret = ""
+	return h
+}
 
 func scanInbound(sc interface{ Scan(...any) error }) (inboundWebhook, error) {
 	var h inboundWebhook
 	var mapping string
+	var secretEnc sql.NullString
 	var last sql.NullTime
 	var at time.Time
-	err := sc.Scan(&h.ID, &h.Name, &h.PipelineID, &h.StageID, &h.Token, &h.Secret, &h.RequireSignature, &mapping, &h.Active, &h.Received, &last, &at, &h.UpdatedBy)
+	err := sc.Scan(&h.ID, &h.Name, &h.PipelineID, &h.StageID, &h.Token, &h.Secret, &secretEnc, &h.RequireSignature, &mapping, &h.Active, &h.Received, &last, &at, &h.UpdatedBy)
 	if err != nil {
 		return h, err
+	}
+	if secretEnc.Valid && secretEnc.String != "" {
+		if plain, decErr := decryptDoc(secretEnc.String); decErr == nil {
+			h.Secret = plain
+		}
 	}
 	h.Mapping = decodeJSON([]byte(mapping), defaultMapping())
 	if last.Valid {
@@ -584,7 +606,7 @@ func handleInboundWebhooks(w http.ResponseWriter, r *http.Request) {
 				httpx.Err(w, err)
 				return
 			}
-			out = append(out, h)
+			out = append(out, redactedInbound(h))
 		}
 		writeJSON(w, http.StatusOK, out)
 	case http.MethodPost:
@@ -597,10 +619,11 @@ func handleInboundWebhooks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.ID, h.Token, h.Secret = wfID("ih"), newInboundToken(), newSecret()
+		secretPlain, secretEnc := encryptInboundSecret(h.Secret)
 		mapping, _ := json.Marshal(h.Mapping)
 		now := time.Now()
-		if _, err := db.Exec(`INSERT INTO InboundWebhook (id, name, pipelineId, stageId, token, secret, requireSignature, mapping, active, createdAt, updatedAt, updatedBy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
-			h.ID, h.Name, h.PipelineID, h.StageID, h.Token, h.Secret, h.RequireSignature, string(mapping), now, now, actorName(r)); err != nil {
+		if _, err := db.Exec(`INSERT INTO InboundWebhook (id, name, pipelineId, stageId, token, secret, secretEnc, requireSignature, mapping, active, createdAt, updatedAt, updatedBy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+			h.ID, h.Name, h.PipelineID, h.StageID, h.Token, secretPlain, secretEnc, h.RequireSignature, string(mapping), now, now, actorName(r)); err != nil {
 			httpx.Err(w, err)
 			return
 		}
@@ -610,6 +633,7 @@ func handleInboundWebhooks(w http.ResponseWriter, r *http.Request) {
 			httpx.Err(w, err)
 			return
 		}
+		got.Secret = h.Secret // devolve uma única vez na criação para quem configurou copiar
 		writeJSON(w, http.StatusCreated, got)
 	default:
 		methodNotAllowed(w)
@@ -648,7 +672,7 @@ func handleInboundWebhookByID(w http.ResponseWriter, r *http.Request) {
 			httpx.Err(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, got)
+		writeJSON(w, http.StatusOK, redactedInbound(got))
 	case http.MethodDelete:
 		res, err := db.Exec(`DELETE FROM InboundWebhook WHERE id = ?`, id)
 		if err != nil {
@@ -674,7 +698,9 @@ func handleInboundWebhookRotate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	res, err := db.Exec(`UPDATE InboundWebhook SET token = ?, secret = ?, updatedAt = ?, updatedBy = ? WHERE id = ?`, newInboundToken(), newSecret(), time.Now(), actorName(r), id)
+	newSec := newSecret()
+	secretPlain, secretEnc := encryptInboundSecret(newSec)
+	res, err := db.Exec(`UPDATE InboundWebhook SET token = ?, secret = ?, secretEnc = ?, updatedAt = ?, updatedBy = ? WHERE id = ?`, newInboundToken(), secretPlain, secretEnc, time.Now(), actorName(r), id)
 	if err != nil {
 		httpx.Err(w, err)
 		return
@@ -689,6 +715,7 @@ func handleInboundWebhookRotate(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, err)
 		return
 	}
+	got.Secret = newSec // devolve uma única vez na rotação
 	writeJSON(w, http.StatusOK, got)
 }
 

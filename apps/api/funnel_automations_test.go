@@ -340,8 +340,12 @@ func TestRotasNovasTemEscopo(t *testing.T) {
 		{"POST", "/api/webhooks/in/in_abc", "", true},
 		{"GET", "/api/webhooks/outbound", "automations:manage", false},
 		{"POST", "/api/webhooks/inbound", "automations:manage", false},
-		{"GET", "/api/automations/runs", "pipelines:read", false},
+		{"GET", "/api/automations/status", "pipelines:read", false},
+		{"GET", "/api/automations/runs", "automations:manage", false},
 		{"POST", "/api/automations/runs/aj_1/retry", "automations:manage", false},
+		{"POST", "/api/automations/dry-run", "automations:manage", false},
+		{"GET", "/api/email/jobs", "automations:manage", false},
+		{"POST", "/api/emails/test", "emails:send", false},
 	}
 	for _, c := range cases {
 		scope, public := routeScope(httptest.NewRequest(c.method, c.path, nil))

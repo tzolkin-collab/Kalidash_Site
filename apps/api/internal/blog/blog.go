@@ -633,7 +633,7 @@ func (mod *Module) handleBlogArticleBySlug(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		httpx.Err(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

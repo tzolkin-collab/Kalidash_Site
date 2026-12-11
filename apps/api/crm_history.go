@@ -169,6 +169,14 @@ func handleHistory(w http.ResponseWriter, r *http.Request) {
 			where += ` AND (entityName LIKE ? OR actor LIKE ? OR field LIKE ? OR note LIKE ?)`
 			args = append(args, like, like, like, like)
 		}
+		if me, restricted := taskOwnRestriction(r); restricted && crmEnabled() {
+			where += ` AND (
+				(entity NOT IN ('lead', 'opportunity'))
+				OR (entity = 'lead' AND entityId IN (SELECT id FROM ` + leadTbl + ` WHERE ownerMemberId = ?))
+				OR (entity = 'opportunity' AND entityId IN (SELECT id FROM Opportunity WHERE ownerMemberId = ?))
+			)`
+			args = append(args, me, me)
+		}
 		var total int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM ChangeLog WHERE `+where, args...).Scan(&total); err != nil {
 			writeErr(w, err)
@@ -215,6 +223,10 @@ func handleHistory(w http.ResponseWriter, r *http.Request) {
 			list[i].Actor = actorFor(r, list[i].Actor) // com login, o autor é a sessão
 			if err := validateChange(&list[i], now); err != nil {
 				writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+				return
+			}
+			if !taskEntityAllowed(r, list[i].Entity, list[i].EntityID) {
+				writeErr(w, errNotFound)
 				return
 			}
 		}

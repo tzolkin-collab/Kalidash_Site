@@ -6,6 +6,7 @@ import (
 	kmail "kalidash-logs/internal/platform/mail"
 	"kalidash-logs/internal/platform/mail/resend"
 	"kalidash-logs/internal/platform/ratelimit"
+	"log"
 	"net/http"
 	"net/mail"
 	"os"
@@ -74,7 +75,8 @@ func handleTestEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := resendSend(m.Email, subject, req.Body); err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		log.Printf("❌ envio de e-mail de teste para %s: %v", m.Email, err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "não foi possível enviar o e-mail de teste agora"})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "sent", "to": m.Email})

@@ -79,10 +79,19 @@ func handleNotificationsList(w http.ResponseWriter, r *http.Request) {
 	var rows *sql.Rows
 	var err error
 	if mid != "" {
-		rows, err = db.Query(`SELECT id, category, title, detail, entityKind, entityId, readAt, createdAt
-			FROM TeamNotification
-			WHERE memberId = '' OR memberId = ?
-			ORDER BY createdAt DESC LIMIT ?`, mid, limit)
+		// Vendedor (sem leads:read) enxerga apenas notificações direcionadas a ele; linhas antigas com memberId = ''
+		// ficam visíveis somente para quem já vê toda a base (Admin/Gerente).
+		if m, ok := principalOf(r); ok && hasScope(m.Scopes, "leads:read") {
+			rows, err = db.Query(`SELECT id, category, title, detail, entityKind, entityId, readAt, createdAt
+				FROM TeamNotification
+				WHERE memberId = '' OR memberId = ?
+				ORDER BY createdAt DESC LIMIT ?`, mid, limit)
+		} else {
+			rows, err = db.Query(`SELECT id, category, title, detail, entityKind, entityId, readAt, createdAt
+				FROM TeamNotification
+				WHERE memberId = ?
+				ORDER BY createdAt DESC LIMIT ?`, mid, limit)
+		}
 	} else {
 		rows, err = db.Query(`SELECT id, category, title, detail, entityKind, entityId, readAt, createdAt
 			FROM TeamNotification
@@ -120,7 +129,8 @@ func handleNotificationRead(w http.ResponseWriter, r *http.Request) {
 	mid := currentMemberID(r)
 	var err error
 	if mid != "" {
-		_, err = db.Exec(`UPDATE TeamNotification SET readAt = COALESCE(readAt, ?) WHERE id = ? AND (memberId = '' OR memberId = ?)`, time.Now(), id, mid)
+		// Só marca como lida a notificação do próprio membro (evita que um clique apague broadcast de toda a equipe).
+		_, err = db.Exec(`UPDATE TeamNotification SET readAt = COALESCE(readAt, ?) WHERE id = ? AND memberId = ?`, time.Now(), id, mid)
 	} else {
 		_, err = db.Exec(`UPDATE TeamNotification SET readAt = COALESCE(readAt, ?) WHERE id = ?`, time.Now(), id)
 	}
@@ -139,7 +149,7 @@ func handleNotificationsReadAll(w http.ResponseWriter, r *http.Request) {
 	mid := currentMemberID(r)
 	var err error
 	if mid != "" {
-		_, err = db.Exec(`UPDATE TeamNotification SET readAt = ? WHERE readAt IS NULL AND (memberId = '' OR memberId = ?)`, time.Now(), mid)
+		_, err = db.Exec(`UPDATE TeamNotification SET readAt = ? WHERE readAt IS NULL AND memberId = ?`, time.Now(), mid)
 	} else {
 		_, err = db.Exec(`UPDATE TeamNotification SET readAt = ? WHERE readAt IS NULL`, time.Now())
 	}
@@ -160,41 +170,80 @@ func parseNotifyDetail(detail string) (target, message string) {
 	return raw, ""
 }
 
-// actionNotifyTeam grava a notificação no banco (TeamNotification) para o responsável, membro ou equipe.
-func actionNotifyTeam(j autoJob, ctx autoEntityContext, now time.Time) (string, error) {
-	target, customMsg := parseNotifyDetail(j.Detail)
-	memberID := ""
-	targetLabel := "equipe"
-
+// resolveNotifyRecipients define a lista individual de memberIds que devem receber a notificação.
+// Com AUTH_API=1 nunca grava memberId = '' (broadcast global), evitando vazamento de leads sem dono para
+// vendedores e garantindo que o estado `readAt` seja independente por pessoa.
+func resolveNotifyRecipients(target string, ctx autoEntityContext) (recipients []string, targetLabel string, err error) {
 	low := strings.ToLower(target)
+	if !authEnabled() {
+		switch {
+		case target == "" || strings.Contains(low, "equipe") || strings.Contains(low, "todos"):
+			return []string{""}, "toda a equipe", nil
+		case strings.Contains(low, "respons") || strings.Contains(low, "dono"):
+			if ctx.OwnerID != "" {
+				return []string{ctx.OwnerID}, firstNonEmpty(ctx.OwnerName, "responsável"), nil
+			}
+			return []string{""}, "equipe (sem responsável)", nil
+		default:
+			return []string{""}, target, nil
+		}
+	}
+
+	members, listErr := authDB.ListMembers()
+	if listErr != nil {
+		return nil, "", listErr
+	}
+	managers := func() []string {
+		var ids []string
+		for _, m := range members {
+			if m.Active && hasScope(m.Scopes, "leads:read") {
+				ids = append(ids, m.ID)
+			}
+		}
+		return ids
+	}
+
 	switch {
 	case target == "" || strings.Contains(low, "equipe") || strings.Contains(low, "todos"):
-		memberID = ""
-		targetLabel = "toda a equipe"
-	case strings.Contains(low, "respons") || strings.Contains(low, "dono"):
-		memberID = ctx.OwnerID
-		if ctx.OwnerName != "" {
-			targetLabel = ctx.OwnerName
-		} else if memberID != "" {
-			targetLabel = "responsável"
-		} else {
-			targetLabel = "equipe (sem responsável)"
+		seen := map[string]bool{}
+		for _, id := range managers() {
+			seen[id] = true
+			recipients = append(recipients, id)
 		}
-	default:
-		if authEnabled() {
-			if members, err := authDB.ListMembers(); err == nil {
-				for _, m := range members {
-					if m.Active && (m.ID == target || strings.EqualFold(m.Name, target) || strings.EqualFold(m.Email, target)) {
-						memberID = m.ID
-						targetLabel = m.Name
-						break
-					}
+		if ctx.OwnerID != "" && !seen[ctx.OwnerID] {
+			for _, m := range members {
+				if m.Active && m.ID == ctx.OwnerID {
+					recipients = append(recipients, m.ID)
+					break
 				}
 			}
 		}
-		if memberID == "" {
-			targetLabel = target
+		return recipients, "toda a equipe", nil
+	case strings.Contains(low, "respons") || strings.Contains(low, "dono"):
+		if ctx.OwnerID != "" {
+			return []string{ctx.OwnerID}, firstNonEmpty(ctx.OwnerName, "responsável"), nil
 		}
+		// Lead/oportunidade sem dono vai apenas para quem tem visão global (Admin/Gerente), nunca para SELLER.
+		return managers(), "gestão (sem responsável)", nil
+	default:
+		for _, m := range members {
+			if m.Active && (m.ID == target || strings.EqualFold(m.Name, target) || strings.EqualFold(m.Email, target)) {
+				return []string{m.ID}, firstNonEmpty(m.Name, m.Email), nil
+			}
+		}
+		return nil, "", permanent("ninguém ativo da equipe com %q", target)
+	}
+}
+
+// actionNotifyTeam grava a notificação no banco (TeamNotification) individualmente para cada destinatário.
+func actionNotifyTeam(j autoJob, ctx autoEntityContext, now time.Time) (string, error) {
+	target, customMsg := parseNotifyDetail(j.Detail)
+	recipients, targetLabel, err := resolveNotifyRecipients(target, ctx)
+	if err != nil {
+		return "", err
+	}
+	if len(recipients) == 0 {
+		return "Nenhum membro ativo elegível para receber a notificação", nil
 	}
 
 	entityLabel := firstNonEmpty(ctx.Name, j.EntityName, j.EntityID)
@@ -210,10 +259,12 @@ func actionNotifyTeam(j autoJob, ctx autoEntityContext, now time.Time) (string, 
 		detailText = renderAutoTemplate(detailText, ctx)
 	}
 
-	if _, err := db.Exec(`INSERT INTO TeamNotification (id, memberId, category, title, detail, entityKind, entityId, createdAt)
-		VALUES (?, ?, 'notificacao', ?, ?, ?, ?, ?)`,
-		wfID("ntf"), memberID, title, text.Trunc(detailText, 1000), text.Trunc(j.EntityKind, 24), text.Trunc(j.EntityID, 64), now); err != nil {
-		return "", err
+	for _, memberID := range recipients {
+		if _, err := db.Exec(`INSERT INTO TeamNotification (id, memberId, category, title, detail, entityKind, entityId, createdAt)
+			VALUES (?, ?, 'notificacao', ?, ?, ?, ?, ?)`,
+			wfID("ntf"), memberID, title, text.Trunc(detailText, 1000), text.Trunc(j.EntityKind, 24), text.Trunc(j.EntityID, 64), now); err != nil {
+			return "", err
+		}
 	}
 	return "Notificação enviada para " + targetLabel, nil
 }
