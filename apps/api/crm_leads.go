@@ -374,6 +374,7 @@ func handleCRMLeadByID(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, err)
 			return
 		}
+		autoCompleteFieldTasksForEntity("lead", got.ID)
 		logLeadStatusChange(r, cur, got)
 		writeJSON(w, http.StatusOK, got)
 	case http.MethodDelete:

@@ -53,6 +53,13 @@ type Opportunity struct {
 	ProposalSize *int64     `json:"proposalSize,omitempty"`
 	ProposalAt   *time.Time `json:"proposalAt,omitempty"`
 
+	// De onde a pessoa veio, copiado do lead na qualificação (opportunity_origin.go): a fonte, INBOUND/OUTBOUND
+	// e o customData do lead (respostas do formulário, UTMs, material pedido). Vazio em oportunidade avulsa e
+	// nas que foram convertidas antes de 10/12/2026.
+	SourceName *string         `json:"sourceName,omitempty"`
+	Origin     *string         `json:"origin,omitempty"`
+	CustomData json.RawMessage `json:"customData,omitempty"`
+
 	WonAt     *time.Time `json:"wonAt"`
 	CreatedAt time.Time  `json:"created_at"`
 }
@@ -108,9 +115,11 @@ func initDB() {
 	if funnelAutomationsEnabled() {
 		ensureFunnelAutomationSchema() // fila das automações de funil (funnel_automations.go)
 		ensureWebhookSchema()          // webhooks de saída e de entrada (webhooks_out.go, webhooks_in.go)
+		ensureNotificationSchema()     // notificações internas da equipe (notifications.go)
 	}
 	if connectEnabled() {
 		ensureConnectSchema()
+		ensureSiteProject() // o site como projeto conectado: fonte no funil e dedup da captura pública (public_site_project.go)
 	}
 	blogModule().EnsureSchema()      // Blog (internal/blog)
 	materialsModule().EnsureSchema() // Materiais (internal/materials)

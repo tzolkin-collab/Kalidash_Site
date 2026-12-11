@@ -452,7 +452,7 @@ func saveLeadV2(in leadInput, ip string) error {
 		custom["match"] = m
 	}
 	_, err = connectDB.IngestLead(inboundLead{
-		Project: Project{PipelineID: nullableID(pipelineID), StageID: nullableID(stageID), SourceName: sourceName},
+		Project: siteLeadProject(pipelineID, stageID, sourceName), // projeto fixo do site (public_site_project.go)
 		Name:    in.Name, Email: in.Email, Phone: in.Phone, Message: message,
 		Tags:   tags,
 		Custom: custom,

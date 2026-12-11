@@ -123,6 +123,27 @@ func eligibleSellers(q querier, cfg leadAssignConfig) ([]eligibleSeller, error) 
 	return out, rows.Err()
 }
 
+// pickRoundRobinSeller escolhe o próximo vendedor elegível do funil pelo rodízio (mesmo se o modo padrão do funil
+// for manual — usado pela ação de automação "Atribuir responsável: Rodízio do funil").
+func pickRoundRobinSeller(q querier, pipelineID string) (eligibleSeller, bool, error) {
+	cfg, err := leadAssignConfigOf(q, pipelineID)
+	if err != nil {
+		return eligibleSeller{}, false, err
+	}
+	sellers, err := eligibleSellers(q, cfg)
+	if err != nil || len(sellers) == 0 {
+		return eligibleSeller{}, false, err
+	}
+	var last sql.NullString
+	err = q.QueryRow(`SELECT ownerMemberId FROM `+leadTbl+`
+		WHERE pipelineId = ? AND ownerMemberId IS NOT NULL AND ownerMemberId <> ''
+		ORDER BY createdAt DESC, id DESC LIMIT 1`, pipelineID).Scan(&last)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return eligibleSeller{}, false, err
+	}
+	return nextInRotation(sellers, last.String), true, nil
+}
+
 // nextRoundRobinOwner devolve quem leva o próximo lead do funil. ok=false quando o rodízio está desligado ou não
 // há vendedor elegível — nos dois casos o lead nasce sem dono, e quem chama decide o que avisar.
 func nextRoundRobinOwner(q querier, pipelineID string) (eligibleSeller, bool, error) {
@@ -133,20 +154,7 @@ func nextRoundRobinOwner(q querier, pipelineID string) (eligibleSeller, bool, er
 	if cfg.Assignment != assignRoundRobin {
 		return eligibleSeller{}, false, nil
 	}
-	sellers, err := eligibleSellers(q, cfg)
-	if err != nil || len(sellers) == 0 {
-		return eligibleSeller{}, false, err
-	}
-	// A vez: quem recebeu o último lead deste funil. Desconhecido (primeiro lead, ou o último dono saiu da lista)
-	// → começa pelo primeiro da ordem.
-	var last sql.NullString
-	err = q.QueryRow(`SELECT ownerMemberId FROM `+leadTbl+`
-		WHERE pipelineId = ? AND ownerMemberId IS NOT NULL AND ownerMemberId <> ''
-		ORDER BY createdAt DESC, id DESC LIMIT 1`, pipelineID).Scan(&last)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return eligibleSeller{}, false, err
-	}
-	return nextInRotation(sellers, last.String), true, nil
+	return pickRoundRobinSeller(q, pipelineID)
 }
 
 // nextInRotation: dada a ordem dos elegíveis e quem recebeu o último lead, quem é o da vez. Dono desconhecido

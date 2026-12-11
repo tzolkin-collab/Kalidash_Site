@@ -137,6 +137,12 @@ func consolidateSubmission(tx *sql.Tx, lead LeadDTO, in inboundLead, now time.Ti
 		return fresh, err
 	}
 	fresh.Deduped, fresh.Returning = true, true
+	if !in.Test {
+		// Re-engajamento (11/12/2026): se pediu outro material, entrega o e-mail (idempotente por e-mail + slug),
+		// e emite o gatilho lead.novo_envio para regras de re-engajamento (ex.: baixou material e depois pediu diagnóstico).
+		emitMaterialRequested(fresh, in)
+		afterLeadResubmitted(fresh, in.Project.SourceName, now)
+	}
 	// Histórico (só-acréscimo), melhor esforço: o envio já está gravado. Vale também para envio de teste, como o
 	// "create" do IngestLead — é registro de auditoria, e quem testa a LP também precisa ver o que entrou.
 	via, _ := in.Custom["via"].(string)

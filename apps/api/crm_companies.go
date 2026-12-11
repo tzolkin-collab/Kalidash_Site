@@ -325,6 +325,9 @@ func handleCompanyByID(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, err)
 			return
 		}
+		if strings.TrimSpace(got.Document) != "" {
+			autoCompleteFieldTasksForCompany(got.ID)
+		}
 		writeJSON(w, http.StatusOK, got)
 	case http.MethodDelete:
 		res, err := db.Exec(`UPDATE Company SET archivedAt = ?, updatedAt = ? WHERE id = ? AND archivedAt IS NULL`, time.Now(), time.Now(), id)

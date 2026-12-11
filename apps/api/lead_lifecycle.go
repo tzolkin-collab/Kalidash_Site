@@ -149,6 +149,7 @@ func logLeadStatusChange(r *http.Request, cur, got LeadDTO) {
 		if got.DiscardNote != "" {
 			c.Note += ". " + got.DiscardNote
 		}
+		afterLeadDiscarded(got) // gatilho "lead.descartado" do funil (funnel_automations.go)
 	case cur.Status == "DISCARDED" && got.Status == "ACTIVE":
 		c.Kind, c.Note = "restore", "Lead restaurado"
 	default:
@@ -363,6 +364,7 @@ func handleQualifyLead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	emitLeadQualified(got)            // QualifiedLead na Meta e qualify_lead no GA4 (offline_conversions.go)
+	afterLeadQualified(got)           // gatilho "lead.qualificado" do funil (funnel_automations.go)
 	afterOpportunityCreated(oppID, 0) // passos de funil e webhooks de saída (funnel_automations.go)
 	writeJSON(w, http.StatusCreated, map[string]any{"lead": got, "opportunity": opp, "movedTasks": moved})
 }
@@ -393,15 +395,24 @@ func qualifyTx(actor string, lead LeadDTO, stageID string) (oppID string, moved 
 		tags = []byte("[]")
 	}
 	cols := []string{"id", "title", "value", "stage", "priority", "tags", "createdAt", "updatedAt", "pipelineId", "contactId", "companyId", "ownerMemberId"}
-	if _, err := tx.Exec(`INSERT INTO Opportunity (`+strings.Join(cols, ", ")+`) VALUES (?, ?, ?, ?, 'MEDIUM', ?, ?, ?, ?, ?, ?, ?)`,
-		oppID, lead.Name, lead.EstimatedValue, stageID, tags, now, now, lead.PipelineID, nullStr(lead.PersonID), nullStr(lead.CompanyID), nullStr(lead.OwnerID)); err != nil {
+	vals := []any{oppID, lead.Name, lead.EstimatedValue, stageID, "MEDIUM", tags, now, now, lead.PipelineID, nullStr(lead.PersonID), nullStr(lead.CompanyID), nullStr(lead.OwnerID)}
+	// De onde a pessoa veio viaja com a conversão: fonte, INBOUND/OUTBOUND e o customData do lead (respostas do
+	// formulário, UTMs, material pedido). Sem as colunas no banco, grava o mesmo de antes (opportunity_origin.go).
+	if oppOriginReady {
+		cols = append(cols, oppOriginCols()...)
+		vals = append(vals, oppOriginValues(lead)...)
+	}
+	if _, err := tx.Exec(`INSERT INTO Opportunity (`+strings.Join(cols, ", ")+`) VALUES (`+placeholders(len(cols))+`)`, vals...); err != nil {
 		return "", 0, err
 	}
 	if _, err := tx.Exec(`UPDATE `+leadTbl+` SET convertedOpportunityId = ?, estimatedValue = ?, owner = ?, ownerMemberId = ?, wasSeen = 1, updatedAt = ? WHERE id = ?`,
 		oppID, lead.EstimatedValue, nullStr(lead.Owner), nullStr(lead.OwnerID), now, lead.ID); err != nil {
 		return "", 0, err
 	}
-	tr, err := tx.Exec(`UPDATE Task SET entityKind = 'opportunity', entityId = ?, entityName = ? WHERE entityKind = 'lead' AND entityId = ? AND done = 0`, oppID, lead.Name, lead.ID)
+	// Todas as tarefas vão para a oportunidade, inclusive as já concluídas: o requisito cumprido na fase de lead
+	// é justamente o que o vendedor precisa ver depois (antes de 10/12/2026 só as abertas migravam e o histórico
+	// da etapa de lead desaparecia da ficha).
+	tr, err := tx.Exec(`UPDATE Task SET entityKind = 'opportunity', entityId = ?, entityName = ? WHERE entityKind = 'lead' AND entityId = ?`, oppID, lead.Name, lead.ID)
 	if err != nil {
 		return "", 0, err
 	}

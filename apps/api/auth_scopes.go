@@ -208,6 +208,9 @@ func routeScope(r *http.Request) (scope string, public bool) {
 	case strings.HasPrefix(p, "/api/automations/"):
 		// Execuções das automações de funil (funnel_automations.go): ler como quem vê os funis; reenviar, quem gerencia.
 		return pick("pipelines:read", "automations:manage"), false
+	case strings.HasPrefix(p, "/api/notifications"):
+		// Notificações internas (notifications.go): qualquer pessoa logada lê e marca as próprias notificações.
+		return "", false
 	case strings.HasPrefix(p, "/api/analytics/"):
 		// Analytics inteiro (conversões, investimento, anúncios, Instagram, inscrições) e as métricas do site
 		// (/api/site-metrics) pedem o mesmo escopo. Antes era leads:read, e o Vendedor passava pelo leads:own.

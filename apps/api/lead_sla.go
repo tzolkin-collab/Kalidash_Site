@@ -165,6 +165,9 @@ func runSLAOnce(now time.Time) int {
 			continue
 		}
 		created++
+		// Gatilho do funil (10/12/2026): o worker já sabe que o prazo estourou e já deduplica por `isNew`, então é
+		// aqui que "lead.sem_contato" nasce — uma vez por lead, não a cada volta de minuto.
+		afterLeadNoContact(l)
 		who := "sem responsável, na fila do Gerente"
 		if l.OwnerID != "" {
 			who = "para o responsável"

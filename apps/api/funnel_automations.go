@@ -86,34 +86,45 @@ func ensureFunnelAutomationSchema() {
 // ---- passos (o JSON espelha apps/admin/src/shared/domain.ts: Step, StepAction) ----
 
 type stepAction struct {
-	ID        string `json:"id"`
-	ActionID  string `json:"actionId"`
-	Detail    string `json:"detail"`
-	DelayDays int    `json:"delayDays"`
+	ID           string `json:"id"`
+	ActionID     string `json:"actionId"`
+	Detail       string `json:"detail"`
+	DelayDays    int    `json:"delayDays"`
+	DelayMinutes int    `json:"delayMinutes,omitempty"`
 }
 
 type funnelStep struct {
-	ID          string       `json:"id"`
-	Key         string       `json:"key"`
-	Phase       string       `json:"phase"`
-	Name        string       `json:"name"`
-	TriggerID   string       `json:"triggerId"`
-	StageID     string       `json:"stageId,omitempty"`
-	FieldKey    string       `json:"fieldKey,omitempty"`
-	OnlyIfEmpty bool         `json:"onlyIfEmpty,omitempty"`
-	Actions     []stepAction `json:"actions"`
-	Enabled     bool         `json:"enabled"`
+	ID              string          `json:"id"`
+	Key             string          `json:"key"`
+	Phase           string          `json:"phase"`
+	Name            string          `json:"name"`
+	TriggerID       string          `json:"triggerId"`
+	StageID         string          `json:"stageId,omitempty"`
+	FieldKey        string          `json:"fieldKey,omitempty"`
+	OnlyIfEmpty     bool            `json:"onlyIfEmpty,omitempty"`
+	ConditionMatch  string          `json:"conditionMatch,omitempty"`
+	Conditions      []stepCondition `json:"conditions,omitempty"`
+	CancelOnAdvance *bool           `json:"cancelOnAdvance,omitempty"`
+	StopAfterMatch  bool            `json:"stopAfterMatch,omitempty"`
+	Actions         []stepAction    `json:"actions"`
+	Enabled         bool            `json:"enabled"`
+}
+
+func (s funnelStep) shouldCancelOnAdvance() bool {
+	return s.CancelOnAdvance == nil || *s.CancelOnAdvance
 }
 
 // funnelEvent é o que aconteceu num registro de um funil.
 type funnelEvent struct {
-	Event      string
-	PipelineID string
-	StageID    string // etapa em que o registro está (ou entrou)
-	EntityKind string // opportunity | lead
-	EntityID   string
-	EntityName string
-	Depth      int // 0 = pessoa ou webhook; cada automação que dispara outra soma 1
+	Event          string
+	PipelineID     string
+	StageID        string // etapa em que o registro está (ou entrou)
+	EntityKind     string // opportunity | lead
+	EntityID       string
+	EntityName     string
+	Depth          int    // 0 = pessoa ou webhook; cada automação que dispara outra soma 1
+	OccurrenceKey  string // preenchido em eventos repetíveis (ex.: lead.novo_envio) com janela anti-clique-duplo
+	SourceOverride string // fonte do envio atual em re-engajamento, sem sobrescrever o 1º toque do lead
 }
 
 // maxAutomationDepth corta cadeias (funil A abre em B, que abre em A...): a partir daqui o evento não dispara nada.
@@ -128,17 +139,25 @@ var serverActions = map[string]string{
 	"oportunidade.mover":   "Mover de etapa",
 	"oportunidade.abrir":   "Abrir oportunidade em outro funil",
 	"tag.adicionar":        "Adicionar tag",
+	"tag.remover":          "Remover tag",
 	"responsavel.atribuir": "Atribuir responsável",
 	"ciclo.definir":        "Definir ciclo de vida",
+	"notificar.equipe":     "Notificar alguém da equipe",
+	"nota.criar":           "Registrar nota no histórico",
+	"prioridade.definir":   "Definir prioridade",
+	"campo.definir":        "Definir campo personalizado",
 }
 
 // opportunityOnly: ações que só fazem sentido numa oportunidade.
-var opportunityOnly = map[string]bool{"oportunidade.mover": true, "oportunidade.abrir": true}
+var opportunityOnly = map[string]bool{"oportunidade.mover": true, "oportunidade.abrir": true, "prioridade.definir": true}
 
 // serverEvents: eventos que o servidor emite (os outros passos seguem só no navegador).
+// 10/12/2026: lead.qualificado e lead.descartado saíram da fachada — os dois momentos já eram conhecidos pelo
+// servidor (qualifyTx e a troca de status em logLeadStatusChange), só não viravam gatilho.
 var serverEvents = map[string]bool{
-	"lead.criado": true, "oportunidade.criada": true, "oportunidade.mudou_de_etapa": true,
-	"oportunidade.ganha": true, "oportunidade.perdida": true,
+	"lead.criado": true, "lead.novo_envio": true, "lead.qualificado": true, "lead.descartado": true, "lead.sem_contato": true,
+	"oportunidade.criada": true, "oportunidade.mudou_de_etapa": true,
+	"oportunidade.ganha": true, "oportunidade.perdida": true, "oportunidade.parada": true,
 }
 
 // matchingSteps escolhe os passos que rodam para o evento: ligados, do mesmo gatilho, com a condição de etapa
@@ -167,9 +186,13 @@ func matchingSteps(steps []funnelStep, ev funnelEvent) []funnelStep {
 }
 
 // jobKey é a idempotência de uma ação: a mesma ação, no mesmo registro, pelo mesmo evento e etapa, roda uma vez.
+// Eventos repetíveis (como lead.novo_envio) trazem OccurrenceKey com janela anti-clique-duplo.
 func jobKey(pipelineID string, s funnelStep, a stepAction, ev funnelEvent) string {
-	k := strings.Join([]string{pipelineID, s.ID, a.ID, ev.Event, ev.StageID, ev.EntityKind, ev.EntityID}, ":")
-	return text.Trunc(k, 255)
+	parts := []string{pipelineID, s.ID, a.ID, ev.Event, ev.StageID, ev.EntityKind, ev.EntityID}
+	if ev.OccurrenceKey != "" {
+		parts = append(parts, ev.OccurrenceKey)
+	}
+	return text.Trunc(strings.Join(parts, ":"), 255)
 }
 
 // pipelineSteps lê os passos e o nome do funil.
@@ -214,17 +237,31 @@ func enqueueFunnelEvent(ev funnelEvent, now time.Time) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	matched := matchingSteps(steps, ev)
+	var ctx autoEntityContext
+	ctxLoaded := false
+	chosen := selectStepsToEnqueue(matched, func(s funnelStep) bool {
+		if !ctxLoaded {
+			ctx = loadAutoEntityContext(ev.EntityKind, ev.EntityID)
+			if ev.SourceOverride != "" {
+				ctx.SourceName = ev.SourceOverride
+			}
+			ctxLoaded = true
+		}
+		return evalStepConditions(s, ctx)
+	})
 	n := 0
-	for _, s := range matchingSteps(steps, ev) {
+	for _, s := range chosen {
 		for _, a := range s.Actions {
 			status, result, runAt := outbox.Queued, "", now
+			delay := actionDelayDuration(a)
 			switch {
 			case serverActions[a.ActionID] == "":
 				status, result = "SKIPPED", "esta ação ainda não roda no servidor (só no navegador)"
 			case opportunityOnly[a.ActionID] && ev.EntityKind != "opportunity":
 				status, result = "SKIPPED", "esta ação vale só para oportunidades"
-			case a.DelayDays > 0 && a.ActionID != "tarefa.criar":
-				runAt = now.Add(time.Duration(a.DelayDays) * 24 * time.Hour) // em tarefa.criar o atraso é o prazo
+			case delay > 0 && a.ActionID != "tarefa.criar":
+				runAt = now.Add(delay) // em tarefa.criar o atraso vira o prazo da tarefa
 			}
 			var doneAt any
 			if status != outbox.Queued {
@@ -296,6 +333,54 @@ func afterLeadCreated(l LeadDTO) {
 	emitFunnelEvent(funnelEvent{Event: "lead.criado", PipelineID: l.PipelineID, StageID: l.StageID, EntityKind: "lead", EntityID: l.ID, EntityName: l.Name})
 }
 
+// afterLeadResubmitted: lead ativo enviou outro formulário no mesmo projeto (D29 consolidado). Usa balde de 2 min
+// na idempotência para evitar clique duplo, permitindo re-engajamentos reais (ex.: baixou material e depois pediu
+// diagnóstico) dispararem regras próprias usando a fonte do envio atual.
+func afterLeadResubmitted(l LeadDTO, submissionSource string, now time.Time) {
+	if l.ID == "" {
+		return
+	}
+	bucket := now.UTC().Truncate(2 * time.Minute).Format("200601021504")
+	emitFunnelEvent(funnelEvent{
+		Event:          "lead.novo_envio",
+		PipelineID:     l.PipelineID,
+		StageID:        l.StageID,
+		EntityKind:     "lead",
+		EntityID:       l.ID,
+		EntityName:     l.Name,
+		OccurrenceKey:  bucket,
+		SourceOverride: strings.TrimSpace(submissionSource),
+	})
+}
+
+// afterLeadQualified: o lead virou oportunidade. Chamado depois do commit de qualifyTx, junto do
+// oportunidade.criada — os dois gatilhos existem de propósito: um fala do lead que saiu, o outro do negócio que
+// nasceu, e as regras do funil costumam querer coisas diferentes em cada um.
+func afterLeadQualified(l LeadDTO) {
+	if l.ID == "" {
+		return
+	}
+	emitFunnelEvent(funnelEvent{Event: "lead.qualificado", PipelineID: l.PipelineID, StageID: l.StageID, EntityKind: "lead", EntityID: l.ID, EntityName: l.Name})
+}
+
+// afterLeadNoContact: o prazo de primeiro contato do funil estourou. Vem do worker de SLA (lead_sla.go), que
+// avisa uma vez por lead — sem etapa, porque o gatilho é sobre o tempo parado, não sobre onde o lead está.
+func afterLeadNoContact(l slaOverdueLead) {
+	if l.ID == "" {
+		return
+	}
+	emitFunnelEvent(funnelEvent{Event: "lead.sem_contato", PipelineID: l.PipelineID, EntityKind: "lead", EntityID: l.ID, EntityName: l.Name})
+}
+
+// afterLeadDiscarded: o lead foi descartado (com motivo, pela regra do funil). Ações que só valem para
+// oportunidade são puladas pelo próprio enqueueFunnelEvent.
+func afterLeadDiscarded(l LeadDTO) {
+	if l.ID == "" {
+		return
+	}
+	emitFunnelEvent(funnelEvent{Event: "lead.descartado", PipelineID: l.PipelineID, StageID: l.StageID, EntityKind: "lead", EntityID: l.ID, EntityName: l.Name})
+}
+
 // ---- o que a oportunidade é (para as ações e os webhooks) ----
 
 type oppInfo struct {
@@ -350,7 +435,7 @@ var loadOppInfo = func(oppID string) (oppInfo, error) {
 type autoJob struct {
 	ID, PipelineID, StepID, StepName, ActionID, Detail, Event, StageID, EntityKind, EntityID, EntityName string
 	Depth, Attempts                                                                                      int
-	CreatedAt                                                                                            time.Time
+	RunAt, CreatedAt                                                                                     time.Time
 }
 
 // errPermanent marca falha que não melhora tentando de novo (modelo apagado, etapa que não existe...).
@@ -367,8 +452,8 @@ func runAutomationsOnce(now time.Time) int {
 	}
 	for _, id := range ids {
 		var j autoJob
-		if err := db.QueryRow(`SELECT id, pipelineId, stepId, stepName, actionId, detail, event, stageId, entityKind, entityId, entityName, depth, attempts, createdAt FROM AutomationJob WHERE id = ?`, id).
-			Scan(&j.ID, &j.PipelineID, &j.StepID, &j.StepName, &j.ActionID, &j.Detail, &j.Event, &j.StageID, &j.EntityKind, &j.EntityID, &j.EntityName, &j.Depth, &j.Attempts, &j.CreatedAt); err != nil {
+		if err := db.QueryRow(`SELECT id, pipelineId, stepId, stepName, actionId, detail, event, stageId, entityKind, entityId, entityName, depth, attempts, runAt, createdAt FROM AutomationJob WHERE id = ?`, id).
+			Scan(&j.ID, &j.PipelineID, &j.StepID, &j.StepName, &j.ActionID, &j.Detail, &j.Event, &j.StageID, &j.EntityKind, &j.EntityID, &j.EntityName, &j.Depth, &j.Attempts, &j.RunAt, &j.CreatedAt); err != nil {
 			log.Printf("⚠️ fila das automações: %v", err)
 			continue
 		}
@@ -378,7 +463,26 @@ func runAutomationsOnce(now time.Time) int {
 }
 
 func processAutomationJob(j autoJob, now time.Time) {
-	result, err := runAutomationAction(j, now)
+	ctx := loadAutoEntityContext(j.EntityKind, j.EntityID)
+	if steps, _, err := pipelineSteps(j.PipelineID); err == nil {
+		var step funnelStep
+		found := false
+		for _, s := range steps {
+			if s.ID == j.StepID {
+				step = s
+				found = true
+				break
+			}
+		}
+		if reason := evaluateJobStillWanted(j, step, found, ctx); reason != "" {
+			if _, err := db.Exec(`UPDATE AutomationJob SET status = 'CANCELED', result = ?, lastError = '', lockedAt = NULL, doneAt = ? WHERE id = ?`,
+				text.Trunc(reason, 500), now, j.ID); err != nil {
+				log.Printf("⚠️ fila das automações: não gravei o cancelamento de %s: %v", j.ID, err)
+			}
+			return
+		}
+	}
+	result, err := runAutomationAction(j, ctx, now)
 	status, errMsg := "DONE", ""
 	var runAt any
 	if err != nil {
@@ -404,26 +508,36 @@ func processAutomationJob(j autoJob, now time.Time) {
 }
 
 // runAutomationAction executa uma ação e devolve o que aconteceu (vai para a tela Execuções).
-func runAutomationAction(j autoJob, now time.Time) (string, error) {
+func runAutomationAction(j autoJob, ctx autoEntityContext, now time.Time) (string, error) {
 	switch j.ActionID {
 	case "email.enviar":
-		return actionSendEmail(j, now)
+		return actionSendEmail(j, ctx, now)
 	case "webhook.chamar":
-		return actionCallWebhook(j, now)
+		return actionCallWebhook(j, ctx, now)
 	case "tarefa.criar":
-		return actionCreateTask(j, now)
+		return actionCreateTask(j, ctx, now)
 	case "tarefa.concluir":
-		return actionCompleteTask(j, now)
+		return actionCompleteTask(j, ctx, now)
 	case "oportunidade.mover":
 		return actionMove(j)
 	case "oportunidade.abrir":
 		return actionOpenInPipeline(j, now)
 	case "tag.adicionar":
 		return actionAddTag(j, now)
+	case "tag.remover":
+		return actionRemoveTag(j, now)
 	case "responsavel.atribuir":
 		return actionAssign(j, now)
 	case "ciclo.definir":
 		return actionLifecycle(j, now)
+	case "notificar.equipe":
+		return actionNotifyTeam(j, ctx, now)
+	case "nota.criar":
+		return actionAddNote(j, ctx, now)
+	case "prioridade.definir":
+		return actionSetPriority(j, now)
+	case "campo.definir":
+		return actionSetField(j, ctx, now)
 	}
 	return "", permanent("ação %q não roda no servidor", j.ActionID)
 }
@@ -449,7 +563,7 @@ func templateRef(detail string) (id, name string) {
 	return "", strings.TrimSpace(strings.TrimPrefix(d, "Modelo:"))
 }
 
-func actionSendEmail(j autoJob, now time.Time) (string, error) {
+func actionSendEmail(j autoJob, ctx autoEntityContext, now time.Time) (string, error) {
 	if !emailAutomationsEnabled() {
 		return "", permanent("a fila de e-mail está desligada (EMAIL_AUTOMATIONS=1 liga)")
 	}
@@ -476,10 +590,7 @@ func actionSendEmail(j autoJob, now time.Time) (string, error) {
 	if strings.TrimSpace(email) == "" {
 		return "", permanent("o registro não tem e-mail")
 	}
-	vars := map[string]string{"nome": name}
-	if j.EntityKind == "opportunity" {
-		vars["oportunidade"] = j.EntityName
-	}
+	vars := autoEmailVars(ctx, name, j.EntityName)
 	added, err := automations.EnqueueDirect(db, automations.Direct{
 		Key: "passo:" + j.ID, TemplateID: tplID, Label: j.StepName, Event: j.Event, EntityKind: j.EntityKind, EntityID: j.EntityID,
 		EntityName: j.EntityName, To: email, Vars: vars,
@@ -496,24 +607,62 @@ func actionSendEmail(j autoJob, now time.Time) (string, error) {
 	return "E-mail na fila para " + email, nil
 }
 
-func actionCallWebhook(j autoJob, now time.Time) (string, error) {
-	url := strings.TrimSpace(j.Detail)
-	if err := validWebhookURL(url); err != nil {
+func actionCallWebhook(j autoJob, ctx autoEntityContext, now time.Time) (string, error) {
+	ref := strings.TrimSpace(j.Detail)
+	if ref == "" {
+		return "", permanent("informe a URL ou escolha um destino de webhook")
+	}
+	// Destino cadastrado em OutboundWebhook ("wh:<id>" ou id "wh_..."): usa URL, assinatura HMAC, headers cifrados e bodyTemplate do servidor.
+	if strings.HasPrefix(ref, "wh:") || strings.HasPrefix(ref, "wh_") {
+		hookID := strings.TrimPrefix(ref, "wh:")
+		var name, urlStr string
+		var active bool
+		var bodyTpl sql.NullString
+		err := db.QueryRow(`SELECT name, url, active, bodyTemplate FROM OutboundWebhook WHERE id = ?`, hookID).Scan(&name, &urlStr, &active, &bodyTpl)
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", permanent("o destino de webhook escolhido não existe mais")
+		}
+		if err != nil {
+			return "", err
+		}
+		if !active {
+			return "", permanent("o destino de webhook \"%s\" está desligado", name)
+		}
+		var payload []byte
+		if strings.TrimSpace(bodyTpl.String) != "" {
+			payload, err = renderAutoJSONTemplate(bodyTpl.String, ctx)
+			if err != nil {
+				return "", permanent("%s", err.Error())
+			}
+		} else {
+			payload, err = eventPayload(j.Event, j.EntityKind, j.EntityID, "")
+			if err != nil {
+				return "", err
+			}
+		}
+		if _, err := enqueueDelivery(db, delivery{Key: "passo:" + j.ID, WebhookID: hookID, URL: urlStr, Event: j.Event, EntityID: j.EntityID, Payload: payload}, now); err != nil {
+			return "", err
+		}
+		return "Webhook na fila para " + firstNonEmpty(name, urlStr), nil
+	}
+	// URL direta (legado, sem cabeçalhos secretos)
+	if err := validWebhookURL(ref); err != nil {
 		return "", permanent("%s", err.Error())
 	}
 	payload, err := eventPayload(j.Event, j.EntityKind, j.EntityID, "")
 	if err != nil {
 		return "", err
 	}
-	if _, err := enqueueDelivery(db, delivery{Key: "passo:" + j.ID, URL: url, Event: j.Event, EntityID: j.EntityID, Payload: payload}, now); err != nil {
+	if _, err := enqueueDelivery(db, delivery{Key: "passo:" + j.ID, URL: ref, Event: j.Event, EntityID: j.EntityID, Payload: payload}, now); err != nil {
 		return "", err
 	}
-	return "Webhook na fila para " + url, nil
+	return "Webhook na fila para " + ref, nil
 }
 
-func actionCreateTask(j autoJob, now time.Time) (string, error) {
+func actionCreateTask(j autoJob, ctx autoEntityContext, now time.Time) (string, error) {
 	title, tag, _ := strings.Cut(j.Detail, "|")
-	title, tag = clean(title, 255), clean(tag, 80)
+	title = clean(renderAutoTemplate(title, ctx), 255)
+	tag = clean(tag, 80)
 	if title == "" {
 		return "", permanent("o passo não diz o título da tarefa (formato: Título|Tag)")
 	}
@@ -521,18 +670,18 @@ func actionCreateTask(j autoJob, now time.Time) (string, error) {
 		tag = "Geral"
 	}
 	var dueAt any
-	if d := stepDelay(j); d > 0 {
-		dueAt = j.CreatedAt.Add(time.Duration(d) * 24 * time.Hour)
+	if d := stepDelayDuration(j); d > 0 {
+		dueAt = j.CreatedAt.Add(d)
 	}
-	if _, err := db.Exec(`INSERT INTO Task (id, title, tag, source, entityKind, entityId, entityName, pipelineId, dueAt, done, createdAt) VALUES (?, ?, ?, 'passo', ?, ?, ?, ?, ?, 0, ?)`,
-		wfID("t"), title, tag, j.EntityKind, j.EntityID, text.Trunc(j.EntityName, 255), nullStr(j.PipelineID), dueAt, now); err != nil {
+	if _, err := db.Exec(`INSERT INTO Task (id, title, tag, source, entityKind, entityId, entityName, pipelineId, assignee, assigneeMemberId, dueAt, done, createdAt) VALUES (?, ?, ?, 'passo', ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+		wfID("t"), title, tag, j.EntityKind, j.EntityID, text.Trunc(j.EntityName, 255), nullStr(j.PipelineID), nullStr(ctx.OwnerName), nullStr(ctx.OwnerID), dueAt, now); err != nil {
 		return "", err
 	}
 	return "Tarefa \"" + title + "\" criada", nil
 }
 
-// stepDelay: o atraso em dias da ação no passo (para o prazo da tarefa). 0 se o passo mudou depois.
-func stepDelay(j autoJob) int {
+// stepDelayDuration: o atraso configurado da ação no passo (minutos ou dias, para o prazo da tarefa).
+func stepDelayDuration(j autoJob) time.Duration {
 	steps, _, err := pipelineSteps(j.PipelineID)
 	if err != nil {
 		return 0
@@ -543,15 +692,15 @@ func stepDelay(j autoJob) int {
 		}
 		for _, a := range s.Actions {
 			if a.ActionID == j.ActionID && a.Detail == j.Detail {
-				return a.DelayDays
+				return actionDelayDuration(a)
 			}
 		}
 	}
 	return 0
 }
 
-func actionCompleteTask(j autoJob, now time.Time) (string, error) {
-	title := clean(j.Detail, 255)
+func actionCompleteTask(j autoJob, ctx autoEntityContext, now time.Time) (string, error) {
+	title := clean(renderAutoTemplate(j.Detail, ctx), 255)
 	res, err := db.Exec(`UPDATE Task SET done = 1, doneAt = ?, status = 'DONE' WHERE entityKind = ? AND entityId = ? AND title = ? AND done = 0`, now, j.EntityKind, j.EntityID, title)
 	if err != nil {
 		return "", err
@@ -695,8 +844,16 @@ func openOpportunityInPipeline(srcID, pipelineID, stageID, actor string, now tim
 	defer tx.Rollback()
 	id := wfID("opp")
 	tags, _ := json.Marshal(src.Tags)
-	if _, err := tx.Exec(`INSERT INTO Opportunity (id, title, value, stage, priority, tags, createdAt, updatedAt, pipelineId, contactId, companyId, ownerMemberId) VALUES (?, ?, NULL, ?, 'MEDIUM', ?, ?, ?, ?, ?, ?, ?)`,
-		id, src.Title, stageID, string(tags), now, now, pipelineID, nullStr(src.ContactID), nullStr(src.CompanyID), nullStr(src.OwnerID)); err != nil {
+	cols := []string{"id", "title", "value", "stage", "priority", "tags", "createdAt", "updatedAt", "pipelineId", "contactId", "companyId", "ownerMemberId"}
+	args := []any{id, src.Title, nil, stageID, "MEDIUM", string(tags), now, now, pipelineID, nullStr(src.ContactID), nullStr(src.CompanyID), nullStr(src.OwnerID)}
+	if oppOriginReady {
+		var srcName, srcOrigin, srcCustom sql.NullString
+		if db.QueryRow(`SELECT sourceName, origin, customData FROM Opportunity WHERE id = ?`, srcID).Scan(&srcName, &srcOrigin, &srcCustom) == nil {
+			cols = append(cols, oppOriginCols()...)
+			args = append(args, nullStr(srcName.String), nullStr(srcOrigin.String), nullStr(srcCustom.String))
+		}
+	}
+	if _, err := tx.Exec(`INSERT INTO Opportunity (`+strings.Join(cols, ", ")+`) VALUES (`+placeholders(len(cols))+`)`, args...); err != nil {
 		return "", false, err
 	}
 	if _, err := tx.Exec(`INSERT INTO Note (id, content, type, opportunityId, createdAt) VALUES (?, ?, 'NOTE', ?, ?)`, wfID("note"), marker, id, now); err != nil {
@@ -739,7 +896,129 @@ func actionAddTag(j autoJob, now time.Time) (string, error) {
 	return "Tag \"" + tag + "\" adicionada", nil
 }
 
-// actionAssign: o detalhe é o id de alguém da equipe ou o nome (ou e-mail) dela.
+func actionRemoveTag(j autoJob, now time.Time) (string, error) {
+	tag := clean(j.Detail, 60)
+	if tag == "" {
+		return "", permanent("o passo não diz qual tag remover")
+	}
+	table := "Opportunity"
+	if j.EntityKind == "lead" {
+		table = leadTbl
+	}
+	var raw sql.NullString
+	if err := db.QueryRow(`SELECT tags FROM `+table+` WHERE id = ?`, j.EntityID).Scan(&raw); errors.Is(err, sql.ErrNoRows) {
+		return "", permanent("o registro não existe mais")
+	} else if err != nil {
+		return "", err
+	}
+	tags := decodeJSON([]byte(raw.String), []string{})
+	next := make([]string, 0, len(tags))
+	removed := false
+	for _, t := range tags {
+		if strings.EqualFold(t, tag) {
+			removed = true
+			continue
+		}
+		next = append(next, t)
+	}
+	if !removed {
+		return "Não tinha a tag \"" + tag + "\"", nil
+	}
+	b, _ := json.Marshal(next)
+	if _, err := db.Exec(`UPDATE `+table+` SET tags = ?, updatedAt = ? WHERE id = ?`, string(b), now, j.EntityID); err != nil {
+		return "", err
+	}
+	return "Tag \"" + tag + "\" removida", nil
+}
+
+func actionAddNote(j autoJob, ctx autoEntityContext, now time.Time) (string, error) {
+	content := clean(renderAutoTemplate(j.Detail, ctx), 2000)
+	if content == "" {
+		return "", permanent("o passo não diz o texto da nota")
+	}
+	if j.EntityKind == "opportunity" {
+		if _, err := db.Exec(`INSERT INTO Note (id, content, type, opportunityId, createdAt) VALUES (?, ?, 'NOTE', ?, ?)`,
+			wfID("note"), content, j.EntityID, now); err != nil {
+			return "", err
+		}
+		return "Nota registrada na oportunidade", nil
+	}
+	writeChange(ChangeDTO{
+		Actor:      "Automação",
+		Entity:     "lead",
+		EntityID:   j.EntityID,
+		EntityName: firstNonEmpty(ctx.Name, j.EntityName, j.EntityID),
+		Kind:       "event",
+		Note:       text.Trunc(content, 500),
+	})
+	return "Nota registrada no histórico do lead", nil
+}
+
+func actionSetPriority(j autoJob, now time.Time) (string, error) {
+	if j.EntityKind != "opportunity" {
+		return "", permanent("prioridade vale apenas para oportunidades")
+	}
+	raw := strings.ToUpper(strings.TrimSpace(j.Detail))
+	switch raw {
+	case "ALTA", "HIGH":
+		raw = "HIGH"
+	case "MEDIA", "MÉDIA", "MEDIUM":
+		raw = "MEDIUM"
+	case "BAIXA", "LOW":
+		raw = "LOW"
+	default:
+		return "", permanent("prioridade inválida (%q)", j.Detail)
+	}
+	res, err := db.Exec(`UPDATE Opportunity SET priority = ?, updatedAt = ? WHERE id = ?`, raw, now, j.EntityID)
+	if err != nil {
+		return "", err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return "", permanent("a oportunidade não existe mais")
+	}
+	label := map[string]string{"HIGH": "Alta", "MEDIUM": "Média", "LOW": "Baixa"}[raw]
+	return "Prioridade definida para " + label, nil
+}
+
+func actionSetField(j autoJob, ctx autoEntityContext, now time.Time) (string, error) {
+	rawKey, rawVal, hasSep := strings.Cut(j.Detail, "|")
+	key := strings.TrimSpace(rawKey)
+	if !hasSep || key == "" {
+		return "", permanent("o passo precisa de chave e valor do campo (formato: chave|valor)")
+	}
+	val := clean(renderAutoTemplate(rawVal, ctx), 500)
+	table := leadTbl
+	if j.EntityKind == "opportunity" {
+		if !oppOriginReady {
+			return "", permanent("coluna customData indisponível em Opportunity neste banco")
+		}
+		table = "Opportunity"
+	}
+	var existingRaw sql.NullString
+	if err := db.QueryRow(`SELECT customData FROM `+table+` WHERE id = ?`, j.EntityID).Scan(&existingRaw); errors.Is(err, sql.ErrNoRows) {
+		return "", permanent("o registro não existe mais")
+	} else if err != nil {
+		return "", err
+	}
+	existing := map[string]any{}
+	if existingRaw.Valid && existingRaw.String != "" {
+		_ = json.Unmarshal([]byte(existingRaw.String), &existing)
+	}
+	merged, err := mergeCustomField(existing, key, val)
+	if err != nil {
+		return "", permanent("%s", err.Error())
+	}
+	b, err := json.Marshal(merged)
+	if err != nil {
+		return "", err
+	}
+	if _, err := db.Exec(`UPDATE `+table+` SET customData = ?, updatedAt = ? WHERE id = ?`, string(b), now, j.EntityID); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("Campo %q definido para %q", key, val), nil
+}
+
+// actionAssign: o detalhe é o id/nome/e-mail de alguém da equipe, ou "__round_robin__"/"rodizio" para o rodízio do funil.
 func actionAssign(j autoJob, now time.Time) (string, error) {
 	who := strings.TrimSpace(j.Detail)
 	if who == "" {
@@ -748,19 +1027,30 @@ func actionAssign(j autoJob, now time.Time) (string, error) {
 	if !authEnabled() {
 		return "", permanent("o responsável exige o login ligado (AUTH_API=1)")
 	}
-	members, err := authDB.ListMembers()
-	if err != nil {
-		return "", err
-	}
 	var id, name string
-	for _, m := range members {
-		if m.Active && (m.ID == who || strings.EqualFold(m.Name, who) || strings.EqualFold(m.Email, who)) {
-			id, name = m.ID, m.Name
-			break
+	if strings.EqualFold(who, "__round_robin__") || strings.EqualFold(who, "rodizio") || strings.EqualFold(who, "rodízio") {
+		seller, ok, err := pickRoundRobinSeller(db, j.PipelineID)
+		if err != nil {
+			return "", err
 		}
-	}
-	if id == "" {
-		return "", permanent("ninguém ativo da equipe com \"%s\"", who)
+		if !ok {
+			return "", permanent("nenhum vendedor ativo elegível no rodízio deste funil")
+		}
+		id, name = seller.ID, seller.Name
+	} else {
+		members, err := authDB.ListMembers()
+		if err != nil {
+			return "", err
+		}
+		for _, m := range members {
+			if m.Active && (m.ID == who || strings.EqualFold(m.Name, who) || strings.EqualFold(m.Email, who)) {
+				id, name = m.ID, m.Name
+				break
+			}
+		}
+		if id == "" {
+			return "", permanent("ninguém ativo da equipe com \"%s\"", who)
+		}
 	}
 	table := "Opportunity"
 	if j.EntityKind == "lead" {
@@ -859,6 +1149,7 @@ func registerFunnelAutomationRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/automations/runs", enableCORS(handleAutomationRuns))
 	mux.HandleFunc("/api/automations/runs/{id}/retry", enableCORS(handleAutomationRunRetry))
 	mux.HandleFunc("/api/automations/status", enableCORS(handleAutomationStatus))
+	mux.HandleFunc("/api/automations/dry-run", enableCORS(handleAutomationDryRun))
 }
 
 // GET /api/automations/status: o que está ligado neste servidor (a tela mostra os selos a partir daqui).
@@ -884,10 +1175,18 @@ func handleAutomationStatus(w http.ResponseWriter, r *http.Request) {
 		"serverActions":      actions,
 		"serverEvents":       events,
 		"offlineConversions": offlineConversionsOn(loadTrackingConfig()),
+		// Catálogo com nome em português e o resumo das últimas 24 h (automations_catalog.go): a tela monta os
+		// seletores e o painel de execuções a partir daqui, em vez de manter uma lista própria que envelhece.
+		"actions": catalogActions(),
+		"events":  catalogEvents(),
+		"runs":    runsSummary(time.Now().Add(-24 * time.Hour)),
 		// fieldConditions: passos com condição de campo (campo.mudou, "só se vazio") ainda não rodam no servidor —
 		// matchingSteps os ignora. Sem este sinal a tela não tem como avisar quem monta a automação, e o passo fica
 		// parecendo ligado quando só dispara com o admin aberto.
 		"fieldConditions": false,
+		"conditions":      true,
+		"delayMinutes":    true,
+		"variables":       true,
 	})
 }
 
@@ -966,7 +1265,10 @@ func startFunnelAutomations(mux *http.ServeMux) {
 	}
 	registerFunnelAutomationRoutes(mux)
 	registerWebhookRoutes(mux)
+	registerNotificationRoutes(mux)
 	every := time.Duration(env.Int("AUTOMATION_WORKER_SECONDS", 15)) * time.Second
 	outbox.Every("Worker das automações de funil", every, runAutomationsOnce)
 	outbox.Every("Worker dos webhooks de saída", every, runDeliveriesOnce)
+	staleEvery := time.Duration(env.Int("OPPORTUNITY_STALE_MINUTES", 15)) * time.Minute
+	outbox.Every("Worker das oportunidades paradas", staleEvery, runStaleOpportunitiesOnce)
 }

@@ -34,7 +34,7 @@ var apiTables = []string{
 	"Creative", "OrganicPlace", // creatives.go, organic_places.go
 	"CampaignLink", "CampaignLinkClickDay", // campaign_links.go, campaign_link_stats.go
 	"HubspotJob",                                          // hubspot.go
-	"AutomationJob", "OutboundWebhook", "WebhookDelivery", // funnel_automations.go, webhooks_out.go
+	"AutomationJob", "OutboundWebhook", "WebhookDelivery", "TeamNotification", // funnel_automations.go, webhooks_out.go, notifications.go
 	"InboundWebhook", "InboundWebhookEvent", // webhooks_in.go
 	"Material", "MaterialSettings", "MaterialGrant", // internal/materials
 	"SiteFormConfig",  // internal/siteforms

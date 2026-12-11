@@ -17,11 +17,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"kalidash-logs/internal/platform/httpx"
+	"kalidash-logs/internal/platform/migrate"
 	"kalidash-logs/internal/platform/outbox"
 	"kalidash-logs/internal/platform/text"
 )
@@ -89,7 +91,95 @@ func ensureWebhookSchema() {
 			log.Fatalf("❌ Erro ao criar as tabelas de webhooks: %v", err)
 		}
 	}
+	// Onda 2 (11/12/2026): headers cifrados com DATA_KEY e corpo JSON customizado (WhatsApp, Slack, n8n...).
+	if err := migrate.AddColumns(db,
+		colSpec{Table: "OutboundWebhook", Name: "headersEnc", DDL: "TEXT NULL"},
+		colSpec{Table: "OutboundWebhook", Name: "bodyTemplate", DDL: "MEDIUMTEXT NULL"},
+	); err != nil {
+		log.Println("⚠️ colunas de headers/corpo em OutboundWebhook:", err)
+	}
 	log.Println("✅ Webhooks de saída e de entrada prontos")
+}
+
+var forbiddenWebhookHeaders = map[string]bool{
+	"host":              true,
+	"content-length":    true,
+	"transfer-encoding": true,
+	"connection":        true,
+	"user-agent":        true,
+}
+
+func validateCustomHeaders(in map[string]string) (map[string]string, error) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	if len(in) > 12 {
+		return nil, linkError("use no máximo 12 cabeçalhos por destino")
+	}
+	out := make(map[string]string, len(in))
+	for rawK, rawV := range in {
+		k := strings.TrimSpace(rawK)
+		v := strings.TrimSpace(rawV)
+		if k == "" || v == "" {
+			continue
+		}
+		if len(k) > 80 || len(v) > 2000 || strings.ContainsAny(k, " \t\r\n:") || strings.ContainsAny(v, "\r\n") {
+			return nil, linkError("cabeçalho HTTP inválido: " + k)
+		}
+		low := strings.ToLower(k)
+		if forbiddenWebhookHeaders[low] || strings.HasPrefix(low, "x-kalidash-") {
+			return nil, linkError("o cabeçalho " + k + " é reservado pelo Kalidash")
+		}
+		out[k] = v
+	}
+	return out, nil
+}
+
+func encryptWebhookHeaders(headers map[string]string) (string, error) {
+	if len(headers) == 0 {
+		return "", nil
+	}
+	raw, err := json.Marshal(headers)
+	if err != nil {
+		return "", err
+	}
+	enc, err := encryptDoc(string(raw))
+	if err != nil {
+		return "", linkError("não é possível salvar cabeçalhos sem DATA_KEY configurada no servidor: " + err.Error())
+	}
+	return enc, nil
+}
+
+func decryptWebhookHeaders(enc string) (map[string]string, error) {
+	if strings.TrimSpace(enc) == "" {
+		return nil, nil
+	}
+	plain, err := decryptDoc(enc)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]string
+	if err := json.Unmarshal([]byte(plain), &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// headerNamesOf devolve apenas os nomes ordenados dos cabeçalhos cifrados (nunca os valores).
+func headerNamesOf(enc string) []string {
+	if strings.TrimSpace(enc) == "" {
+		return nil
+	}
+	m, err := decryptWebhookHeaders(enc)
+	if err != nil {
+		return []string{"(cabeçalhos cifrados)"}
+	}
+	names := make([]string, 0, len(m))
+	for k := range m {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // ---- validação ----
@@ -322,21 +412,21 @@ func emitOutboundWebhooks(event string, info oppInfo, from string) {
 	if !funnelAutomationsEnabled() || webhookEvents[event] == "" {
 		return
 	}
-	rows, err := db.Query(`SELECT id, url, events, pipelineId FROM OutboundWebhook WHERE active = 1`)
+	rows, err := db.Query(`SELECT id, url, events, pipelineId, bodyTemplate FROM OutboundWebhook WHERE active = 1`)
 	if err != nil {
 		log.Printf("⚠️ webhooks de saída (%s): %v", event, err)
 		return
 	}
-	type hook struct{ id, url, pipeline string }
+	type hook struct{ id, url, pipeline, bodyTemplate string }
 	var hooks []hook
 	for rows.Next() {
 		var h hook
 		var evs string
-		var pid sql.NullString
-		if err := rows.Scan(&h.id, &h.url, &evs, &pid); err != nil {
+		var pid, bodyTpl sql.NullString
+		if err := rows.Scan(&h.id, &h.url, &evs, &pid, &bodyTpl); err != nil {
 			continue
 		}
-		h.pipeline = pid.String
+		h.pipeline, h.bodyTemplate = pid.String, strings.TrimSpace(bodyTpl.String)
 		if !containsStr(decodeJSON([]byte(evs), []string{}), event) || (h.pipeline != "" && h.pipeline != info.PipelineID) {
 			continue
 		}
@@ -346,12 +436,27 @@ func emitOutboundWebhooks(event string, info oppInfo, from string) {
 	if len(hooks) == 0 {
 		return
 	}
-	body, err := json.Marshal(oppPayload(event, info, from))
+	defaultBody, err := json.Marshal(oppPayload(event, info, from))
 	if err != nil {
 		return
 	}
+	var ctx autoEntityContext
+	ctxLoaded := false
 	now := time.Now()
 	for _, h := range hooks {
+		body := defaultBody
+		if h.bodyTemplate != "" {
+			if !ctxLoaded {
+				ctx = loadAutoEntityContext("opportunity", info.ID)
+				ctxLoaded = true
+			}
+			if customBody, err := renderAutoJSONTemplate(h.bodyTemplate, ctx); err == nil {
+				body = customBody
+			} else {
+				log.Printf("⚠️ webhook de saída %s (corpo JSON): %v", h.id, err)
+				continue
+			}
+		}
 		key := strings.Join([]string{h.id, event, info.ID, info.Stage}, ":")
 		if _, err := enqueueDelivery(db, delivery{Key: key, WebhookID: h.id, URL: h.url, Event: event, EntityID: info.ID, Payload: body}, now); err != nil {
 			log.Printf("⚠️ webhook de saída %s: %v", h.id, err)
@@ -377,8 +482,14 @@ type deliveryError struct {
 
 func (e deliveryError) Error() string { return e.msg }
 
-// sendWebhook faz o POST. Devolve o código HTTP de resposta.
+// sendWebhook faz o POST sem cabeçalhos extras (compatibilidade com os testes e passos por URL direta).
 func sendWebhook(urlStr, secret, event, deliveryID string, body []byte, now time.Time) (int, error) {
+	return sendWebhookWithHeaders(urlStr, secret, event, deliveryID, body, nil, now)
+}
+
+// sendWebhookWithHeaders faz o POST aplicando cabeçalhos customizados (cifrados no servidor) e sempre garantindo os
+// cabeçalhos reservados do Kalidash.
+func sendWebhookWithHeaders(urlStr, secret, event, deliveryID string, body []byte, customHeaders map[string]string, now time.Time) (int, error) {
 	if err := validWebhookURL(urlStr); err != nil {
 		return 0, deliveryError{msg: err.Error()}
 	}
@@ -387,6 +498,13 @@ func sendWebhook(urlStr, secret, event, deliveryID string, body []byte, now time
 		return 0, deliveryError{msg: err.Error()}
 	}
 	req.Header.Set("Content-Type", "application/json")
+	for k, v := range customHeaders {
+		low := strings.ToLower(strings.TrimSpace(k))
+		if low == "" || forbiddenWebhookHeaders[low] || strings.HasPrefix(low, "x-kalidash-") {
+			continue
+		}
+		req.Header.Set(k, v)
+	}
 	req.Header.Set("User-Agent", "Kalidash-Webhooks/1.0")
 	req.Header.Set("X-Kalidash-Event", event)
 	req.Header.Set("X-Kalidash-Delivery", deliveryID)
@@ -426,9 +544,11 @@ func processDelivery(id string, now time.Time) {
 		return
 	}
 	var secret string
+	var customHeaders map[string]string
 	if hookID.Valid {
 		var active bool
-		err := db.QueryRow(`SELECT secret, active FROM OutboundWebhook WHERE id = ?`, hookID.String).Scan(&secret, &active)
+		var headersEnc sql.NullString
+		err := db.QueryRow(`SELECT secret, active, headersEnc FROM OutboundWebhook WHERE id = ?`, hookID.String).Scan(&secret, &active, &headersEnc)
 		if errors.Is(err, sql.ErrNoRows) || (err == nil && !active) {
 			finishDelivery(id, "CANCELED", 0, "o webhook foi apagado ou desligado antes do envio", nil, now)
 			return
@@ -438,8 +558,16 @@ func processDelivery(id string, now time.Time) {
 			finishDelivery(id, outbox.Queued, 0, err.Error(), &at, now)
 			return
 		}
+		if headersEnc.Valid && strings.TrimSpace(headersEnc.String) != "" {
+			hdrs, decErr := decryptWebhookHeaders(headersEnc.String)
+			if decErr != nil {
+				finishDelivery(id, outbox.Failed, 0, "não foi possível decifrar os cabeçalhos (verifique DATA_KEY)", nil, now)
+				return
+			}
+			customHeaders = hdrs
+		}
 	}
-	code, err := sendWebhook(urlStr, secret, event, id, []byte(payload), now)
+	code, err := sendWebhookWithHeaders(urlStr, secret, event, id, []byte(payload), customHeaders, now)
 	if err == nil {
 		finishDelivery(id, "SENT", code, "", nil, now)
 		return
@@ -471,19 +599,23 @@ func finishDelivery(id, status string, code int, errMsg string, runAt *time.Time
 // ---- rotas ----
 
 type outboundWebhookDTO struct {
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	URL        string     `json:"url"`
-	Secret     string     `json:"secret,omitempty"`
-	Events     []string   `json:"events"`
-	PipelineID string     `json:"pipelineId"`
-	Active     bool       `json:"active"`
-	UpdatedAt  *time.Time `json:"updatedAt,omitempty"`
-	UpdatedBy  string     `json:"updatedBy,omitempty"`
-	Sent       int        `json:"sent"`
-	Failed     int        `json:"failed"`
-	Queued     int        `json:"queued"`
-	LastSentAt *time.Time `json:"lastSentAt,omitempty"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	URL          string            `json:"url"`
+	Secret       string            `json:"secret,omitempty"`
+	Events       []string          `json:"events"`
+	PipelineID   string            `json:"pipelineId"`
+	Active       bool              `json:"active"`
+	Headers      map[string]string `json:"headers,omitempty"`      // só entrada (cifrado em headersEnc com DATA_KEY)
+	ClearHeaders bool              `json:"clearHeaders,omitempty"` // só entrada: limpa headersEnc explicitamente
+	HeaderNames  []string          `json:"headerNames,omitempty"`  // só saída: nomes dos cabeçalhos, nunca valores
+	BodyTemplate string            `json:"bodyTemplate,omitempty"`
+	UpdatedAt    *time.Time        `json:"updatedAt,omitempty"`
+	UpdatedBy    string            `json:"updatedBy,omitempty"`
+	Sent         int               `json:"sent"`
+	Failed       int               `json:"failed"`
+	Queued       int               `json:"queued"`
+	LastSentAt   *time.Time        `json:"lastSentAt,omitempty"`
 }
 
 func registerWebhookRoutes(mux *http.ServeMux) {
@@ -503,7 +635,7 @@ func validateOutbound(h *outboundWebhookDTO) error {
 	if err := validWebhookURL(h.URL); err != nil {
 		return linkError(err.Error())
 	}
-	var evs []string
+	evs := []string{}
 	for _, e := range h.Events {
 		if webhookEvents[e] == "" {
 			return linkError("evento desconhecido: " + e)
@@ -512,10 +644,18 @@ func validateOutbound(h *outboundWebhookDTO) error {
 			evs = append(evs, e)
 		}
 	}
-	if len(evs) == 0 {
-		return linkError("escolha pelo menos um evento")
-	}
 	h.Events = evs
+	h.BodyTemplate = strings.TrimSpace(h.BodyTemplate)
+	if err := validateJSONTemplate(h.BodyTemplate); err != nil {
+		return linkError(err.Error())
+	}
+	if len(h.Headers) > 0 {
+		cleanHdrs, err := validateCustomHeaders(h.Headers)
+		if err != nil {
+			return err
+		}
+		h.Headers = cleanHdrs
+	}
 	if h.PipelineID != "" {
 		var one int
 		if err := db.QueryRow(`SELECT 1 FROM Pipeline WHERE id = ?`, h.PipelineID).Scan(&one); errors.Is(err, sql.ErrNoRows) {
@@ -528,7 +668,7 @@ func validateOutbound(h *outboundWebhookDTO) error {
 }
 
 func listOutbound(id string) ([]outboundWebhookDTO, error) {
-	q := `SELECT h.id, h.name, h.url, h.events, h.pipelineId, h.active, h.updatedAt, h.updatedBy,
+	q := `SELECT h.id, h.name, h.url, h.events, h.pipelineId, h.active, h.headersEnc, h.bodyTemplate, h.updatedAt, h.updatedBy,
 		COALESCE(SUM(d.status = 'SENT'), 0), COALESCE(SUM(d.status = 'FAILED'), 0), COALESCE(SUM(d.status IN ('QUEUED', 'SENDING')), 0), MAX(d.sentAt)
 		FROM OutboundWebhook h LEFT JOIN WebhookDelivery d ON d.webhookId = h.id`
 	var args []any
@@ -536,7 +676,7 @@ func listOutbound(id string) ([]outboundWebhookDTO, error) {
 		q += ` WHERE h.id = ?`
 		args = append(args, id)
 	}
-	q += ` GROUP BY h.id, h.name, h.url, h.events, h.pipelineId, h.active, h.updatedAt, h.updatedBy ORDER BY h.createdAt`
+	q += ` GROUP BY h.id, h.name, h.url, h.events, h.pipelineId, h.active, h.headersEnc, h.bodyTemplate, h.updatedAt, h.updatedBy ORDER BY h.createdAt`
 	rows, err := db.Query(q, args...)
 	if err != nil {
 		return nil, err
@@ -546,13 +686,15 @@ func listOutbound(id string) ([]outboundWebhookDTO, error) {
 	for rows.Next() {
 		var h outboundWebhookDTO
 		var evs string
-		var pid sql.NullString
+		var pid, headersEnc, bodyTpl sql.NullString
 		var at time.Time
 		var last sql.NullTime
-		if err := rows.Scan(&h.ID, &h.Name, &h.URL, &evs, &pid, &h.Active, &at, &h.UpdatedBy, &h.Sent, &h.Failed, &h.Queued, &last); err != nil {
+		if err := rows.Scan(&h.ID, &h.Name, &h.URL, &evs, &pid, &h.Active, &headersEnc, &bodyTpl, &at, &h.UpdatedBy, &h.Sent, &h.Failed, &h.Queued, &last); err != nil {
 			return nil, err
 		}
 		h.Events, h.PipelineID, h.UpdatedAt = decodeJSON([]byte(evs), []string{}), pid.String, &at
+		h.HeaderNames = headerNamesOf(headersEnc.String)
+		h.BodyTemplate = bodyTpl.String
 		if last.Valid {
 			h.LastSentAt = &last.Time
 		}
@@ -588,11 +730,16 @@ func handleOutboundWebhooks(w http.ResponseWriter, r *http.Request) {
 			writeLinkErr(w, err)
 			return
 		}
+		headersEnc, err := encryptWebhookHeaders(h.Headers)
+		if err != nil {
+			writeLinkErr(w, err)
+			return
+		}
 		h.ID, h.Secret = wfID("wh"), newSecret()
 		now := time.Now()
 		evs, _ := json.Marshal(h.Events)
-		if _, err := db.Exec(`INSERT INTO OutboundWebhook (id, name, url, secret, events, pipelineId, active, createdAt, updatedAt, updatedBy) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
-			h.ID, h.Name, h.URL, h.Secret, string(evs), nullStr(h.PipelineID), now, now, actorName(r)); err != nil {
+		if _, err := db.Exec(`INSERT INTO OutboundWebhook (id, name, url, secret, events, pipelineId, active, headersEnc, bodyTemplate, createdAt, updatedAt, updatedBy) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
+			h.ID, h.Name, h.URL, h.Secret, string(evs), nullStr(h.PipelineID), nullStr(headersEnc), nullStr(h.BodyTemplate), now, now, actorName(r)); err != nil {
 			httpx.Err(w, err)
 			return
 		}
@@ -636,8 +783,23 @@ func handleOutboundWebhookByID(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		evs, _ := json.Marshal(h.Events)
-		res, err := db.Exec(`UPDATE OutboundWebhook SET name = ?, url = ?, events = ?, pipelineId = ?, active = ?, updatedAt = ?, updatedBy = ? WHERE id = ?`,
-			h.Name, h.URL, string(evs), nullStr(h.PipelineID), h.Active, time.Now(), actorName(r), id)
+		var res sql.Result
+		var err error
+		if h.ClearHeaders {
+			res, err = db.Exec(`UPDATE OutboundWebhook SET name = ?, url = ?, events = ?, pipelineId = ?, active = ?, headersEnc = NULL, bodyTemplate = ?, updatedAt = ?, updatedBy = ? WHERE id = ?`,
+				h.Name, h.URL, string(evs), nullStr(h.PipelineID), h.Active, nullStr(h.BodyTemplate), time.Now(), actorName(r), id)
+		} else if len(h.Headers) > 0 {
+			enc, encErr := encryptWebhookHeaders(h.Headers)
+			if encErr != nil {
+				writeLinkErr(w, encErr)
+				return
+			}
+			res, err = db.Exec(`UPDATE OutboundWebhook SET name = ?, url = ?, events = ?, pipelineId = ?, active = ?, headersEnc = ?, bodyTemplate = ?, updatedAt = ?, updatedBy = ? WHERE id = ?`,
+				h.Name, h.URL, string(evs), nullStr(h.PipelineID), h.Active, nullStr(enc), nullStr(h.BodyTemplate), time.Now(), actorName(r), id)
+		} else {
+			res, err = db.Exec(`UPDATE OutboundWebhook SET name = ?, url = ?, events = ?, pipelineId = ?, active = ?, bodyTemplate = ?, updatedAt = ?, updatedBy = ? WHERE id = ?`,
+				h.Name, h.URL, string(evs), nullStr(h.PipelineID), h.Active, nullStr(h.BodyTemplate), time.Now(), actorName(r), id)
+		}
 		if err != nil {
 			httpx.Err(w, err)
 			return
@@ -682,18 +844,46 @@ func handleOutboundWebhookTest(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	var urlStr, secret string
-	if err := db.QueryRow(`SELECT url, secret FROM OutboundWebhook WHERE id = ?`, id).Scan(&urlStr, &secret); errors.Is(err, sql.ErrNoRows) {
+	var headersEnc, bodyTpl sql.NullString
+	if err := db.QueryRow(`SELECT url, secret, headersEnc, bodyTemplate FROM OutboundWebhook WHERE id = ?`, id).Scan(&urlStr, &secret, &headersEnc, &bodyTpl); errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "webhook não encontrado"})
 		return
 	} else if err != nil {
 		httpx.Err(w, err)
 		return
 	}
+	var customHeaders map[string]string
+	if headersEnc.Valid && strings.TrimSpace(headersEnc.String) != "" {
+		hdrs, decErr := decryptWebhookHeaders(headersEnc.String)
+		if decErr != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "não foi possível decifrar os cabeçalhos (verifique DATA_KEY)"})
+			return
+		}
+		customHeaders = hdrs
+	}
 	p := samplePayload()
 	body, _ := json.Marshal(p)
+	var renderedPreview any = p
+	if strings.TrimSpace(bodyTpl.String) != "" {
+		val := 4900.0
+		sampleCtx := autoEntityContext{
+			Kind: "opportunity", ID: "opp_exemplo", Name: "Exemplo — Consultoria",
+			ContactName: "Maria Exemplo", Email: "maria@exemplo.com.br", Phone: "+55 11 90000-0000",
+			CompanyName: "Empresa Exemplo", Origin: "INBOUND", SourceName: "Site — diagnostico",
+			PipelineName: "Q4", StageName: "Ganho", Value: &val,
+			CustomData: map[string]any{"attribution": map[string]any{"utm_source": "meta", "utm_medium": "cpc"}},
+		}
+		customBody, rErr := renderAutoJSONTemplate(bodyTpl.String, sampleCtx)
+		if rErr != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": rErr.Error()})
+			return
+		}
+		body = customBody
+		_ = json.Unmarshal(customBody, &renderedPreview)
+	}
 	now := time.Now()
 	deliveryID := wfID("wd")
-	code, err := sendWebhook(urlStr, secret, p.Event, deliveryID, body, now)
+	code, err := sendWebhookWithHeaders(urlStr, secret, p.Event, deliveryID, body, customHeaders, now)
 	status, errMsg := "SENT", ""
 	if err != nil {
 		status, errMsg = outbox.Failed, err.Error()
@@ -704,7 +894,7 @@ func handleOutboundWebhookTest(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = db.Exec(`INSERT INTO WebhookDelivery (id, webhookId, url, event, entityId, payload, status, attempts, runAt, responseCode, lastError, idempotencyKey, createdAt, sentAt) VALUES (?, ?, ?, ?, '', ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
 		deliveryID, id, urlStr, p.Event, string(body), status, now, code, text.Trunc(errMsg, 500), "teste:"+deliveryID, now, sentAt)
-	writeJSON(w, http.StatusOK, map[string]any{"status": status, "responseCode": code, "error": errMsg, "payload": p})
+	writeJSON(w, http.StatusOK, map[string]any{"status": status, "responseCode": code, "error": errMsg, "payload": renderedPreview})
 }
 
 func samplePayload() webhookPayload {

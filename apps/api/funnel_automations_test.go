@@ -60,6 +60,13 @@ func TestJobKeyUmaVezPorEtapa(t *testing.T) {
 	if len(jobKey(strings.Repeat("p", 300), s, a, funnelEvent{})) > 255 {
 		t.Error("a chave passa da coluna")
 	}
+	// Eventos repetíveis (lead.novo_envio) usam OccurrenceKey: mesmo balde deduplica, outro balde dispara de novo
+	r1 := jobKey("q4", s, a, funnelEvent{Event: "lead.novo_envio", StageID: "q4:novos", EntityKind: "lead", EntityID: "l1", OccurrenceKey: "202612111640"})
+	r2 := jobKey("q4", s, a, funnelEvent{Event: "lead.novo_envio", StageID: "q4:novos", EntityKind: "lead", EntityID: "l1", OccurrenceKey: "202612111640"})
+	r3 := jobKey("q4", s, a, funnelEvent{Event: "lead.novo_envio", StageID: "q4:novos", EntityKind: "lead", EntityID: "l1", OccurrenceKey: "202612111644"})
+	if r1 != r2 || r1 == r3 {
+		t.Errorf("chaves de re-engajamento: %q %q %q", r1, r2, r3)
+	}
 }
 
 func TestTemplateRef(t *testing.T) {
@@ -80,10 +87,65 @@ func TestTemplateRef(t *testing.T) {
 func TestServerActionsCobremOCatalogoDoAdmin(t *testing.T) {
 	// As ações que mexem no registro e o pós-venda precisam rodar no servidor; as de "Fontes" (criar lead etc.)
 	// são o papel do webhook de entrada.
-	for _, id := range []string{"email.enviar", "webhook.chamar", "tarefa.criar", "oportunidade.mover", "oportunidade.abrir"} {
+	for _, id := range []string{"email.enviar", "webhook.chamar", "tarefa.criar", "oportunidade.mover", "oportunidade.abrir", "notificar.equipe", "tag.remover", "nota.criar", "prioridade.definir", "campo.definir"} {
 		if serverActions[id] == "" {
 			t.Errorf("%s deveria rodar no servidor", id)
 		}
+	}
+}
+
+func TestWebhookCustomHeadersEncryptAndSend(t *testing.T) {
+	// Validação de cabeçalhos reservados e CR/LF
+	if _, err := validateCustomHeaders(map[string]string{"X-Kalidash-Event": "fake"}); err == nil {
+		t.Error("cabeçalho X-Kalidash-* deveria ser recusado")
+	}
+	if _, err := validateCustomHeaders(map[string]string{"Host": "evil.com"}); err == nil {
+		t.Error("cabeçalho Host deveria ser recusado")
+	}
+	if _, err := validateCustomHeaders(map[string]string{"Authorization": "Bearer ok\r\nX-Injected: 1"}); err == nil {
+		t.Error("injeção CRLF deveria ser recusada")
+	}
+
+	// Sem DATA_KEY recusa salvar cabeçalhos
+	t.Setenv("DATA_KEY", "")
+	if _, err := encryptWebhookHeaders(map[string]string{"Authorization": "Bearer segredo"}); err == nil {
+		t.Error("sem DATA_KEY deveria recusar cifrar cabeçalhos")
+	}
+
+	// Com DATA_KEY cifra, decifra e expõe apenas os nomes
+	t.Setenv("DATA_KEY", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+	enc, err := encryptWebhookHeaders(map[string]string{"Authorization": "Bearer tok_123", "apikey": "evo_999"})
+	if err != nil {
+		t.Fatalf("encryptWebhookHeaders falhou: %v", err)
+	}
+	if strings.Contains(enc, "tok_123") || strings.Contains(enc, "evo_999") {
+		t.Fatal("segredo não pode aparecer em texto claro no valor cifrado")
+	}
+	names := headerNamesOf(enc)
+	if strings.Join(names, ",") != "Authorization,apikey" {
+		t.Errorf("headerNamesOf: %v", names)
+	}
+	dec, err := decryptWebhookHeaders(enc)
+	if err != nil || dec["Authorization"] != "Bearer tok_123" || dec["apikey"] != "evo_999" {
+		t.Fatalf("decryptWebhookHeaders: %v %+v", err, dec)
+	}
+
+	// Envio HTTP com cabeçalhos customizados preservando User-Agent e X-Kalidash-Event
+	t.Setenv("WEBHOOK_ALLOW_PRIVATE", "1")
+	var gotAuth, gotAPIKey, gotEvent, gotUA string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotAPIKey = r.Header.Get("apikey")
+		gotEvent = r.Header.Get("X-Kalidash-Event")
+		gotUA = r.Header.Get("User-Agent")
+		w.WriteHeader(200)
+	}))
+	defer srv.Close()
+	if code, err := sendWebhookWithHeaders(srv.URL, "whsec_1", "lead.criado", "wd_hdr", []byte(`{"ok":true}`), dec, time.Now()); err != nil || code != 200 {
+		t.Fatalf("sendWebhookWithHeaders falhou: code=%d err=%v", code, err)
+	}
+	if gotAuth != "Bearer tok_123" || gotAPIKey != "evo_999" || gotEvent != "lead.criado" || gotUA != "Kalidash-Webhooks/1.0" {
+		t.Errorf("cabeçalhos recebidos: auth=%q key=%q ev=%q ua=%q", gotAuth, gotAPIKey, gotEvent, gotUA)
 	}
 }
 
@@ -356,11 +418,20 @@ func TestAutomationStatusPayload(t *testing.T) {
 			break
 		}
 	}
-	// Gatilhos que a Carol usa no funil de evento e que o servidor NÃO executa: se algum dia entrarem, este teste
+	// Gatilhos que a Carol usa no funil de evento e que o servidor ainda NÃO executa: se algum dia entrarem, este teste
 	// avisa para atualizar a tela e a documentação.
-	for _, faltante := range []string{"lead.sem_contato", "lead.qualificado", "lead.descartado", "oportunidade.parada", "empresa.criada", "campo.mudou"} {
+	for _, faltante := range []string{"empresa.criada", "campo.mudou"} {
 		if serverEvents[faltante] {
 			t.Errorf("%q passou a rodar no servidor: atualize a tela e os docs", faltante)
+		}
+	}
+	// Gatilhos que entraram no servidor: o motor precisa continuar emitindo, e o catálogo, nomeando em pt-BR.
+	for _, ligado := range []string{"lead.qualificado", "lead.descartado", "lead.sem_contato", "oportunidade.parada"} {
+		if !serverEvents[ligado] {
+			t.Errorf("%q saiu do motor: a tela volta a mostrar a regra como 'só no navegador'", ligado)
+		}
+		if serverEventLabels[ligado] == "" {
+			t.Errorf("%q entrou no motor sem rótulo em pt-BR (automations_catalog.go)", ligado)
 		}
 	}
 }

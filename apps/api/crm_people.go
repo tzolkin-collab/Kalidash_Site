@@ -344,6 +344,7 @@ func handlePersonByID(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, err)
 			return
 		}
+		autoCompleteFieldTasksForPerson(got.ID)
 		writeJSON(w, http.StatusOK, got)
 	case http.MethodDelete:
 		res, err := db.Exec(`UPDATE Contact SET archivedAt = ?, updatedAt = ? WHERE id = ? AND archivedAt IS NULL`, time.Now(), time.Now(), id)

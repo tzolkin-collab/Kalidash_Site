@@ -37,11 +37,16 @@ func oppQuery(where string) string {
 	if oppProposalReady {
 		proposal = "o.proposalUrl, o.proposalName, o.proposalSize, o.proposalAt" // colunas do PDF (opportunity_proposal.go)
 	}
+	origin := "NULL, NULL, NULL"
+	if oppOriginReady {
+		origin = "o.sourceName, o.origin, o.customData" // fonte e dados do lead (opportunity_origin.go)
+	}
 	return `SELECT o.id, o.title, o.value, o.stage, o.priority, o.tags, o.createdAt, o.wonAt,
 			o.companyId, c.name, c.logoUrl,
 			o.contactId, p.name, p.avatarUrl,
 			o.ownerId, ` + ownerName + `, ` + ownerAvatar + `, ` + ownerMember + `, ` + lostReason + `, ` + lostNote + `,
-			` + proposal + `
+			` + proposal + `,
+			` + origin + `
 		FROM Opportunity o
 		LEFT JOIN Company c ON o.companyId = c.id
 		LEFT JOIN Contact p ON o.contactId = p.id
@@ -53,14 +58,19 @@ func scanOpportunity(sc interface{ Scan(...any) error }) (Opportunity, error) {
 	var tagsJSON []byte
 	var createdAt string
 	var wonAt, proposalAt sql.NullString
+	var customData []byte
 	if err := sc.Scan(
 		&o.ID, &o.Title, &o.Value, &o.Stage, &o.Priority, &tagsJSON, &createdAt, &wonAt,
 		&o.CompanyID, &o.CompanyName, &o.CompanyLogo,
 		&o.ContactID, &o.ContactName, &o.ContactAvatar,
 		&o.OwnerID, &o.OwnerName, &o.OwnerAvatar, &o.OwnerMemberID, &o.LostReason, &o.LostReasonNote,
 		&o.ProposalURL, &o.ProposalName, &o.ProposalSize, &proposalAt,
+		&o.SourceName, &o.Origin, &customData,
 	); err != nil {
 		return o, err
+	}
+	if len(customData) > 0 && json.Valid(customData) {
+		o.CustomData = json.RawMessage(customData)
 	}
 	if proposalAt.Valid {
 		if t := parseDT(proposalAt.String); !t.IsZero() {
@@ -404,6 +414,9 @@ func updateOpportunity(w http.ResponseWriter, r *http.Request) {
 	got, err := getOpportunity(opp.ID)
 	if err != nil {
 		got = opp
+	}
+	if pr.has("companyId") || pr.has("contactId") {
+		autoCompleteFieldTasksForEntity("opportunity", got.ID)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)

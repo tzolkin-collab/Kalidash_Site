@@ -14,7 +14,8 @@ import (
 // ensureOpportunitySchema é idempotente e tolerante: se a migração falhar, a API sobe mesmo assim
 // (o CRM continua funcionando com o tipo antigo) e o erro vai pro log.
 func ensureOpportunitySchema() {
-	ensureProposalColumns() // PDF da proposta (opportunity_proposal.go)
+	ensureProposalColumns()            // PDF da proposta (opportunity_proposal.go)
+	ensureOpportunityOriginColumns()   // fonte, origem e customData do lead (opportunity_origin.go)
 	var dataType string
 	err := db.QueryRow(`SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Opportunity' AND COLUMN_NAME = 'value'`).Scan(&dataType)
 	if err != nil {
