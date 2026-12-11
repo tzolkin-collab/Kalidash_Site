@@ -37,6 +37,10 @@
 }
 
 /* Lista compacta de ações dentro da célula */
+.auto-rules-table th:nth-child(3),
+.auto-rules-table td:nth-child(3) {
+  min-width: 280px;
+}
 .auto-action-list {
   list-style: none;
   margin: 0;
@@ -46,28 +50,36 @@
   gap: 5px;
 }
 .auto-action-line {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 5px;
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  align-items: start;
+  gap: 7px;
   font-size: 13px;
-  line-height: 1.4;
+  line-height: 1.45;
   color: var(--text-secondary);
 }
 .auto-action-line svg {
-  align-self: center;
-  flex-shrink: 0;
+  margin-top: 3px;
   color: var(--text-muted);
+}
+.auto-action-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.auto-action-verb {
+  color: var(--text-muted);
+  font-weight: 400;
 }
 .auto-action-main {
   color: var(--text-primary);
-  font-weight: 600;
-  overflow-wrap: anywhere;
+  font-weight: 500;
 }
 .auto-action-meta {
+  margin-left: 5px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11.5px;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 /* Ações da linha + switch à direita */
@@ -120,10 +132,10 @@
 }
 .auto-trigger-option {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  align-items: center;
+  gap: 8px;
   width: 100%;
-  padding: 10px 12px;
+  padding: 8px 11px;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
   background: var(--bg-surface);
@@ -131,11 +143,13 @@
   text-align: left;
   font: inherit;
   cursor: pointer;
-  transition: border-color 0.12s ease, background-color 0.12s ease;
+  transition: border-color 140ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease, transform 120ms ease;
+}
+.auto-trigger-option:active {
+  transform: scale(0.985);
 }
 .auto-trigger-option svg {
   color: var(--text-muted);
-  margin-top: 2px;
   flex-shrink: 0;
 }
 .auto-trigger-option:hover {
@@ -144,7 +158,7 @@
 }
 .auto-trigger-option.is-selected {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 5%, var(--bg-surface));
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg-surface));
 }
 .auto-trigger-option.is-selected svg {
   color: var(--accent);
@@ -152,18 +166,42 @@
 .auto-trigger-copy {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
 }
 .auto-trigger-copy strong {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
+  line-height: 1.3;
   color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .auto-trigger-copy span {
   font-size: 12px;
   line-height: 1.4;
   color: var(--text-muted);
+}
+.auto-trigger-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.auto-trigger-group-label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.auto-trigger-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
 }
 
 .auto-split {
@@ -185,12 +223,17 @@
 }
 .auto-cond-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.1fr) 30px;
-  gap: 6px;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1.1fr) 30px;
+  gap: 8px;
   align-items: center;
 }
+.auto-cond-row .input {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 13px;
+}
 .auto-cond-row.is-unary {
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 30px;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 30px;
 }
 @media (max-width: 560px) {
   .auto-cond-row,
@@ -214,7 +257,10 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   cursor: pointer;
-  transition: border-color 0.12s ease, color 0.12s ease;
+  transition: border-color 140ms ease, color 140ms ease, transform 120ms ease;
+}
+.auto-var-chip:active {
+  transform: scale(0.96);
 }
 .auto-var-chip:hover {
   border-color: var(--accent);
@@ -224,7 +270,7 @@
 /* ---- Editor em tela cheia (/automacoes/regras/:pipelineId/:stepId) ---- */
 .auto-editor-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.95fr);
+  grid-template-columns: minmax(0, 1.65fr) minmax(300px, 0.9fr);
   gap: 20px;
   align-items: start;
 }
@@ -242,28 +288,40 @@
 .auto-flow-node {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 .auto-node-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
 }
-.auto-node-kicker {
-  font-size: 11px;
+.auto-node-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.auto-node-num {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 21px;
+  height: 21px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-hover);
+  color: var(--text-secondary);
+  font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 .auto-flow-connector {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 26px;
+  height: 18px;
   color: var(--text-muted);
 }
 .auto-flow-connector::before {
@@ -278,13 +336,13 @@
 .auto-flow-connector svg {
   position: relative;
   background: var(--bg-app);
-  padding: 2px;
+  padding: 1px;
 }
 
 .auto-trigger-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 6px;
 }
 @media (max-width: 640px) {
   .auto-trigger-grid {

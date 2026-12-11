@@ -581,10 +581,12 @@ export function RuleRow({
               return (
                 <li key={a.id} className="auto-action-line">
                   {parts.icon}
-                  <span>{parts.verb}:</span>
-                  <span className="auto-action-main">{parts.main}</span>
-                  {parts.pill && <span className="auto-action-meta">· {parts.pill}</span>}
-                  {delayShort && <span className="auto-action-meta">{delayShort}</span>}
+                  <span className="auto-action-copy">
+                    <span className="auto-action-verb">{parts.verb}: </span>
+                    <span className="auto-action-main">{parts.main}</span>
+                    {parts.pill && <span className="auto-action-meta">· {parts.pill}</span>}
+                    {delayShort && <span className="auto-action-meta">{delayShort}</span>}
+                  </span>
                 </li>
               );
             })}
@@ -1074,7 +1076,7 @@ export function ActionDetail({
       return (
         <>
           <div className="auto-split">
-            <Field label="Chave do campo" hint="Preserva UTMs e respostas do formulário.">
+            <Field label="Chave do campo">
               <input
                 className="input mono"
                 list={datalistId}
@@ -1099,6 +1101,7 @@ export function ActionDetail({
               />
             </Field>
           </div>
+          <p className="field-hint" style={{ margin: '2px 0 0' }}>Grava no campo personalizado preservando UTMs e respostas do formulário.</p>
           <VariableChips onInsert={(token) => emit(key, val ? `${val} ${token}` : token)} customFields={customFields} />
         </>
       );

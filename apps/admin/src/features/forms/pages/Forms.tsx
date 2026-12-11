@@ -220,94 +220,106 @@ function FormList() {
       {!forms && !error && <LoadingState prefix="Lendo" items={['os formulários do site']} />}
       {forms && (
         <div className="fx-list">
-          {GROUPS.map((g) => {
-            const items = forms.filter((f) => f.group === g.id && !NOT_A_FORM.has(f.id));
-            const gm = GROUP_META[g.id];
-            return (
-              <section key={g.id} className="fx-group" aria-labelledby={`fx-group-${g.id}`}>
-                <header className="fx-group-head">
-                  <div className="fx-group-info">
-                    <div className="fx-group-title-row">
-                      <h2 id={`fx-group-${g.id}`}>{g.title}</h2>
-                      <LabelBadge tone={gm.tone}>{gm.destination}</LabelBadge>
-                      <LabelBadge tone="neutral">{items.length}</LabelBadge>
+          {(() => {
+            const renderGroup = (g: (typeof GROUPS)[number]) => {
+              const items = forms.filter((f) => f.group === g.id && !NOT_A_FORM.has(f.id));
+              const gm = GROUP_META[g.id];
+              return (
+                <section key={g.id} className="fx-group" aria-labelledby={`fx-group-${g.id}`}>
+                  <header className="fx-group-head">
+                    <div className="fx-group-info">
+                      <div className="fx-group-title-row">
+                        <h2 id={`fx-group-${g.id}`}>{g.title}</h2>
+                        <LabelBadge tone={gm.tone}>{gm.destination}</LabelBadge>
+                        <LabelBadge tone="neutral">{items.length}</LabelBadge>
+                      </div>
+                      <p>{g.hint} <span className="fx-group-cap">{gm.capability}</span></p>
                     </div>
-                    <p>{g.hint} <span className="fx-group-cap">{gm.capability}</span></p>
-                  </div>
-                  {g.id === 'materiais' && (
-                    <button type="button" className="btn btn-solid btn-sm" onClick={() => setCreating(true)}>
-                      <Plus size={14} /> Novo formulário de material
-                    </button>
-                  )}
-                </header>
+                    {g.id === 'materiais' && (
+                      <button type="button" className="btn btn-solid btn-sm" onClick={() => setCreating(true)}>
+                        <Plus size={14} /> Novo formulário de material
+                      </button>
+                    )}
+                  </header>
 
-                <div className="fx-grid">
-                  {items.map((f) => {
-                    const shown = f.fields.filter((x) => !x.hidden).length;
-                    const used = f.skipAllowed ? usage[f.id] ?? [] : null;
-                    const formLeads = leadsForSiteForm(f, leads, materials);
-                    const isNewsletter = f.group === 'blog';
-                    const meta = [
-                      `${shown} ${shown === 1 ? 'pergunta' : 'perguntas'}`,
-                      f.steps > 1 ? `${f.steps} etapas` : '',
-                      used ? (used.length === 0 ? 'nenhum material usa' : `${used.length} ${used.length === 1 ? 'material usa' : 'materiais usam'}`) : '',
-                    ].filter(Boolean).join(' · ');
-                    return (
-                      <article key={f.id} className="fx-card" title={f.where}>
-                        <button type="button" className="fx-card-main" onClick={() => navigate(`/formularios/${f.id}`)}>
-                          <FormThumb form={f} />
-                          <div className="fx-card-body">
-                            <h3>{formTitle(f)}</h3>
-                            <p className="fx-card-meta" title={used?.map((m) => m.title).join('\n') || undefined}>{meta}</p>
-                            <div className="fx-card-tags">
-                              {f.removable
-                                ? <LabelBadge tone="success">Criado por você</LabelBadge>
-                                : <LabelBadge tone={f.customized ? 'info' : 'neutral'}>{f.customized ? 'Alterado' : 'Original'}</LabelBadge>}
-                              {f.skip && <LabelBadge tone="warning" title={SKIP_RULES.find((r) => r.id === f.skip)?.hint}>{skipLabel(f.skip)}</LabelBadge>}
-                              {f.updatedAt && <span className="fx-card-when">Editado {formatDateTime(f.updatedAt)}</span>}
+                  <div className="fx-grid">
+                    {items.map((f) => {
+                      const shown = f.fields.filter((x) => !x.hidden).length;
+                      const used = f.skipAllowed ? usage[f.id] ?? [] : null;
+                      const formLeads = leadsForSiteForm(f, leads, materials);
+                      const isNewsletter = f.group === 'blog';
+                      const meta = [
+                        `${shown} ${shown === 1 ? 'pergunta' : 'perguntas'}`,
+                        f.steps > 1 ? `${f.steps} etapas` : '',
+                        used ? (used.length === 0 ? 'nenhum material usa' : `${used.length} ${used.length === 1 ? 'material usa' : 'materiais usam'}`) : '',
+                      ].filter(Boolean).join(' · ');
+                      return (
+                        <article key={f.id} className="fx-card" title={f.where}>
+                          <button type="button" className="fx-card-main" onClick={() => navigate(`/formularios/${f.id}`)}>
+                            <FormThumb form={f} />
+                            <div className="fx-card-body">
+                              <h3>{formTitle(f)}</h3>
+                              <p className="fx-card-meta" title={used?.map((m) => m.title).join('\n') || undefined}>{meta}</p>
+                              <div className="fx-card-tags">
+                                {f.removable
+                                  ? <LabelBadge tone="success">Criado por você</LabelBadge>
+                                  : <LabelBadge tone={f.customized ? 'info' : 'neutral'}>{f.customized ? 'Alterado' : 'Original'}</LabelBadge>}
+                                {f.skip && <LabelBadge tone="warning" title={SKIP_RULES.find((r) => r.id === f.skip)?.hint}>{skipLabel(f.skip)}</LabelBadge>}
+                                {f.updatedAt && <span className="fx-card-when">Editado {formatDateTime(f.updatedAt)}</span>}
+                              </div>
                             </div>
+                          </button>
+                          <div className="fx-card-foot">
+                            {isNewsletter ? (
+                              <>
+                                <span className="fx-card-subcount">
+                                  <Users size={12} aria-hidden />{' '}
+                                  {subscriberCount === null ? 'Inscritos na Newsletter' : `${subscriberCount} ${subscriberCount === 1 ? 'inscrito' : 'inscritos'}`}
+                                </span>
+                                <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate('/newsletter')}>
+                                  Ver inscritos
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <span className="fx-card-subcount">
+                                  <Users size={12} aria-hidden /> {formLeads.length} {formLeads.length === 1 ? 'envio' : 'envios'}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-ghost"
+                                  onClick={() => setViewingSubs({ form: f, leads: formLeads })}
+                                >
+                                  Ver envios
+                                </button>
+                              </>
+                            )}
                           </div>
-                        </button>
-                        <div className="fx-card-foot">
-                          {isNewsletter ? (
-                            <>
-                              <span className="fx-card-subcount">
-                                <Users size={12} aria-hidden />{' '}
-                                {subscriberCount === null ? 'Inscritos na Newsletter' : `${subscriberCount} ${subscriberCount === 1 ? 'inscrito' : 'inscritos'}`}
-                              </span>
-                              <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate('/newsletter')}>
-                                Ver inscritos
-                              </button>
-                            </>
-                          ) : (
-                            <>
-                              <span className="fx-card-subcount">
-                                <Users size={12} aria-hidden /> {formLeads.length} {formLeads.length === 1 ? 'envio' : 'envios'}
-                              </span>
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-ghost"
-                                onClick={() => setViewingSubs({ form: f, leads: formLeads })}
-                              >
-                                Ver envios
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </article>
-                    );
-                  })}
-                  {g.id === 'materiais' && (
-                    <button type="button" className="fx-card fx-card-new" onClick={() => setCreating(true)}>
-                      <Plus size={20} />
-                      <strong>Novo formulário de material</strong>
-                      <span>Com as perguntas que você escolher para um material.</span>
-                    </button>
-                  )}
+                        </article>
+                      );
+                    })}
+                    {g.id === 'materiais' && (
+                      <button type="button" className="fx-card fx-card-new" onClick={() => setCreating(true)}>
+                        <Plus size={20} />
+                        <strong>Novo formulário de material</strong>
+                        <span>Com as perguntas que você escolher para um material.</span>
+                      </button>
+                    )}
+                  </div>
+                </section>
+              );
+            };
+            const fixedGroups = GROUPS.filter((g) => g.id !== 'materiais');
+            const materialGroup = GROUPS.find((g) => g.id === 'materiais');
+            return (
+              <>
+                <div className="fx-top-pair">
+                  {fixedGroups.map(renderGroup)}
                 </div>
-              </section>
+                {materialGroup && renderGroup(materialGroup)}
+              </>
             );
-          })}
+          })()}
 
           {formsAreDemo() && <p className="fx-demo">Formulários de exemplo: a API não respondeu. O que você salvar fica só nesta aba.</p>}
           <div className="fx-outside-card" role="note">

@@ -2,18 +2,35 @@
  * construtores de formulário: estrutura à esquerda, o formulário no centro e as propriedades à direita. */
 
 /* ---- Lista ---------------------------------------------------------------------------------------------------- */
-.fx-list { display: flex; flex-direction: column; gap: 28px; }
+.fx-list { display: flex; flex-direction: column; gap: 20px; }
+.fx-top-pair {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: stretch;
+}
+@media (max-width: 960px) {
+  .fx-top-pair { grid-template-columns: 1fr; }
+}
 .fx-group {
   display: flex; flex-direction: column; gap: 14px; padding: 18px 20px 20px;
-  border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-surface);
+  border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-surface);
 }
-.fx-group-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.fx-group-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 320px; }
+.fx-group-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.fx-group-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 220px; }
 .fx-group-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .fx-group-head h2 { margin: 0; font-size: 15px; font-weight: 650; color: var(--text-primary); }
-.fx-group-head p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-muted); max-width: 90ch; }
+.fx-group-head p { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--text-muted); max-width: 90ch; }
 .fx-group-cap { color: var(--text-secondary); }
-.fx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
+.fx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.fx-top-pair .fx-grid { grid-template-columns: 1fr; flex: 1; }
+.fx-top-pair .fx-card { height: 100%; }
+.fx-top-pair .fx-card-main { flex-direction: row; align-items: stretch; }
+.fx-top-pair .fx-thumb { width: 136px; height: auto; min-height: 112px; flex: none; }
+.fx-top-pair .fx-thumb-card { width: 96px; padding: 9px; gap: 5px; }
+.fx-top-pair .fx-card-body { border-top: 0; border-left: 1px solid var(--border-subtle); padding: 14px 16px; justify-content: center; }
+@media (max-width: 540px) {
+  .fx-top-pair .fx-card-main { flex-direction: column; }
+  .fx-top-pair .fx-thumb { width: auto; height: 112px; }
+  .fx-top-pair .fx-card-body { border-left: 0; border-top: 1px solid var(--border-subtle); }
+}
 .fx-card {
   display: flex; flex-direction: column; text-align: left; font: inherit; color: inherit; padding: 0; overflow: hidden;
   border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-surface);

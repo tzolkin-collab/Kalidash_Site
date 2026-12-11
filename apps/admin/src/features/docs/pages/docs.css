@@ -133,7 +133,7 @@
 /* ---- Corpo em 3 colunas ---- */
 .sdocs-layout {
   display: grid;
-  grid-template-columns: 228px minmax(0, 1fr) 204px;
+  grid-template-columns: 212px minmax(0, 1fr) 188px;
   align-items: start;
   flex: 1 1 auto;
   max-width: 1440px;
@@ -169,26 +169,30 @@
 }
 .sdocs-persona-pills {
   display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+  flex-direction: column;
+  gap: 2px;
 }
 .sdocs-persona-pill {
-  padding: 4px 9px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  background: var(--bg-surface);
+  width: 100%;
+  text-align: left;
+  padding: 5px 10px;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 0 7px 7px 0;
+  background: transparent;
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--text-secondary);
   cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 .sdocs-persona-pill:hover {
-  border-color: var(--border-focus);
+  background: var(--bg-surface-hover);
   color: var(--text-primary);
 }
 .sdocs-persona-pill.is-active {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, var(--bg-surface));
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
   color: var(--accent);
   font-weight: 600;
 }
@@ -291,9 +295,12 @@
 .sdocs-meta-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
-  margin-top: 16px;
+  margin-top: 14px;
+}
+.sdocs-meta-row .btn {
+  margin-left: auto;
 }
 .sdocs-meta-chip {
   display: inline-flex;
@@ -505,8 +512,8 @@
 /* Cards de índice */
 .sdocs-card-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
 }
 .sdocs-card-grid.cols-2 {
   grid-template-columns: repeat(2, minmax(0, 1fr));

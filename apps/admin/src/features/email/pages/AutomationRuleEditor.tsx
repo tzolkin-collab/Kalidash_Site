@@ -319,6 +319,9 @@ export default function AutomationRuleEditor({
   const serverEventSet = serverStatus?.serverEvents?.length ? new Set(serverStatus.serverEvents) : null;
   const serverActionSet = serverStatus?.serverActions?.length ? new Set(serverStatus.serverActions) : null;
   const availableTriggers = serverEventSet ? TRIGGER_META.filter((t) => serverEventSet.has(t.id)) : TRIGGER_META;
+  const leadTriggers = availableTriggers.filter((t) => t.id.startsWith('lead.'));
+  const oppTriggers = availableTriggers.filter((t) => !t.id.startsWith('lead.'));
+  const selectedTriggerDesc = TRIGGER_META.find((t) => t.id === step.triggerId)?.desc;
   const isLegacyTrigger = !TRIGGER_META.some((t) => t.id === step.triggerId);
   const isLeadTrigger = step.triggerId.startsWith('lead.');
 
@@ -437,9 +440,6 @@ export default function AutomationRuleEditor({
               <Switch checked={step.enabled} onChange={(enabled) => patchStep({ enabled })} label="Ativar regra" />
               <span className="text-xs text-muted">{step.enabled ? 'Ativa' : 'Pausada'}</span>
             </label>
-            <button type="button" className="btn" onClick={() => { void runDryRun(); }} disabled={simBusy}>
-              <Play size={13} /> {simBusy ? 'Simulando…' : 'Testar regra'}
-            </button>
             <button type="button" className="btn btn-solid" onClick={handleSave} disabled={!valid || missingDetail}>
               <Save size={13} /> Salvar regra
             </button>
@@ -490,9 +490,9 @@ export default function AutomationRuleEditor({
           {/* Nó 1: Gatilho */}
           <section className="panel-card auto-flow-node">
             <div className="auto-node-head">
-              <div>
-                <span className="auto-node-kicker">1 · Gatilho</span>
-                <h2 className="section-title" style={{ margin: '2px 0 0' }}>Quando acontecer</h2>
+              <div className="auto-node-title">
+                <span className="auto-node-num" aria-hidden="true">1</span>
+                <h2 className="section-title" style={{ margin: 0 }}>Quando acontecer</h2>
               </div>
               {!step.enabled ? (
                 <StatusBadge tone="neutral">Pausada</StatusBadge>
@@ -506,27 +506,57 @@ export default function AutomationRuleEditor({
             </div>
 
             <div className="form-stack">
-              <div className="auto-trigger-grid" role="radiogroup" aria-label="Gatilho da regra">
-                {availableTriggers.map((t) => {
-                  const selected = step.triggerId === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      className={`auto-trigger-option ${selected ? 'is-selected' : ''}`}
-                      onClick={() => patchStep({ triggerId: t.id })}
-                    >
-                      {t.icon}
-                      <div className="auto-trigger-copy">
-                        <strong>{t.title}</strong>
-                        <span>{t.desc}</span>
-                      </div>
-                    </button>
-                  );
-                })}
+              <div className="auto-trigger-groups" role="radiogroup" aria-label="Gatilho da regra">
+                {leadTriggers.length > 0 && (
+                  <div>
+                    <span className="auto-trigger-group-label">Leads</span>
+                    <div className="auto-trigger-grid">
+                      {leadTriggers.map((t) => {
+                        const selected = step.triggerId === t.id;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            title={t.desc}
+                            className={`auto-trigger-option ${selected ? 'is-selected' : ''}`}
+                            onClick={() => patchStep({ triggerId: t.id })}
+                          >
+                            {t.icon}
+                            <span className="auto-trigger-copy"><strong>{t.title}</strong></span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                {oppTriggers.length > 0 && (
+                  <div>
+                    <span className="auto-trigger-group-label">Oportunidades</span>
+                    <div className="auto-trigger-grid">
+                      {oppTriggers.map((t) => {
+                        const selected = step.triggerId === t.id;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            title={t.desc}
+                            className={`auto-trigger-option ${selected ? 'is-selected' : ''}`}
+                            onClick={() => patchStep({ triggerId: t.id })}
+                          >
+                            {t.icon}
+                            <span className="auto-trigger-copy"><strong>{t.title}</strong></span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
+              {selectedTriggerDesc && <p className="auto-trigger-desc">{selectedTriggerDesc}</p>}
 
               {isLegacyTrigger && (
                 <div className="task-callout" role="note">
@@ -572,9 +602,9 @@ export default function AutomationRuleEditor({
           {/* Nó 2: Condições SE / E / OU */}
           <section className="panel-card auto-flow-node">
             <div className="auto-node-head">
-              <div>
-                <span className="auto-node-kicker">2 · Condições (opcional)</span>
-                <h2 className="section-title" style={{ margin: '2px 0 0' }}>Se atender aos critérios</h2>
+              <div className="auto-node-title">
+                <span className="auto-node-num" aria-hidden="true">2</span>
+                <h2 className="section-title" style={{ margin: 0 }}>Se atender aos critérios <span className="text-xs text-muted" style={{ fontWeight: 400 }}>(opcional)</span></h2>
               </div>
               <div className="row-actions">
                 {conditions.length > 1 && (
@@ -627,7 +657,6 @@ export default function AutomationRuleEditor({
                       {!isUnary && (
                         <input
                           className="input"
-                          style={{ padding: '5px 8px', fontSize: '12.5px' }}
                           value={c.value ?? ''}
                           onChange={(e) => updateCondition(idx, { value: e.target.value })}
                           placeholder="Valor…"
@@ -651,9 +680,9 @@ export default function AutomationRuleEditor({
           {/* Nó 3: Ações em ordem */}
           <section className="panel-card auto-flow-node">
             <div className="auto-node-head">
-              <div>
-                <span className="auto-node-kicker">3 · Ações</span>
-                <h2 className="section-title" style={{ margin: '2px 0 0' }}>Então execute em ordem</h2>
+              <div className="auto-node-title">
+                <span className="auto-node-num" aria-hidden="true">3</span>
+                <h2 className="section-title" style={{ margin: 0 }}>Então execute em ordem</h2>
               </div>
               <button
                 type="button"
@@ -787,13 +816,13 @@ export default function AutomationRuleEditor({
                 </CustomSelect>
               </Field>
 
-              <button type="button" className="btn btn-solid" onClick={() => { void runDryRun(); }} disabled={simBusy || !pickedEntity}>
+              <button type="button" className="btn" onClick={() => { void runDryRun(); }} disabled={simBusy || !pickedEntity}>
                 <Play size={13} /> {simBusy ? 'Executando simulação…' : 'Executar simulação'}
               </button>
 
               {!lastSim ? (
                 <div className="auto-dry-idle">
-                  Escolha um registro acima e clique em <strong>Executar simulação</strong> (ou <strong>Testar regra</strong> no topo) para ver se a regra dispararia, quais condições passariam e o texto final de cada ação.
+                  Escolha um registro acima e clique em <strong>Executar simulação</strong> para ver se a regra dispararia, quais condições passariam e o texto final de cada ação.
                 </div>
               ) : (
                 <div className={`auto-dry-box ${simFresh ? 'is-fresh' : ''}`} role="status" aria-live="polite">
