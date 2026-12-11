@@ -256,7 +256,14 @@ func TestMCPNovasFerramentasAutomacoesECrm(t *testing.T) {
 		tool := x.(map[string]any)
 		byName[tool["name"].(string)] = tool
 	}
-	for _, want := range []string{"ver_automacoes", "listar_execucoes_de_automacao", "simular_automacao", "listar_webhooks_de_saida", "listar_envios_de_webhook", "testar_webhook_de_saida", "excluir_oportunidade"} {
+	for _, want := range []string{
+		"ver_automacoes", "listar_execucoes_de_automacao", "reenviar_execucao_de_automacao", "simular_automacao",
+		"listar_webhooks_de_saida", "criar_webhook_de_saida", "editar_webhook_de_saida", "excluir_webhook_de_saida",
+		"testar_webhook_de_saida", "listar_envios_de_webhook", "reenviar_webhook",
+		"listar_webhooks_de_entrada", "criar_webhook_de_entrada", "editar_webhook_de_entrada", "excluir_webhook_de_entrada",
+		"listar_eventos_de_webhook_de_entrada", "testar_webhook_de_entrada",
+		"excluir_oportunidade", "anexar_proposta", "remover_proposta",
+	} {
 		if byName[want] == nil {
 			t.Errorf("ferramenta esperada ausente em tools/list: %s", want)
 		}
@@ -264,10 +271,14 @@ func TestMCPNovasFerramentasAutomacoesECrm(t *testing.T) {
 	if ann := byName["simular_automacao"]["annotations"].(map[string]any); ann["readOnlyHint"] != true {
 		t.Errorf("simular_automacao deve ser readOnlyHint=true: %v", ann)
 	}
-	if ann := byName["excluir_oportunidade"]["annotations"].(map[string]any); ann["destructiveHint"] != true {
-		t.Errorf("excluir_oportunidade deve ser destructiveHint=true: %v", ann)
+	for _, dest := range []string{"excluir_oportunidade", "remover_proposta", "excluir_webhook_de_saida", "excluir_webhook_de_entrada"} {
+		if ann := byName[dest]["annotations"].(map[string]any); ann["destructiveHint"] != true {
+			t.Errorf("%s deve ser destructiveHint=true: %v", dest, ann)
+		}
 	}
-	if ann := byName["testar_webhook_de_saida"]["annotations"].(map[string]any); ann["openWorldHint"] != true {
-		t.Errorf("testar_webhook_de_saida deve ser openWorldHint=true: %v", ann)
+	for _, ow := range []string{"testar_webhook_de_saida", "reenviar_webhook", "reenviar_execucao_de_automacao"} {
+		if ann := byName[ow]["annotations"].(map[string]any); ann["openWorldHint"] != true {
+			t.Errorf("%s deve ser openWorldHint=true: %v", ow, ann)
+		}
 	}
 }

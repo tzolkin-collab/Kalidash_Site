@@ -252,6 +252,29 @@ func mcpCRMTools() []mcpTool {
 			http.MethodDelete, "/api/leads",
 			need("id", "string", "Id da oportunidade."),
 		).destructive().logged(&mcpHist{Entity: "opportunity", Kind: "archive", NameKey: "title"}),
+		{
+			Name: "anexar_proposta", Title: "Anexar PDF da proposta",
+			Description: "Sobe a proposta em PDF (em base64, até 12 MB pelo MCP) para o storage e anexa na oportunidade.",
+			Method:      http.MethodPost, Path: "/api/leads/proposal",
+			Args: []arg{
+				need("id", "string", "Id da oportunidade."),
+				need("dataBase64", "string", "Conteúdo do PDF em base64."),
+				need("fileName", "string", "Nome do arquivo terminado em .pdf (ex.: proposta-kalidash.pdf)."),
+			},
+			run: func(c *mcpCtx, a map[string]any) (any, error) {
+				f, err := c.fileFrom(a, false)
+				if err != nil {
+					return nil, err
+				}
+				raw, _, err := c.call(http.MethodPost, "/api/leads/proposal", url.Values{"id": {argStr(a, "id")}}, f)
+				return raw, err
+			},
+		},
+		api("remover_proposta", "Remover PDF da proposta",
+			"Remove o anexo da proposta de uma oportunidade (dá para anexar outro depois).",
+			http.MethodDelete, "/api/leads/proposal",
+			need("id", "string", "Id da oportunidade."),
+		).destructive(),
 		api("enviar_email_oportunidade", "Enviar e-mail ao contato da oportunidade",
 			"Envia um e-mail de verdade ao contato ligado à oportunidade (pelo Resend) e registra na ficha. Confirme o texto com quem usa o agente antes.",
 			http.MethodPost, "/api/emails/send",

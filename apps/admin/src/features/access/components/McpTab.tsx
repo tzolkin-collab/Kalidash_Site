@@ -16,8 +16,19 @@ import { filterTools } from '../lib/mcpTools';
 // (com logo e nome do provedor), as últimas chamadas e as ferramentas.
 
 type McpTool = { name: string; title: string; description: string; scope: string; readOnly: boolean; destructive?: boolean; openWorld?: boolean };
+type McpGuide = { uri?: string; name: string; title: string; description: string; scope: string };
 type McpCall = { at: string; kind: 'oauth' | 'token' | 'session'; provider: string; version?: string; logoUri?: string; domain?: string; person: string; tool: string; ok: boolean; ms: number };
-type McpInfo = { enabled: boolean; path: string; url?: string; protocolVersion: string; serverVersion: string; tools: McpTool[]; calls: McpCall[] };
+type McpInfo = {
+  enabled: boolean;
+  path: string;
+  url?: string;
+  protocolVersion: string;
+  serverVersion: string;
+  tools: McpTool[];
+  resources?: McpGuide[];
+  prompts?: McpGuide[];
+  calls: McpCall[];
+};
 type McpConnection = { id: string; clientName: string; logoUri?: string; domain?: string; memberName: string; createdAt: string; lastUsedAt?: string };
 
 const ago = (iso?: string) => {
@@ -30,8 +41,11 @@ const ago = (iso?: string) => {
 };
 
 /** O prompt que a pessoa cola no agente para ele se configurar sozinho. */
-export function agentPrompt(url: string, tools: McpTool[]): string {
+export function agentPrompt(url: string, tools: McpTool[], prompts: McpGuide[] = []): string {
   const base = url.replace(/\/api\/mcp$/, '');
+  const promptNote = prompts.length
+    ? `- Playbooks prontos disponíveis no servidor: ${prompts.map((p) => p.name).join(', ')} (e guias editoriais/automações em kalidash://guias/*).`
+    : '';
   return [
     'Conecte-se ao CRM da Kalidash pelo MCP.',
     '',
@@ -39,8 +53,9 @@ export function agentPrompt(url: string, tools: McpTool[]): string {
     `- Autenticação: OAuth 2.1 com registro dinâmico de cliente; metadados em ${base}/.well-known/oauth-authorization-server. Não precisa de token: ao conectar, abre a tela do Kalidash para eu aprovar.`,
     '- Se você aceita conectores personalizados (claude.ai, ChatGPT, Cursor, VS Code…), adicione um conector remoto com o endereço acima.',
     `- Se você é o Claude Code, rode \`claude mcp add --transport http kalidash ${url}\` e depois /mcp para autenticar.`,
+    ...(promptNote ? [promptNote] : []),
     '',
-    `Depois de conectado, use as ferramentas do Kalidash (${tools.slice(0, 6).map((t) => t.name).join(', ')}${tools.length > 6 ? '…' : ''}) para consultar e trabalhar no CRM (leads, oportunidades, pessoas, empresas, tarefas, funis), no site (blog, materiais, links) e no e-mail e Analytics. Antes de enviar e-mail ou newsletter, publicar ou excluir algo, me mostre o que vai fazer e espere eu confirmar. Datas em ISO 8601 no fuso de Brasília (-03:00).`,
+    `Depois de conectado, use as ferramentas do Kalidash (${tools.slice(0, 6).map((t) => t.name).join(', ')}${tools.length > 6 ? '…' : ''}) para consultar e trabalhar no CRM (leads, oportunidades, pessoas, empresas, tarefas, funis), no site (blog, materiais, formulários, links), em automações/webhooks, e-mail e Analytics. Antes de redigir artigos ou materiais, leia o guia kalidash://guias/design-editorial; antes de salvar automações de funil, rode simular_automacao. Antes de enviar e-mail ou newsletter, testar webhook, publicar ou excluir algo, me mostre o que vai fazer e espere eu confirmar. Datas em ISO 8601 no fuso de Brasília (-03:00).`,
   ].join('\n');
 }
 
@@ -124,6 +139,7 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
             <code className="mcp-url">{url}</code>
           </div>
           <div className="mcp-card-actions">
+            {info.serverVersion && <LabelBadge tone="neutral">v{info.serverVersion}</LabelBadge>}
             <StatusBadge tone={info.enabled ? 'success' : 'neutral'}>{info.enabled ? 'Ligado' : 'Desligado'}</StatusBadge>
             <CopyButton text={url} />
           </div>
@@ -138,7 +154,7 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
             endereço acima. Na primeira chamada abre a tela do Kalidash para você permitir o acesso.
           </p>
         </div>
-        <CopyButton text={agentPrompt(url, info.tools)} label="Copiar prompt" solid icon={<Sparkles size={14} />} />
+        <CopyButton text={agentPrompt(url, info.tools, info.prompts)} label="Copiar prompt" solid icon={<Sparkles size={14} />} />
       </section>
 
       <section>
@@ -202,6 +218,52 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
           </div></div>
         )}
       </section>
+
+      {(info.resources?.length ?? 0) > 0 && (
+        <section>
+          <h3 className="mcp-h3">Guias integrados (Resources)</h3>
+          <p className="section-sub">
+            {info.resources!.length} guias embutidos no servidor MCP — o agente lê sob demanda (padrão visual do blog/materiais, automações v2 e operação de CRM) sem precisar instalar skill à parte.
+          </p>
+          <div className="table-card"><div className="table-scroll">
+            <table className="data-table acc-table">
+              <thead><tr><th>Guia</th><th>O que ensina ao agente</th><th>Permissão</th></tr></thead>
+              <tbody>
+                {info.resources!.map((r) => (
+                  <tr key={r.uri ?? r.name}>
+                    <td><div className="cell-stack"><span className="cell-primary">{r.title}</span><code className="text-xs text-muted">{r.uri ?? r.name}</code></div></td>
+                    <td className="text-muted">{r.description}</td>
+                    <td><code className="acc-chip">{r.scope}</code></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div></div>
+        </section>
+      )}
+
+      {(info.prompts?.length ?? 0) > 0 && (
+        <section>
+          <h3 className="mcp-h3">Playbooks prontos (Prompts)</h3>
+          <p className="section-sub">
+            {info.prompts!.length} fluxos prontos que aparecem no menu do agente conectado (ex.: Claude) para executar tarefas completas no padrão da Kalidash.
+          </p>
+          <div className="table-card"><div className="table-scroll">
+            <table className="data-table acc-table">
+              <thead><tr><th>Playbook</th><th>O que faz</th><th>Permissão</th></tr></thead>
+              <tbody>
+                {info.prompts!.map((p) => (
+                  <tr key={p.name}>
+                    <td><div className="cell-stack"><span className="cell-primary">{p.title}</span><code className="text-xs text-muted">{p.name}</code></div></td>
+                    <td className="text-muted">{p.description}</td>
+                    <td><code className="acc-chip">{p.scope}</code></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div></div>
+        </section>
+      )}
 
       <section>
         <h3 className="mcp-h3">Ferramentas</h3>
