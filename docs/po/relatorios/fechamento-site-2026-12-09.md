@@ -6,6 +6,8 @@
 
 > **Reconferido em 10/12/2026 (três leituras de produção, zero gravação) — ver §1.5:** a **API Go já aparece publicada em `703b874`** (serviço `systembots/apika` no EasyPanel, com `autoDeploy` desligado), a **newsletter está gravando** (3 inscritos no CRM, o último em 09/12 às 19:02) e o **CSP de `/preview/*` segue sem `admin.kalidash.com`**. Em consequência, a ordem das ações do dono na §2 mudou: o CSP na Vercel é o **passo 1** e o redeploy da API saiu da frente da fila.
 
+> **Atualização de 10/12/2026, ~20h15 (leitura de produção, zero gravação):** o **passo 1 caiu — o CSP de `/preview/*` já está corrigido**. `curl -sI https://www.kalidash.com/preview/blog` devolve `Content-Security-Policy: frame-ancestors 'self' https://admin.kalidash.com https://kalidash-site-admin.vercel.app` (com `X-Robots-Tag: noindex, nofollow` mantido), e `https://www.kalidash.com/` e `https://admin.kalidash.com/` responderam `200`. Do item 1 da §2 resta só o smoke test: abrir a pré-visualização embutida de um artigo **a partir de `admin.kalidash.com`** (item 4 da fila). A fila do dono passa a começar no item 2 (NF) / item 3 (envs do EasyPanel, com `META_TEST_EVENT_CODE` como o de maior impacto comercial).
+
 ---
 
 ## 1. O que entrou e foi verificado
