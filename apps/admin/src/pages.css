@@ -535,8 +535,8 @@ html, body, #root, .app-wrapper, .layout { width: 100%; max-width: 100%; min-wid
 /* ---------- Genéricos usados em várias telas ---------- */
 .notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding: 10px 14px; border: 1px solid rgba(16, 185, 129, 0.5); border-radius: 8px; background: rgba(16, 185, 129, 0.08); font-size: 13px; }
 /* Aviso do editor do blog: artigo em HTML próprio, que o editor de blocos não mantém (Blog.tsx, RICH_HTML_RE). */
-.blog-rich-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 16px; padding: 10px 14px; border: 1px solid rgba(217, 119, 6, 0.45); border-radius: 8px; background: rgba(217, 119, 6, 0.08); font-size: 13px; line-height: 1.5; }
-.blog-rich-notice[data-changed='true'] { border-color: rgba(220, 38, 38, 0.55); background: rgba(220, 38, 38, 0.08); }
+.blog-rich-notice { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 14px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-subtle, var(--surface-2, var(--bg))); color: var(--text-muted); font-size: 12px; line-height: 1.45; }
+.blog-rich-notice[data-changed='true'] { border-color: var(--danger); background: var(--danger-soft, transparent); color: var(--text); }
 .blog-rich-notice .btn { flex: none; }
 .row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .detail-list { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px 12px; margin: 0; font-size: 14px; }
@@ -2367,7 +2367,7 @@ body[data-metric-dragging] { cursor: grabbing; user-select: none; }
   .material-main .material-title-input { font-size: 22px; }
 }
 .material-main { padding: 28px 32px; min-height: 60vh; }
-.material-title-input { width: 100%; border: 0; background: transparent; color: var(--text); font-size: 30px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; outline: none; padding: 0; }
+.material-title-input { width: 100%; border: 0; background: transparent; color: var(--text); font-family: inherit; font-size: 28px; font-weight: 700; line-height: 1.22; letter-spacing: -0.015em; outline: none; padding: 0; resize: none; overflow: hidden; field-sizing: content; }
 .material-excerpt-input { width: 100%; border: 0; background: transparent; color: var(--text-muted); font-size: 16px; line-height: 1.5; resize: vertical; outline: none; padding: 0; margin-top: 10px; font-family: inherit; }
 .material-cover { margin: 18px 0 8px; }
 .material-cover-empty { display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px; border: 1px dashed var(--border); border-radius: 10px; background: transparent; color: var(--text-muted); cursor: pointer; font: inherit; font-size: 13px; }

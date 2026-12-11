@@ -1053,11 +1053,11 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
     <div className="blog-rich-notice" data-changed={bodyChanged} role={bodyChanged ? 'alert' : 'note'}>
       {bodyChanged ? (
         <>
-          <span><strong>Salvar agora tira partes deste artigo que o editor não guarda:</strong> a calculadora, o bloco de material, o quadro do autor, a chamada no meio do texto e os negritos e links dentro das peças. Você mudou o texto.</span>
-          <button type="button" className="btn btn-sm" onClick={restoreRichBody}>Desfazer a mudança no texto</button>
+          <span><strong>Texto alterado:</strong> salvar agora substitui o HTML original deste artigo.</span>
+          <button type="button" className="btn btn-sm" onClick={restoreRichBody}>Desfazer</button>
         </>
       ) : (
-        <span>Este artigo foi escrito em HTML. As peças dele (resposta curta, cartões, passo a passo, checklist, perguntas) abrem aqui como blocos, mas o editor não guarda a calculadora, o bloco de material, o quadro do autor, a chamada no meio do texto nem negrito e link dentro das peças. Título, resumo, capa, categorias, SEO e publicação podem ser mudados à vontade. <strong>Mexer no texto abaixo e salvar tira essas partes.</strong></span>
+        <span>Criado em HTML avançado — título, capa, categorias e SEO podem ser editados à vontade; altere o texto abaixo só se quiser substituir o HTML original.</span>
       )}
     </div>
   );

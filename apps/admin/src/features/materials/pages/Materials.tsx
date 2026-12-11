@@ -145,9 +145,8 @@ function MaterialLeadsPanel({ material, allLeads, onClose }: { material: Materia
                 <thead>
                   <tr>
                     <th>Lead</th>
-                    <th>Código</th>
-                    <th>Status</th>
-                    <th>Data</th>
+                    <th style={{ width: '96px' }}>Código</th>
+                    <th style={{ width: '96px' }}>Status</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -158,12 +157,11 @@ function MaterialLeadsPanel({ material, allLeads, onClose }: { material: Materia
                         <td>
                           <div className="cell-stack">
                             <span className="cell-primary">{l.name}</span>
-                            <span className="text-xs text-muted">{[l.email, l.phone].filter(Boolean).join(' · ')}</span>
+                            <span className="text-xs text-muted">{[l.email, formatDate(l.createdAt)].filter(Boolean).join(' · ')}</span>
                           </div>
                         </td>
                         <td>{code ? <LabelBadge tone="info">{code}</LabelBadge> : <span className="text-xs text-muted">—</span>}</td>
                         <td><LeadStatusBadge status={l.status} /></td>
-                        <td className="text-xs text-muted">{formatDate(l.createdAt)}</td>
                       </tr>
                     );
                   })}
@@ -223,7 +221,7 @@ function MaterialList() {
     <Page>
       <PageHeader
         title="Materiais"
-        subtitle="Guias, planilhas e templates entregues numa página própria do site. Livre para quem tem o link, ou com código no link para rastrear a origem de cada lead."
+        subtitle="Guias, planilhas e templates com captura de leads."
         actions={<button type="button" className="btn btn-solid" onClick={() => navigate('/materiais/novo')}><Plus size={14} /> Novo material</button>}
       />
       {error && <ErrorBanner title="Não foi possível carregar." onRetry={load}>{error}</ErrorBanner>}
@@ -251,10 +249,19 @@ function MaterialList() {
                       <div className="cell-stack"><span className="cell-primary">{m.title}</span><span className="text-xs text-muted">/materiais/{m.slug}</span></div>
                     </td>
                     <td data-label="Acesso">
-                      {m.access === 'CODE'
-                        ? <span className="material-codes"><LabelBadge tone="info" icon={<KeyRound size={11} aria-hidden="true" className="tagc-icon" />}>Código</LabelBadge> <span className="text-xs text-muted">{(m.codes ?? []).slice(0, 3).join(', ')}{(m.codes ?? []).length > 3 ? ` +${(m.codes ?? []).length - 3}` : ''}</span></span>
-                        : <LabelBadge tone="neutral" icon={<Unlock size={11} aria-hidden="true" className="tagc-icon" />}>Livre</LabelBadge>}
-                      {m.requireForm && <> <LabelBadge tone="neutral" icon={<ClipboardList size={11} aria-hidden="true" className="tagc-icon" />} title="Pede nome, e-mail e WhatsApp antes de abrir">Pede dados</LabelBadge></>}
+                      {m.access === 'CODE' ? (
+                        <div className="cell-stack">
+                          <span className="material-codes"><LabelBadge tone="info" icon={<KeyRound size={11} aria-hidden="true" className="tagc-icon" />}>Por código</LabelBadge></span>
+                          {(m.codes ?? []).length > 0 && (
+                            <span className="text-xs text-muted">{(m.codes ?? []).slice(0, 3).join(', ')}{(m.codes ?? []).length > 3 ? ` +${(m.codes ?? []).length - 3}` : ''}</span>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="tag-row">
+                          <LabelBadge tone="neutral" icon={<Unlock size={11} aria-hidden="true" className="tagc-icon" />}>Livre</LabelBadge>
+                          {m.requireForm && <LabelBadge tone="neutral" icon={<ClipboardList size={11} aria-hidden="true" className="tagc-icon" />} title="Pede dados antes de abrir">Pede dados</LabelBadge>}
+                        </div>
+                      )}
                     </td>
                     <td data-label="Leads" onClick={(e) => e.stopPropagation()}>
                       <button
@@ -387,7 +394,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
   /** Clique na prévia: o título e o resumo vão para os campos; um trecho do texto vai para o bloco dele no editor. */
   const onPreviewFocus = (msg: PreviewFocus) => {
     setView((v) => (v === 'preview' ? 'split' : v));
-    if (msg.focus === 'head') { document.querySelector<HTMLInputElement>('.material-title-input')?.focus(); return; }
+    if (msg.focus === 'head') { document.querySelector<HTMLTextAreaElement>('.material-title-input')?.focus(); return; }
     const text = (msg.text ?? '').slice(0, 60);
     if (!text) return;
     window.setTimeout(() => {
@@ -533,8 +540,16 @@ function MaterialEditor({ initial }: { initial: Material }) {
           {view !== 'edit' && <PreviewFrame kind="material" tick={tick} getPayload={buildPayload} onFocus={onPreviewFocus} />}
         </div>
         <div className="material-main panel-card">
-          <input className="material-title-input" value={m.title} onChange={(e) => onTitle(e.target.value)} placeholder="Título do material" aria-label="Título do material" />
-          <textarea className="material-excerpt-input" rows={2} value={m.excerpt} onChange={(e) => set('excerpt', e.target.value)} placeholder="Uma frase sobre o que a pessoa vai receber." aria-label="Resumo" />
+          <textarea
+            className="material-title-input"
+            rows={1}
+            value={m.title}
+            onChange={(e) => onTitle(e.target.value.replace(/\r?\n/g, ' '))}
+            onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
+            placeholder="Título do material"
+            aria-label="Título do material"
+          />
+          <textarea className="material-excerpt-input" rows={2} value={m.excerpt} onChange={(e) => set('excerpt', e.target.value)} placeholder="Resumo curto do material." aria-label="Resumo" />
           <div className="material-cover">
             {m.coverImageUrl ? (
               <div className="material-cover-img">
@@ -576,15 +591,15 @@ function MaterialEditor({ initial }: { initial: Material }) {
               <div className="blog-rich-notice" data-changed={bodyChanged} role={bodyChanged ? 'alert' : 'note'}>
                 {bodyChanged ? (
                   <>
-                    <span><strong>Salvar agora tira partes deste material que o editor não guarda:</strong> negritos e links dentro das peças e qualquer marcação própria fora delas. Você mudou o texto.</span>
+                    <span><strong>Texto alterado:</strong> salvar agora substitui o HTML original deste material.</span>
                     <button type="button" className="btn btn-sm" onClick={() => {
                       editor.replaceBlocks(editor.document, editor.tryParseHTMLToBlocks(initial.body ?? ''));
                       parsedHtmlRef.current = editor.blocksToHTMLLossy(editor.document);
                       setBodyChanged(false);
-                    }}>Desfazer a mudança no texto</button>
+                    }}>Desfazer</button>
                   </>
                 ) : (
-                  <span>Este material foi escrito em HTML. As peças dele (sumário, cartões, passo a passo, checklist, perguntas) abrem aqui como blocos, mas o editor não guarda negrito e link dentro das peças nem marcação própria fora delas. Título, resumo, capa, arquivos, acesso e SEO podem ser mudados à vontade. <strong>Mexer no texto abaixo e salvar tira essas partes.</strong></span>
+                  <span>Criado em HTML avançado — capa, acesso, arquivos e SEO podem ser editados à vontade; altere o texto abaixo só se quiser substituir o HTML original.</span>
                 )}
               </div>
             )}
@@ -613,7 +628,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
           <section className="panel-card">
             <h2 className="section-title">Acesso</h2>
             <div className="material-access" role="radiogroup" aria-label="Acesso ao material">
-              {([['CODE', 'Por código', 'O código vai no link e a pessoa só preenche os dados. Serve para saber de qual vídeo ou post ela veio.'], ['FREE', 'Livre', 'Qualquer pessoa com o link vê tudo.']] as [MaterialAccess, string, string][]).map(([v, label, hint]) => (
+              {([['CODE', 'Por código', 'Link rastreado (?codigo=), fora do Google'], ['FREE', 'Livre', 'Aberto para quem tem o link']] as [MaterialAccess, string, string][]).map(([v, label, hint]) => (
                 <button key={v} type="button" role="radio" aria-checked={m.access === v} className={`material-access-opt ${m.access === v ? 'on' : ''}`} onClick={() => chooseAccess(v)}>
                   {v === 'CODE' ? <KeyRound size={14} /> : <Unlock size={14} />}<span><strong>{label}</strong><small>{hint}</small></span>
                 </button>
@@ -621,23 +636,23 @@ function MaterialEditor({ initial }: { initial: Material }) {
             </div>
             {m.access === 'CODE' && (
               <>
-                <Field label="Código" hint="Criado sozinho. Um por vídeo ou post (ex.: agente7), para ver de onde veio cada lead. Maiúsculas, acentos e espaços não importam.">
+                <Field label="Códigos de rastreio" hint="Um por vídeo ou post (ex.: agente7).">
                   <div className="material-code-chips">
                     {(m.codes ?? []).map((c) => (
                       <span key={c} className="material-chip">{c}<button type="button" aria-label={`Tirar o código ${c}`} onClick={() => set('codes', (m.codes ?? []).filter((x) => x !== c))}><X size={11} /></button></span>
                     ))}
-                    <input className="material-chip-input" value={codeDraft} placeholder={(m.codes ?? []).length ? 'Outro código…' : 'ex.: 138dr'}
+                    <input className="material-chip-input" value={codeDraft} placeholder={(m.codes ?? []).length ? 'Outro código…' : 'ex.: agente7'}
                       onChange={(e) => setCodeDraft(e.target.value)}
                       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addCodes(codeDraft); } }}
                       onBlur={() => addCodes(codeDraft)} aria-label="Novo código" />
                   </div>
                   {!(m.codes ?? []).length && (
-                    <button type="button" className="material-link-btn" onClick={() => set('codes', [generateCode()])}>Gerar um código</button>
+                    <button type="button" className="material-link-btn" onClick={() => set('codes', [generateCode()])}>Gerar código</button>
                   )}
                 </Field>
                 {(m.codes ?? []).length > 0 && m.slug && (
                   <div className="material-code-links">
-                    <p className="material-gate-note">Link para mandar na automação (um por código). A pessoa abre e já cai no formulário; o lead entra com a tag "Código …" e a tag "Material".</p>
+                    <span className="material-address-label">Links prontos</span>
                     {(m.codes ?? []).map((c) => <CodeLink key={c} code={c} url={codeLink(m.slug, c)} count={codeLeadCounts.get(normalizeCode(c)) ?? 0} />)}
                   </div>
                 )}
@@ -646,29 +661,23 @@ function MaterialEditor({ initial }: { initial: Material }) {
             {!isNew && m.slug && (
               <div style={{ marginTop: '8px', marginBottom: '4px' }}>
                 <button type="button" className="btn btn-sm" onClick={() => setLeadsOpen(true)}>
-                  <Users size={12} /> Ver leads deste material ({materialLeads.length})
+                  <Users size={12} /> Ver leads ({materialLeads.length})
                 </button>
               </div>
             )}
-            {m.access === 'CODE' ? (
-              <p className="material-gate-note">Material por código sempre pede nome, e-mail e WhatsApp antes de abrir. Cada envio vira um lead em Leads; quem já preencheu não vê o formulário de novo.</p>
-            ) : (
+            {m.access !== 'CODE' && (
               <label className="material-check material-require-form">
                 <Switch checked={m.requireForm !== false} onChange={(v) => set('requireForm', v)} label="Pedir dados antes de abrir" />
                 <span>
                   Pedir dados antes de abrir
-                  <small>
-                    {m.requireForm !== false
-                      ? 'A pessoa preenche nome, e-mail e WhatsApp para ver o material. Cada envio vira um lead em Leads. Quem já preencheu não vê o formulário de novo.'
-                      : 'Desligado: o material abre sem pedir nada.'}
-                  </small>
+                  <small>{m.requireForm !== false ? 'Captura lead antes de liberar.' : 'Abre direto, sem formulário.'}</small>
                 </span>
               </label>
             )}
             {(m.access === 'CODE' || m.requireForm !== false) && (
               <Field
                 label="Formulário"
-                hint={<>As perguntas e os textos ficam em <a href={`#/formularios/${m.formId || 'material'}`} target="_blank" rel="noreferrer">Formulários</a>. Lá você também cria um formulário só para alguns materiais.</>}
+                hint={<a href={`#/formularios/${m.formId || 'material'}`} target="_blank" rel="noreferrer">Editar perguntas em Formulários ↗</a>}
               >
                 <select className="input" value={m.formId ?? ''} onChange={(e) => set('formId', e.target.value)}>
                   <option value="">Formulário padrão dos materiais</option>
@@ -725,7 +734,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
             <div className="material-address">
               <span className="material-address-label">Endereço</span>
               <code>{SITE_URL.replace(/^https?:\/\//, '')}/materiais/{m.slug || slugify(m.title) || '…'}</code>
-              <small>{m.publishedAt ? 'Fixo desde a primeira publicação, para não quebrar links já compartilhados.' : 'Automático pelo título. Se já existir, ganha um número no fim. Fica fixo quando publicar.'}</small>
+              <small>{m.publishedAt ? 'Fixo após publicação.' : 'Gerado pelo título.'}</small>
             </div>
             <div className="material-serp" aria-label="Prévia no Google">
               <span className="material-serp-url">{SITE_URL.replace(/^https?:\/\//, '')} › materiais › {m.slug || slugify(m.title) || '…'}</span>
@@ -740,7 +749,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
             </Field>
             <label className="material-check">
               <Switch checked={m.noindex || m.access === 'CODE'} onChange={(v) => set('noindex', v)} label="Esconder do Google" />
-              <span>Esconder do Google{m.access === 'CODE' && <small> · material por código fica sempre fora do Google</small>}</span>
+              <span>Esconder do Google{m.access === 'CODE' && <small> · automático em Por código</small>}</span>
             </label>
           </section>
 
