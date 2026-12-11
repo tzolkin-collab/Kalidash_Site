@@ -100,6 +100,9 @@ func oppFields() []arg {
 		opt("contactId", "string", "Pessoa de contato (buscar_pessoas)."),
 		opt("companyId", "string", "Empresa (buscar_empresas)."),
 		opt("ownerMemberId", "string", "Responsável: id de alguém da equipe (listar_equipe)."),
+		oneOf("origin", "INBOUND ou OUTBOUND.", "INBOUND", "OUTBOUND"),
+		opt("sourceName", "string", "Fonte de origem do negócio (ex.: Site, Instagram)."),
+		opt("customData", "object", "Respostas/atribuição e campos personalizados."),
 	}
 }
 
@@ -244,6 +247,11 @@ func mcpCRMTools() []mcpTool {
 			need("opportunityId", "string", "Id da oportunidade."),
 			need("content", "string", "Texto da nota."),
 		).withDefaults(map[string]any{"type": "NOTE"}),
+		api("excluir_oportunidade", "Excluir oportunidade",
+			"Apaga uma oportunidade junto com as notas e tarefas dela (não tem volta). Confirme antes.",
+			http.MethodDelete, "/api/leads",
+			need("id", "string", "Id da oportunidade."),
+		).destructive().logged(&mcpHist{Entity: "opportunity", Kind: "archive", NameKey: "title"}),
 		api("enviar_email_oportunidade", "Enviar e-mail ao contato da oportunidade",
 			"Envia um e-mail de verdade ao contato ligado à oportunidade (pelo Resend) e registra na ficha. Confirme o texto com quem usa o agente antes.",
 			http.MethodPost, "/api/emails/send",
@@ -376,12 +384,17 @@ func mcpWorkTools() []mcpTool {
 	pipelineFields := []arg{
 		opt("name", "string", "Nome do funil."),
 		opt("offer", "string", "Oferta/produto do funil."),
+		opt("description", "string", "Descrição do que o funil vende e como a equipe opera (contexto para a equipe e agentes)."),
 		listOf("stages", "object", "Etapas, em ordem: [{\"id\", \"name\", \"kind\": LEAD|OPEN|WON|LOST, \"color\", \"probability\", \"alertDays\"}] (substitui a lista)."),
 		listOf("requirements", "object", "Requisitos de etapa: [{\"id\", \"stageId\", \"label\", ...}] como em ver_funil (substitui a lista)."),
 		listOf("lostReasons", "string", "Motivos de perda/descarte (substitui a lista)."),
 		listOf("sources", "string", "Fontes de lead do funil."),
+		listOf("taskTags", "string", "Etiquetas de tarefas do funil."),
 		listOf("customFields", "object", "Campos personalizados do funil, como em ver_funil."),
-		listOf("ownerIds", "string", "Ids da equipe que atendem o funil."),
+		listOf("ownerIds", "string", "Ids da equipe que atendem o funil (usados no rodízio)."),
+		opt("roundRobinEnabled", "boolean", "Ativa rodízio automático de responsáveis entre ownerIds."),
+		opt("slaFirstContactMinutes", "integer", "SLA de primeiro contato em minutos (0 desliga)."),
+		listOf("automationSteps", "object", "Regras de automação do funil v2 (substitui a lista inteira: parta de ver_funil e teste antes com simular_automacao). Leia kalidash://guias/automacoes-e-webhooks."),
 		opt("isDefault", "boolean", "Funil padrão."),
 	}
 	return []mcpTool{

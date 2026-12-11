@@ -40,8 +40,8 @@ func TestMCPInitializeENotificacao(t *testing.T) {
 	if rerr != nil || res["protocolVersion"] != "2025-03-26" {
 		t.Fatalf("initialize devia ecoar a versão suportada: %v %v", res, rerr)
 	}
-	if caps, _ := res["capabilities"].(map[string]any); caps["tools"] == nil {
-		t.Error("initialize devia anunciar tools")
+	if caps, _ := res["capabilities"].(map[string]any); caps["tools"] == nil || caps["resources"] == nil || caps["prompts"] == nil {
+		t.Errorf("initialize devia anunciar tools, resources e prompts: %v", caps)
 	}
 	res, _ = mcpResult(t, mcpPost(t, m, `{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}`))
 	if res["protocolVersion"] != mcpProtocolLatest {
@@ -51,7 +51,7 @@ func TestMCPInitializeENotificacao(t *testing.T) {
 	if w := mcpPost(t, m, `{"jsonrpc":"2.0","method":"notifications/initialized"}`); w.Code != http.StatusAccepted || w.Body.Len() != 0 {
 		t.Errorf("notificação devia receber 202 sem corpo, veio %d %q", w.Code, w.Body.String())
 	}
-	if _, rerr := mcpResult(t, mcpPost(t, m, `{"jsonrpc":"2.0","id":3,"method":"resources/list"}`)); rerr == nil || rerr["code"].(float64) != -32601 {
+	if _, rerr := mcpResult(t, mcpPost(t, m, `{"jsonrpc":"2.0","id":3,"method":"metodo/desconhecido"}`)); rerr == nil || rerr["code"].(float64) != -32601 {
 		t.Errorf("método não suportado devia dar -32601: %v", rerr)
 	}
 	if _, rerr := mcpResult(t, mcpPost(t, m, `[{"jsonrpc":"2.0","id":4,"method":"ping"}]`)); rerr == nil {
@@ -189,5 +189,85 @@ func TestMCPRotaExigeMcpUse(t *testing.T) {
 	}
 	if !hasScope(managerScopes, "mcp:use") || hasScope(sellerScopes, "mcp:use") {
 		t.Error("mcp:use é do Gerente e do Admin, não do Vendedor")
+	}
+}
+
+func TestMCPResourcesEPromptsRespeitamEscopo(t *testing.T) {
+	t.Setenv("AUTH_API", "1")
+
+	// Só blog:read vê o guia editorial, mas não vê o de automações nem o prompt de escrita (blog:write)
+	reader := &Member{ID: "token:r", Scopes: []string{"mcp:use", "blog:read"}}
+	res, rerr := mcpResult(t, mcpPost(t, reader, `{"jsonrpc":"2.0","id":1,"method":"resources/list"}`))
+	if rerr != nil {
+		t.Fatalf("resources/list: %v", rerr)
+	}
+	list := res["resources"].([]any)
+	if len(list) != 1 || list[0].(map[string]any)["uri"] != "kalidash://guias/design-editorial" {
+		t.Fatalf("esperava só o guia editorial para blog:read, veio: %v", list)
+	}
+	readRes, rerr := mcpResult(t, mcpPost(t, reader, `{"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"kalidash://guias/design-editorial"}}`))
+	if rerr != nil {
+		t.Fatalf("resources/read editorial: %v", rerr)
+	}
+	txt := readRes["contents"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(txt, "inline-cta") || !strings.Contains(txt, "<details>") {
+		t.Error("guia editorial deveria documentar inline-cta e FAQ <details>")
+	}
+	if _, rerr := mcpResult(t, mcpPost(t, reader, `{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"kalidash://guias/automacoes-e-webhooks"}}`)); rerr == nil {
+		t.Error("blog:read não devia conseguir ler o guia de automações")
+	}
+
+	// prompts/list e prompts/get com todos os escopos
+	full := &Member{ID: "token:f", Scopes: allScopeIDs()}
+	pRes, rerr := mcpResult(t, mcpPost(t, full, `{"jsonrpc":"2.0","id":4,"method":"prompts/list"}`))
+	if rerr != nil {
+		t.Fatalf("prompts/list: %v", rerr)
+	}
+	if len(pRes["prompts"].([]any)) != len(mcpPrompts) {
+		t.Errorf("esperava %d prompts, veio %d", len(mcpPrompts), len(pRes["prompts"].([]any)))
+	}
+	gotPrompt, rerr := mcpResult(t, mcpPost(t, full, `{"jsonrpc":"2.0","id":5,"method":"prompts/get","params":{"name":"escrever_artigo_kalidash","arguments":{"tema":"IA na indústria","material_slug":"guia-roi"}}}`))
+	if rerr != nil {
+		t.Fatalf("prompts/get: %v", rerr)
+	}
+	msgText := gotPrompt["messages"].([]any)[0].(map[string]any)["content"].(map[string]any)["text"].(string)
+	if !strings.Contains(msgText, "IA na indústria") || !strings.Contains(msgText, "guia-roi") || !strings.Contains(msgText, "kalidash://guias/design-editorial") {
+		t.Errorf("prompt montado incompleto: %q", msgText)
+	}
+	// argumento obrigatório faltando
+	if _, rerr := mcpResult(t, mcpPost(t, full, `{"jsonrpc":"2.0","id":6,"method":"prompts/get","params":{"name":"escrever_artigo_kalidash","arguments":{}}}`)); rerr == nil {
+		t.Error("prompt sem tema obrigatório devia retornar erro")
+	}
+	// sem escopo de escrita não invoca prompt de escrita
+	if _, rerr := mcpResult(t, mcpPost(t, reader, `{"jsonrpc":"2.0","id":7,"method":"prompts/get","params":{"name":"escrever_artigo_kalidash","arguments":{"tema":"x"}}}`)); rerr == nil {
+		t.Error("blog:read não devia poder invocar escrever_artigo_kalidash (exige blog:write)")
+	}
+}
+
+func TestMCPNovasFerramentasAutomacoesECrm(t *testing.T) {
+	t.Setenv("AUTH_API", "1")
+	full := &Member{ID: "token:f", Scopes: allScopeIDs()}
+	res, rerr := mcpResult(t, mcpPost(t, full, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	if rerr != nil {
+		t.Fatalf("tools/list: %v", rerr)
+	}
+	byName := map[string]map[string]any{}
+	for _, x := range res["tools"].([]any) {
+		tool := x.(map[string]any)
+		byName[tool["name"].(string)] = tool
+	}
+	for _, want := range []string{"ver_automacoes", "listar_execucoes_de_automacao", "simular_automacao", "listar_webhooks_de_saida", "listar_envios_de_webhook", "testar_webhook_de_saida", "excluir_oportunidade"} {
+		if byName[want] == nil {
+			t.Errorf("ferramenta esperada ausente em tools/list: %s", want)
+		}
+	}
+	if ann := byName["simular_automacao"]["annotations"].(map[string]any); ann["readOnlyHint"] != true {
+		t.Errorf("simular_automacao deve ser readOnlyHint=true: %v", ann)
+	}
+	if ann := byName["excluir_oportunidade"]["annotations"].(map[string]any); ann["destructiveHint"] != true {
+		t.Errorf("excluir_oportunidade deve ser destructiveHint=true: %v", ann)
+	}
+	if ann := byName["testar_webhook_de_saida"]["annotations"].(map[string]any); ann["openWorldHint"] != true {
+		t.Errorf("testar_webhook_de_saida deve ser openWorldHint=true: %v", ann)
 	}
 }

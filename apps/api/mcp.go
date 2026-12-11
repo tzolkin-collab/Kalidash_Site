@@ -29,7 +29,7 @@ import (
 
 const (
 	mcpProtocolLatest = "2025-06-18"
-	mcpServerVersion  = "0.2.0"
+	mcpServerVersion  = "0.3.0"
 	mcpMaxBody        = 18 << 20 // cabe um upload de até 12 MB em base64
 	mcpMaxResult      = 60 << 10 // texto devolvido ao agente; o resto é cortado com aviso
 )
@@ -110,7 +110,7 @@ func setIf(q url.Values, k, v string) {
 
 var mcpTools = func() []mcpTool {
 	var all []mcpTool
-	for _, group := range [][]mcpTool{mcpCRMTools(), mcpWorkTools(), mcpContentTools(), mcpEmailTools(), mcpAnalyticsTools()} {
+	for _, group := range [][]mcpTool{mcpCRMTools(), mcpWorkTools(), mcpContentTools(), mcpEmailTools(), mcpAutomationTools(), mcpAnalyticsTools()} {
 		all = append(all, group...)
 	}
 	return all
@@ -146,15 +146,20 @@ func mcpToolAllowed(m Member, t *mcpTool) bool {
 }
 
 // mcpInstructions: o mapa que o agente lê no initialize.
-const mcpInstructions = "Kalidash é o CRM e o site da Kalidash. Áreas: leads (entrada, Lead v2), oportunidades (negócios no funil), " +
-	"pessoas e empresas, tarefas, funis (etapas e requisitos), tags, blog, materiais ricos, links de campanha, criativos, " +
-	"e-mail (automações, modelos, fila, newsletter, HubSpot) e Analytics. " +
-	"Consulte com buscar_*, listar_* e ver_*; as listas paginadas devolvem total, items e nextOffset. " +
-	"editar_* muda só os campos enviados (o resto fica como está). " +
-	"Ids de etapa, funil e responsável vêm de listar_funis e listar_equipe. " +
-	"Tudo o que grava fica no histórico com o nome deste agente e passa pelas mesmas regras da tela " +
-	"(permissões, só os registros da pessoa quando ela só tem os dela, requisitos de etapa e motivo de perda). " +
-	"Ações que saem do Kalidash ou não têm volta (enviar e-mail ou newsletter, publicar, excluir) pedem confirmação explícita de quem usa o agente antes. " +
+const mcpInstructions = "Kalidash é o CRM, motor de automações e CMS do site da Kalidash.\n" +
+	"Áreas: CRM (leads, oportunidades, pessoas, empresas, tarefas, funis, tags, equipe), Conteúdo (blog, materiais ricos, formulários, links de campanha, criativos), " +
+	"Automações & E-mail (regras de funil v2, dry-run, webhooks de saída, modelos, fila, newsletter, HubSpot) e Analytics (GA4, Clarity, Meta Ads, Instagram).\n" +
+	"Guias disponíveis como MCP Resources (leia antes de criar conteúdo ou regras): " +
+	"kalidash://guias/design-editorial (padrão visual de artigos/materiais, peças HTML e fluxo LeadShark), " +
+	"kalidash://guias/automacoes-e-webhooks (como montar e simular regras de funil e webhooks wh:<id>) e " +
+	"kalidash://guias/operacao-crm (boas práticas de CRM e Analytics).\n" +
+	"Convenções: consulte com buscar_*, listar_* e ver_* (listas paginadas devolvem total, items e nextOffset); " +
+	"editar_* muda só os campos enviados (mas listas inteiras em editar_funil/editar_formulario substituem o array — leia antes com ver_*). " +
+	"Antes de salvar uma automação de funil, teste sempre com simular_automacao (dry-run). " +
+	"Ids de etapa, funil e responsável vêm de listar_funis e listar_equipe.\n" +
+	"Segurança: tudo o que grava fica no histórico com o nome deste agente e respeita as mesmas regras da tela " +
+	"(escopos, registros próprios, requisitos de etapa e motivo de perda). " +
+	"Ações externas ou irreversíveis (enviar e-mail/newsletter, testar webhook, publicar no site, excluir) exigem confirmação explícita antes. " +
 	"Datas em ISO 8601 com fuso de Brasília (-03:00); períodos de relatório em AAAA-MM-DD."
 
 // ---- JSON-RPC ----
@@ -233,12 +238,26 @@ func handleMCP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeRPC(w, req.ID, map[string]any{
 			"protocolVersion": version,
-			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
-			"serverInfo":      map[string]any{"name": "kalidash", "title": "Kalidash CRM", "version": mcpServerVersion},
-			"instructions":    mcpInstructions,
+			"capabilities": map[string]any{
+				"tools":     map[string]any{"listChanged": false},
+				"resources": map[string]any{"subscribe": false, "listChanged": false},
+				"prompts":   map[string]any{"listChanged": false},
+			},
+			"serverInfo":   map[string]any{"name": "kalidash", "title": "Kalidash CRM", "version": mcpServerVersion},
+			"instructions": mcpInstructions,
 		}, nil)
 	case "ping":
 		writeRPC(w, req.ID, map[string]any{}, nil)
+	case "resources/list":
+		writeRPC(w, req.ID, handleMCPResourcesList(m), nil)
+	case "resources/read":
+		res, rerr := handleMCPResourcesRead(m, req.Params)
+		writeRPC(w, req.ID, res, rerr)
+	case "prompts/list":
+		writeRPC(w, req.ID, handleMCPPromptsList(m), nil)
+	case "prompts/get":
+		res, rerr := handleMCPPromptsGet(m, req.Params)
+		writeRPC(w, req.ID, res, rerr)
 	case "tools/list":
 		tools := []map[string]any{}
 		for i := range mcpTools {
@@ -412,6 +431,23 @@ func handleMCPInfo(w http.ResponseWriter, r *http.Request) {
 		t := &mcpTools[i]
 		tools = append(tools, toolInfo{t.Name, t.Title, t.Description, mcpToolScope(t), t.ReadOnly, t.Destructive, t.OpenWorld})
 	}
+	type guideInfo struct {
+		URI         string `json:"uri,omitempty"`
+		Name        string `json:"name"`
+		Title       string `json:"title"`
+		Description string `json:"description"`
+		Scope       string `json:"scope"`
+	}
+	resources := make([]guideInfo, 0, len(mcpResources))
+	for i := range mcpResources {
+		r := &mcpResources[i]
+		resources = append(resources, guideInfo{URI: r.URI, Name: r.Name, Title: r.Title, Description: r.Description, Scope: r.Scope})
+	}
+	prompts := make([]guideInfo, 0, len(mcpPrompts))
+	for i := range mcpPrompts {
+		p := &mcpPrompts[i]
+		prompts = append(prompts, guideInfo{Name: p.Name, Title: p.Title, Description: p.Description, Scope: p.Scope})
+	}
 	mcpCallsMu.Lock()
 	calls := append([]mcpCall{}, mcpCalls...)
 	mcpCallsMu.Unlock()
@@ -424,6 +460,8 @@ func handleMCPInfo(w http.ResponseWriter, r *http.Request) {
 		"protocolVersion": mcpProtocolLatest,
 		"serverVersion":   mcpServerVersion,
 		"tools":           tools,
+		"resources":       resources,
+		"prompts":         prompts,
 		"calls":           calls,
 	})
 }
