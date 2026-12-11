@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
+import type { Step } from '../../../shared/domain';
 import { apiFetch, request, type ApiInit } from '../../../shared/api/http';
 import { createStore, useStore } from '../../../shared/lib/store';
+import type { DryRunResult } from './dryRunLocal';
 
 // Automações de funil no servidor (apps/api/funnel_automations.go) e webhooks de entrada e saída
 // (webhooks_in.go, webhooks_out.go). As rotas só existem com WORKFLOW_API=1 e CRM_API=1 (e sem
@@ -8,13 +10,15 @@ import { createStore, useStore } from '../../../shared/lib/store';
 
 export type ServerMode = 'loading' | 'api' | 'off';
 
+export type AutomationCatalogItem = { id: string; label: string; opportunityOnly?: boolean };
+
 export type AutomationStatus = {
   funnel: boolean;
   email: boolean;
   webhooks: boolean;
   /** Ações dos passos que o servidor executa (as outras ficam registradas como "não roda no servidor"). */
   serverActions: string[];
-  /** Gatilhos que o servidor escuta: lead.criado, oportunidade.criada, mudou_de_etapa, ganha, perdida. */
+  /** Gatilhos que o servidor escuta: lead.criado, oportunidade.criada, mudou_de_etapa, ganha, perdida... */
   serverEvents: string[];
   offlineConversions: boolean;
   /**
@@ -22,6 +26,12 @@ export type AutomationStatus = {
    * apps/api/funnel_automations.go os ignora. Opcional porque API anterior a 10/12/2026 não manda o campo.
    */
   fieldConditions?: boolean;
+  events?: AutomationCatalogItem[];
+  actions?: AutomationCatalogItem[];
+  runs?: Record<string, number>;
+  conditions?: boolean;
+  delayMinutes?: boolean;
+  variables?: boolean;
 };
 
 export type RunStatus = 'QUEUED' | 'RUNNING' | 'DONE' | 'FAILED' | 'SKIPPED' | 'CANCELED';
@@ -48,9 +58,9 @@ export type AutomationRun = {
   doneAt?: string;
 };
 
-type AutomationState = { mode: ServerMode; status?: AutomationStatus; runs: AutomationRun[]; error?: string };
+type AutomationState = { mode: ServerMode; status?: AutomationStatus; runs: AutomationRun[]; outboundHooks: OutboundWebhook[]; error?: string };
 
-export const automationStore = createStore<AutomationState>({ mode: 'loading', runs: [] });
+export const automationStore = createStore<AutomationState>({ mode: 'loading', runs: [], outboundHooks: [] });
 export const useAutomationServer = () => useStore(automationStore)[0];
 
 const failure = (res: Response) => (res.status === 403 ? 'Você não tem permissão para isso (gerenciar automações).' : `A API respondeu ${res.status}.`);
@@ -61,14 +71,17 @@ export async function loadAutomationServer(): Promise<void> {
   try {
     const res = await apiFetch('/api/automations/status');
     if (!res.ok) {
-      automationStore.set({ mode: 'off', runs: [], error: res.status === 404 ? undefined : failure(res) });
+      automationStore.set({ mode: 'off', runs: [], outboundHooks: [], error: res.status === 404 ? undefined : failure(res) });
       return;
     }
     const status = (await res.json()) as AutomationStatus;
-    const runs = await call<AutomationRun[]>('/api/automations/runs?limit=200');
-    automationStore.set({ mode: 'api', status, runs });
+    const [runs, out] = await Promise.all([
+      call<AutomationRun[]>('/api/automations/runs?limit=200'),
+      listOutbound().catch(() => ({ webhooks: [] as OutboundWebhook[], events: {} })),
+    ]);
+    automationStore.set({ mode: 'api', status, runs, outboundHooks: out.webhooks });
   } catch {
-    automationStore.set({ mode: 'off', runs: [] });
+    automationStore.set({ mode: 'off', runs: [], outboundHooks: [] });
   }
 }
 
@@ -88,6 +101,22 @@ export async function refreshRuns(): Promise<void> {
 export async function retryRun(id: string): Promise<void> {
   await call(`/api/automations/runs/${encodeURIComponent(id)}/retry`, { method: 'POST' });
   await refreshRuns();
+}
+
+/** Simula uma regra contra um registro real no servidor (POST /api/automations/dry-run). Devolve null se offline/404. */
+export async function dryRunAutomation(input: {
+  pipelineId: string;
+  step: Step;
+  entityKind: 'lead' | 'opportunity';
+  entityId: string;
+}): Promise<DryRunResult | null> {
+  try {
+    const res = await apiFetch('/api/automations/dry-run', { method: 'POST', json: input });
+    if (!res.ok) return null;
+    return (await res.json()) as DryRunResult;
+  } catch {
+    return null;
+  }
 }
 
 /** true quando o servidor executa esta ação de passo (o navegador não deve repetir). */
@@ -117,6 +146,10 @@ export type OutboundWebhook = {
   /** Vazio: todos os funis. */
   pipelineId: string;
   active: boolean;
+  /** Apenas os nomes dos cabeçalhos cifrados no servidor (valores nunca voltam para o navegador). */
+  headerNames?: string[];
+  /** Template JSON opcional com variáveis {{...}} escapadas com segurança. */
+  bodyTemplate?: string;
   updatedAt?: string;
   updatedBy?: string;
   sent: number;
@@ -142,7 +175,16 @@ export type WebhookDelivery = {
   sentAt?: string;
 };
 
-export type OutboundInput = { name: string; url: string; events: string[]; pipelineId: string; active: boolean };
+export type OutboundInput = {
+  name: string;
+  url: string;
+  events: string[];
+  pipelineId: string;
+  active: boolean;
+  headers?: Record<string, string>;
+  clearHeaders?: boolean;
+  bodyTemplate?: string;
+};
 
 export const listOutbound = () => call<{ webhooks: OutboundWebhook[]; events: Record<string, string> }>('/api/webhooks/outbound');
 export const getOutbound = (id: string) => call<OutboundWebhook>(`/api/webhooks/outbound/${encodeURIComponent(id)}`);

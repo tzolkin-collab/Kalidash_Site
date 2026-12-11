@@ -100,11 +100,32 @@ export type StepAction = {
   /** Texto livre da ação (ex.: "Informar CNPJ|Dados da empresa" para criar tarefa). */
   detail: string;
   delayDays: number;
+  /** Atraso em minutos (tem prioridade sobre delayDays quando > 0). */
+  delayMinutes?: number;
 };
 
 export type StepPhase = 'sale' | 'post-sale';
 
-/** Um passo liga um evento a ações. Sem ramificação: condição simples e lista de ações. */
+export type StepConditionOperator =
+  | 'equals'
+  | 'not_equals'
+  | 'contains'
+  | 'not_contains'
+  | 'gt'
+  | 'gte'
+  | 'lt'
+  | 'lte'
+  | 'empty'
+  | 'not_empty'
+  | 'has_tag';
+
+export type StepCondition = {
+  field: string;
+  op: StepConditionOperator;
+  value?: string;
+};
+
+/** Um passo liga um evento a ações, com filtros opcionais de etapa e condições. */
 export type Step = {
   id: string;
   /** Identifica o passo no template de origem, para comparar depois. */
@@ -117,6 +138,12 @@ export type Step = {
   /** Condição: só vale para este campo (evento campo.mudou e empresa.criada). */
   fieldKey?: string;
   onlyIfEmpty?: boolean;
+  conditionMatch?: 'all' | 'any';
+  conditions?: StepCondition[];
+  /** Padrão true no servidor: cancela ações agendadas se o registro avançar, mudar de status ou não atender mais às condições. */
+  cancelOnAdvance?: boolean;
+  /** Quando true, impede que regras abaixo desta no mesmo gatilho rodem se esta regra disparar. */
+  stopAfterMatch?: boolean;
   actions: StepAction[];
   enabled: boolean;
 };

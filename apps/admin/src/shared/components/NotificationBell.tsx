@@ -3,7 +3,18 @@ import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertOctagon, Bell, BellOff, BellRing, Settings, TriangleAlert, Volume2, VolumeX } from 'lucide-react';
 import type { Aviso, Categoria } from '../lib/notify';
-import { clearAll, markAllRead, markRead, setPush, setSound, unreadCount, useAvisos, usePushPref, useSoundPref } from '../lib/notify';
+import {
+  clearAll,
+  markAllServerRead,
+  markServerRead,
+  setPush,
+  setSound,
+  syncServerNotifications,
+  unreadCount,
+  useAvisos,
+  usePushPref,
+  useSoundPref,
+} from '../lib/notify';
 import { useShell } from '../lib/shell';
 
 // Sino da barra lateral (notificacoes.md §1–2): a caixa com as três categorias na mesma linha do
@@ -37,7 +48,12 @@ export default function NotificationBell({ onNavigate }: { onNavigate?: () => vo
   const unread = unreadCount(list);
 
   useEffect(() => {
+    void syncServerNotifications();
+  }, []);
+
+  useEffect(() => {
     if (!open) return;
+    void syncServerNotifications();
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node | null;
       if (!target) return;
@@ -56,7 +72,7 @@ export default function NotificationBell({ onNavigate }: { onNavigate?: () => vo
   }, [open]);
 
   const go = (a: Aviso) => {
-    markRead(a.id);
+    void markServerRead(a.id);
     if (a.entityRef) {
       navigate(DESTINATION[a.entityRef.kind]);
       setOpen(false);
@@ -93,7 +109,7 @@ export default function NotificationBell({ onNavigate }: { onNavigate?: () => vo
           <div className="bell-head">
             <strong>Notificações</strong>
             <span className="bell-actions">
-              <button type="button" className="link-btn" onClick={markAllRead} disabled={unread === 0}>Marcar todas como lidas</button>
+              <button type="button" className="link-btn" onClick={() => { void markAllServerRead(); }} disabled={unread === 0}>Marcar todas como lidas</button>
               <button type="button" className="link-btn" onClick={clearAll} disabled={list.length === 0}>Limpar</button>
             </span>
           </div>

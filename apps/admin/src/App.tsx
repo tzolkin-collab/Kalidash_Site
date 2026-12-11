@@ -4,6 +4,7 @@ import { LogOut, Moon, Settings, Sun } from 'lucide-react';
 import PipelineBuilder from './features/workflow/PipelineBuilder';
 import Dashboard from './features/dashboard/pages/Dashboard';
 import Automations from './features/email/pages/Automations';
+import AutomationRuleEditor from './features/email/pages/AutomationRuleEditor';
 import Clients from './features/crm/pages/Clients';
 import Leads from './features/crm/pages/Leads';
 import Newsletter from './features/email/pages/Newsletter';
@@ -145,7 +146,7 @@ export default function App() {
   if (auth.status === 'unreachable') return <div className="app-wrapper"><Unreachable /></div>;
   if (auth.status === 'nologin') return <div className="app-wrapper"><Unreachable nologin /></div>;
 
-  const [root, second, third] = segments;
+  const [root, second, third, fourth] = segments;
   let page: ReactNode;
   switch (root) {
     case undefined:
@@ -174,7 +175,17 @@ export default function App() {
       break;
     case 'automacoes':
       if (second === 'workflow' && third) page = <TaskWorkflow key={third} pipelineId={third} />;
+      else if (second === 'regras') {
+        page = (
+          <AutomationRuleEditor
+            key={`${third ?? 'nova'}:${fourth ?? ''}`}
+            pipelineId={third === 'nova' ? undefined : third}
+            stepId={third === 'nova' ? 'nova' : fourth}
+          />
+        );
+      }
       else if (second === 'workflows') page = <Automations key="workflows" initialTab="workflows" />;
+      else if (second === 'webhooks') page = <Automations key="webhooks" initialTab="webhooks" />;
       else page = <Automations key="root" />;
       break;
     case 'blog':

@@ -119,7 +119,12 @@ export function WebhooksTab() {
               <li key={h.id} className="row-item">
                 <div className="cell-stack" style={{ minWidth: 0 }}>
                   <span className="cell-primary">{h.name}</span>
-                  <span className="text-xs text-muted">{h.events.map((e) => state.events[e] ?? e).join(', ')} · {h.pipelineId ? pipelineName(h.pipelineId) : 'todos os funis'}</span>
+                  <span className="text-xs text-muted">
+                    {h.events.length > 0 ? h.events.map((e) => state.events[e] ?? e).join(', ') : 'Chamado por regras de automação'}
+                    {' · '}{h.pipelineId ? pipelineName(h.pipelineId) : 'todos os funis'}
+                    {h.headerNames && h.headerNames.length > 0 ? ` · Headers: ${h.headerNames.join(', ')}` : ''}
+                    {h.bodyTemplate ? ' · JSON customizado' : ''}
+                  </span>
                   <span className="text-xs mono text-muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{h.url}</span>
                 </div>
                 {h.failed > 0 && <StatusBadge tone="danger" title="Envios que esgotaram as tentativas">{h.failed} falha(s)</StatusBadge>}
@@ -163,17 +168,27 @@ function stageLabel(pipelineId: string, stageId: string): string {
   return `${p?.name ?? pipelineId} → ${s?.name ?? stageId}`;
 }
 
-const inputOfOutbound = (h: OutboundWebhook): OutboundInput => ({ name: h.name, url: h.url, events: h.events, pipelineId: h.pipelineId, active: h.active });
+const inputOfOutbound = (h: OutboundWebhook): OutboundInput => ({
+  name: h.name,
+  url: h.url,
+  events: h.events,
+  pipelineId: h.pipelineId,
+  active: h.active,
+  bodyTemplate: h.bodyTemplate ?? '',
+});
 const inputOfInbound = (h: InboundWebhook): InboundInput => ({ name: h.name, pipelineId: h.pipelineId, stageId: h.stageId, requireSignature: h.requireSignature, mapping: h.mapping, active: h.active });
 
 function OutboundPanel({ hook, events, onClose, onSaved }: { hook: OutboundWebhook | null; events: Record<string, string>; onClose: () => void; onSaved: () => void }) {
   const [pipelines] = useStore(pipelinesStore);
-  const [form, setForm] = useState<OutboundInput>(() => (hook ? inputOfOutbound(hook) : { name: '', url: 'https://', events: ['oportunidade.ganha'], pipelineId: '', active: true }));
+  const [form, setForm] = useState<OutboundInput>(() => (hook ? inputOfOutbound(hook) : { name: '', url: 'https://', events: ['oportunidade.ganha'], pipelineId: '', active: true, bodyTemplate: '' }));
+  const [headerRows, setHeaderRows] = useState<{ key: string; value: string }[]>([]);
+  const [clearHeaders, setClearHeaders] = useState(false);
   const [secret, setSecret] = useState<string | undefined>();
   const [saved, setSaved] = useState<OutboundWebhook | null>(hook);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const urlOk = /^https:\/\/[^\s/]+\.[^\s/]+/.test(form.url);
+  const savedHeaderNames = saved?.headerNames ?? hook?.headerNames ?? [];
 
   useEffect(() => {
     if (hook) void getOutbound(hook.id).then((h) => setSecret(h.secret)).catch(() => undefined);
@@ -181,8 +196,19 @@ function OutboundPanel({ hook, events, onClose, onSaved }: { hook: OutboundWebho
 
   const save = async () => {
     setBusy(true); setError('');
+    const headersMap: Record<string, string> = {};
+    for (const r of headerRows) {
+      const k = r.key.trim();
+      const v = r.value.trim();
+      if (k && v) headersMap[k] = v;
+    }
+    const payload: OutboundInput = {
+      ...form,
+      bodyTemplate: form.bodyTemplate?.trim() || '',
+      ...(clearHeaders ? { clearHeaders: true } : Object.keys(headersMap).length > 0 ? { headers: headersMap } : {}),
+    };
     try {
-      const got = saved ? await updateOutbound(saved.id, form) : await createOutbound(form);
+      const got = saved ? await updateOutbound(saved.id, payload) : await createOutbound(payload);
       if (got.secret) setSecret(got.secret);
       setSaved(got);
       onSaved();
@@ -200,7 +226,7 @@ function OutboundPanel({ hook, events, onClose, onSaved }: { hook: OutboundWebho
       onClose={onClose}
       footer={created
         ? <button type="button" className="btn btn-solid" onClick={onClose}>Pronto</button>
-        : <><button type="button" className="btn" onClick={onClose}>Cancelar</button><button type="button" className="btn btn-solid" disabled={busy || !form.name.trim() || !urlOk || form.events.length === 0} onClick={() => { void save(); }}>{hook ? 'Salvar' : 'Criar'}</button></>}
+        : <><button type="button" className="btn" onClick={onClose}>Cancelar</button><button type="button" className="btn btn-solid" disabled={busy || !form.name.trim() || !urlOk} onClick={() => { void save(); }}>{hook ? 'Salvar' : 'Criar'}</button></>}
     >
       <div className="form-stack">
         {error && <ErrorBanner title="Não foi possível salvar">{error}</ErrorBanner>}
@@ -208,9 +234,9 @@ function OutboundPanel({ hook, events, onClose, onSaved }: { hook: OutboundWebho
           <p className="text-sm">Copie a chave de assinatura e guarde no sistema de destino para conferir que o aviso veio do Kalidash. Ela também aparece ao editar este webhook.</p>
         ) : (
           <>
-            <Field label="Nome"><input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoFocus /></Field>
+            <Field label="Nome"><input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoFocus placeholder="Ex.: WhatsApp Evolution, Slack Comercial, n8n" /></Field>
             <Field label="Enviar um POST para" hint={form.url && !urlOk ? 'Use um endereço https completo.' : undefined}><input className="input mono" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} /></Field>
-            <Field label="Quando isto acontecer">
+            <Field label="Disparar automaticamente nestes eventos (opcional)" hint="Deixe desmarcado se quiser chamar este destino apenas dentro de regras específicas na aba Regras.">
               <div className="form-stack" style={{ gap: 6 }}>
                 {Object.entries(events).map(([id, label]) => (
                   <label key={id} className="check-inline"><input type="checkbox" checked={form.events.includes(id)} onChange={(e) => toggle(id, e.target.checked)} /> {label} <code className="mono text-xs">{id}</code></label>
@@ -222,6 +248,70 @@ function OutboundPanel({ hook, events, onClose, onSaved }: { hook: OutboundWebho
                 <option value="">Todos os funis</option>
                 {pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </CustomSelect>
+            </Field>
+
+            <Field
+              label="Cabeçalhos HTTP secretos (opcional)"
+              hint="Cifrados no servidor com DATA_KEY (ex.: Authorization: Bearer ..., apikey). Nunca voltam em texto claro para o navegador."
+            >
+              <div className="form-stack" style={{ gap: 8 }}>
+                {savedHeaderNames.length > 0 && !clearHeaders && headerRows.length === 0 && (
+                  <div className="row-actions" style={{ justifyContent: 'space-between' }}>
+                    <span className="text-xs text-muted">Salvos no servidor: <strong className="mono">{savedHeaderNames.join(', ')}</strong></span>
+                    <button type="button" className="btn btn-sm" onClick={() => setClearHeaders(true)}>Limpar cabeçalhos</button>
+                  </div>
+                )}
+                {clearHeaders && (
+                  <div className="row-actions" style={{ justifyContent: 'space-between' }}>
+                    <span className="text-xs text-muted">Os cabeçalhos salvos serão removidos ao salvar.</span>
+                    <button type="button" className="btn btn-sm" onClick={() => setClearHeaders(false)}>Desfazer</button>
+                  </div>
+                )}
+                {headerRows.map((row, idx) => (
+                  <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr auto', gap: 6 }}>
+                    <input
+                      className="input mono"
+                      value={row.key}
+                      onChange={(e) => setHeaderRows((prev) => prev.map((x, i) => (i === idx ? { ...x, key: e.target.value } : x)))}
+                      placeholder="Authorization"
+                      aria-label="Nome do cabeçalho"
+                    />
+                    <input
+                      className="input mono"
+                      type="password"
+                      value={row.value}
+                      onChange={(e) => setHeaderRows((prev) => prev.map((x, i) => (i === idx ? { ...x, value: e.target.value } : x)))}
+                      placeholder="Bearer seu-token…"
+                      aria-label="Valor do cabeçalho"
+                    />
+                    <button type="button" className="icon-btn bare" onClick={() => setHeaderRows((prev) => prev.filter((_, i) => i !== idx))} aria-label="Remover cabeçalho">
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                ))}
+                <div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => { setClearHeaders(false); setHeaderRows((prev) => [...prev, { key: '', value: '' }]); }}
+                  >
+                    <Plus size={12} /> {savedHeaderNames.length > 0 && headerRows.length === 0 ? 'Substituir cabeçalhos' : 'Adicionar cabeçalho'}
+                  </button>
+                </div>
+              </div>
+            </Field>
+
+            <Field
+              label="Corpo JSON customizado (opcional)"
+              hint="Vazio envia o JSON padrão do Kalidash. Variáveis {{lead.nome}}, {{telefone}}, {{empresa}}, {{valor}}, {{fonte}}, {{custom.chave}} são escapadas automaticamente para JSON seguro."
+            >
+              <textarea
+                className="textarea mono"
+                rows={4}
+                value={form.bodyTemplate ?? ''}
+                onChange={(e) => setForm({ ...form, bodyTemplate: e.target.value })}
+                placeholder={'{\n  "number": "{{telefone}}",\n  "text": "Olá {{lead.nome}}, recebemos seu contato!"\n}'}
+              />
             </Field>
           </>
         )}

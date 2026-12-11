@@ -1,6 +1,6 @@
 export type DocAudience = 'team' | 'dev';
 
-export type TeamPersona = 'Carol' | 'Iago' | 'Cezar';
+export type DocArea = 'CRM & Vendas' | 'Marketing & Métricas' | 'Conteúdo & Conexões';
 
 export type DocCalloutTone = 'info' | 'tip' | 'warning' | 'danger';
 
@@ -31,7 +31,7 @@ export type DocSection = {
   subtitle: string;
   summary: string;
   readingTime: string;
-  personas?: TeamPersona[];
+  areas?: DocArea[];
   keywords: string[];
   routeLink?: string;
   routeLabel?: string;

@@ -12,21 +12,26 @@ import { apiFetch } from '../../../shared/api/http';
 import { formatCurrency } from '../../../shared/lib/format';
 import { SYSTEM_COLUMNS, customColumnsFrom, resolveColumns } from '../../../shared/lib/columns';
 import { useViewSettings } from '../../../shared/lib/viewSettings';
-import { useOpportunities } from '../lib/useOpportunities';
+import { useAllOpportunities } from '../lib/useAllOpportunities';
 import { useCrmMode } from '../../../shared/lib/crmMode';
 import { apiErrorText, asCreatedOpportunity, canEditOpportunity } from '../lib/opportunityApi';
 import { useCan } from '../../access/lib/permissions';
 import { useAuth } from '../../access/lib/auth';
 import { usePaged } from '../../../shared/lib/usePaged';
 import { useShell } from '../../../shared/lib/shell';
-import { useStore } from '../../../shared/lib/store';
+import { newId, useStore } from '../../../shared/lib/store';
 import { leadsStore } from '../mocks/leads';
+import { sampleOppsStore } from '../mocks/opportunities';
+import { companiesStore, peopleStore } from '../mocks/people';
 import { pipelinesStore } from '../../workflow/mocks/pipelines';
+import { tasksStore } from '../../workflow/mocks/tasks';
 import { stageInfo } from '../../dashboard/lib/salesMetrics';
 import { activePipelines, firstOpenStageId, kanbanStages, resolveStage, stageLabel } from '../../workflow/lib/stages';
 import type { Stage, StageKind } from '../../../shared/domain';
 import { avisoForLabels, pushAviso, pushErro, pushNotificacao } from '../../../shared/lib/notify';
 import { reloadPipelines, reloadTasks } from '../../workflow/lib/workflowSync';
+import { gateBlockers } from '../../workflow/lib/gate';
+import { findSatisfiedFieldTaskIds } from '../../workflow/lib/fieldAutoComplete';
 import { logChange } from '../lib/history';
 import ColumnPicker from '../../../shared/components/ColumnPicker';
 import GateBlockedDialog from '../../workflow/components/GateBlockedDialog';
@@ -162,7 +167,7 @@ const leadAsRow = (l: Lead, stageName: string, sample: boolean): Opportunity => 
 export default function Opportunities() {
   const { openMenu, navigate } = useShell();
   const crmMode = useCrmMode();
-  const { opportunities, setOpportunities, loading, error, reload } = useOpportunities();
+  const { all: opportunities, setOpportunities, loading, error, reload } = useAllOpportunities();
   const [pipelines] = useStore(pipelinesStore);
   const [leads] = useStore(leadsStore);
   const defaultPipeline = activePipelines(pipelines)[0]?.name ?? '';
@@ -218,6 +223,7 @@ export default function Opportunities() {
       setSelectedOpp((prev) => (prev?.id === opp.id ? null : prev));
     };
     if (opp.isSample) { // exemplo do protótipo: não existe na API
+      sampleOppsStore.set((prev) => prev.filter((o) => o.id !== opp.id));
       drop();
       setRemoving(null);
       return;
@@ -269,6 +275,30 @@ export default function Opportunities() {
       ...o, stage: stageId, wonAt: won ? (o.wonAt ?? wonAt) : null,
       ...(kind === 'LOST' ? (lost ? { lostReason: lost.reason, lostReasonNote: lost.note || null } : {}) : { lostReason: null, lostReasonNote: null }),
     });
+    if (original?.isSample) {
+      const pipe = stageOf(original).pipeline;
+      if (pipe && original.stage !== stageId) {
+        const blockers = gateBlockers(pipe, { kind: 'opportunity', id: original.id, name: original.title }, original.stage, stageId);
+        if (blockers.length > 0) {
+          const labels = blockers.map((b) => b.requirement.label);
+          const a = avisoForLabels(original.title, labels);
+          pushAviso(a.title, a.detail, { kind: 'opportunity', id: oppId });
+          setGateBlocked({
+            oppId,
+            title: a.title,
+            subtitle: `Para avançar para "${toName}", conclua as tarefas obrigatórias abaixo.`,
+            blockers: labels.length > 0 ? labels : [a.detail],
+          });
+          return;
+        }
+      }
+      sampleOppsStore.set((prev) => prev.map((o) => (o.id === oppId ? apply(o) : o)));
+      setSelectedOpp((prev) => (prev && prev.id === oppId ? apply(prev) : prev));
+      if (original.stage !== stageId) {
+        logChange({ entity: 'opportunity', entityId: oppId, entityName: original.title, kind: 'edit', field: 'Etapa', from: fromName, to: toName });
+      }
+      return;
+    }
     const revert = () => {
       if (!original) return;
       setOpportunities((prev) => prev.map((o) => (o.id === oppId ? original : o)));
@@ -323,13 +353,46 @@ export default function Opportunities() {
   };
 
   const handleOpportunityChange = (updated: Opportunity) => {
-    setOpportunities((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+    if (updated.isSample) {
+      sampleOppsStore.set((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+    } else {
+      setOpportunities((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+    }
     setSelectedOpp(updated);
+    if (crmMode !== 'api') {
+      const doneIds = findSatisfiedFieldTaskIds(tasksStore.get(), pipelines, {
+        companies: companiesStore.get(),
+        people: peopleStore.get(),
+        leads,
+        opportunities: sampleOppsStore.get(),
+      });
+      if (doneIds.length > 0) {
+        const doneSet = new Set(doneIds);
+        const now = new Date().toISOString();
+        tasksStore.set((prev) => prev.map((t) => (doneSet.has(t.id) ? { ...t, done: true, status: 'DONE', doneAt: t.doneAt ?? now } : t)));
+      }
+    }
   };
 
   const closePeek = useCallback(() => setSelectedOpp(null), []);
 
   const createOpportunity = async () => {
+    if (crmMode !== 'api') {
+      const targetPipe = selectedContext === ALL ? activePipeline : (pipelines.find((p) => p.name === selectedContext) ?? activePipeline);
+      const created: Opportunity = {
+        id: newId('opp'),
+        title: 'Nova Oportunidade',
+        value: 1500,
+        stage: firstOpenStageId(targetPipe) ?? 'q4:qualificacao',
+        priority: 'MEDIUM',
+        tags: ['Novo'],
+        pipeline: selectedContext === ALL ? defaultPipeline : selectedContext,
+        created_at: new Date().toISOString(),
+        isSample: true,
+      };
+      sampleOppsStore.set((prev) => [created, ...prev]);
+      return;
+    }
     try {
       const res = await apiFetch(`/api/leads`, {
         method: 'POST',

@@ -6,7 +6,7 @@ import type { PartialBlock } from '@blocknote/core';
 import { pt as blockNoteLocalePt } from '@blocknote/core/locales';
 import '@blocknote/mantine/style.css';
 import '@blocknote/core/fonts/inter.css';
-import { ArrowDown, ArrowLeft, ArrowUp, Check, ClipboardList, Copy, Columns, Crop, Divide, ExternalLink, FileText, ImagePlus, KeyRound, Layout, Link2, MousePointerClick, Plus, Trash2, Unlock, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Check, ClipboardList, Copy, Columns, Crop, Divide, ExternalLink, FileText, ImagePlus, KeyRound, Layout, Link2, MousePointerClick, Plus, Trash2, Unlock, Upload, Users, X } from 'lucide-react';
 import { blogSchema, CTA_TYPE, RICH_HTML_RE, SPLIT_MEDIA_TYPE, TWO_COLUMNS_TYPE } from '../../blog/pages/articleCardBlock';
 import { guideSlashItems } from '../../blog/pages/guideBlocks';
 import { FormattingToolbarWithCrop } from '../../blog/pages/ImageCropToolbar';
@@ -15,16 +15,20 @@ import { ImageEditor } from '../../../shared/components/ImageEditor';
 import { ImageDropZone } from '../../../shared/components/ImageDropZone';
 import { COVER_GUIDES, COVER_MIN_WIDTH, COVER_PRESETS } from '../../../shared/lib/imagePresets';
 import { useImagePicker } from '../../../shared/lib/useImagePicker';
-import { deleteMaterial, emptyMaterial, fileSize, generateCode, getMaterial, getMaterialSettings, listMaterials, MATERIAL_FILE_ACCEPT, normalizeCode, saveMaterial, saveMaterialSettings, uploadMaterialFile } from '../lib/materials';
-import type { Material, MaterialAccess, MaterialFile, MaterialLink, MaterialSettings } from '../lib/materials';
+import { deleteMaterial, emptyMaterial, fileSize, generateCode, getMaterial, listMaterials, MATERIAL_FILE_ACCEPT, normalizeCode, saveMaterial, uploadMaterialFile } from '../lib/materials';
+import type { Material, MaterialAccess, MaterialFile, MaterialLink } from '../lib/materials';
+import { countsByMaterialCode, formatEmailsList, leadMaterialCode, leadsForMaterial } from '../lib/materialLeads';
 import { listForms, type SiteFormView } from '../../forms/lib/forms';
+import { leadsStore } from '../../crm/mocks/leads';
+import type { Lead } from '../../../shared/domain';
+import { useStore } from '../../../shared/lib/store';
 import { formatDate } from '../../../shared/lib/format';
 import { SITE_URL } from '../../../shared/lib/site';
 import { PreviewFrame } from '../../../shared/components/PreviewFrame';
 import type { PreviewFocus } from '../../../shared/components/PreviewFrame';
 import { useShell } from '../../../shared/lib/shell';
-import { EmptyState, ErrorBanner, Field, Page, PageHeader, PopupDialog, SearchBox, Switch } from '../../../shared/components/ui';
-import { LabelBadge, StatusBadge } from '../../../shared/components/badges';
+import { EmptyState, ErrorBanner, Field, Page, PageHeader, PopupDialog, SearchBox, SidePanel, Switch } from '../../../shared/components/ui';
+import { LabelBadge, LeadStatusBadge, StatusBadge } from '../../../shared/components/badges';
 
 // Materiais Kalidash (apps/api/internal/materials): páginas de entrega no site, em /materiais/<slug>. Cada material tem
 // conteúdo no editor do blog, arquivos para baixar, links e o modo de acesso (livre ou por código).
@@ -33,7 +37,7 @@ const siteLink = (slug: string) => `${SITE_URL}/materiais/${slug}`;
 // Link com o código de rastreio: abre direto no formulário (site, MaterialGate) e o código vai para o lead.
 const codeLink = (slug: string, code: string) => `${siteLink(slug)}?codigo=${encodeURIComponent(code)}`;
 
-function CodeLink({ code, url }: { code: string; url: string }) {
+function CodeLink({ code, url, count }: { code: string; url: string; count?: number }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
@@ -46,10 +50,130 @@ function CodeLink({ code, url }: { code: string; url: string }) {
     <div className="material-code-link">
       <span className="material-chip">{code}</span>
       <code title={url}>{url.replace(/^https?:\/\//, '')}</code>
+      {typeof count === 'number' && (
+        <span className="text-xs text-muted" title={`${count} ${count === 1 ? 'lead veio' : 'leads vieram'} por este código`}>
+          {count} {count === 1 ? 'lead' : 'leads'}
+        </span>
+      )}
       <button type="button" className="icon-btn" onClick={copy} aria-label={`Copiar o link do código ${code}`} title={copied ? 'Copiado' : 'Copiar link'}>
         {copied ? <Check size={13} /> : <Copy size={13} />}
       </button>
     </div>
+  );
+}
+
+/** Painel estilo LeadShark: mostra quem solicitou o material, com filtro por código e cópia rápida de e-mails. */
+function MaterialLeadsPanel({ material, allLeads, onClose }: { material: Material; allLeads: Lead[]; onClose: () => void }) {
+  const { navigate } = useShell();
+  const [codeFilter, setCodeFilter] = useState<string>('all');
+  const [copied, setCopied] = useState(false);
+
+  const matched = useMemo(() => leadsForMaterial(allLeads, material.slug), [allLeads, material.slug]);
+  const buckets = useMemo(() => countsByMaterialCode(matched, material.codes ?? []), [matched, material.codes]);
+  const filtered = useMemo(() => {
+    if (codeFilter === 'all') return matched;
+    if (codeFilter === '__none__') return matched.filter((l) => !leadMaterialCode(l));
+    return matched.filter((l) => leadMaterialCode(l) === codeFilter);
+  }, [matched, codeFilter]);
+
+  const emailsText = useMemo(() => formatEmailsList(filtered), [filtered]);
+  const copyEmails = async () => {
+    if (!emailsText) return;
+    try {
+      await navigator.clipboard.writeText(emailsText);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch { /* sem acesso à área de transferência */ }
+  };
+
+  return (
+    <SidePanel
+      title={`Leads · ${material.title}`}
+      subtitle={`/materiais/${material.slug} · ${matched.length} ${matched.length === 1 ? 'lead captado' : 'leads captados'}`}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" disabled={!emailsText} onClick={() => void copyEmails()}>
+            {copied ? <><Check size={13} /> E-mails copiados</> : <><Copy size={13} /> Copiar e-mails ({filtered.length})</>}
+          </button>
+          <button type="button" className="btn btn-solid" onClick={() => { onClose(); navigate('/leads'); }}>
+            Abrir em Leads
+          </button>
+        </>
+      }
+    >
+      <div className="form-stack">
+        {(buckets.codes.length > 0 || buckets.withoutCode > 0) && (
+          <div className="row-actions" style={{ flexWrap: 'wrap', gap: '6px' }}>
+            <button
+              type="button"
+              className={`btn btn-sm ${codeFilter === 'all' ? 'btn-solid' : ''}`}
+              onClick={() => setCodeFilter('all')}
+            >
+              Todos ({matched.length})
+            </button>
+            {buckets.codes.map((b) => (
+              <button
+                key={b.code}
+                type="button"
+                className={`btn btn-sm ${codeFilter === b.code ? 'btn-solid' : ''}`}
+                onClick={() => setCodeFilter(b.code)}
+              >
+                {b.code} ({b.count})
+              </button>
+            ))}
+            {buckets.withoutCode > 0 && (
+              <button
+                type="button"
+                className={`btn btn-sm ${codeFilter === '__none__' ? 'btn-solid' : ''}`}
+                onClick={() => setCodeFilter('__none__')}
+              >
+                Sem código ({buckets.withoutCode})
+              </button>
+            )}
+          </div>
+        )}
+
+        {filtered.length === 0 ? (
+          <EmptyState title="Nenhum lead nesta lista ainda">
+            Quando alguém preencher o formulário deste material{codeFilter !== 'all' && codeFilter !== '__none__' ? ` pelo código "${codeFilter}"` : ''}, o contato aparece aqui automaticamente.
+          </EmptyState>
+        ) : (
+          <div className="table-card">
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Lead</th>
+                    <th>Código</th>
+                    <th>Status</th>
+                    <th>Data</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((l) => {
+                    const code = leadMaterialCode(l);
+                    return (
+                      <tr key={l.id} className="clickable" onClick={() => { onClose(); navigate('/leads'); }}>
+                        <td>
+                          <div className="cell-stack">
+                            <span className="cell-primary">{l.name}</span>
+                            <span className="text-xs text-muted">{[l.email, l.phone].filter(Boolean).join(' · ')}</span>
+                          </div>
+                        </td>
+                        <td>{code ? <LabelBadge tone="info">{code}</LabelBadge> : <span className="text-xs text-muted">—</span>}</td>
+                        <td><LeadStatusBadge status={l.status} /></td>
+                        <td className="text-xs text-muted">{formatDate(l.createdAt)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+    </SidePanel>
   );
 }
 
@@ -65,11 +189,12 @@ export default function Materials({ materialId }: { materialId?: string }) {
 
 function MaterialList() {
   const { navigate } = useShell();
+  const [leads] = useStore(leadsStore);
   const [items, setItems] = useState<Material[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [removing, setRemoving] = useState<Material | null>(null);
-  const [gateOpen, setGateOpen] = useState(false);
+  const [leadsOf, setLeadsOf] = useState<Material | null>(null);
 
   const load = () => {
     setError(null);
@@ -98,28 +223,29 @@ function MaterialList() {
     <Page>
       <PageHeader
         title="Materiais"
-        subtitle="Guias, planilhas e templates entregues numa página própria do site. Livre para quem tem o link, ou liberado por um código (o que aparece no vídeo ou no post)."
+        subtitle="Guias, planilhas e templates entregues numa página própria do site. Livre para quem tem o link, ou com código no link para rastrear a origem de cada lead."
         actions={<button type="button" className="btn btn-solid" onClick={() => navigate('/materiais/novo')}><Plus size={14} /> Novo material</button>}
       />
       {error && <ErrorBanner title="Não foi possível carregar." onRetry={load}>{error}</ErrorBanner>}
       <div className="toolbar">
         <SearchBox value={search} onChange={setSearch} placeholder="Buscar por título, endereço ou código…" />
-        <button type="button" className="btn btn-sm" onClick={() => setGateOpen(true)}><KeyRound size={13} /> Tela de código</button>
       </div>
       {items === null && !error && <EmptyState title="Carregando os materiais…" />}
       {items !== null && items.length === 0 && (
         <EmptyState title="Nenhum material ainda" action={<button type="button" className="btn btn-solid" onClick={() => navigate('/materiais/novo')}><Plus size={14} /> Criar o primeiro</button>}>
-          Crie um material, suba os arquivos e escolha se ele é livre ou liberado por código.
+          Crie um material, suba os arquivos e escolha se ele é livre ou rastreado por código no link.
         </EmptyState>
       )}
       {items !== null && items.length > 0 && (
         <div className="table-card">
           <div className="table-scroll">
             <table className="data-table data-table-cards">
-              <thead><tr><th>Material</th><th>Acesso</th><th>Arquivos</th><th>Status</th><th>Atualizado</th><th style={{ width: 120 }} /></tr></thead>
+              <thead><tr><th>Material</th><th>Acesso</th><th>Leads</th><th>Arquivos</th><th>Status</th><th>Atualizado</th><th style={{ width: 120 }} /></tr></thead>
               <tbody>
-                {shown.length === 0 && <tr><td colSpan={6}><EmptyState title="Nada encontrado">Tente outro termo.</EmptyState></td></tr>}
-                {shown.map((m) => (
+                {shown.length === 0 && <tr><td colSpan={7}><EmptyState title="Nada encontrado">Tente outro termo.</EmptyState></td></tr>}
+                {shown.map((m) => {
+                  const matLeads = leadsForMaterial(leads, m.slug);
+                  return (
                   <tr key={m.id} className="clickable" onClick={() => navigate(`/materiais/${m.id}`)}>
                     <td className="cell-block" data-label="Material">
                       <div className="cell-stack"><span className="cell-primary">{m.title}</span><span className="text-xs text-muted">/materiais/{m.slug}</span></div>
@@ -129,6 +255,16 @@ function MaterialList() {
                         ? <span className="material-codes"><LabelBadge tone="info" icon={<KeyRound size={11} aria-hidden="true" className="tagc-icon" />}>Código</LabelBadge> <span className="text-xs text-muted">{(m.codes ?? []).slice(0, 3).join(', ')}{(m.codes ?? []).length > 3 ? ` +${(m.codes ?? []).length - 3}` : ''}</span></span>
                         : <LabelBadge tone="neutral" icon={<Unlock size={11} aria-hidden="true" className="tagc-icon" />}>Livre</LabelBadge>}
                       {m.requireForm && <> <LabelBadge tone="neutral" icon={<ClipboardList size={11} aria-hidden="true" className="tagc-icon" />} title="Pede nome, e-mail e WhatsApp antes de abrir">Pede dados</LabelBadge></>}
+                    </td>
+                    <td data-label="Leads" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => setLeadsOf(m)}
+                        title={`Ver leads de ${m.title}`}
+                      >
+                        <Users size={12} /> {matLeads.length}
+                      </button>
                     </td>
                     <td data-label="Arquivos">{m.files.length || <span className="text-muted">—</span>}</td>
                     <td data-label="Status"><StatusBadge tone={m.published ? 'success' : 'neutral'}>{m.published ? 'Publicado' : 'Rascunho'}</StatusBadge></td>
@@ -140,13 +276,14 @@ function MaterialList() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
         </div>
       )}
-      {gateOpen && <CodeScreenDialog onClose={() => setGateOpen(false)} />}
+      {leadsOf && <MaterialLeadsPanel material={leadsOf} allLeads={leads} onClose={() => setLeadsOf(null)} />}
       {removing && (
         <PopupDialog
           title="Excluir material?"
@@ -157,65 +294,6 @@ function MaterialList() {
         />
       )}
     </Page>
-  );
-}
-
-// ---- tela de código (uma só, para todos os materiais) ----
-
-function CodeScreenDialog({ onClose }: { onClose: () => void }) {
-  const [form, setForm] = useState<MaterialSettings | null>(null);
-  const [defaults, setDefaults] = useState<MaterialSettings | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    getMaterialSettings()
-      .then(({ settings, defaults: d }) => {
-        // Campo igual ao padrão aparece vazio, com o padrão em cinza: fica claro que não precisa preencher.
-        const blankIfDefault = (k: keyof MaterialSettings) => (settings[k] === d[k] ? '' : settings[k]);
-        setDefaults(d);
-        setForm({ gateTitle: blankIfDefault('gateTitle'), gateText: blankIfDefault('gateText'), buttonLabel: blankIfDefault('buttonLabel') });
-      })
-      .catch((e: Error) => setError(e.message));
-  }, []);
-
-  const set = (k: keyof MaterialSettings, v: string) => { setForm((p) => (p ? { ...p, [k]: v } : p)); setSaved(false); };
-  const save = async () => {
-    if (!form || saving) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await saveMaterialSettings(form);
-      setSaved(true);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <PopupDialog
-      title="Tela de código"
-      description="A tela onde a pessoa digita o código. É uma só para todos os materiais; o código leva cada um ao seu material. Em branco, vale o texto em cinza."
-      onClose={onClose}
-      footer={<>
-        <a className="btn" href={`${SITE_URL}/materiais`} target="_blank" rel="noreferrer">Ver no site <ExternalLink size={12} /></a>
-        <button type="button" className="btn btn-solid" disabled={!form || saving} onClick={() => void save()}>{saving ? 'Salvando…' : saved ? 'Salvo' : 'Salvar'}</button>
-      </>}
-    >
-      {error && <ErrorBanner title="Não deu certo.">{error}</ErrorBanner>}
-      {!form && !error && <p className="material-gate-note">Carregando…</p>}
-      {form && defaults && (
-        <div className="material-gate-form">
-          <Field label="Título"><input className="input" value={form.gateTitle} maxLength={255} onChange={(e) => set('gateTitle', e.target.value)} placeholder={defaults.gateTitle} /></Field>
-          <Field label="Texto"><textarea className="input" rows={3} value={form.gateText} maxLength={600} onChange={(e) => set('gateText', e.target.value)} placeholder={defaults.gateText} /></Field>
-          <Field label="Botão"><input className="input" value={form.buttonLabel} maxLength={80} onChange={(e) => set('buttonLabel', e.target.value)} placeholder={defaults.buttonLabel} /></Field>
-          <p className="material-gate-note">O exemplo dentro do campo do código e o aviso de código errado: <a href="#/formularios/material-codigo">editar o campo</a>.</p>
-        </div>
-      )}
-    </PopupDialog>
   );
 }
 
@@ -247,8 +325,16 @@ function MaterialEditorLoader({ id }: { id: string }) {
 function MaterialEditor({ initial }: { initial: Material }) {
   const shell = useShell();
   const { navigate } = shell;
+  const [leads] = useStore(leadsStore);
   const isNew = !initial.id;
   const [m, setM] = useState<Material>(initial);
+  const [leadsOpen, setLeadsOpen] = useState(false);
+  const materialLeads = useMemo(() => (m.slug ? leadsForMaterial(leads, m.slug) : []), [leads, m.slug]);
+  const codeLeadCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const b of countsByMaterialCode(materialLeads, m.codes ?? []).codes) map.set(b.code, b.count);
+    return map;
+  }, [materialLeads, m.codes]);
   const [codeDraft, setCodeDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -552,10 +638,17 @@ function MaterialEditor({ initial }: { initial: Material }) {
                 {(m.codes ?? []).length > 0 && m.slug && (
                   <div className="material-code-links">
                     <p className="material-gate-note">Link para mandar na automação (um por código). A pessoa abre e já cai no formulário; o lead entra com a tag "Código …" e a tag "Material".</p>
-                    {(m.codes ?? []).map((c) => <CodeLink key={c} code={c} url={codeLink(m.slug, c)} />)}
+                    {(m.codes ?? []).map((c) => <CodeLink key={c} code={c} url={codeLink(m.slug, c)} count={codeLeadCounts.get(normalizeCode(c)) ?? 0} />)}
                   </div>
                 )}
               </>
+            )}
+            {!isNew && m.slug && (
+              <div style={{ marginTop: '8px', marginBottom: '4px' }}>
+                <button type="button" className="btn btn-sm" onClick={() => setLeadsOpen(true)}>
+                  <Users size={12} /> Ver leads deste material ({materialLeads.length})
+                </button>
+              </div>
             )}
             {m.access === 'CODE' ? (
               <p className="material-gate-note">Material por código sempre pede nome, e-mail e WhatsApp antes de abrir. Cada envio vira um lead em Leads; quem já preencheu não vê o formulário de novo.</p>
@@ -657,6 +750,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
         </aside>
       </div>
 
+      {leadsOpen && <MaterialLeadsPanel material={m} allLeads={leads} onClose={() => setLeadsOpen(false)} />}
       {leaving && (
         <PopupDialog title="Sair sem salvar?" tone="warning" description="As mudanças deste material ainda não foram salvas." onClose={() => setLeaving(false)}
           footer={<><button type="button" className="btn" onClick={() => setLeaving(false)}>Continuar editando</button><button type="button" className="btn btn-solid material-danger-btn" onClick={() => navigate('/materiais')}>Sair sem salvar</button></>} />

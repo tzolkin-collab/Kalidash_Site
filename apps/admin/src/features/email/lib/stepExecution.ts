@@ -1,4 +1,16 @@
-import type { Step } from '../../../shared/domain.ts';
+import type { Step, StepAction } from '../../../shared/domain.ts';
+
+/** Formata o atraso em formato curto para tabelas e selos (+30min, +2h, +3d). */
+export function formatDelayShort(a: Pick<StepAction, 'delayDays' | 'delayMinutes'>): string {
+  const mins = a.delayMinutes ?? 0;
+  if (mins > 0) {
+    if (mins % 1440 === 0) return `+${mins / 1440}d`;
+    if (mins % 60 === 0) return `+${mins / 60}h`;
+    return `+${mins}min`;
+  }
+  if (a.delayDays > 0) return `+${a.delayDays}d`;
+  return '';
+}
 
 // Onde cada passo do funil roda. Mantido num módulo sem dependências de runtime para o `node --test` conseguir
 // carregá-lo (automationsApi.ts arrasta o fetch e os stores do app). A regra espelha `matchingSteps` em
@@ -18,6 +30,8 @@ export type StepServerCapabilities = {
 
 export type StepExecutionStatus = {
   mode: 'server' | 'browser' | 'unknown';
+  /** Parte das ações roda no servidor e parte fica ignorada. */
+  partial?: boolean;
   /** Por que não roda no servidor (só no modo 'browser'). */
   reason?: string;
   /** Tem ação de e-mail, mas a fila de e-mail está desligada nesta API (EMAIL_AUTOMATIONS). */
@@ -41,7 +55,8 @@ export function classifyStepExecution(step: StepLike, status: StepServerCapabili
   }
   const foraDoServidor = actions.find((a) => !status.serverActions.includes(a.actionId));
   if (foraDoServidor) {
-    return { mode: 'browser', reason: `O servidor não executa a ação "${foraDoServidor.actionId}".`, emailOff };
+    const partial = actions.some((a) => status.serverActions.includes(a.actionId));
+    return { mode: 'browser', partial, reason: `O servidor não executa a ação "${foraDoServidor.actionId}".`, emailOff };
   }
   return { mode: 'server', emailOff };
 }

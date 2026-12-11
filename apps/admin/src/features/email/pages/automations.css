@@ -1,0 +1,435 @@
+/* Automações e Passos do funil (Automations.tsx + StepsEditor.tsx).
+ * Segue a régua White Minimalist Stripe do /admin: zero cores literais,
+ * componentes nativos (.table-card, .data-table, .stat-grid, .toolbar, .action-editor, SidePanel). */
+
+/* ---- Tabela de regras (Stripe Radar + Linear) ---- */
+.auto-rules-table tbody tr.is-paused td {
+  opacity: 0.56;
+}
+.auto-rules-table td {
+  vertical-align: top;
+}
+
+/* Token inline de gatilho (neutro, borda 1px) */
+.auto-token {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.auto-token svg {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+@media (max-width: 768px) {
+  .auto-token {
+    white-space: normal;
+  }
+}
+
+/* Lista compacta de ações dentro da célula */
+.auto-action-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.auto-action-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.auto-action-line svg {
+  align-self: center;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.auto-action-main {
+  color: var(--text-primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.auto-action-meta {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+/* Ações da linha + switch à direita */
+.auto-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.auto-row-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0.55;
+  transition: opacity 0.12s ease;
+}
+.auto-rules-table tbody tr:hover .auto-row-btns,
+.auto-rules-table tbody tr:focus-within .auto-row-btns {
+  opacity: 1;
+}
+.auto-row-actions .switch {
+  margin-left: 6px;
+}
+@media (hover: none) {
+  .auto-row-btns {
+    opacity: 1;
+  }
+}
+
+/* ---- Construtor no SidePanel ---- */
+.auto-preview {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 6px 6px 0;
+  background: var(--bg-surface-hover);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.auto-preview strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.auto-trigger-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.auto-trigger-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.auto-trigger-option svg {
+  color: var(--text-muted);
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+.auto-trigger-option:hover {
+  border-color: var(--border-focus);
+  background: var(--bg-surface-hover);
+}
+.auto-trigger-option.is-selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-surface));
+}
+.auto-trigger-option.is-selected svg {
+  color: var(--accent);
+}
+.auto-trigger-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.auto-trigger-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.auto-trigger-copy span {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.auto-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 10px;
+}
+@media (max-width: 560px) {
+  .auto-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---- Condições (SE / E / OU) e chips de variáveis ---- */
+.auto-cond-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.auto-cond-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.1fr) 30px;
+  gap: 6px;
+  align-items: center;
+}
+.auto-cond-row.is-unary {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 30px;
+}
+@media (max-width: 560px) {
+  .auto-cond-row,
+  .auto-cond-row.is-unary {
+    grid-template-columns: 1fr;
+  }
+}
+.auto-var-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+}
+.auto-var-chip {
+  padding: 2px 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-surface-hover);
+  color: var(--text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color 0.12s ease, color 0.12s ease;
+}
+.auto-var-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ---- Editor em tela cheia (/automacoes/regras/:pipelineId/:stepId) ---- */
+.auto-editor-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.95fr);
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 1024px) {
+  .auto-editor-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.auto-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.auto-flow-node {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.auto-node-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.auto-node-kicker {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.auto-flow-connector {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  color: var(--text-muted);
+}
+.auto-flow-connector::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: var(--border-subtle);
+}
+.auto-flow-connector svg {
+  position: relative;
+  background: var(--bg-app);
+  padding: 2px;
+}
+
+.auto-trigger-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 640px) {
+  .auto-trigger-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.auto-switch-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.auto-editor-side {
+  position: sticky;
+  top: 20px;
+}
+@media (max-width: 1024px) {
+  .auto-editor-side {
+    position: static;
+  }
+}
+
+.auto-dry-box {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px;
+  margin-top: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  transition: border-color 0.25s ease, background-color 0.25s ease;
+}
+.auto-dry-box.is-fresh {
+  border-color: var(--accent);
+  background: var(--bg-surface-hover);
+}
+.auto-dry-idle {
+  padding: 12px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.auto-dry-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.auto-dry-stale {
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: var(--bg-surface-hover);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.auto-dry-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.auto-dry-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.auto-dry-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-surface-hover);
+}
+.auto-dry-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* ---- Lista de receitas prontas (dentro do SidePanel) ---- */
+.auto-recipe-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.auto-recipe-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.auto-recipe-item:first-child {
+  padding-top: 4px;
+}
+.auto-recipe-item:last-child {
+  border-bottom: none;
+  padding-bottom: 4px;
+}
+.auto-recipe-lead {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.auto-recipe-lead svg {
+  color: var(--text-muted);
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+.auto-recipe-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.auto-recipe-copy strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.auto-recipe-copy span {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.auto-recipe-flow {
+  margin-top: 2px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}

@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, ChevronRight, Plus } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Globe, Plus } from 'lucide-react';
 import { pipelineStats } from '../../dashboard/lib/pipelineStats';
 import { sourcesKnown, useProjectsLoad } from '../../projects/lib/projectSources';
 import { useShell } from '../../../shared/lib/shell';
 import { useStore } from '../../../shared/lib/store';
+import { isDefaultPipeline } from '../lib/workflowDiff';
 import { useSyncMode } from '../lib/workflowSync';
 import { pipelinesStore } from '../mocks/pipelines';
 import { CustomSelect, EmptyState, SearchBox } from '../../../shared/components/ui';
-import { StatusBadge } from '../../../shared/components/badges';
+import { LabelBadge, StatusBadge } from '../../../shared/components/badges';
 
 export default function FunnelWorkflowGallery() {
   const { navigate } = useShell();
@@ -69,10 +70,16 @@ export default function FunnelWorkflowGallery() {
                         <span className="funnel-card-title">{p.name}</span>
                         <span className="text-sm text-muted">{p.offer}</span>
                       </div>
-                      {p.sources.length === 0 && known && (
-                        <StatusBadge tone="warning" title="Nenhuma fonte alimenta este funil">
-                          <AlertTriangle size={11} /> Sem fonte
-                        </StatusBadge>
+                      {isDefaultPipeline(p) ? (
+                        <LabelBadge tone="accent" icon={<Globe size={11} />} title="Recebe os envios diretos do site Kalidash (/api/public/leads)">
+                          Site · Default
+                        </LabelBadge>
+                      ) : (
+                        p.sources.length === 0 && known && (
+                          <StatusBadge tone="warning" title="Nenhuma fonte alimenta este funil">
+                            <AlertTriangle size={11} /> Sem fonte
+                          </StatusBadge>
+                        )
                       )}
                     </div>
                     <div className="funnel-card-stats">

@@ -3,21 +3,37 @@
 
 /* ---- Lista ---------------------------------------------------------------------------------------------------- */
 .fx-list { display: flex; flex-direction: column; gap: 28px; }
-.fx-group { display: flex; flex-direction: column; gap: 12px; }
-.fx-group-head h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--text-primary); }
-.fx-group-head p { margin: 2px 0 0; font-size: 13px; color: var(--text-muted); max-width: 90ch; }
+.fx-group {
+  display: flex; flex-direction: column; gap: 14px; padding: 18px 20px 20px;
+  border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-surface);
+}
+.fx-group-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.fx-group-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 320px; }
+.fx-group-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fx-group-head h2 { margin: 0; font-size: 15px; font-weight: 650; color: var(--text-primary); }
+.fx-group-head p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-muted); max-width: 90ch; }
+.fx-group-cap { color: var(--text-secondary); }
 .fx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
 .fx-card {
-  display: flex; flex-direction: column; text-align: left; font: inherit; color: inherit; cursor: pointer; padding: 0; overflow: hidden;
+  display: flex; flex-direction: column; text-align: left; font: inherit; color: inherit; padding: 0; overflow: hidden;
   border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-surface);
   transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
 }
-.fx-card:hover, .fx-card:focus-visible { border-color: var(--border-focus); box-shadow: var(--shadow-md); transform: translateY(-1px); }
-.fx-card-body { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px 14px; border-top: 1px solid var(--border-subtle); }
+.fx-card:hover, .fx-card:focus-within { border-color: var(--border-focus); box-shadow: var(--shadow-md); transform: translateY(-1px); }
+.fx-card-main {
+  display: flex; flex-direction: column; flex: 1; text-align: left; font: inherit; color: inherit;
+  padding: 0; border: 0; background: transparent; cursor: pointer;
+}
+.fx-card-body { display: flex; flex-direction: column; gap: 4px; flex: 1; padding: 12px 14px 12px; border-top: 1px solid var(--border-subtle); }
 .fx-card-body h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--text-primary); }
 .fx-card-meta { margin: 0; font-size: 12.5px; color: var(--text-muted); }
 .fx-card-tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .fx-card-when { font-size: 11.5px; color: var(--text-muted); }
+.fx-card-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 10px 8px 14px; border-top: 1px solid var(--border-subtle); background: var(--bg-surface-hover);
+}
+.fx-card-subcount { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; color: var(--text-secondary); }
 
 .fx-thumb { display: grid; place-items: center; height: 132px; background: #efebe3; }
 .fx-thumb-card { display: flex; flex-direction: column; gap: 6px; width: 132px; padding: 12px; border-radius: 5px; background: #fff; box-shadow: 0 1px 3px rgba(40, 24, 59, 0.14); }
@@ -35,6 +51,17 @@
 .fx-card-new span { font-size: 12.5px; max-width: 24ch; }
 .fx-card-new:hover { color: var(--accent); border-color: var(--accent); box-shadow: none; }
 .fx-outside { margin: 0; font-size: 12.5px; color: var(--text-muted); }
+.fx-outside-card {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 18px;
+  border: 1px dashed var(--border-subtle); border-radius: 12px; background: var(--bg-surface-hover);
+}
+.fx-outside-icon {
+  display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 9px;
+  background: var(--bg-surface); border: 1px solid var(--border-subtle); color: var(--text-muted);
+}
+.fx-outside-copy { display: flex; flex-direction: column; gap: 2px; flex: 1 1 280px; min-width: 0; }
+.fx-outside-copy strong { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.fx-outside-copy p { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--text-muted); }
 .fx-dialog { display: flex; flex-direction: column; gap: 12px; }
 
 /* ---- Editor: moldura ------------------------------------------------------------------------------------------ */

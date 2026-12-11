@@ -204,3 +204,50 @@ export const useAvisos = () => useStore(avisosStore);
 export const useActiveToasts = () => useStore(activeToastsStore);
 export const usePushPref = () => useStore(pushPrefStore);
 export const useSoundPref = () => useStore(soundPrefStore);
+
+/** Mescla notificações recebidas da API sem duplicar por id nem apagar alertas locais do navegador. */
+export function mergeServerNotifications(serverItems: Aviso[]): void {
+  if (!Array.isArray(serverItems) || serverItems.length === 0) return;
+  const serverIds = new Set(serverItems.map((i) => i.id));
+  const localOnly = avisosStore.get().filter((a) => !serverIds.has(a.id) && !a.id.startsWith('ntf_'));
+  const combined = [...serverItems, ...localOnly]
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .slice(0, MAX_ITEMS);
+  avisosStore.set(combined);
+}
+
+/** Busca notificações persistidas no servidor (GET /api/notifications). Falha em silêncio se offline ou 404. */
+export async function syncServerNotifications(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  try {
+    const { apiFetch } = await import('../api/http');
+    const res = await apiFetch('/api/notifications?limit=50');
+    if (!res.ok) return;
+    const list = (await res.json()) as Aviso[];
+    mergeServerNotifications(list);
+  } catch {
+    /* API desligada ou rota ausente: mantém a caixa local */
+  }
+}
+
+export async function markServerRead(id: string): Promise<void> {
+  markRead(id);
+  if (typeof window === 'undefined' || !id.startsWith('ntf_')) return;
+  try {
+    const { apiFetch } = await import('../api/http');
+    await apiFetch(`/api/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' });
+  } catch {
+    /* melhor esforço */
+  }
+}
+
+export async function markAllServerRead(): Promise<void> {
+  markAllRead();
+  if (typeof window === 'undefined') return;
+  try {
+    const { apiFetch } = await import('../api/http');
+    await apiFetch('/api/notifications/read-all', { method: 'POST' });
+  } catch {
+    /* melhor esforço */
+  }
+}

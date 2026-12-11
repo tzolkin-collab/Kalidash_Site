@@ -185,7 +185,8 @@ export function qualifyLead(lead: Lead, extra: { value?: number; owner?: string;
 
   const opp: Opportunity = {
     id: newId('opp'), title: lead.name, value, stage: firstOpen?.id ?? 'QUALIFICATION', priority: 'MEDIUM', tags: lead.tags, pipeline: pipe?.name,
-    created_at: new Date().toISOString(), isSample: true, origin: lead.origin, leadId: lead.id,
+    created_at: new Date().toISOString(), isSample: true, origin: lead.origin, sourceName: lead.sourceName, leadId: lead.id,
+    companyId: lead.companyId, contactId: lead.personId,
     contactName: person?.name ?? lead.name, companyName: company?.name, ownerName: owner, customData: lead.customData,
   };
   sampleOppsStore.set((prev) => [opp, ...prev]);

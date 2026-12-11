@@ -11,6 +11,7 @@ import { createStore, useStore } from '../../../shared/lib/store.ts';
 import { SEED_DEMO } from '../../../shared/lib/seedDemo.ts';
 import { diffById, shouldSeedCrm } from '../../workflow/lib/workflowDiff.ts';
 import { reloadPipelines, reloadTasks } from '../../workflow/lib/workflowSync.ts';
+import { tasksStore } from '../../workflow/mocks/tasks.ts';
 
 // Liga pessoas, empresas e leads à API (docs/api-crm.md), no mesmo molde de workflowSync.ts: as telas
 // seguem lendo e escrevendo as stores em memória; esta camada carrega do servidor na abertura e grava
@@ -117,11 +118,13 @@ async function hydrate(spec: Spec<{ id: string }>): Promise<boolean> {
 async function flushSpec(spec: Spec<{ id: string }>) {
   const { create, update } = diffById(snap[spec.key], spec.store.get(), projection);
   const jobs = [...create.map((x) => ({ x, post: true })), ...update.map((x) => ({ x, post: false }))];
+  let savedAny = false;
   for (const { x, post } of jobs) {
     const res = post
       ? await apiFetch(spec.path, { method: 'POST', json: x })
       : await apiFetch(`${spec.path}/${encodeURIComponent(x.id)}`, { method: 'PUT', json: x });
     if (res.ok) {
+      savedAny = true;
       const saved = spec.fromServer((await res.json()) as { id: string });
       snap[spec.key].set(x.id, projection(x));
       withSilence(() => spec.store.set((prev) => prev.map((c) => {
@@ -138,6 +141,9 @@ async function flushSpec(spec: Spec<{ id: string }>) {
       pushErro(`Não consegui salvar ${spec.label} "${spec.name(x)}"`, await serverError(res));
       return; // mantém local; a próxima mudança tenta de novo
     }
+  }
+  if (savedAny && tasksStore.get().some((t) => !t.done && t.requirementId)) {
+    void reloadTasks();
   }
 }
 

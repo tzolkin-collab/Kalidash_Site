@@ -12,8 +12,13 @@ import { pipelinesStore } from '../../workflow/mocks/pipelines';
 import { logChange } from '../lib/history';
 import PipelineHistoryTimeline from './PipelineHistoryTimeline';
 import { TasksTab } from './RecordTabs';
-import { SelectField, TagsField, TextField } from '../../../shared/components/fields';
+import { ReadOnlyField, SelectField, TagsField, TextField } from '../../../shared/components/fields';
 import { MAX_PROPOSAL_MB, PRIORITY_OPTIONS, apiErrorText, canEditOpportunity, changeNote, mergeSaved, proposalFileError, updateBody } from '../lib/opportunityApi';
+import { formAnswersOf, reusedForm } from '../lib/formAnswers';
+import { extractAttributionRows, extractMaterialOrigin } from '../lib/opportunityOrigin';
+import SourceName from './SourceName';
+import { LabelBadge } from '../../../shared/components/badges';
+import { leadsStore } from '../mocks/leads';
 import { fileSize } from '../../materials/lib/materials';
 import { PopupDialog } from '../../../shared/components/ui';
 import type { OpportunityChanges } from '../lib/opportunityApi';
@@ -22,6 +27,8 @@ import { useAuth } from '../../access/lib/auth';
 import { useCan } from '../../access/lib/permissions';
 import { emit } from '../../../shared/lib/events';
 import { createCompanyImmediate } from '../lib/crmSync';
+import { reloadTasks } from '../../workflow/lib/workflowSync';
+import { tasksStore } from '../../workflow/mocks/tasks';
 import { formatCnpj, isValidCnpj, stripDoc } from '../lib/documents';
 import { companiesStore, peopleStore } from '../mocks/people';
 import { teamStore } from '../../access/mocks/team';
@@ -78,7 +85,16 @@ export default function OpportunityDetail({
   const [pipelines] = useStore(pipelinesStore);
   const [people] = useStore(peopleStore);
   const [companies] = useStore(companiesStore);
+  const [leads] = useStore(leadsStore);
   const [team] = useStore(teamStore);
+  const linkedLead = opp.leadId ? leads.find((l) => l.id === opp.leadId) : leads.find((l) => l.convertedOpportunityId === opp.id);
+  const effectiveSourceName = opp.sourceName || linkedLead?.sourceName;
+  const effectiveOrigin = opp.origin ?? linkedLead?.origin;
+  const effectiveCustomData = opp.customData ?? linkedLead?.customData;
+  const formAnswers = formAnswersOf(effectiveCustomData);
+  const formReused = reusedForm(effectiveCustomData);
+  const attrRows = extractAttributionRows(effectiveCustomData);
+  const materialOrigin = extractMaterialOrigin(effectiveCustomData);
   const crmMode = useCrmMode();
   const auth = useAuth();
   const can = useCan();
@@ -167,6 +183,9 @@ export default function OpportunityDetail({
       }
       const saved = (await res.json().catch(() => null)) as Partial<Opportunity> | null;
       onChange({ ...mergeSaved({ ...opp, ...(changes.title !== undefined ? { title: changes.title } : {}), ...(changes.value !== undefined ? { value: changes.value } : {}) }, saved) });
+      if ((changes.companyId !== undefined || changes.contactId !== undefined) && tasksStore.get().some((t) => !t.done && t.requirementId)) {
+        void reloadTasks();
+      }
       if (changes.title !== undefined) addSystemNote(`O título foi alterado para: "${changes.title}"`);
       if (changes.value !== undefined) addSystemNote(`O valor foi alterado para: ${formatCurrency(changes.value)}`);
       changeNote(changes, names).forEach(addSystemNote);
@@ -496,6 +515,17 @@ export default function OpportunityDetail({
             </>
           )}
 
+          {(effectiveSourceName || effectiveOrigin || materialOrigin) && (
+            <div className="peek-prop">
+              <div className="peek-prop-label">Origem</div>
+              <div className="peek-prop-value" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
+                <SourceName name={effectiveSourceName || 'Cadastro manual'} origin={effectiveOrigin ?? 'INBOUND'} />
+                {materialOrigin?.code && <LabelBadge tone="info">Código {materialOrigin.code}</LabelBadge>}
+                {materialOrigin?.slug && !materialOrigin.code && <LabelBadge tone="neutral">{materialOrigin.slug}</LabelBadge>}
+              </div>
+            </div>
+          )}
+
           {!opp.isSample && (
             <div className="peek-prop peek-proposal">
               <div className="peek-prop-label">Proposta</div>
@@ -555,6 +585,34 @@ export default function OpportunityDetail({
         <div className="peek-tabpanel" role="tabpanel">
           {tab === 'overview' && (
             <>
+              {(formAnswers.length > 0 || formReused || attrRows.length > 0) && (
+                <div className="sheet-section" style={{ marginBottom: '16px' }}>
+                  {(formAnswers.length > 0 || formReused) && (
+                    <>
+                      <h3 className="sheet-section-title">Respostas do formulário</h3>
+                      {formReused && (
+                        <p className="text-sm text-muted">
+                          Abriu o material com os dados que já tinha deixado em outro formulário do site, sem preencher de novo.
+                        </p>
+                      )}
+                      {formAnswers.map((a, i) => (
+                        <ReadOnlyField key={`${a.key ?? a.label}-${i}`} label={a.label}>{a.value}</ReadOnlyField>
+                      ))}
+                    </>
+                  )}
+                  {attrRows.length > 0 && (
+                    <>
+                      <h3 className="sheet-section-title" style={{ marginTop: formAnswers.length > 0 || formReused ? '14px' : 0 }}>
+                        Atribuição &amp; Campanha (UTMs)
+                      </h3>
+                      {attrRows.map((row) => (
+                        <ReadOnlyField key={row.key} label={row.label}>{row.value}</ReadOnlyField>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+
               <div className="peek-composer">
                 <textarea
                   value={newNote}

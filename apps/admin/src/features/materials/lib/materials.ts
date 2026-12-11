@@ -112,23 +112,6 @@ export function generateCode(length = 6): string {
   return Array.from(bytes, (b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
 }
 
-/** Textos da tela de código do site (/materiais): uma tela só para todos os materiais. */
-export type MaterialSettings = { gateTitle: string; gateText: string; buttonLabel: string };
-
-export async function getMaterialSettings(): Promise<{ settings: MaterialSettings; defaults: MaterialSettings }> {
-  const res = await apiFetch(`${BASE}/settings`, { credentials: 'include' });
-  if (!res.ok) return fail(res, 'abrir a tela de código');
-  return res.json();
-}
-
-export async function saveMaterialSettings(s: MaterialSettings): Promise<{ settings: MaterialSettings; defaults: MaterialSettings }> {
-  const res = await apiFetch(`${BASE}/settings`, {
-    method: 'PUT', credentials: 'include', json: s,
-  });
-  if (!res.ok) return fail(res, 'salvar a tela de código');
-  return res.json();
-}
-
 export function emptyMaterial(): Material {
   const now = new Date().toISOString();
   return {

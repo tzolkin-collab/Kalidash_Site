@@ -17,8 +17,8 @@ test('o registro de execuções começa vazio (sem logs fabricados)', () => {
   assert.equal(/renata\.moura/.test(src), false);
 });
 
-test('toda linha da lista leva o selo "Exemplo, não roda no servidor" e o nome do funil', () => {
-  assert.match(page, /NOT_ON_SERVER = 'Exemplo, não roda no servidor'/);
-  assert.match(page, /\{NOT_ON_SERVER\}/);
-  assert.match(page, /a\.pipeline === 'Todas' \? 'Todos os funis' : a\.pipeline/);
+test('a tela Automações não importa nem exibe automações mock (automationsStore)', () => {
+  assert.equal(/automationsStore/.test(page), false);
+  assert.equal(/runsStore/.test(page), false);
+  assert.equal(/Nova automação/.test(page), false);
 });

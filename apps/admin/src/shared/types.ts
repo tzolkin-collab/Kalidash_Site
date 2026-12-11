@@ -26,6 +26,7 @@ export type Opportunity = {
   /** Criada no protótipo (qualificar um lead ou o formulário de nova oportunidade): não existe na API. */
   isSample?: boolean;
   origin?: 'INBOUND' | 'OUTBOUND';
+  sourceName?: string;
   leadId?: string;
   ownerName?: string;
 

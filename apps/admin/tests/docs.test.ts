@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {
   ALL_DOCS,
   DEV_DOCS,
+  DOC_AREAS,
   TEAM_DOCS,
-  TEAM_PERSONAS,
   getAdjacentDocs,
   getDocById,
   searchDocs,
@@ -26,10 +26,14 @@ test('docs contém capítulos válidos tanto para a equipe quanto para devs', ()
   }
 });
 
-test('guia da equipe cobre Carol, Iago e Cezar', () => {
-  for (const persona of TEAM_PERSONAS) {
-    const docs = searchDocs('', 'team', persona);
-    assert.ok(docs.length >= 3, `esperava capítulos para ${persona}`);
+test('guia da equipe é organizado por área (sem separar por nomes de pessoas)', () => {
+  for (const area of DOC_AREAS) {
+    const docs = searchDocs('', 'team', area);
+    assert.ok(docs.length >= 2, `esperava capítulos para a área ${area}`);
+  }
+  for (const doc of TEAM_DOCS) {
+    assert.doesNotMatch(doc.title, /Carol|Iago|Cezar/i, `título não deve usar nome próprio: ${doc.title}`);
+    assert.doesNotMatch(doc.summary, /Cezar/i, `resumo com grafia incorreta: ${doc.summary}`);
   }
 });
 

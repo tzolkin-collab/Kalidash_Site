@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { classifyStepExecution, type StepServerCapabilities } from '../src/features/email/lib/stepExecution.ts';
+import { classifyStepExecution, formatDelayShort, type StepServerCapabilities } from '../src/features/email/lib/stepExecution.ts';
 
 // Onde cada passo do funil roda. A regra espelha matchingSteps em apps/api/funnel_automations.go: gatilho na lista
 // do servidor, sem condição de campo e com todas as ações suportadas. O resto só dispara com o admin aberto, e a
@@ -58,4 +58,21 @@ test('API antiga, sem fieldConditions no payload, não rebaixa o passo', () => {
   const { fieldConditions: _ignorado, ...antiga } = STATUS;
   const r = classifyStepExecution({ triggerId: 'oportunidade.ganha', actions: [acao('tarefa.criar')], fieldKey: 'cnpj' }, antiga);
   assert.equal(r.mode, 'server');
+});
+
+test('passo misto (ação suportada + não suportada) marca partial=true', () => {
+  const r = classifyStepExecution(
+    { triggerId: 'lead.criado', actions: [acao('ciclo.definir'), acao('notificar.equipe'), acao('email.enviar')] },
+    STATUS,
+  );
+  assert.equal(r.mode, 'browser');
+  assert.equal(r.partial, true);
+  assert.match(r.reason ?? '', /notificar\.equipe/);
+});
+
+test('formatDelayShort prioriza delayMinutes sobre delayDays', () => {
+  assert.equal(formatDelayShort({ delayDays: 2, delayMinutes: 30 }), '+30min');
+  assert.equal(formatDelayShort({ delayDays: 0, delayMinutes: 120 }), '+2h');
+  assert.equal(formatDelayShort({ delayDays: 3 }), '+3d');
+  assert.equal(formatDelayShort({ delayDays: 0 }), '');
 });

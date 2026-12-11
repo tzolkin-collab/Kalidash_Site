@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, CircleDot, FileInput, Lock, Pencil, Plug, Plus, Trash2, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, CircleDot, FileInput, Globe, Lock, Pencil, Plug, Plus, Trash2, Upload, X } from 'lucide-react';
 import type { Pipeline, Requirement, Source, SourceType, Stage, StageKind } from '../../../shared/domain';
+import { isDefaultPipeline } from '../lib/workflowDiff';
 import { Switch } from '../../../shared/components/ui';
 import { LabelBadge } from '../../../shared/components/badges';
 
@@ -73,15 +74,38 @@ function Section({ title, count, onAdd, addLabel, children, defaultOpen = true }
   );
 }
 
+const DEFAULT_SITE_SOURCE: Source = {
+  id: 'site-default',
+  name: 'Formulário principal do site (Kalidash)',
+  type: 'FORM',
+  project: 'Entrada fixa (/api/public/leads)',
+  active: true,
+  derived: true,
+};
+
 export default function WorkflowInspector(p: InspectorProps) {
   const { pipeline, selection } = p;
   const lastOf = (k: StageKind) => pipeline.stages.filter((s) => s.kind === k).length <= 1;
   const reqsOf = (stageId: string) => pipeline.requirements.filter((r) => r.stageId === stageId);
+  const isDef = isDefaultPipeline(pipeline);
+  const hasSiteFallback = isDef && !pipeline.sources.some((s) => s.id === 'site-default' || s.project?.toLowerCase().includes('kalidash'));
 
   return (
     <div className="insp">
-      <Section title="Fontes" count={pipeline.sources.length} onAdd={p.onNewSource} addLabel="Nova fonte">
-        {pipeline.sources.length === 0 && <p className="insp-empty">Sem fonte, nenhum lead chega sozinho. Conecte um formulário ou cadastre à mão.</p>}
+      <Section title="Fontes" count={pipeline.sources.length + (hasSiteFallback ? 1 : 0)} onAdd={p.onNewSource} addLabel="Nova fonte">
+        {hasSiteFallback && (
+          <div className={`insp-row ${selection.sourceId === 'site-default' ? 'is-selected' : ''}`}>
+            <button type="button" className="insp-main" onClick={() => { p.onFocusNode('src-site-default'); p.onOpenSource(DEFAULT_SITE_SOURCE); }}>
+              <span className="insp-icon"><Globe size={13} /></span>
+              <span className="insp-text">
+                <span className="insp-title">{DEFAULT_SITE_SOURCE.name}</span>
+                <span className="insp-meta">Entrada fixa · /api/public/leads</span>
+              </span>
+            </button>
+            <LabelBadge tone="accent">Default</LabelBadge>
+          </div>
+        )}
+        {!isDef && pipeline.sources.length === 0 && <p className="insp-empty">Sem fonte, nenhum lead chega sozinho. Conecte um formulário ou cadastre à mão.</p>}
         {pipeline.sources.map((s) => (
           <div key={s.id} className={`insp-row ${selection.sourceId === s.id ? 'is-selected' : ''}`}>
             <button type="button" className="insp-main" onClick={() => { p.onFocusNode(`src-${s.id}`); p.onOpenSource(s); }}>

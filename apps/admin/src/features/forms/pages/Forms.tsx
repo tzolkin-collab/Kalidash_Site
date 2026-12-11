@@ -1,19 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import {
-  AlignLeft, ArrowDown, ArrowLeft, ArrowUp, AtSign, ChevronsUpDown, CircleDot, Copy, ExternalLink, EyeOff, GripVertical, Hash, ListChecks, Lock, Menu,
-  Phone, Plus, RotateCcw, Trash2, Type, X,
+  AlignLeft, ArrowDown, ArrowLeft, ArrowUp, AtSign, Check, ChevronsUpDown, CircleDot, Copy, ExternalLink, EyeOff, GripVertical, Hash, ListChecks, Lock, Menu,
+  Phone, Plug, Plus, RotateCcw, Trash2, Type, Users, X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { ErrorBanner, Field, Page, PageHeader, PopupDialog, Switch } from '../../../shared/components/ui';
-import { LabelBadge } from '../../../shared/components/badges';
+import { EmptyState, ErrorBanner, Field, Page, PageHeader, PopupDialog, SidePanel, Switch } from '../../../shared/components/ui';
+import { LabelBadge, LeadStatusBadge } from '../../../shared/components/badges';
 import { LoadingState } from '../../../shared/components/LoadingState';
 import { TextDefsEditor } from '../../../shared/components/TextDefsEditor';
 import { useShell } from '../../../shared/lib/shell';
 import { SITE_URL } from '../../../shared/lib/site';
-import { formatDateTime } from '../../../shared/lib/format';
+import { formatDate, formatDateTime } from '../../../shared/lib/format';
 import { changedFrom, type TextValues } from '../../../shared/lib/textDefs';
+import { useStore } from '../../../shared/lib/store';
+import type { Lead } from '../../../shared/domain';
+import { leadsStore } from '../../crm/mocks/leads';
+import { formAnswersOf } from '../../crm/lib/formAnswers';
 import { listMaterials, type Material } from '../../materials/lib/materials';
+import { formatEmailsList, leadMaterialCode, leadMaterialSlug } from '../../materials/lib/materialLeads';
+import { loadSubscribers } from '../../email/lib/newsletterApi';
+import { leadsForSiteForm } from '../lib/formSubmissions';
 import FormPreview from '../components/FormPreview';
 import {
   GROUPS, MAX_STEPS, SKIP_RULES, createForm, deleteForm, fieldName, formsAreDemo, getForm, idOf, listForms, moveField, moveToStep, nudgeField, removeStep, resetForm, saveForm,
@@ -75,13 +82,119 @@ function FormThumb({ form }: { form: SiteFormView }) {
   );
 }
 
+const GROUP_META: Record<'diagnostico' | 'blog' | 'materiais', { destination: string; tone: 'accent' | 'info'; capability: string }> = {
+  diagnostico: {
+    destination: '→ Leads (Q4)',
+    tone: 'accent',
+    capability: 'Multi-etapas (3 a 6) · Conversão Meta e GA4',
+  },
+  blog: {
+    destination: '→ Newsletter',
+    tone: 'info',
+    capability: 'Não vira lead · Nome e e-mail · Textos dos CTAs em Newsletter',
+  },
+  materiais: {
+    destination: '→ Leads (Q4)',
+    tone: 'accent',
+    capability: 'Regra de pular · Permite criar formulários por material',
+  },
+};
+
+function FormSubmissionsPanel({ form, leads, onClose }: { form: SiteFormView; leads: Lead[]; onClose: () => void }) {
+  const { navigate } = useShell();
+  const [copied, setCopied] = useState(false);
+  const emailsText = useMemo(() => formatEmailsList(leads), [leads]);
+  const copyEmails = async () => {
+    if (!emailsText) return;
+    try {
+      await navigator.clipboard.writeText(emailsText);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch { /* sem acesso à área de transferência */ }
+  };
+
+  return (
+    <SidePanel
+      title={`Envios · ${formTitle(form)}`}
+      subtitle={`${leads.length} ${leads.length === 1 ? 'lead recebido' : 'leads recebidos'} por este formulário`}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" disabled={!emailsText} onClick={() => void copyEmails()}>
+            {copied ? <><Check size={13} /> E-mails copiados</> : <><Copy size={13} /> Copiar e-mails ({leads.length})</>}
+          </button>
+          <button type="button" className="btn btn-solid" onClick={() => { onClose(); navigate('/leads'); }}>
+            Abrir em Leads
+          </button>
+        </>
+      }
+    >
+      {leads.length === 0 ? (
+        <EmptyState title="Nenhum envio registrado ainda">
+          Assim que alguém enviar este formulário no site, o lead e as respostas aparecem aqui.
+        </EmptyState>
+      ) : (
+        <div className="table-card">
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Lead</th>
+                  <th>Origem / Respostas</th>
+                  <th>Status</th>
+                  <th>Data</th>
+                </tr>
+              </thead>
+              <tbody>
+                {leads.map((l) => {
+                  const slug = leadMaterialSlug(l);
+                  const code = leadMaterialCode(l);
+                  const answers = formAnswersOf(l.customData);
+                  return (
+                    <tr key={l.id} className="clickable" onClick={() => { onClose(); navigate('/leads'); }}>
+                      <td>
+                        <div className="cell-stack">
+                          <span className="cell-primary">{l.name}</span>
+                          <span className="text-xs text-muted">{[l.email, l.phone].filter(Boolean).join(' · ')}</span>
+                        </div>
+                      </td>
+                      <td>
+                        <div className="cell-stack">
+                          {slug && <span className="text-xs">{slug}{code ? ` · código ${code}` : ''}</span>}
+                          {answers.length > 0 ? (
+                            <span className="text-xs text-muted">
+                              {answers.slice(0, 2).map((a) => `${a.label}: ${a.value}`).join(' · ')}
+                              {answers.length > 2 ? ` (+${answers.length - 2})` : ''}
+                            </span>
+                          ) : !slug ? (
+                            <span className="text-xs text-muted">{l.sourceName}</span>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td><LeadStatusBadge status={l.status} /></td>
+                      <td className="text-xs text-muted">{formatDate(l.createdAt)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </SidePanel>
+  );
+}
+
 function FormList() {
   const { navigate } = useShell();
+  const [leads] = useStore(leadsStore);
   const [forms, setForms] = useState<SiteFormView[] | null>(null);
   const [materials, setMaterials] = useState<Material[]>([]);
+  const [subscriberCount, setSubscriberCount] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [creating, setCreating] = useState(false);
+  const [viewingSubs, setViewingSubs] = useState<{ form: SiteFormView; leads: Lead[] } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -90,6 +203,7 @@ function FormList() {
       .catch((e: unknown) => { if (live) setError(e instanceof Error ? e.message : 'erro'); });
     // Só para dizer onde cada formulário é usado: sem a lista, a tela funciona igual.
     listMaterials().then((m) => { if (live) setMaterials(m); }).catch(() => {});
+    loadSubscribers().then((s) => { if (live) setSubscriberCount(s.length); }).catch(() => {});
     return () => { live = false; };
   }, [attempt]);
 
@@ -99,55 +213,118 @@ function FormList() {
   return (
     <Page>
       <PageHeader
-        title="Formulários"
-        subtitle="Os formulários do site, pelo lugar onde aparecem. O que você salvar já vale para quem abrir a página depois."
-        actions={<button type="button" className="btn btn-solid" onClick={() => setCreating(true)}><Plus size={14} /> Novo formulário</button>}
+        title="Formulários do site"
+        subtitle="Separados pelo papel de cada um no site da Kalidash: diagnóstico, inscrição do blog e materiais."
       />
       {error && <ErrorBanner title="Não consegui ler os formulários." onRetry={() => setAttempt((n) => n + 1)}>{error}</ErrorBanner>}
       {!forms && !error && <LoadingState prefix="Lendo" items={['os formulários do site']} />}
       {forms && (
         <div className="fx-list">
-          <div className="fx-grid">
-                  {GROUPS.flatMap((g) => forms.filter((f) => f.group === g.id && !NOT_A_FORM.has(f.id))).map((f) => {
+          {GROUPS.map((g) => {
+            const items = forms.filter((f) => f.group === g.id && !NOT_A_FORM.has(f.id));
+            const gm = GROUP_META[g.id];
+            return (
+              <section key={g.id} className="fx-group" aria-labelledby={`fx-group-${g.id}`}>
+                <header className="fx-group-head">
+                  <div className="fx-group-info">
+                    <div className="fx-group-title-row">
+                      <h2 id={`fx-group-${g.id}`}>{g.title}</h2>
+                      <LabelBadge tone={gm.tone}>{gm.destination}</LabelBadge>
+                      <LabelBadge tone="neutral">{items.length}</LabelBadge>
+                    </div>
+                    <p>{g.hint} <span className="fx-group-cap">{gm.capability}</span></p>
+                  </div>
+                  {g.id === 'materiais' && (
+                    <button type="button" className="btn btn-solid btn-sm" onClick={() => setCreating(true)}>
+                      <Plus size={14} /> Novo formulário de material
+                    </button>
+                  )}
+                </header>
+
+                <div className="fx-grid">
+                  {items.map((f) => {
                     const shown = f.fields.filter((x) => !x.hidden).length;
                     const used = f.skipAllowed ? usage[f.id] ?? [] : null;
+                    const formLeads = leadsForSiteForm(f, leads, materials);
+                    const isNewsletter = f.group === 'blog';
                     const meta = [
                       `${shown} ${shown === 1 ? 'pergunta' : 'perguntas'}`,
                       f.steps > 1 ? `${f.steps} etapas` : '',
                       used ? (used.length === 0 ? 'nenhum material usa' : `${used.length} ${used.length === 1 ? 'material usa' : 'materiais usam'}`) : '',
                     ].filter(Boolean).join(' · ');
                     return (
-                      <button key={f.id} type="button" className="fx-card" title={f.where} onClick={() => navigate(`/formularios/${f.id}`)}>
-                        <FormThumb form={f} />
-                        <div className="fx-card-body">
-                          <span className="fx-card-place">{f.group === 'diagnostico' ? 'Página do diagnóstico' : f.group === 'blog' ? 'Blog' : 'Materiais'}</span>
-                          <h3>{formTitle(f)}</h3>
-                          <p className="fx-card-meta" title={used?.map((m) => m.title).join('\n') || undefined}>{meta}</p>
-                          <div className="fx-card-tags">
-                            {f.removable
-                              ? <LabelBadge tone="success">Criado por você</LabelBadge>
-                              : <LabelBadge tone={f.customized ? 'info' : 'neutral'}>{f.customized ? 'Alterado' : 'Original'}</LabelBadge>}
-                            {f.skip && <LabelBadge tone="warning" title={SKIP_RULES.find((r) => r.id === f.skip)?.hint}>{skipLabel(f.skip)}</LabelBadge>}
-                            {f.updatedAt && <span className="fx-card-when">Editado {formatDateTime(f.updatedAt)}</span>}
+                      <article key={f.id} className="fx-card" title={f.where}>
+                        <button type="button" className="fx-card-main" onClick={() => navigate(`/formularios/${f.id}`)}>
+                          <FormThumb form={f} />
+                          <div className="fx-card-body">
+                            <h3>{formTitle(f)}</h3>
+                            <p className="fx-card-meta" title={used?.map((m) => m.title).join('\n') || undefined}>{meta}</p>
+                            <div className="fx-card-tags">
+                              {f.removable
+                                ? <LabelBadge tone="success">Criado por você</LabelBadge>
+                                : <LabelBadge tone={f.customized ? 'info' : 'neutral'}>{f.customized ? 'Alterado' : 'Original'}</LabelBadge>}
+                              {f.skip && <LabelBadge tone="warning" title={SKIP_RULES.find((r) => r.id === f.skip)?.hint}>{skipLabel(f.skip)}</LabelBadge>}
+                              {f.updatedAt && <span className="fx-card-when">Editado {formatDateTime(f.updatedAt)}</span>}
+                            </div>
                           </div>
+                        </button>
+                        <div className="fx-card-foot">
+                          {isNewsletter ? (
+                            <>
+                              <span className="fx-card-subcount">
+                                <Users size={12} aria-hidden />{' '}
+                                {subscriberCount === null ? 'Inscritos na Newsletter' : `${subscriberCount} ${subscriberCount === 1 ? 'inscrito' : 'inscritos'}`}
+                              </span>
+                              <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate('/newsletter')}>
+                                Ver inscritos
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <span className="fx-card-subcount">
+                                <Users size={12} aria-hidden /> {formLeads.length} {formLeads.length === 1 ? 'envio' : 'envios'}
+                              </span>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-ghost"
+                                onClick={() => setViewingSubs({ form: f, leads: formLeads })}
+                              >
+                                Ver envios
+                              </button>
+                            </>
+                          )}
                         </div>
-                      </button>
+                      </article>
                     );
                   })}
+                  {g.id === 'materiais' && (
                     <button type="button" className="fx-card fx-card-new" onClick={() => setCreating(true)}>
                       <Plus size={20} />
-                      <strong>Novo formulário</strong>
-                      <span>Com as perguntas que você quiser.</span>
+                      <strong>Novo formulário de material</strong>
+                      <span>Com as perguntas que você escolher para um material.</span>
                     </button>
-          </div>
+                  )}
+                </div>
+              </section>
+            );
+          })}
 
           {formsAreDemo() && <p className="fx-demo">Formulários de exemplo: a API não respondeu. O que você salvar fica só nesta aba.</p>}
-          <p className="fx-outside">
-            Os formulários dos sites dos clientes não aparecem aqui: ficam no site de cada cliente e chegam por{' '}
-            <a href="#/projetos" onClick={(e) => { e.preventDefault(); navigate('/projetos'); }}>Projetos conectados</a>.
-          </p>
+          <div className="fx-outside-card" role="note">
+            <div className="fx-outside-icon" aria-hidden><Plug size={16} /></div>
+            <div className="fx-outside-copy">
+              <strong>Formulários de outros sites e LPs (Projetos conectados)</strong>
+              <p>
+                Formulários de sites de clientes ou landing pages externas usam outra integração (<code className="mono">connect.js</code> / API) e são gerenciados em Projetos conectados — não aqui.
+              </p>
+            </div>
+            <button type="button" className="btn btn-sm" onClick={() => navigate('/projetos')}>
+              Abrir Projetos conectados
+            </button>
+          </div>
         </div>
       )}
+      {viewingSubs && <FormSubmissionsPanel form={viewingSubs.form} leads={viewingSubs.leads} onClose={() => setViewingSubs(null)} />}
       {creating && <NewFormDialog sources={materialForms} onClose={() => setCreating(false)} onCreated={(f) => navigate(`/formularios/${f.id}`)} />}
     </Page>
   );

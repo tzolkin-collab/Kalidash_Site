@@ -9,6 +9,7 @@ import {
   Check,
   CircleDot,
   FileInput,
+  Globe,
   Lock,
   Pencil,
   PanelRightClose,
@@ -31,6 +32,7 @@ import { leadsStore } from '../../crm/mocks/leads';
 import { pipelinesStore } from '../mocks/pipelines';
 import { tasksStore } from '../mocks/tasks';
 import { resolveStage } from '../lib/stages';
+import { isDefaultPipeline } from '../lib/workflowDiff';
 import { formatCurrency } from '../../../shared/lib/format';
 import { pushAviso, pushNotificacao } from '../../../shared/lib/notify';
 import { CustomSelect, DockContext, EmptyState, Field, Page, PageHeader, SidePanel } from '../../../shared/components/ui';
@@ -154,16 +156,17 @@ function StageNode({ data }: NodeProps<StageNodeType>) {
 function SourceNode({ data }: NodeProps<SourceNodeType>) {
   const { source, onEditSource } = data;
   const sel = useContext(SelectionContext);
+  const isSiteDefault = source?.id === 'site-default';
   return (
     <div className={`wf-node wf-source ${source ? '' : 'is-missing'} ${source && sel.sourceId === source.id ? 'is-selected' : ''}`} style={{ width: 220, cursor: 'pointer' }} onClick={() => onEditSource(source)}>
       <div className="wf-source-icon">
-        {source?.type === 'IMPORT' ? <Upload size={14} /> : source?.type === 'MANUAL' ? <Pencil size={14} /> : <Plug size={14} />}
+        {isSiteDefault ? <Globe size={14} /> : source?.type === 'IMPORT' ? <Upload size={14} /> : source?.type === 'MANUAL' ? <Pencil size={14} /> : <Plug size={14} />}
       </div>
       <div className="cell-stack">
         <strong>{source ? source.name : 'Sem fonte conectada'}</strong>
         <span className="text-xs text-muted">
           {source
-            ? (source.project ? `Projeto: ${source.project}` : source.type === 'MANUAL' ? 'Cadastro manual' : source.type === 'IMPORT' ? 'Importação' : 'API')
+            ? (isSiteDefault ? 'Entrada fixa · /api/public/leads' : source.project ? `Projeto: ${source.project}` : source.type === 'MANUAL' ? 'Cadastro manual' : source.type === 'IMPORT' ? 'Importação' : 'API')
             : 'Clique para conectar uma fonte'}
         </span>
       </div>
@@ -171,6 +174,15 @@ function SourceNode({ data }: NodeProps<SourceNodeType>) {
     </div>
   );
 }
+
+const DEFAULT_SITE_SOURCE: Source = {
+  id: 'site-default',
+  name: 'Formulário principal do site (Kalidash)',
+  type: 'FORM',
+  project: 'Entrada fixa (/api/public/leads)',
+  active: true,
+  derived: true,
+};
 
 export const nodeTypes = { stage: StageNode, source: SourceNode };
 
@@ -857,7 +869,35 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
       {panel?.mode === 'config_source' && !panel.source && (
         <ConnectSourcePanel pipeline={pipeline} onClose={() => setPanel(null)} onConnect={handleConnectSource} />
       )}
-      {panel?.mode === 'config_source' && panel.source && (
+      {panel?.mode === 'config_source' && panel.source?.id === 'site-default' && (
+        <SidePanel
+          title="Entrada fixa do site (Kalidash)"
+          subtitle="Esta fonte é nativa da pipeline padrão (Default) e não pode ser removida."
+          onClose={() => setPanel(null)}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setPanel(null)}>Fechar</button>
+              <button type="button" className="btn btn-solid" onClick={() => navigate(`/oportunidades/pipelines/${pipeline.id}`)}>
+                <Settings size={14} /> Configurações da pipeline
+              </button>
+            </>
+          }
+        >
+          <div className="form-stack p-4">
+            <div className="task-callout" role="note">
+              <Globe size={16} />
+              <div>
+                <strong>Formulário principal do site (<code className="mono">/api/public/leads</code>)</strong>
+                <div className="text-xs text-muted" style={{ marginTop: 4 }}>
+                  Os envios de Diagnóstico e Materiais do site entram automaticamente na 1ª etapa de Lead desta pipeline.
+                  Alterar ou reordenar etapas mantém o destino sincronizado.
+                </div>
+              </div>
+            </div>
+          </div>
+        </SidePanel>
+      )}
+      {panel?.mode === 'config_source' && panel.source && panel.source.id !== 'site-default' && (
         <SourceDetailPanel
           key={panel.source.id}
           pipeline={pipeline}
@@ -899,7 +939,9 @@ export function buildGraph(
     return 'todo';
   };
 
-  const sources: (Source | null)[] = pipeline.sources.length ? pipeline.sources : [null];
+  const hasSiteSource = pipeline.sources.some((s) => s.id === 'site-default' || s.project?.toLowerCase().includes('kalidash'));
+  const effectiveSources = isDefaultPipeline(pipeline) && !hasSiteSource ? [DEFAULT_SITE_SOURCE, ...pipeline.sources] : pipeline.sources;
+  const sources: (Source | null)[] = effectiveSources.length ? effectiveSources : [null];
   sources.forEach((s, i) => {
     nodes.push({
       id: `src-${s?.id ?? 'none'}`,

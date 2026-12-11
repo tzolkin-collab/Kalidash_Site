@@ -1,12 +1,12 @@
 import { DEV_DOCS as BASE_DEV_DOCS } from './devDocs.ts';
 import { TEAM_DOCS as BASE_TEAM_DOCS } from './teamDocs.ts';
 import { AUTOMATION_DEV_DOC, AUTOMATION_TEAM_DOC } from './automationDocs.ts';
-import type { DocAudience, DocBlock, DocSection, TeamPersona } from './types.ts';
+import type { DocArea, DocAudience, DocBlock, DocSection } from './types.ts';
 
 export const TEAM_DOCS: DocSection[] = [...BASE_TEAM_DOCS, AUTOMATION_TEAM_DOC];
 export const DEV_DOCS: DocSection[] = [...BASE_DEV_DOCS, AUTOMATION_DEV_DOC];
 export const ALL_DOCS: DocSection[] = [...TEAM_DOCS, ...DEV_DOCS];
-export const TEAM_PERSONAS: readonly TeamPersona[] = ['Carol', 'Iago', 'Cezar'] as const;
+export const DOC_AREAS: readonly DocArea[] = ['CRM & Vendas', 'Marketing & Métricas', 'Conteúdo & Conexões'] as const;
 
 const normalize = (value: string) =>
   value
@@ -46,14 +46,14 @@ export function getDocById(id?: string): DocSection {
 export function searchDocs(
   query: string,
   audience: DocAudience | 'all' = 'all',
-  persona: TeamPersona | 'all' = 'all',
+  area: DocArea | 'all' = 'all',
 ): DocSection[] {
   const normalizedQuery = normalize(query);
   const terms = normalizedQuery ? normalizedQuery.split(/\s+/).filter(Boolean) : [];
 
   return ALL_DOCS.filter((doc) => {
     if (audience !== 'all' && doc.audience !== audience) return false;
-    if (persona !== 'all' && (!doc.personas || !doc.personas.includes(persona))) return false;
+    if (area !== 'all' && (!doc.areas || !doc.areas.includes(area))) return false;
     if (terms.length === 0) return true;
 
     const haystack = normalize([
@@ -62,7 +62,7 @@ export function searchDocs(
       doc.summary,
       doc.group,
       doc.keywords.join(' '),
-      doc.personas?.join(' ') ?? '',
+      doc.areas?.join(' ') ?? '',
       ...doc.blocks.map(extractBlockText),
     ].join(' '));
 

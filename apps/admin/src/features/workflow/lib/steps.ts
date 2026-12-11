@@ -1,5 +1,8 @@
 import type { StepAction } from '../../../shared/domain';
 import { actionLabel } from '../../email/mocks/automations';
+import { formatDelayShort } from '../../email/lib/stepExecution';
+
+export { formatDelayShort };
 
 export const LIFECYCLE_LABEL: Record<string, string> = { LEAD: 'Lead', PROSPECT: 'Em negociação', CLIENT: 'Cliente', INACTIVE: 'Inativo' };
 
@@ -10,6 +13,18 @@ export function setDetailNames(fn: (a: StepAction) => string | undefined): void 
   detailNames = fn;
 }
 
+function formatDelayLong(a: Pick<StepAction, 'actionId' | 'delayDays' | 'delayMinutes'>): string {
+  const mins = a.delayMinutes ?? 0;
+  if (mins > 0) {
+    const unit = mins % 60 === 0 ? `${mins / 60} h` : `${mins} min`;
+    return a.actionId === 'tarefa.criar' ? `, prazo de ${unit}` : `, depois de ${unit}`;
+  }
+  if (a.delayDays > 0) {
+    return a.actionId === 'tarefa.criar' ? `, prazo de ${a.delayDays} dias` : `, depois de ${a.delayDays} dias`;
+  }
+  return '';
+}
+
 export function actionText(a: StepAction): string {
   const base = actionLabel(a.actionId);
   let detail = detailNames?.(a) ?? a.detail;
@@ -17,7 +32,11 @@ export function actionText(a: StepAction): string {
     const [t, tag] = a.detail.split('|');
     detail = tag ? `${t} (${tag})` : t;
   }
+  if (a.actionId === 'notificar.equipe') {
+    const [target, msg] = a.detail.split('|');
+    detail = msg?.trim() ? `${target || 'Equipe'} — ${msg.trim()}` : target || 'Toda a equipe';
+  }
   if (a.actionId === 'ciclo.definir') detail = LIFECYCLE_LABEL[a.detail] ?? a.detail;
-  const delay = a.delayDays > 0 ? (a.actionId === 'tarefa.criar' ? `, prazo de ${a.delayDays} dias` : `, depois de ${a.delayDays} dias`) : '';
+  const delay = formatDelayLong(a);
   return `${base}${detail ? `: ${detail}` : ''}${delay}`;
 }

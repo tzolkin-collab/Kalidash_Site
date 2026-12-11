@@ -43,6 +43,9 @@ export function mergeSaved(local: Opportunity, saved: Partial<Opportunity> | nul
     companyId: saved.companyId, companyName: saved.companyName, companyLogo: saved.companyLogo,
     ownerId: saved.ownerId, ownerMemberId: saved.ownerMemberId, ownerName: saved.ownerName, ownerAvatar: saved.ownerAvatar,
     proposalUrl: saved.proposalUrl, proposalName: saved.proposalName, proposalSize: saved.proposalSize, proposalAt: saved.proposalAt,
+    sourceName: saved.sourceName ?? local.sourceName,
+    origin: saved.origin ?? local.origin,
+    customData: saved.customData ?? local.customData,
   };
 }
 
