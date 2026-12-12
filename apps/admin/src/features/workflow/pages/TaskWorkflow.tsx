@@ -1,8 +1,5 @@
 import TagChip from '../../tags/components/TagChip';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Background, Controls, Handle, MarkerType, Position, ReactFlow } from '@xyflow/react';
-import type { Edge, Node, NodeProps, ReactFlowInstance } from '@xyflow/react';
-import '@xyflow/react/dist/style.css';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -44,136 +41,17 @@ import { automationsStore } from '../../email/mocks/automations';
 import { toggleRequirementTask } from '../lib/taskActions';
 import { StatusBadge, LabelBadge } from '../../../shared/components/badges';
 
-// Workflow do funil, da esquerda para a direita (docs/dominio.md §11): fontes entram pela esquerda,
-// cada etapa é um nó com seus requisitos, e Ganho e Perdido ficam no fim. Feito com React Flow.
+// Workflow do funil (docs/dominio.md §11): fontes de entrada no topo e todas as etapas em sequência visível sem corte,
+// cada uma com seus requisitos/tarefas. O painel lateral só abre ao editar ou quando solicitado.
 
 export type ReqState = 'done' | 'pending' | 'blocking' | 'todo';
 export type StageState = 'done' | 'current' | 'todo';
-
-export type StageData = {
-  stage: Stage;
-  requirements: Requirement[];
-  records: number;
-  blocked: number;
-  state: StageState | null;
-  reqState: (r: Requirement) => ReqState | null;
-  onOpen: (r: Requirement) => void;
-  onAdd: (stage: Stage) => void;
-  onEditStage: (stage: Stage) => void;
-};
-
-export type SourceData = {
-  source: Source | null;
-  onEditSource: (source: Source | null) => void;
-};
-
-export type StageNodeType = Node<StageData, 'stage'>;
-export type SourceNodeType = Node<SourceData, 'source'>;
 
 export const GATE_TEXT: Record<RequirementGate, string> = { NONE: 'Só pendência', ENTER: 'Impede entrar', EXIT: 'Impede sair' };
 export const KIND_TEXT: Record<RequirementKind, string> = { FIELD: 'Campo do cadastro', ACTION: 'Ação' };
 export const STAGE_KIND_TEXT: Record<StageKind, string> = { LEAD: 'Lead', OPEN: 'Aberta', WON: 'Ganha', LOST: 'Perdida' };
 
 const PRESET_COLORS = ['#94a3b8', '#64748b', '#f59e0b', '#8b5cf6', '#3b82f6', '#0ea5e9', '#10b981', '#ef4444', '#ec4899'];
-
-/** O que está aberto no painel lateral, para destacar no canvas. */
-const SelectionContext = createContext<InspectorSelection>({});
-
-const STAGE_W = 300;
-const GAP = 90;
-
-function StageNode({ data }: NodeProps<StageNodeType>) {
-  const { stage, requirements, records, blocked, state, reqState, onOpen, onAdd } = data;
-  const canAdd = stage.kind === 'LEAD' || stage.kind === 'OPEN';
-  const sel = useContext(SelectionContext);
-  return (
-    <div className={`wf-node wf-stage ${state ? `is-${state}` : ''} ${sel.stageId === stage.id && !sel.reqId ? 'is-selected' : ''}`} style={{ width: STAGE_W }}>
-      <Handle type="target" position={Position.Left} />
-      <div className="wf-head" style={{ cursor: 'pointer' }} onClick={() => data.onEditStage(stage)}>
-        <div className="wf-title" style={{ justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="mini-dot" style={{ background: stage.color }} />
-            <strong>{stage.name}</strong>
-            {state === 'done' && <Check size={14} className="wf-check" />}
-          </div>
-          <span className="text-xs text-muted" style={{ fontWeight: 'normal', opacity: 0.8 }}>
-            <Settings size={12} style={{ display: 'inline', verticalAlign: '-1px' }} />
-          </span>
-        </div>
-        <span className="text-xs text-muted">
-          {STAGE_KIND_TEXT[stage.kind]}
-          {stage.probability !== undefined ? ` · ${stage.probability}%` : ''}
-          {stage.alertDays ? ` · alerta em ${stage.alertDays}d` : ''}
-        </span>
-        <div className="wf-counts">
-          <LabelBadge>{records} {records === 1 ? 'registro' : 'registros'}</LabelBadge>
-          {blocked > 0 && <StatusBadge tone="danger"><Lock size={10} /> {blocked} parado{blocked > 1 ? 's' : ''}</StatusBadge>}
-        </div>
-      </div>
-      <div className="wf-body">
-        {requirements.length === 0 && <div className="wf-empty">Nenhuma tarefa nesta etapa.</div>}
-        {requirements.map((r) => {
-          const rs = reqState(r);
-          return (
-            <button key={r.id} type="button" className={`wf-req nodrag nopan ${rs ? `is-${rs}` : ''} ${sel.reqId === r.id ? 'is-selected' : ''}`} onClick={() => onOpen(r)}>
-              <span className="wf-req-icon">
-                {rs === 'done' ? <Check size={13} /> : rs === 'blocking' ? <TriangleAlert size={13} /> : r.kind === 'FIELD' ? <FileInput size={13} /> : <CircleDot size={13} />}
-              </span>
-              <span className="wf-req-main">
-                <span className="wf-req-label">{r.label}</span>
-                <span className="wf-req-meta">
-                  <TagChip name={r.tag} category="TASK" />
-                  {r.assignee && <span className="wf-assignee"><User size={10} /> {r.assignee}</span>}
-                  {r.dueDays !== undefined && <span>{r.dueDays} d</span>}
-                </span>
-              </span>
-              {r.gate !== 'NONE' && (
-                <span className="wf-lock" title={GATE_TEXT[r.gate]}>
-                  <Lock size={12} />
-                  <span>{r.gate === 'ENTER' ? 'Entrar' : 'Sair'}</span>
-                </span>
-              )}
-              {(r.blocked > 0 || r.overdue > 0) && (
-                <span className="wf-req-nums">
-                  {r.blocked > 0 && <span className="is-danger" title="Registros parados por esta tarefa">{r.blocked}</span>}
-                  {r.overdue > 0 && <span className="is-warn" title="Atrasadas">{r.overdue}</span>}
-                </span>
-              )}
-            </button>
-          );
-        })}
-        {canAdd && (
-          <button type="button" className="wf-add nodrag nopan" onClick={() => onAdd(stage)}>
-            <Plus size={12} /> Adicionar tarefa
-          </button>
-        )}
-      </div>
-      <Handle type="source" position={Position.Right} />
-    </div>
-  );
-}
-
-function SourceNode({ data }: NodeProps<SourceNodeType>) {
-  const { source, onEditSource } = data;
-  const sel = useContext(SelectionContext);
-  const isSiteDefault = source?.id === 'site-default';
-  return (
-    <div className={`wf-node wf-source ${source ? '' : 'is-missing'} ${source && sel.sourceId === source.id ? 'is-selected' : ''}`} style={{ width: 220, cursor: 'pointer' }} onClick={() => onEditSource(source)}>
-      <div className="wf-source-icon">
-        {isSiteDefault ? <Globe size={14} /> : source?.type === 'IMPORT' ? <Upload size={14} /> : source?.type === 'MANUAL' ? <Pencil size={14} /> : <Plug size={14} />}
-      </div>
-      <div className="cell-stack">
-        <strong>{source ? source.name : 'Sem fonte conectada'}</strong>
-        <span className="text-xs text-muted">
-          {source
-            ? (isSiteDefault ? 'Entrada fixa · /api/public/leads' : source.project ? `Projeto: ${source.project}` : source.type === 'MANUAL' ? 'Cadastro manual' : source.type === 'IMPORT' ? 'Importação' : 'API')
-            : 'Clique para conectar uma fonte'}
-        </span>
-      </div>
-      <Handle type="source" position={Position.Right} />
-    </div>
-  );
-}
 
 const DEFAULT_SITE_SOURCE: Source = {
   id: 'site-default',
@@ -183,8 +61,6 @@ const DEFAULT_SITE_SOURCE: Source = {
   active: true,
   derived: true,
 };
-
-export const nodeTypes = { stage: StageNode, source: SourceNode };
 
 export type PanelState =
   | { mode: 'edit_req'; requirement: Requirement }
@@ -205,7 +81,7 @@ export type FollowedItem = {
 };
 
 export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
-  const { dark, navigate } = useShell();
+  const { navigate } = useShell();
   const [, setAutomations] = useStore(automationsStore);
   const [pipelines, setPipelines] = useStore(pipelinesStore);
   const [leads] = useStore(leadsStore);
@@ -218,16 +94,10 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [panel, setPanel] = useState<PanelState>(null);
 
-  // Painel lateral fixo: os painéis de edição se encaixam aqui (DockContext) em vez de cobrir a tela, e o canvas segue arrastável.
+  // Painel lateral começa recolhido para dar 100% da largura ao funil; abre ao editar ou pelo botão Painel.
   const [dockEl, setDockEl] = useState<HTMLElement | null>(null);
-  const [dockOpen, setDockOpen] = useState(() => {
-    try { return localStorage.getItem('kalidash.wf-dock') !== '0'; } catch { return true; }
-  });
-  const toggleDock = () => setDockOpen((v) => {
-    try { localStorage.setItem('kalidash.wf-dock', v ? '0' : '1'); } catch { /* sem storage: vale só nesta visita */ }
-    return !v;
-  });
-  const [rf, setRf] = useState<ReactFlowInstance | null>(null);
+  const [dockOpen, setDockOpen] = useState(false);
+  const toggleDock = () => setDockOpen((v) => !v);
 
   // Abrir um painel (ou o seletor de registro) abre o lado e tira o outro da frente: só um conteúdo por vez no painel.
   useEffect(() => { if (panel) { setDockOpen(true); setSearchOpen(false); } }, [panel]);
@@ -302,14 +172,6 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
     }
   };
 
-  const { nodes, edges } = useMemo(
-    () =>
-      pipeline
-        ? buildGraph(pipeline, followed, setPanel, completedReqIds, onOpenRequirement)
-        : { nodes: [], edges: [] },
-    [pipeline, followed, completedReqIds]
-  );
-
   const selection = useMemo<InspectorSelection>(() => {
     if (!panel) return {};
     if (panel.mode === 'edit_req' || panel.mode === 'record_task') return { reqId: panel.requirement.id, stageId: panel.requirement.stageId };
@@ -319,12 +181,8 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
   }, [panel]);
 
   const focusNode = useCallback((id: string) => {
-    const n = rf?.getNode(id);
-    if (!rf || !n) return;
-    const w = n.measured?.width ?? STAGE_W;
-    const h = n.measured?.height ?? 200;
-    void rf.setCenter(n.position.x + w / 2, n.position.y + Math.min(h, 360) / 2, { zoom: Math.max(rf.getZoom(), 0.85), duration: 350 });
-  }, [rf]);
+    document.querySelector<HTMLElement>(`[data-wf-node="${CSS.escape(id)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, []);
 
   if (!pipeline) {
     return (
@@ -449,8 +307,24 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
   const cur = panel?.mode === 'config_stage' ? pipeline.stages.find((s) => s.id === panel.stage.id) : undefined;
   const followedStage = pipeline.stages.find((s) => s.id === followed?.stageId);
 
+  const stageIndex = (id: string) => pipeline.stages.findIndex((s) => s.id === id);
+  const currentIdx = followed ? stageIndex(followed.stageId) : -1;
+  const reqStateFor = (r: Requirement): ReqState | null => {
+    if (!followed) return null;
+    const idx = stageIndex(r.stageId);
+    const isDone = completedReqIds.has(r.id);
+    if (idx < currentIdx) return 'done';
+    if (idx === currentIdx) {
+      if (isDone) return 'done';
+      return r.gate === 'EXIT' ? 'blocking' : 'pending';
+    }
+    if (idx === currentIdx + 1 && r.gate === 'ENTER' && !isDone) return 'blocking';
+    return 'todo';
+  };
+  const hasSiteSource = pipeline.sources.some((s) => s.id === 'site-default' || s.project?.toLowerCase().includes('kalidash'));
+  const effectiveSources = isDefaultPipeline(pipeline) && !hasSiteSource ? [DEFAULT_SITE_SOURCE, ...pipeline.sources] : pipeline.sources;
+
   return (
-    <SelectionContext.Provider value={selection}>
     <DockContext.Provider value={dockEl}>
     <div className="wf-fullscreen">
       <div className="wf-toolbar" style={{ width: '100%', boxSizing: 'border-box', padding: '0 24px', borderBottom: '1px solid var(--border-subtle)', background: 'var(--bg-app)', flex: 'none', zIndex: 10 }}>
@@ -523,25 +397,157 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
       )}
 
       <div className="wf-main">
-      <div className="wf-canvas" role="region" aria-label={`Workflow de ${pipeline.name}`}>
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          nodesDraggable={false}
-          nodesConnectable={false}
-          elementsSelectable={false}
-          defaultViewport={{ x: 24, y: 24, zoom: 0.85 }}
-          minZoom={0.25}
-          maxZoom={1.4}
-          panOnScroll
-          proOptions={{ hideAttribution: true }}
-          colorMode={dark ? 'dark' : 'light'}
-          onInit={setRf}
-        >
-          <Background gap={20} />
-          <Controls showInteractive={false} />
-        </ReactFlow>
+      <div className="wf-board" role="region" aria-label={`Workflow de ${pipeline.name}`}>
+        <section className="wf-section" aria-label="Fontes de entrada">
+          <div className="wf-section-head">
+            <div className="wf-section-title">
+              <span>Fontes de entrada</span>
+              <span className="tab-count">{effectiveSources.length}</span>
+            </div>
+            <button type="button" className="btn btn-sm" onClick={() => setPanel({ mode: 'config_source', source: null })}>
+              <Plus size={12} /> Nova fonte
+            </button>
+          </div>
+          <div className="wf-sources-strip">
+            {effectiveSources.length === 0 ? (
+              <button type="button" className="wf-source-card is-missing" onClick={() => setPanel({ mode: 'config_source', source: null })}>
+                <span className="wf-source-icon"><TriangleAlert size={15} /></span>
+                <div className="cell-stack">
+                  <strong>Sem fonte conectada</strong>
+                  <span className="text-xs text-muted">Clique para conectar uma fonte</span>
+                </div>
+              </button>
+            ) : (
+              effectiveSources.map((source) => {
+                const Icon = source.id === 'site-default' ? Globe : source.type === 'FORM' ? Plug : source.type === 'IMPORT' ? Upload : Pencil;
+                const sub = source.id === 'site-default'
+                  ? 'Entrada fixa · /api/public/leads'
+                  : source.type === 'FORM'
+                    ? (source.project || 'Formulário conectado')
+                    : source.type === 'IMPORT'
+                      ? 'Importação'
+                      : 'Cadastro manual';
+                return (
+                  <button
+                    key={source.id}
+                    type="button"
+                    data-wf-node={`src-${source.id}`}
+                    className={`wf-source-card ${selection.sourceId === source.id ? 'is-selected' : ''} ${source.active === false ? 'is-muted' : ''}`}
+                    onClick={() => setPanel({ mode: 'config_source', source })}
+                  >
+                    <span className="wf-source-icon"><Icon size={15} /></span>
+                    <div className="cell-stack" style={{ minWidth: 0, textAlign: 'left' }}>
+                      <strong className="wf-source-name">{source.name}</strong>
+                      <span className="text-xs text-muted">{sub}</span>
+                    </div>
+                    {source.id === 'site-default' && <LabelBadge tone="accent">Default</LabelBadge>}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </section>
+
+        <section className="wf-section" aria-label="Etapas do funil">
+          <div className="wf-section-head">
+            <div className="wf-section-title">
+              <span>Etapas do funil</span>
+              <span className="tab-count">{pipeline.stages.length}</span>
+            </div>
+            <button type="button" className="btn btn-sm" onClick={() => setPanel({ mode: 'new_stage' })}>
+              <Plus size={12} /> Nova etapa
+            </button>
+          </div>
+          <div className="wf-stages-grid">
+            {pipeline.stages.map((stage, idx) => {
+              const reqs = pipeline.requirements.filter((r) => r.stageId === stage.id);
+              const records = pipeline.counts[stage.id] ?? 0;
+              const blocked = reqs.reduce((a, r) => a + r.blocked, 0);
+              const canAdd = stage.kind === 'LEAD' || stage.kind === 'OPEN';
+              const state: StageState | null = followed
+                ? idx < currentIdx ? 'done' : idx === currentIdx ? 'current' : 'todo'
+                : null;
+              const selected = selection.stageId === stage.id && !selection.reqId;
+              return (
+                <article
+                  key={stage.id}
+                  data-wf-node={stage.id}
+                  className={`wf-node wf-stage-card ${state ? `is-${state}` : ''} ${selected ? 'is-selected' : ''}`}
+                >
+                  <div className="wf-head" style={{ cursor: 'pointer' }} onClick={() => setPanel({ mode: 'config_stage', stage })}>
+                    <div className="wf-title" style={{ justifyContent: 'space-between' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                        <span className="wf-step-num">{String(idx + 1).padStart(2, '0')}</span>
+                        <span className="mini-dot" style={{ background: stage.color }} />
+                        <strong className="wf-stage-name">{stage.name}</strong>
+                        {state === 'done' && <Check size={14} className="wf-check" />}
+                      </div>
+                      <Settings size={13} className="text-muted" aria-hidden />
+                    </div>
+                    <div className="wf-stage-meta">
+                      <span className="text-xs text-muted">
+                        {STAGE_KIND_TEXT[stage.kind]}
+                        {stage.probability !== undefined ? ` · ${stage.probability}%` : ''}
+                        {stage.alertDays ? ` · ${stage.alertDays}d` : ''}
+                      </span>
+                      <span className="text-xs text-muted tabular-nums">
+                        {records} {records === 1 ? 'registro' : 'registros'}
+                      </span>
+                    </div>
+                    {blocked > 0 && (
+                      <div className="wf-counts">
+                        <StatusBadge tone="danger"><Lock size={10} /> {blocked} parado{blocked > 1 ? 's' : ''}</StatusBadge>
+                      </div>
+                    )}
+                  </div>
+                  <div className="wf-body">
+                    {reqs.length === 0 && <div className="wf-empty">Sem requisitos nesta etapa.</div>}
+                    {reqs.map((r) => {
+                      const rs = reqStateFor(r);
+                      return (
+                        <button
+                          key={r.id}
+                          type="button"
+                          className={`wf-req ${rs ? `is-${rs}` : ''} ${selection.reqId === r.id ? 'is-selected' : ''}`}
+                          onClick={() => onOpenRequirement(r)}
+                        >
+                          <span className="wf-req-icon">
+                            {rs === 'done' ? <Check size={13} /> : rs === 'blocking' ? <TriangleAlert size={13} /> : r.kind === 'FIELD' ? <FileInput size={13} /> : <CircleDot size={13} />}
+                          </span>
+                          <span className="wf-req-main">
+                            <span className="wf-req-label">{r.label}</span>
+                            <span className="wf-req-meta">
+                              <TagChip name={r.tag} category="TASK" />
+                              {r.assignee && <span className="wf-assignee"><User size={10} /> {r.assignee}</span>}
+                              {r.dueDays !== undefined && <span>{r.dueDays} d</span>}
+                            </span>
+                          </span>
+                          {r.gate !== 'NONE' && (
+                            <span className="wf-lock" title={GATE_TEXT[r.gate]}>
+                              <Lock size={11} />
+                              <span>{r.gate === 'ENTER' ? 'Entrar' : 'Sair'}</span>
+                            </span>
+                          )}
+                          {(r.blocked > 0 || r.overdue > 0) && (
+                            <span className="wf-req-nums">
+                              {r.blocked > 0 && <span className="is-danger" title="Registros parados por esta tarefa">{r.blocked}</span>}
+                              {r.overdue > 0 && <span className="is-warn" title="Atrasadas">{r.overdue}</span>}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                    {canAdd && (
+                      <button type="button" className="wf-add" onClick={() => setPanel({ mode: 'new_req', stage })}>
+                        <Plus size={12} /> Adicionar tarefa
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
       </div>
 
       <aside className={`wf-dock ${dockOpen ? 'open' : ''}`} aria-label="Painel do funil" aria-hidden={!dockOpen}>
@@ -895,121 +901,7 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
       )}
     </div>
     </DockContext.Provider>
-    </SelectionContext.Provider>
   );
-}
-
-export function buildGraph(
-  pipeline: Pipeline,
-  followed: { id: string; stageId: string; done?: string[] } | null,
-  setPanel: (p: PanelState) => void,
-  completedReqIds?: Set<string>,
-  onOpenReq?: (r: Requirement) => void
-) {
-  const nodes: (StageNodeType | SourceNodeType)[] = [];
-  const edges: Edge[] = [];
-
-  const stageIndex = (id: string) => pipeline.stages.findIndex((s) => s.id === id);
-  const currentIdx = followed ? stageIndex(followed.stageId) : -1;
-
-  const reqStateFor = (r: Requirement): ReqState | null => {
-    if (!followed) return null;
-    const idx = stageIndex(r.stageId);
-    if (idx < currentIdx) return 'done';
-    const isDone = completedReqIds ? completedReqIds.has(r.id) : (followed.done?.includes(r.id) ?? false);
-    if (idx === currentIdx) {
-      if (isDone) return 'done';
-      return r.gate === 'EXIT' ? 'blocking' : 'pending';
-    }
-    if (idx === currentIdx + 1 && r.gate === 'ENTER' && !isDone) return 'blocking';
-    return 'todo';
-  };
-
-  const hasSiteSource = pipeline.sources.some((s) => s.id === 'site-default' || s.project?.toLowerCase().includes('kalidash'));
-  const effectiveSources = isDefaultPipeline(pipeline) && !hasSiteSource ? [DEFAULT_SITE_SOURCE, ...pipeline.sources] : pipeline.sources;
-  const sources: (Source | null)[] = effectiveSources.length ? effectiveSources : [null];
-  sources.forEach((s, i) => {
-    nodes.push({
-      id: `src-${s?.id ?? 'none'}`,
-      type: 'source',
-      position: { x: 0, y: i * 110 },
-      data: {
-        source: s,
-        onEditSource: (src) => setPanel({ mode: 'config_source', source: src }),
-      },
-      draggable: false,
-    });
-  });
-
-  const main = pipeline.stages.filter((s) => s.kind === 'LEAD' || s.kind === 'OPEN');
-  const won = pipeline.stages.find((s) => s.kind === 'WON');
-  const lost = pipeline.stages.find((s) => s.kind === 'LOST');
-  const firstX = 220 + GAP;
-
-  const stageNode = (stage: Stage, x: number, y: number): StageNodeType => {
-    const idx = stageIndex(stage.id);
-    const reqs = pipeline.requirements.filter((r) => r.stageId === stage.id);
-    const state: StageState | null = followed
-      ? idx < currentIdx
-        ? 'done'
-        : idx === currentIdx
-          ? 'current'
-          : 'todo'
-      : null;
-    return {
-      id: stage.id,
-      type: 'stage',
-      position: { x, y },
-      draggable: false,
-      data: {
-        stage,
-        requirements: reqs,
-        records: pipeline.counts[stage.id] ?? 0,
-        blocked: reqs.reduce((a, r) => a + r.blocked, 0),
-        state,
-        reqState: reqStateFor,
-        onOpen: (requirement) => {
-          if (onOpenReq) onOpenReq(requirement);
-          else setPanel({ mode: 'edit_req', requirement });
-        },
-        onAdd: (st) => setPanel({ mode: 'new_req', stage: st }),
-        onEditStage: (st) => setPanel({ mode: 'config_stage', stage: st }),
-      },
-    };
-  };
-
-  main.forEach((s, i) => nodes.push(stageNode(s, firstX + i * (STAGE_W + GAP), 0)));
-  const endX = firstX + main.length * (STAGE_W + GAP);
-  if (won) nodes.push(stageNode(won, endX, 0));
-  if (lost) nodes.push(stageNode(lost, endX, 190));
-
-  const passed = (stageId: string) => followed !== null && stageIndex(stageId) <= currentIdx;
-  const edge = (id: string, source: string, target: string, opts: Partial<Edge> = {}, active = false): Edge => ({
-    id,
-    source,
-    target,
-    type: 'smoothstep',
-    markerEnd: { type: MarkerType.ArrowClosed },
-    className: active ? 'wf-edge-active' : undefined,
-    animated: active,
-    ...opts,
-  });
-
-  if (main[0]) {
-    sources.forEach((s) =>
-      edges.push(
-        edge(`e-src-${s?.id ?? 'none'}`, `src-${s?.id ?? 'none'}`, main[0].id, s ? {} : { style: { strokeDasharray: '5 5' } })
-      )
-    );
-  }
-  main.forEach((s, i) => {
-    const next = main[i + 1] ?? won;
-    if (next) edges.push(edge(`e-${s.id}`, s.id, next.id, {}, passed(next.id)));
-  });
-  const lastOpen = main[main.length - 1];
-  if (lastOpen && lost) edges.push(edge('e-lost', lastOpen.id, lost.id, { style: { strokeDasharray: '5 5' } }));
-
-  return { nodes, edges };
 }
 
 function RecordTaskPanel({
