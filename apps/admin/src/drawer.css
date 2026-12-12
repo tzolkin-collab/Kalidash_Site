@@ -236,8 +236,20 @@
   gap: 12px;
   min-height: 38px;
 }
-.peek-prop-label { font-size: calc(13px * var(--crm-fs, 1)); color: var(--text-muted); }
+.peek-prop-label { display: inline-flex; align-items: center; gap: 7px; min-width: 0; font-size: calc(13px * var(--crm-fs, 1)); color: var(--text-muted); }
+.prop-label-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--text-muted); opacity: 0.85; flex-shrink: 0; }
+.prop-label-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prop-lock-icon { color: var(--text-muted); opacity: 0.45; flex-shrink: 0; }
+.prop-stage-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 .peek-prop-value { font-size: calc(14px * var(--crm-fs, 1)); min-width: 0; overflow-wrap: anywhere; }
+.prop-row-trail { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 24px; }
+.prop-trail-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; opacity: 0; transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease; }
+.prop-row:hover .prop-trail-btn, .prop-trail-btn:focus-visible { opacity: 1; }
+.prop-trail-btn:hover { background: var(--bg-surface-hover); color: var(--text-primary); }
+.prop-saved-check { color: #10b981; flex-shrink: 0; }
+.peek-title-editable { display: inline-flex; align-items: center; gap: 8px; }
+.peek-title-edit-icon { color: var(--text-muted); opacity: 0; flex-shrink: 0; transition: opacity 120ms ease; }
+.peek-title-editable:hover .peek-title-edit-icon { opacity: 0.85; }
 
 /* Excluir a oportunidade: a lixeira só fica vermelha no hover, para não gritar no topo da ficha */
 .peek-icon-btn.peek-icon-danger:hover { color: #dc2626; border-color: rgba(220, 38, 38, 0.3); background-color: rgba(220, 38, 38, 0.08); }

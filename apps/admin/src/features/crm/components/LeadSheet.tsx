@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Archive, ArchiveRestore, ArrowRightCircle, Building2, Plus, RotateCcw, XCircle } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowRightCircle, ArrowUpRight, Building2, Plus, RotateCcw, XCircle } from 'lucide-react';
 import type { Company, Lead, LeadOrigin } from '../../../shared/domain';
 import { editRecord, setArchived } from '../../../shared/lib/edit';
 import { emit } from '../../../shared/lib/events';
@@ -201,9 +201,9 @@ export default function LeadSheet({ leadId, onClose, onOpenParty, onNotice }: Pr
               <TextField label="E-mail" type="email" required value={lead.email} validate={(v) => (/^\S+@\S+\.\S+$/.test(v) ? null : 'Informe um e-mail válido.')} onCommit={(v) => save({ email: v }, 'E-mail', lead.email, v, 'email')} />
               <TextField label="Telefone" type="tel" value={lead.phone ?? ''} onCommit={(v) => save({ phone: v || undefined }, 'Telefone', lead.phone, v, 'telefone')} />
               <SelectField label="Pessoa" value={lead.personId ?? ''} empty="Nenhuma" options={people.filter((p) => !p.archivedAt).map((p) => ({ value: p.id, label: p.name }))} onCommit={(v) => save({ personId: v || undefined }, 'Pessoa', person?.name, people.find((p) => p.id === v)?.name)} />
-              {person && <div className="sheet-actions-row"><button type="button" className="link-inline" onClick={() => onOpenParty({ kind: 'person', id: person.id })}>Abrir a ficha de {person.name}</button></div>}
+              {person && <div className="sheet-actions-row"><button type="button" className="link-inline" onClick={() => onOpenParty({ kind: 'person', id: person.id })}>Abrir a ficha de {person.name} <ArrowUpRight size={12} aria-hidden="true" /></button></div>}
               <SelectField label="Empresa" value={lead.companyId ?? ''} empty="Nenhuma" options={companies.filter((c) => !c.archivedAt).map((c) => ({ value: c.id, label: c.name }))} onCommit={(v) => save({ companyId: v || undefined }, 'Empresa', company?.name, companies.find((c) => c.id === v)?.name)} />
-              {company && <div className="sheet-actions-row"><button type="button" className="link-inline" onClick={() => onOpenParty({ kind: 'company', id: company.id })}>Abrir a ficha de {company.name}</button></div>}
+              {company && <div className="sheet-actions-row"><button type="button" className="link-inline" onClick={() => onOpenParty({ kind: 'company', id: company.id })}>Abrir a ficha de {company.name} <ArrowUpRight size={12} aria-hidden="true" /></button></div>}
               {!addingCompany ? (
                 <div className="sheet-actions-row">
                   <button type="button" className="btn btn-sm btn-ghost" style={{ paddingLeft: 0 }} onClick={() => { setCompErr(''); setAddingCompany(true); }}>
@@ -250,6 +250,7 @@ export default function LeadSheet({ leadId, onClose, onOpenParty, onNotice }: Pr
               <div className={stageDenied ? 'deny-shake' : undefined} onAnimationEnd={() => setStageDenied(false)}>
                 <SelectField
                   label="Etapa"
+                  icon={pipe?.stages.find((s) => s.id === lead.stageId)?.color ? <span className="prop-stage-dot" style={{ background: pipe?.stages.find((s) => s.id === lead.stageId)?.color }} /> : undefined}
                   value={lead.stageId}
                   options={stageOptions}
                   readOnly={!active}

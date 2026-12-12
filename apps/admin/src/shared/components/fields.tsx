@@ -7,24 +7,88 @@ import TagChip from '../../features/tags/components/TagChip';
 import TagPicker from '../../features/tags/components/TagPicker';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Eye, Plus, Trash2 } from 'lucide-react';
+import {
+  Activity, AlignLeft, Briefcase, Building2, Calendar, CalendarDays, Check, ChevronLeft, ChevronRight,
+  CircleDollarSign, CircleDot, Clock3, Copy, Eye, Flag, Globe, Hash, IdCard, Kanban, Link2, ListFilter, Lock, Mail,
+  MapPin, Paperclip, Pencil, Phone, Plus, Tag, Trash2, UserCheck, UserRound,
+} from 'lucide-react';
 import type { ContactPoint } from '../domain';
 import { CustomSelect } from './ui';
 
 // Campos da ficha com edição por campo: clica, edita, Enter ou sair do campo salva, Esc cancela.
 // O mesmo comportamento da oportunidade. Cada campo avisa quem o usa por `onCommit`.
 
-export function PropRow({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+/** Mapeia rótulos comuns das fichas para um ícone Lucide 14px monocromático (Attio/Linear). */
+export function fieldIconFor(label: string): ReactNode {
+  const k = label.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const s = 14;
+  const sw = 1.75;
+  if (/primeiro contato|data|previsao|criado|atualizado|fechamento|prazo/.test(k)) return <Calendar size={s} strokeWidth={sw} />;
+  if (/e-?mail/.test(k)) return <Mail size={s} strokeWidth={sw} />;
+  if (/telefone|celular|whatsapp|fone/.test(k)) return <Phone size={s} strokeWidth={sw} />;
+  if (/empresa|companhia|organizacao/.test(k)) return <Building2 size={s} strokeWidth={sw} />;
+  if (/responsavel|dono|vendedor|quem trouxe|atribuido/.test(k)) return <UserCheck size={s} strokeWidth={sw} />;
+  if (/pessoa|contato|cliente|nome/.test(k)) return <UserRound size={s} strokeWidth={sw} />;
+  if (/valor|receita|ticket|orcamento|preco/.test(k)) return <CircleDollarSign size={s} strokeWidth={sw} />;
+  if (/etapa|fase|estagio/.test(k)) return <CircleDot size={s} strokeWidth={sw} />;
+  if (/pipeline|funil/.test(k)) return <Kanban size={s} strokeWidth={sw} />;
+  if (/prioridade/.test(k)) return <Flag size={s} strokeWidth={sw} />;
+  if (/origem|fonte|canal|utm|campanha/.test(k)) return <Globe size={s} strokeWidth={sw} />;
+  if (/tag|etiqueta/.test(k)) return <Tag size={s} strokeWidth={sw} />;
+  if (/cpf|cnpj|documento/.test(k)) return <IdCard size={s} strokeWidth={sw} />;
+  if (/proposta|anexo|arquivo|pdf/.test(k)) return <Paperclip size={s} strokeWidth={sw} />;
+  if (/site|url|linkedin|instagram|link/.test(k)) return <Link2 size={s} strokeWidth={sw} />;
+  if (/cargo|segmento|setor|area/.test(k)) return <Briefcase size={s} strokeWidth={sw} />;
+  if (/cidade|estado|endereco|local/.test(k)) return <MapPin size={s} strokeWidth={sw} />;
+  if (/ciclo|status|situacao/.test(k)) return <Activity size={s} strokeWidth={sw} />;
+  if (/numero|vagas|qtd|quantidade/.test(k)) return <Hash size={s} strokeWidth={sw} />;
+  if (/mensagem|formulario|nota|observacao|descricao/.test(k)) return <AlignLeft size={s} strokeWidth={sw} />;
+  return <ListFilter size={s} strokeWidth={sw} />;
+}
+
+function useSavedFlash() {
+  const [saved, setSaved] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current); }, []);
+  const flash = () => {
+    setSaved(true);
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setSaved(false), 1200);
+  };
+  return { saved, flash };
+}
+
+export function PropRow({
+  label, children, hint, icon, readOnly, saved, trail,
+}: {
+  label: string;
+  children: ReactNode;
+  hint?: string;
+  icon?: ReactNode;
+  readOnly?: boolean;
+  saved?: boolean;
+  trail?: ReactNode;
+}) {
+  const resolvedIcon = icon === undefined ? fieldIconFor(label) : icon;
   return (
-    <div className="peek-prop prop-row">
-      <div className="peek-prop-label" title={hint}>{label}</div>
+    <div className={`peek-prop prop-row ${readOnly ? 'is-readonly' : ''}`}>
+      <div className="peek-prop-label" title={hint}>
+        {resolvedIcon && <span className="prop-label-icon" aria-hidden="true">{resolvedIcon}</span>}
+        <span className="prop-label-text">{label}</span>
+        {readOnly && <Lock size={11} className="prop-lock-icon" aria-hidden="true" />}
+      </div>
       <div className="peek-prop-value">{children}</div>
-      <span />
+      <span className="prop-row-trail">
+        {saved && <Check size={13} className="prop-saved-check" aria-label="Salvo" />}
+        {trail}
+      </span>
     </div>
   );
 }
 
-const Empty = ({ text = 'Vazio' }: { text?: string }) => <span className="text-muted">{text}</span>;
+const Empty = ({ text = 'Vazio', editable }: { text?: string; editable?: boolean }) => (
+  <span className={`prop-empty ${editable ? 'is-editable' : ''}`}>{editable ? 'Adicionar…' : text}</span>
+);
 
 type TextProps = {
   label: string;
@@ -42,6 +106,7 @@ type TextProps = {
   hint?: string;
   display?: ReactNode;
   required?: boolean;
+  icon?: ReactNode;
 };
 
 export function TextField(props: TextProps) {
@@ -49,10 +114,12 @@ export function TextField(props: TextProps) {
   return <BasicTextField {...props} />;
 }
 
-function BasicTextField({ label, value, onCommit, placeholder, mono, type = 'text', multiline, validate, format, readOnly, hint, display, required }: TextProps) {
+function BasicTextField({ label, value, onCommit, placeholder, mono, type = 'text', multiline, validate, format, readOnly, hint, display, required, icon }: TextProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const { saved, flash } = useSavedFlash();
   const finished = useRef(true); // evita salvar duas vezes (Enter + blur)
 
   const start = () => {
@@ -73,6 +140,7 @@ function BasicTextField({ label, value, onCommit, placeholder, mono, type = 'tex
     if (problem) { setError(problem); return; }
     close();
     onCommit(next);
+    flash();
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -82,8 +150,27 @@ function BasicTextField({ label, value, onCommit, placeholder, mono, type = 'tex
 
   const change = (v: string) => setDraft(format ? format(v) : v);
 
+  const canCopy = !editing && Boolean(value) && (type === 'email' || type === 'tel' || type === 'url' || Boolean(mono));
+  const copyVal = () => {
+    void navigator.clipboard?.writeText(value).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1200);
+    });
+  };
+
   return (
-    <PropRow label={label} hint={hint}>
+    <PropRow
+      label={label}
+      hint={hint}
+      icon={icon}
+      readOnly={readOnly}
+      saved={saved}
+      trail={canCopy ? (
+        <button type="button" className="prop-trail-btn" onClick={copyVal} title={copied ? 'Copiado' : `Copiar ${label.toLowerCase()}`} aria-label={`Copiar ${label}`}>
+          {copied ? <Check size={12} className="prop-saved-check" /> : <Copy size={12} />}
+        </button>
+      ) : undefined}
+    >
       {editing ? (
         <>
           {multiline ? (
@@ -95,7 +182,8 @@ function BasicTextField({ label, value, onCommit, placeholder, mono, type = 'tex
         </>
       ) : (
         <button type="button" className={`inline-value ${readOnly ? 'is-readonly' : ''} ${mono ? 'mono' : ''}`} onClick={start} disabled={readOnly} title={readOnly ? hint : 'Clique para editar'}>
-          {display ?? (value ? value : <Empty />)}
+          <span className="inline-value-text">{display ?? (value ? value : <Empty editable={!readOnly} />)}</span>
+          {!readOnly && <Pencil size={12} className="inline-edit-icon" aria-hidden="true" />}
         </button>
       )}
     </PropRow>
@@ -215,7 +303,7 @@ function DateTextField({ label, value, onCommit, hint, display, readOnly }: Text
         </div>
       ) : (
         <button type="button" className={`inline-value ${readOnly ? 'is-readonly' : ''}`} onClick={open} disabled={readOnly} title={readOnly ? hint : 'Clique para editar'}>
-          {display ?? (value ? value : <Empty />)}
+          <span className="inline-value-text">{display ?? (value ? value : <Empty editable={!readOnly} />)}</span>
           {!readOnly && <CalendarDays className="date-value-icon" size={14} />}
         </button>
       )}
@@ -225,10 +313,18 @@ function DateTextField({ label, value, onCommit, hint, display, readOnly }: Text
 
 type Option = { value: string; label: string; disabled?: boolean };
 
-export function SelectField({ label, value, options, onCommit, readOnly, hint, empty }: { label: string; value: string; options: Option[]; onCommit: (value: string) => void; readOnly?: boolean; hint?: string; empty?: string }) {
+export function SelectField({ label, value, options, onCommit, readOnly, hint, empty, icon }: { label: string; value: string; options: Option[]; onCommit: (value: string) => void; readOnly?: boolean; hint?: string; empty?: string; icon?: ReactNode }) {
+  const { saved, flash } = useSavedFlash();
   return (
-    <PropRow label={label} hint={hint}>
-      <CustomSelect className="inline-select" value={value} disabled={readOnly} title={readOnly ? hint : undefined} onChange={(e) => onCommit(e.target.value)} aria-label={label}>
+    <PropRow label={label} hint={hint} icon={icon} readOnly={readOnly} saved={saved}>
+      <CustomSelect
+        className="inline-select"
+        value={value}
+        disabled={readOnly}
+        title={readOnly ? hint : undefined}
+        onChange={(e) => { onCommit(e.target.value); flash(); }}
+        aria-label={label}
+      >
         {empty !== undefined && <option value="">{empty}</option>}
         {options.map((o) => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>)}
       </CustomSelect>
@@ -237,8 +333,8 @@ export function SelectField({ label, value, options, onCommit, readOnly, hint, e
 }
 
 /** Mostra um valor calculado que não se edita à mão (ex.: ciclo de vida). */
-export function ReadOnlyField({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
-  return <PropRow label={label} hint={hint}>{children}</PropRow>;
+export function ReadOnlyField({ label, children, hint, icon }: { label: string; children: ReactNode; hint?: string; icon?: ReactNode }) {
+  return <PropRow label={label} hint={hint} icon={icon} readOnly>{children}</PropRow>;
 }
 
 export function TagsField({ label, value, options, allowCreate, onCommit, onCreate, hint }: { label: string; value: string[]; options: string[]; allowCreate?: boolean; onCommit: (tags: string[]) => void; onCreate?: (tag: string, category: TagCategory) => void; hint?: string }) {
@@ -378,5 +474,10 @@ export function EditableTitle({ value, onCommit, placeholder = 'Sem nome' }: { v
   if (editing) {
     return <input autoFocus className="peek-input peek-input-title" value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } if (e.key === 'Escape') { e.stopPropagation(); close(); } }} aria-label="Nome" />;
   }
-  return <h2 className="peek-title" onClick={() => { finished.current = false; setDraft(value); setEditing(true); }} title="Clique para editar">{value || placeholder}</h2>;
+  return (
+    <h2 className="peek-title peek-title-editable" onClick={() => { finished.current = false; setDraft(value); setEditing(true); }} title="Clique para editar">
+      <span>{value || placeholder}</span>
+      <Pencil size={13} className="peek-title-edit-icon" aria-hidden="true" />
+    </h2>
+  );
 }

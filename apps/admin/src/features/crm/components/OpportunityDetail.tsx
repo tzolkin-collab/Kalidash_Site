@@ -12,7 +12,7 @@ import { pipelinesStore } from '../../workflow/mocks/pipelines';
 import { logChange } from '../lib/history';
 import PipelineHistoryTimeline from './PipelineHistoryTimeline';
 import { TasksTab } from './RecordTabs';
-import { ReadOnlyField, SelectField, TagsField, TextField } from '../../../shared/components/fields';
+import { ReadOnlyField, SelectField, TagsField, TextField, fieldIconFor } from '../../../shared/components/fields';
 import { MAX_PROPOSAL_MB, PRIORITY_OPTIONS, apiErrorText, canEditOpportunity, changeNote, mergeSaved, proposalFileError, updateBody } from '../lib/opportunityApi';
 import { formAnswersOf, reusedForm } from '../lib/formAnswers';
 import { extractAttributionRows, extractMaterialOrigin } from '../lib/opportunityOrigin';
@@ -407,7 +407,10 @@ export default function OpportunityDetail({
             : properties.filter((col) => col.id !== 'tags' && col.id !== 'priority' && col.id !== 'value' && !(stageOptions.length > 0 && col.id === 'stage'))
           ).map((col) => (
             <div className="peek-prop" key={col.id}>
-              <div className="peek-prop-label">{col.label}</div>
+              <div className="peek-prop-label">
+                <span className="prop-label-icon" aria-hidden="true">{fieldIconFor(col.label)}</span>
+                <span className="prop-label-text">{col.label}</span>
+              </div>
               <div className="peek-prop-value">{col.render(opp)}</div>
               {editColumns && (
                 <button type="button" className="peek-icon-btn" onClick={() => onHideColumn(col.id)} title="Ocultar propriedade">
@@ -433,6 +436,7 @@ export default function OpportunityDetail({
               {stageOptions.length > 0 && (
                 <SelectField
                   label="Etapa"
+                  icon={oppStage?.color ? <span className="prop-stage-dot" style={{ background: oppStage.color }} /> : undefined}
                   value={oppStage?.id ?? opp.stage}
                   options={withCurrent(stageOptions, oppStage?.id ?? opp.stage, oppStage?.name)}
                   onCommit={(v) => {
@@ -517,7 +521,10 @@ export default function OpportunityDetail({
 
           {(effectiveSourceName || effectiveOrigin || materialOrigin) && (
             <div className="peek-prop">
-              <div className="peek-prop-label">Origem</div>
+              <div className="peek-prop-label">
+                <span className="prop-label-icon" aria-hidden="true">{fieldIconFor('Origem')}</span>
+                <span className="prop-label-text">Origem</span>
+              </div>
               <div className="peek-prop-value" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
                 <SourceName name={effectiveSourceName || 'Cadastro manual'} origin={effectiveOrigin ?? 'INBOUND'} />
                 {materialOrigin?.code && <LabelBadge tone="info">Código {materialOrigin.code}</LabelBadge>}
@@ -528,7 +535,10 @@ export default function OpportunityDetail({
 
           {!opp.isSample && (
             <div className="peek-prop peek-proposal">
-              <div className="peek-prop-label">Proposta</div>
+              <div className="peek-prop-label">
+                <span className="prop-label-icon" aria-hidden="true">{fieldIconFor('Proposta')}</span>
+                <span className="prop-label-text">Proposta</span>
+              </div>
               <div className="peek-prop-value">
                 <input ref={proposalInput} type="file" accept="application/pdf,.pdf" hidden onChange={(e) => { void uploadProposal(e.target.files?.[0]); e.target.value = ''; }} />
                 {opp.proposalUrl ? (
