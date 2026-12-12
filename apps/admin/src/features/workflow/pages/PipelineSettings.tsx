@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  Archive, ArchiveRestore, Bell, BookOpen, Check, Copy, ExternalLink, Globe, Link2, Lock, Pencil, Plus, Radar, Server, ShieldCheck, SlidersHorizontal, Timer, Trash2, Users, X, Zap,
+  Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, BookOpen, Check, ChevronRight, Copy, ExternalLink, Globe, Link2, Lock, Pencil, Plus, Radar, Server, ShieldCheck, SlidersHorizontal, Timer, Trash2, Users, X, Zap,
 } from 'lucide-react';
 import type { CustomField, CustomFieldType, Pipeline, Requirement, Role, Source, Stage, StageKind } from '../../../shared/domain';
 import { API_URL } from '../../../shared/api/http';
@@ -534,14 +534,6 @@ function StagesTab({ pipeline, patch, presetField, onConsumePreset }: {
 
   const countKind = (k: StageKind) => pipeline.stages.filter((s) => s.kind === k).length;
   const stageName = (id: string) => pipeline.stages.find((s) => s.id === id)?.name ?? '—';
-
-  const stageRequirements = useMemo(
-    () => (selectedStage ? pipeline.requirements.filter((r) => r.stageId === selectedStage.id) : []),
-    [pipeline.requirements, selectedStage],
-  );
-  const displayedRequirements = taskScope === 'all' ? pipeline.requirements : stageRequirements;
-  const showAllStagesCol = taskScope === 'all';
-  const isTerminalStage = selectedStage?.kind === 'WON' || selectedStage?.kind === 'LOST';
   const showRequirementPanel = Boolean(presetField || marking || editing);
 
   const modalStage = stageModal?.mode === 'edit' ? pipeline.stages.find((s) => s.id === stageModal.stageId) : undefined;
@@ -557,135 +549,278 @@ function StagesTab({ pipeline, patch, presetField, onConsumePreset }: {
         ? 'A pipeline precisa de ao menos uma etapa Ganha e uma Perdida'
         : undefined;
 
+  const stageGroups: { id: string; label: string; kinds: StageKind[]; canQuickAdd?: boolean }[] = [
+    { id: 'lead', label: 'Entrada · Leads', kinds: ['LEAD'] },
+    { id: 'open', label: 'Negociação · Em andamento', kinds: ['OPEN'], canQuickAdd: true },
+    { id: 'closed', label: 'Fechamento · Encerradas', kinds: ['WON', 'LOST'] },
+  ];
+
+  const [expandedStageId, setExpandedStageId] = useState<string>(() => pipeline.stages[0]?.id ?? '');
+  const activeExpandedId = expandedStageId && pipeline.stages.some((s) => s.id === expandedStageId) ? expandedStageId : '';
+
+  const toggleExpandStage = (id: string) => {
+    setSelectedStageId(id);
+    setExpandedStageId((prev) => (prev === id ? '' : id));
+  };
+
   return (
     <div className="settings-pane">
       <div className="pane-head">
         <div>
           <h3 className="section-title" style={{ marginBottom: '4px' }}>Etapas do funil</h3>
           <p className="section-sub" style={{ margin: 0 }}>
-            Clique na etapa para ver as tarefas, ou no lápis para editar.
+            Organizadas por fase do ciclo. Clique em uma etapa para ver ou editar as tarefas e travas dela.
           </p>
         </div>
         <div className="row-actions">
+          <div className="vs-seg" role="group" aria-label="Modo de visualização">
+            <button type="button" className={`vs-seg-btn ${taskScope === 'stage' ? 'active' : ''}`} onClick={() => setTaskScope('stage')}>
+              Etapas ({pipeline.stages.length})
+            </button>
+            <button type="button" className={`vs-seg-btn ${taskScope === 'all' ? 'active' : ''}`} onClick={() => setTaskScope('all')}>
+              Todas as tarefas ({pipeline.requirements.length})
+            </button>
+          </div>
           <button type="button" className="btn" onClick={() => navigate(`/automacoes/workflow/${pipeline.id}`)}>
-            <ExternalLink size={14} /> Ver no workflow
+            <ExternalLink size={14} /> Workflow
           </button>
           <button type="button" className="btn btn-solid" onClick={() => setStageModal({ mode: 'create' })}>
-            <Plus size={14} /> Adicionar etapa
+            <Plus size={14} /> Nova etapa
           </button>
         </div>
       </div>
 
-      <div className="stage-grid" role="list" aria-label="Etapas do funil">
-        {pipeline.stages.map((s, idx) => {
-          const reqCount = pipeline.requirements.filter((r) => r.stageId === s.id).length;
-          const hasGate = pipeline.requirements.some((r) => r.stageId === s.id && r.gate !== 'NONE');
-          const regCount = pipeline.counts[s.id] ?? 0;
-          const isSelected = s.id === selectedStage?.id;
-          return (
-            <div
-              key={s.id}
-              role="listitem"
-              tabIndex={0}
-              aria-current={isSelected ? 'step' : undefined}
-              className={`stage-card ${isSelected ? 'is-selected' : ''}`}
-              onClick={() => setSelectedStageId(s.id)}
-              onDoubleClick={() => {
-                setSelectedStageId(s.id);
-                setStageModal({ mode: 'edit', stageId: s.id });
-              }}
-              onKeyDown={(e) => {
-                if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
-                  e.preventDefault();
-                  setSelectedStageId(s.id);
-                }
-              }}
-            >
-              <div className="stage-card-top">
-                <span className="stage-card-idx">{String(idx + 1).padStart(2, '0')}</span>
-                <span className="stage-card-dot" style={{ background: s.color }} aria-hidden="true" />
-                <span className="stage-card-name">{s.name || 'Sem nome'}</span>
-                <button
-                  type="button"
-                  className="stage-card-edit"
-                  aria-label={`Configurar etapa ${s.name || idx + 1}`}
-                  title="Configurar etapa"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedStageId(s.id);
-                    setStageModal({ mode: 'edit', stageId: s.id });
-                  }}
-                >
-                  <Pencil size={12} />
-                </button>
-              </div>
-              <div className="stage-card-meta">
-                {KIND_LABEL[s.kind]}
-                {s.kind === 'OPEN' && s.probability !== undefined ? ` · ${s.probability}%` : ''}
-              </div>
-              <div className="stage-card-foot">
-                {hasGate && <Lock size={11} aria-hidden="true" />}
-                <span>{reqCount} {reqCount === 1 ? 'tarefa' : 'tarefas'}</span>
-                <span aria-hidden="true">·</span>
-                <span>{regCount} {regCount === 1 ? 'registro' : 'registros'}</span>
-              </div>
-            </div>
-          );
-        })}
-
-        <button
-          type="button"
-          className="stage-card stage-card-add"
-          onClick={() => setStageModal({ mode: 'create' })}
-          aria-label="Adicionar nova etapa"
-        >
-          <Plus size={15} />
-          <span>Nova etapa</span>
-        </button>
-      </div>
-
-      <section className="stage-tasks-section" aria-label="Tarefas da etapa">
-        <div className="stage-tasks-head">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            {selectedStage && <span className="stage-config-dot" style={{ background: selectedStage.color }} aria-hidden="true" />}
-            <h3 className="section-title" style={{ margin: 0 }}>
-              {taskScope === 'all' ? 'Todas as tarefas do funil' : `Tarefas de "${selectedStage?.name ?? 'Etapa'}"`}
-            </h3>
-            {selectedStage && taskScope === 'stage' && <LabelBadge>{KIND_LABEL[selectedStage.kind]}</LabelBadge>}
-            <span className="tab-count">{displayedRequirements.length}</span>
+      {taskScope === 'stage' ? (
+        <div className="stg-table" role="region" aria-label="Etapas do funil">
+          <div className="stg-head" aria-hidden="true">
+            <span>Etapa</span>
+            <span className="stg-col-num">Prob.</span>
+            <span className="stg-col-num">Alerta</span>
+            <span>Regras e tarefas</span>
+            <span className="stg-col-num">Registros</span>
+            <span />
           </div>
-          <div className="row-actions">
-            {selectedStage && (
-              <button type="button" className="btn btn-sm" onClick={() => setStageModal({ mode: 'edit', stageId: selectedStage.id })}>
-                <SlidersHorizontal size={13} /> Configurar etapa
-              </button>
-            )}
-            <div className="vs-seg" role="group" aria-label="Escopo das tarefas">
-              <button type="button" className={`vs-seg-btn ${taskScope === 'stage' ? 'active' : ''}`} onClick={() => setTaskScope('stage')}>
-                Desta etapa ({stageRequirements.length})
-              </button>
-              <button type="button" className={`vs-seg-btn ${taskScope === 'all' ? 'active' : ''}`} onClick={() => setTaskScope('all')}>
-                Todas ({pipeline.requirements.length})
-              </button>
+
+          {stageGroups.map((group) => {
+            const items = pipeline.stages
+              .map((stage, index) => ({ stage, index }))
+              .filter(({ stage }) => group.kinds.includes(stage.kind));
+            if (items.length === 0) return null;
+
+            return (
+              <div key={group.id} className="stg-group">
+                <div className="stg-group-bar">
+                  <span className="stg-group-title">{group.label}</span>
+                  <span className="stg-group-count">{items.length}</span>
+                  {group.canQuickAdd && (
+                    <button
+                      type="button"
+                      className="stg-group-add"
+                      onClick={() => setStageModal({ mode: 'create' })}
+                    >
+                      <Plus size={12} /> Adicionar etapa
+                    </button>
+                  )}
+                </div>
+
+                {items.map(({ stage: s, index }) => {
+                  const reqs = pipeline.requirements.filter((r) => r.stageId === s.id);
+                  const gates = reqs.filter((r) => r.gate !== 'NONE').length;
+                  const regCount = pipeline.counts[s.id] ?? 0;
+                  const isExpanded = activeExpandedId === s.id;
+                  const isTerminal = s.kind === 'WON' || s.kind === 'LOST';
+                  const probLabel = s.kind === 'OPEN' && s.probability !== undefined
+                    ? `${s.probability}%`
+                    : s.kind === 'WON'
+                      ? '100%'
+                      : s.kind === 'LOST'
+                        ? '0%'
+                        : '—';
+                  const alertLabel = s.alertDays ? `${s.alertDays}d` : '—';
+                  const canMoveUp = index > 0 && pipeline.stages[index - 1]?.kind === s.kind;
+                  const canMoveDown = index < pipeline.stages.length - 1 && pipeline.stages[index + 1]?.kind === s.kind;
+
+                  return (
+                    <div key={s.id} className={`stg-item ${isExpanded ? 'is-expanded' : ''}`}>
+                      <div
+                        className="stg-row"
+                        role="button"
+                        tabIndex={0}
+                        aria-expanded={isExpanded}
+                        onClick={() => toggleExpandStage(s.id)}
+                        onKeyDown={(e) => {
+                          if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+                            e.preventDefault();
+                            toggleExpandStage(s.id);
+                          }
+                        }}
+                      >
+                        <div className="stg-cell-name">
+                          <ChevronRight size={14} className={`stg-chev ${isExpanded ? 'is-open' : ''}`} aria-hidden="true" />
+                          <span className="stg-dot" style={{ background: s.color }} aria-hidden="true" />
+                          <span className="stg-name">{s.name || 'Sem nome'}</span>
+                          {isTerminal && (
+                            <span className={`stg-kind-tag is-${s.kind.toLowerCase()}`}>{KIND_LABEL[s.kind]}</span>
+                          )}
+                        </div>
+
+                        <span className={`stg-col-num ${probLabel === '—' ? 'is-muted' : ''}`}>{probLabel}</span>
+                        <span className={`stg-col-num ${alertLabel === '—' ? 'is-muted' : ''}`}>{alertLabel}</span>
+
+                        <div className="stg-cell-rules">
+                          {reqs.length === 0 ? (
+                            <span className="text-muted">—</span>
+                          ) : (
+                            <>
+                              {gates > 0 && <Lock size={11} className="stg-lock" aria-hidden="true" />}
+                              <span>{reqs.length} {reqs.length === 1 ? 'tarefa' : 'tarefas'}</span>
+                              {gates > 0 && (
+                                <span className="stg-gate-pill">
+                                  {gates} {gates === 1 ? 'trava' : 'travas'}
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </div>
+
+                        <span className={`stg-col-num ${regCount === 0 ? 'is-muted' : ''}`}>{regCount}</span>
+
+                        <div className="stg-row-actions" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            className="stg-act-btn"
+                            disabled={!canMoveUp}
+                            onClick={() => move(index, -1)}
+                            aria-label={`Subir ${s.name}`}
+                            title="Subir etapa"
+                          >
+                            <ArrowUp size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className="stg-act-btn"
+                            disabled={!canMoveDown}
+                            onClick={() => move(index, 1)}
+                            aria-label={`Descer ${s.name}`}
+                            title="Descer etapa"
+                          >
+                            <ArrowDown size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className="stg-act-btn"
+                            onClick={() => {
+                              setSelectedStageId(s.id);
+                              setStageModal({ mode: 'edit', stageId: s.id });
+                            }}
+                            aria-label={`Configurar ${s.name}`}
+                            title="Configurar etapa"
+                          >
+                            <Pencil size={13} />
+                          </button>
+                        </div>
+                      </div>
+
+                      {isExpanded && (
+                        <div className="stg-expand">
+                          {isTerminal && reqs.length === 0 ? (
+                            <p className="stg-expand-empty">
+                              Etapa final ({s.kind === 'WON' ? 'Ganha' : 'Perdida'}) — encerra o funil e normalmente não exige tarefas.
+                            </p>
+                          ) : reqs.length === 0 ? (
+                            <p className="stg-expand-empty">
+                              Nenhuma tarefa ou trava configurada nesta etapa ainda.
+                            </p>
+                          ) : (
+                            <div className="stg-req-list">
+                              {reqs.map((r) => {
+                                const linked = automations.find((a) => a.id === r.linkedAutomationId);
+                                return (
+                                  <div
+                                    key={r.id}
+                                    className="stg-req-row"
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => setEditing(r)}
+                                    onKeyDown={(e) => {
+                                      if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+                                        e.preventDefault();
+                                        setEditing(r);
+                                      }
+                                    }}
+                                  >
+                                    <div className="stg-req-main">
+                                      <span className="stg-req-title">{r.label}</span>
+                                      <span className="stg-req-sub">{r.kind === 'FIELD' ? 'Campo obrigatório' : 'Ação'}</span>
+                                    </div>
+                                    <TagChip name={r.tag} category="TASK" />
+                                    <LabelBadge tone={r.gate === 'NONE' ? 'neutral' : 'warning'}>{GATE_LABEL[r.gate]}</LabelBadge>
+                                    <span className="stg-req-meta">{r.assignee ?? '—'}</span>
+                                    <span className="stg-req-meta">{r.dueDays !== undefined ? `${r.dueDays}d` : '—'}</span>
+                                    <div className="stg-req-badges">
+                                      {r.notifyAssignee && <LabelBadge tone="info" title="Notifica o responsável por push"><Bell size={10} /> Push</LabelBadge>}
+                                      {linked && <LabelBadge tone="accent" title={linked.trigger}><Link2 size={10} /> Auto</LabelBadge>}
+                                    </div>
+                                    <div className="stg-req-actions" onClick={(e) => e.stopPropagation()}>
+                                      <button type="button" className="stg-act-btn" onClick={() => setEditing(r)} aria-label={`Editar ${r.label}`}><Pencil size={13} /></button>
+                                      <button type="button" className="stg-act-btn" onClick={() => removeReq(r)} aria-label={`Excluir ${r.label}`}><Trash2 size={13} /></button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          <div className="stg-expand-foot">
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              onClick={() => {
+                                setSelectedStageId(s.id);
+                                setMarking(true);
+                              }}
+                            >
+                              <Plus size={13} /> Nova tarefa nesta etapa
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              onClick={() => {
+                                setSelectedStageId(s.id);
+                                setStageModal({ mode: 'edit', stageId: s.id });
+                              }}
+                            >
+                              <SlidersHorizontal size={13} /> Configurar etapa
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <section className="stage-tasks-section" aria-label="Todas as tarefas do funil">
+          <div className="stage-tasks-head">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <h3 className="section-title" style={{ margin: 0 }}>Todas as tarefas do funil</h3>
+              <span className="tab-count">{pipeline.requirements.length}</span>
             </div>
             <button type="button" className="btn btn-solid btn-sm" onClick={() => setMarking(true)}>
               <Plus size={14} /> Nova tarefa
             </button>
           </div>
-        </div>
 
-        {isTerminalStage && taskScope === 'stage' && displayedRequirements.length === 0 ? (
-          <EmptyState title="Etapa final">
-            Etapas do tipo {selectedStage?.kind === 'WON' ? 'Ganha' : 'Perdida'} encerram o funil e não exigem tarefas. Escolha uma etapa Lead ou Aberta para configurar tarefas, ou alterne para "Todas".
-          </EmptyState>
-        ) : (
           <div className="table-card">
             <div className="table-scroll">
               <table className="data-table data-table-cards">
                 <thead>
                   <tr>
                     <th>Tarefa</th>
-                    {showAllStagesCol && <th>Etapa</th>}
+                    <th>Etapa</th>
                     <th>Tag</th>
                     <th>Efeito</th>
                     <th>Responsável</th>
@@ -695,7 +830,7 @@ function StagesTab({ pipeline, patch, presetField, onConsumePreset }: {
                   </tr>
                 </thead>
                 <tbody>
-                  {displayedRequirements.map((r) => {
+                  {pipeline.requirements.map((r) => {
                     const linked = automations.find((a) => a.id === r.linkedAutomationId);
                     return (
                       <tr
@@ -714,7 +849,7 @@ function StagesTab({ pipeline, patch, presetField, onConsumePreset }: {
                           <span className="cell-primary">{r.label}</span>
                           <div className="text-xs text-muted">{r.kind === 'FIELD' ? 'Campo do cadastro' : 'Ação'}</div>
                         </td>
-                        {showAllStagesCol && <td data-label="Etapa">{stageName(r.stageId)}</td>}
+                        <td data-label="Etapa">{stageName(r.stageId)}</td>
                         <td data-label="Tag"><TagChip name={r.tag} category="TASK" /></td>
                         <td data-label="Efeito"><LabelBadge tone={r.gate === 'NONE' ? 'neutral' : 'warning'}>{GATE_LABEL[r.gate]}</LabelBadge></td>
                         <td data-label="Responsável">{r.assignee ?? <span className="text-muted">—</span>}</td>
@@ -735,11 +870,11 @@ function StagesTab({ pipeline, patch, presetField, onConsumePreset }: {
                       </tr>
                     );
                   })}
-                  {displayedRequirements.length === 0 && (
+                  {pipeline.requirements.length === 0 && (
                     <tr>
-                      <td colSpan={showAllStagesCol ? 8 : 7}>
-                        <EmptyState title={taskScope === 'all' ? 'Sem tarefas no funil' : `Sem tarefas em "${selectedStage?.name ?? 'esta etapa'}"`}>
-                          Clique em "Nova tarefa" para exigir ou sugerir ações quando um registro chegar aqui.
+                      <td colSpan={8}>
+                        <EmptyState title="Sem tarefas no funil">
+                          Clique em "Nova tarefa" para exigir ou sugerir ações quando um registro chegar numa etapa.
                         </EmptyState>
                       </td>
                     </tr>
@@ -748,8 +883,8 @@ function StagesTab({ pipeline, patch, presetField, onConsumePreset }: {
               </table>
             </div>
           </div>
-        )}
-      </section>
+        </section>
+      )}
 
       <section className="panel-card pipe-auto-card" style={{ marginTop: '20px' }}>
         <div className="pipe-auto-copy">
