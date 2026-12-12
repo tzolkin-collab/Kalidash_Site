@@ -1,4 +1,5 @@
 import { apiFetch } from '../../../shared/api/http';
+import { SEED_DEMO } from '../../../shared/lib/seedDemo';
 
 // Materiais Kalidash (apps/api/internal/materials): páginas de entrega de materiais no site, em /materiais/<slug>.
 
@@ -52,31 +53,91 @@ async function fail(res: Response, what: string): Promise<never> {
   throw new Error(`Não foi possível ${what} (${res.status}).`);
 }
 
+let demoMaterials: Material[] | null = null;
+let demoSeq = 0;
+
+async function orDemo<T>(call: () => Promise<T>, fallback: (list: Material[]) => T): Promise<T> {
+  try {
+    return await call();
+  } catch (e) {
+    if (!SEED_DEMO || !(e instanceof TypeError)) throw e;
+    demoMaterials ??= structuredClone((await import('../mocks/materialsDemo')).DEMO_MATERIALS);
+    return fallback(demoMaterials);
+  }
+}
+
 export async function listMaterials(): Promise<Material[]> {
-  const res = await apiFetch(BASE, { credentials: 'include' });
-  if (!res.ok) return fail(res, 'listar os materiais');
-  return res.json();
+  return orDemo(async () => {
+    const res = await apiFetch(BASE, { credentials: 'include' });
+    if (!res.ok) return fail(res, 'listar os materiais');
+    return res.json();
+  }, (list) => structuredClone(list));
 }
 
 export async function getMaterial(id: string): Promise<Material> {
-  const res = await apiFetch(`${BASE}/${encodeURIComponent(id)}`, { credentials: 'include' });
-  if (!res.ok) return fail(res, 'abrir o material');
-  return res.json();
+  return orDemo(async () => {
+    const res = await apiFetch(`${BASE}/${encodeURIComponent(id)}`, { credentials: 'include' });
+    if (!res.ok) return fail(res, 'abrir o material');
+    return res.json();
+  }, (list) => {
+    const found = list.find((m) => m.id === id);
+    if (!found) throw new Error('Material não encontrado.');
+    return structuredClone(found);
+  });
 }
 
 export async function saveMaterial(id: string | null, input: MaterialInput): Promise<Material> {
-  const res = await apiFetch(id ? `${BASE}/${encodeURIComponent(id)}` : BASE, {
-    method: id ? 'PUT' : 'POST',
-    credentials: 'include',
-    json: input,
+  return orDemo(async () => {
+    const res = await apiFetch(id ? `${BASE}/${encodeURIComponent(id)}` : BASE, {
+      method: id ? 'PUT' : 'POST',
+      credentials: 'include',
+      json: input,
+    });
+    if (!res.ok) return fail(res, 'salvar o material');
+    return res.json();
+  }, (list) => {
+    const now = new Date().toISOString();
+    if (id) {
+      const idx = list.findIndex((m) => m.id === id);
+      if (idx === -1) throw new Error('Material não encontrado.');
+      const next: Material = {
+        ...list[idx],
+        ...input,
+        coverImageUrl: input.coverImageUrl || null,
+        seoTitle: input.seoTitle || null,
+        seoDescription: input.seoDescription || null,
+        publishedAt: input.published ? (list[idx].publishedAt ?? now) : null,
+        updatedAt: now,
+        updatedBy: 'Você (exemplo)',
+      };
+      list[idx] = next;
+      return structuredClone(next);
+    }
+    const created: Material = {
+      ...input,
+      id: `mat_demo_${++demoSeq}`,
+      slug: input.slug || `material-${demoSeq}`,
+      coverImageUrl: input.coverImageUrl || null,
+      seoTitle: input.seoTitle || null,
+      seoDescription: input.seoDescription || null,
+      createdAt: now,
+      updatedAt: now,
+      publishedAt: input.published ? now : null,
+      updatedBy: 'Você (exemplo)',
+    };
+    list.unshift(created);
+    return structuredClone(created);
   });
-  if (!res.ok) return fail(res, 'salvar o material');
-  return res.json();
 }
 
 export async function deleteMaterial(id: string): Promise<void> {
-  const res = await apiFetch(`${BASE}/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' });
-  if (!res.ok) return fail(res, 'excluir o material');
+  return orDemo(async () => {
+    const res = await apiFetch(`${BASE}/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' });
+    if (!res.ok) return fail(res, 'excluir o material');
+  }, (list) => {
+    const idx = list.findIndex((m) => m.id === id);
+    if (idx !== -1) list.splice(idx, 1);
+  });
 }
 
 export const MAX_MATERIAL_FILE_MB = 50;
