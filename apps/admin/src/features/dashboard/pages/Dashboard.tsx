@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BarChart3, Check, Pencil, Plus, RefreshCw, RotateCcw, Save, SlidersHorizontal, X } from 'lucide-react';
-import { useOpportunities } from '../../crm/lib/useOpportunities';
+import { useAllOpportunities } from '../../crm/lib/useAllOpportunities';
 import { useShell } from '../../../shared/lib/shell';
 import { useStore } from '../../../shared/lib/store';
 import { useAuth } from '../../access/lib/auth';
@@ -46,7 +46,7 @@ import { EmptyState, ErrorBanner, Page, PageHeader, PopupDialog, SidePanel } fro
 // quando o CRM e o workflow estão na API; os widgets "Exemplo" usam os gráficos da galeria, com números inventados.
 
 export default function Dashboard() {
-  const { opportunities, loading, error, reload } = useOpportunities();
+  const { all: opportunities, loading, error, reload } = useAllOpportunities();
   const { navigate } = useShell();
   const auth = useAuth();
   const key = layoutKey(auth.user?.id);
