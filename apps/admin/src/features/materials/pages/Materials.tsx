@@ -193,6 +193,16 @@ function MaterialList() {
   const [search, setSearch] = useState('');
   const [removing, setRemoving] = useState<Material | null>(null);
   const [leadsOf, setLeadsOf] = useState<Material | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const copyRowLink = async (m: Material) => {
+    const url = m.access === 'CODE' && (m.codes ?? []).length > 0 ? codeLink(m.slug, m.codes![0]) : siteLink(m.slug);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedId(m.id);
+      window.setTimeout(() => setCopiedId((cur) => (cur === m.id ? null : cur)), 1800);
+    } catch { /* sem acesso à área de transferência */ }
+  };
 
   const load = () => {
     setError(null);
@@ -244,9 +254,19 @@ function MaterialList() {
                 {shown.map((m) => {
                   const matLeads = leadsForMaterial(leads, m.slug);
                   return (
-                  <tr key={m.id} className="clickable" onClick={() => navigate(`/materiais/${m.id}`)}>
+                  <tr key={m.id} className="clickable material-row" onClick={() => navigate(`/materiais/${m.id}`)}>
                     <td className="cell-block" data-label="Material">
-                      <div className="cell-stack"><span className="cell-primary">{m.title}</span><span className="text-xs text-muted">/materiais/{m.slug}</span></div>
+                      <div className="material-row-title">
+                        <div className="material-row-thumb" aria-hidden>
+                          {m.coverImageUrl
+                            ? <img src={m.coverImageUrl} alt="" style={{ objectPosition: `50% ${m.coverImagePos ?? 50}%` }} />
+                            : <FileText size={14} />}
+                        </div>
+                        <div className="cell-stack">
+                          <span className="cell-primary">{m.title}</span>
+                          <span className="text-xs text-muted">/materiais/{m.slug}</span>
+                        </div>
+                      </div>
                     </td>
                     <td data-label="Acesso">
                       {m.access === 'CODE' ? (
@@ -263,7 +283,7 @@ function MaterialList() {
                         </div>
                       )}
                     </td>
-                    <td data-label="Leads" onClick={(e) => e.stopPropagation()}>
+                    <td data-label="Leads" className="tabular-nums" onClick={(e) => e.stopPropagation()}>
                       <button
                         type="button"
                         className="btn btn-sm"
@@ -273,11 +293,22 @@ function MaterialList() {
                         <Users size={12} /> {matLeads.length}
                       </button>
                     </td>
-                    <td data-label="Arquivos">{m.files.length || <span className="text-muted">—</span>}</td>
+                    <td data-label="Arquivos" className="tabular-nums">{m.files.length || <span className="text-muted">—</span>}</td>
                     <td data-label="Status"><StatusBadge tone={m.published ? 'success' : 'neutral'}>{m.published ? 'Publicado' : 'Rascunho'}</StatusBadge></td>
-                    <td className="text-muted" data-label="Atualizado">{formatDate(m.updatedAt)}</td>
+                    <td className="text-muted tabular-nums" data-label="Atualizado">{formatDate(m.updatedAt)}</td>
                     <td data-label="" onClick={(e) => e.stopPropagation()}>
-                      <div className="row-actions">
+                      <div className="row-actions material-row-actions">
+                        {m.slug && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title={m.access === 'CODE' && (m.codes ?? []).length > 0 ? `Copiar link (?codigo=${m.codes![0]})` : 'Copiar link do material'}
+                            aria-label={`Copiar link de ${m.title}`}
+                            onClick={() => void copyRowLink(m)}
+                          >
+                            {copiedId === m.id ? <Check size={14} /> : <Copy size={14} />}
+                          </button>
+                        )}
                         {m.published && <a className="icon-btn" href={siteLink(m.slug)} target="_blank" rel="noreferrer" title="Abrir no site" aria-label={`Abrir ${m.title} no site`}><ExternalLink size={14} /></a>}
                         <button type="button" className="icon-btn" title="Excluir" aria-label={`Excluir ${m.title}`} onClick={() => setRemoving(m)}><Trash2 size={14} /></button>
                       </div>
@@ -371,6 +402,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
   const editor = useCreateBlockNote({ schema: blogSchema, initialContent: initialContent.current as never, uploadFile: uploadImageNotifying, dictionary: blockNoteLocalePt });
   // Prévia ao lado do texto, como no blog (pedido da Carol na call de 04/12): o site desenha o material já aberto.
   const [view, setView] = useState<'edit' | 'split' | 'preview'>(() => (window.innerWidth >= 1280 ? 'split' : 'edit'));
+  const [sideTab, setSideTab] = useState<'delivery' | 'files' | 'seo'>('delivery');
   const [tick, setTick] = useState(0); // a cada edição: reenvia o rascunho para a prévia
   // Material montado em HTML com as peças dos guias (pelo agente, por exemplo): este editor não mantém essas peças.
   // Enquanto o texto não for mexido, salvar regrava o HTML original (mesma proteção do Blog).
@@ -527,19 +559,29 @@ function MaterialEditor({ initial }: { initial: Material }) {
       {error && <ErrorBanner title="Atenção.">{error}</ErrorBanner>}
       {notice && <div className="notice" role="status"><span>{notice}</span><button type="button" className="icon-btn bare" onClick={() => setNotice(null)} aria-label="Dispensar">×</button></div>}
 
-      <div className="editor-views material-views" role="tablist" aria-label="Modo do editor">
-        {(['edit', 'split', 'preview'] as const).map((v) => (
-          <button key={v} type="button" role="tab" aria-selected={view === v} className={`btn btn-sm ${view === v ? 'btn-solid' : ''}`} onClick={() => setView(v)}>
-            {{ edit: 'Editar', split: 'Lado a lado', preview: 'Pré-visualizar' }[v]}
-          </button>
-        ))}
+      <div className="material-bar">
+        <div className="editor-views material-views" role="tablist" aria-label="Modo do editor">
+          {(['edit', 'split', 'preview'] as const).map((v) => (
+            <button key={v} type="button" role="tab" aria-selected={view === v} className={`btn btn-sm ${view === v ? 'btn-solid' : ''}`} onClick={() => setView(v)}>
+              {{ edit: 'Editar', split: 'Lado a lado', preview: 'Pré-visualizar' }[v]}
+            </button>
+          ))}
+        </div>
+        {richSource && !bodyChanged && (
+          <span
+            className="material-html-pill"
+            title="Material criado em HTML avançado. Editar capa, acesso, arquivos e SEO preserva o HTML original; alterar o texto substitui pelo editor visual."
+          >
+            HTML avançado
+          </span>
+        )}
       </div>
 
       <div className="material-layout" data-view={view}>
         <div className="material-preview">
           {view !== 'edit' && <PreviewFrame kind="material" tick={tick} getPayload={buildPayload} onFocus={onPreviewFocus} />}
         </div>
-        <div className="material-main panel-card">
+        <div className="material-main">
           <textarea
             className="material-title-input"
             rows={1}
@@ -556,9 +598,9 @@ function MaterialEditor({ initial }: { initial: Material }) {
                 <img src={m.coverImageUrl} alt="" style={{ objectPosition: `50% ${m.coverImagePos}%` }} onDoubleClick={() => setCoverEdit({ source: m.coverImageUrl!, mode: 'edit' })} />
                 <div className="material-cover-actions">
                   <button type="button" className="btn btn-sm" onClick={() => setCoverEdit({ source: m.coverImageUrl!, mode: 'edit' })}><Crop size={12} /> Enquadrar</button>
-                  <button type="button" className="btn btn-sm" onClick={coverPicker.open}><ImagePlus size={12} /> Trocar capa</button>
+                  <button type="button" className="btn btn-sm" onClick={coverPicker.open}><ImagePlus size={12} /> Trocar</button>
                   <button type="button" className="btn btn-sm" onClick={() => { set('coverImageUrl', null); set('coverImagePos', 50); }}><X size={12} /> Tirar</button>
-                  <label className="material-cover-pos">Faixa visível <input type="range" min={0} max={100} value={m.coverImagePos} onChange={(e) => set('coverImagePos', Number(e.target.value))} /></label>
+                  <label className="material-cover-pos">Foco <input type="range" min={0} max={100} value={m.coverImagePos} onChange={(e) => set('coverImagePos', Number(e.target.value))} /></label>
                 </div>
               </div>
             ) : (
@@ -587,20 +629,14 @@ function MaterialEditor({ initial }: { initial: Material }) {
             )}
           </div>
           <div className="material-body">
-            {richSource && (
-              <div className="blog-rich-notice" data-changed={bodyChanged} role={bodyChanged ? 'alert' : 'note'}>
-                {bodyChanged ? (
-                  <>
-                    <span><strong>Texto alterado:</strong> salvar agora substitui o HTML original deste material.</span>
-                    <button type="button" className="btn btn-sm" onClick={() => {
-                      editor.replaceBlocks(editor.document, editor.tryParseHTMLToBlocks(initial.body ?? ''));
-                      parsedHtmlRef.current = editor.blocksToHTMLLossy(editor.document);
-                      setBodyChanged(false);
-                    }}>Desfazer</button>
-                  </>
-                ) : (
-                  <span>Criado em HTML avançado — capa, acesso, arquivos e SEO podem ser editados à vontade; altere o texto abaixo só se quiser substituir o HTML original.</span>
-                )}
+            {richSource && bodyChanged && (
+              <div className="blog-rich-notice" data-changed="true" role="alert">
+                <span><strong>Texto alterado:</strong> salvar agora substitui o HTML original deste material.</span>
+                <button type="button" className="btn btn-sm" onClick={() => {
+                  editor.replaceBlocks(editor.document, editor.tryParseHTMLToBlocks(initial.body ?? ''));
+                  parsedHtmlRef.current = editor.blocksToHTMLLossy(editor.document);
+                  setBodyChanged(false);
+                }}>Desfazer</button>
               </div>
             )}
             <BlockNoteView editor={editor} theme={shell.dark ? 'dark' : 'light'} slashMenu={false} formattingToolbar={false}>
@@ -625,137 +661,157 @@ function MaterialEditor({ initial }: { initial: Material }) {
         </div>
 
         <aside className="material-side">
-          <section className="panel-card">
-            <h2 className="section-title">Acesso</h2>
-            <div className="material-access" role="radiogroup" aria-label="Acesso ao material">
-              {([['CODE', 'Por código', 'Link rastreado (?codigo=), fora do Google'], ['FREE', 'Livre', 'Aberto para quem tem o link']] as [MaterialAccess, string, string][]).map(([v, label, hint]) => (
-                <button key={v} type="button" role="radio" aria-checked={m.access === v} className={`material-access-opt ${m.access === v ? 'on' : ''}`} onClick={() => chooseAccess(v)}>
-                  {v === 'CODE' ? <KeyRound size={14} /> : <Unlock size={14} />}<span><strong>{label}</strong><small>{hint}</small></span>
-                </button>
-              ))}
+          <div className="panel-card material-side-card">
+            <div className="material-side-tabs" role="tablist" aria-label="Configurações do material">
+              <button type="button" role="tab" aria-selected={sideTab === 'delivery'} className={`material-side-tab ${sideTab === 'delivery' ? 'is-active' : ''}`} onClick={() => setSideTab('delivery')}>
+                Entrega
+              </button>
+              <button type="button" role="tab" aria-selected={sideTab === 'files'} className={`material-side-tab ${sideTab === 'files' ? 'is-active' : ''}`} onClick={() => setSideTab('files')}>
+                Arquivos{(m.files.length + m.links.length) > 0 ? ` (${m.files.length + m.links.length})` : ''}
+              </button>
+              <button type="button" role="tab" aria-selected={sideTab === 'seo'} className={`material-side-tab ${sideTab === 'seo' ? 'is-active' : ''}`} onClick={() => setSideTab('seo')}>
+                SEO
+              </button>
             </div>
-            {m.access === 'CODE' && (
-              <>
-                <Field label="Códigos de rastreio" hint="Um por vídeo ou post (ex.: agente7).">
-                  <div className="material-code-chips">
-                    {(m.codes ?? []).map((c) => (
-                      <span key={c} className="material-chip">{c}<button type="button" aria-label={`Tirar o código ${c}`} onClick={() => set('codes', (m.codes ?? []).filter((x) => x !== c))}><X size={11} /></button></span>
-                    ))}
-                    <input className="material-chip-input" value={codeDraft} placeholder={(m.codes ?? []).length ? 'Outro código…' : 'ex.: agente7'}
-                      onChange={(e) => setCodeDraft(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addCodes(codeDraft); } }}
-                      onBlur={() => addCodes(codeDraft)} aria-label="Novo código" />
-                  </div>
-                  {!(m.codes ?? []).length && (
-                    <button type="button" className="material-link-btn" onClick={() => set('codes', [generateCode()])}>Gerar código</button>
-                  )}
-                </Field>
-                {(m.codes ?? []).length > 0 && m.slug && (
-                  <div className="material-code-links">
-                    <span className="material-address-label">Links prontos</span>
-                    {(m.codes ?? []).map((c) => <CodeLink key={c} code={c} url={codeLink(m.slug, c)} count={codeLeadCounts.get(normalizeCode(c)) ?? 0} />)}
+
+            {sideTab === 'delivery' && (
+              <div className="material-side-body">
+                <div className="material-access" role="radiogroup" aria-label="Acesso ao material">
+                  {([['CODE', 'Por código', 'Link rastreado (?codigo=), fora do Google'], ['FREE', 'Livre', 'Aberto para quem tem o link']] as [MaterialAccess, string, string][]).map(([v, label, hint]) => (
+                    <button key={v} type="button" role="radio" aria-checked={m.access === v} className={`material-access-opt ${m.access === v ? 'on' : ''}`} onClick={() => chooseAccess(v)}>
+                      {v === 'CODE' ? <KeyRound size={14} /> : <Unlock size={14} />}<span><strong>{label}</strong><small>{hint}</small></span>
+                    </button>
+                  ))}
+                </div>
+                {m.access === 'CODE' && (
+                  <>
+                    <Field label="Códigos de rastreio" hint="Um por vídeo ou post (ex.: agente7).">
+                      <div className="material-code-chips">
+                        {(m.codes ?? []).map((c) => (
+                          <span key={c} className="material-chip">{c}<button type="button" aria-label={`Tirar o código ${c}`} onClick={() => set('codes', (m.codes ?? []).filter((x) => x !== c))}><X size={11} /></button></span>
+                        ))}
+                        <input className="material-chip-input" value={codeDraft} placeholder={(m.codes ?? []).length ? 'Outro código…' : 'ex.: agente7'}
+                          onChange={(e) => setCodeDraft(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addCodes(codeDraft); } }}
+                          onBlur={() => addCodes(codeDraft)} aria-label="Novo código" />
+                      </div>
+                      {!(m.codes ?? []).length && (
+                        <button type="button" className="material-link-btn" onClick={() => set('codes', [generateCode()])}>Gerar código</button>
+                      )}
+                    </Field>
+                    {(m.codes ?? []).length > 0 && m.slug && (
+                      <div className="material-code-links">
+                        <span className="material-address-label">Links prontos</span>
+                        {(m.codes ?? []).map((c) => <CodeLink key={c} code={c} url={codeLink(m.slug, c)} count={codeLeadCounts.get(normalizeCode(c)) ?? 0} />)}
+                      </div>
+                    )}
+                  </>
+                )}
+                {!isNew && m.slug && (
+                  <div>
+                    <button type="button" className="btn btn-sm" onClick={() => setLeadsOpen(true)}>
+                      <Users size={12} /> Ver leads ({materialLeads.length})
+                    </button>
                   </div>
                 )}
-              </>
-            )}
-            {!isNew && m.slug && (
-              <div style={{ marginTop: '8px', marginBottom: '4px' }}>
-                <button type="button" className="btn btn-sm" onClick={() => setLeadsOpen(true)}>
-                  <Users size={12} /> Ver leads ({materialLeads.length})
-                </button>
+                {m.access !== 'CODE' && (
+                  <label className="material-check material-require-form">
+                    <Switch checked={m.requireForm !== false} onChange={(v) => set('requireForm', v)} label="Pedir dados antes de abrir" />
+                    <span>
+                      Pedir dados antes de abrir
+                      <small>{m.requireForm !== false ? 'Captura lead antes de liberar.' : 'Abre direto, sem formulário.'}</small>
+                    </span>
+                  </label>
+                )}
+                {(m.access === 'CODE' || m.requireForm !== false) && (
+                  <Field
+                    label="Formulário"
+                    hint={<a href={`#/formularios/${m.formId || 'material'}`} target="_blank" rel="noreferrer">Editar perguntas em Formulários ↗</a>}
+                  >
+                    <select className="input" value={m.formId ?? ''} onChange={(e) => set('formId', e.target.value)}>
+                      <option value="">Formulário padrão dos materiais</option>
+                      {materialForms.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                      {m.formId && !materialForms.some((f) => f.id === m.formId) && <option value={m.formId}>{formsLoaded ? 'Formulário excluído (vale o padrão)' : 'Carregando…'}</option>}
+                    </select>
+                  </Field>
+                )}
               </div>
             )}
-            {m.access !== 'CODE' && (
-              <label className="material-check material-require-form">
-                <Switch checked={m.requireForm !== false} onChange={(v) => set('requireForm', v)} label="Pedir dados antes de abrir" />
-                <span>
-                  Pedir dados antes de abrir
-                  <small>{m.requireForm !== false ? 'Captura lead antes de liberar.' : 'Abre direto, sem formulário.'}</small>
-                </span>
-              </label>
+
+            {sideTab === 'files' && (
+              <div className="material-side-body">
+                <div className="material-side-head">
+                  <span className="material-address-label">Arquivos para baixar</span>
+                  <button type="button" className="btn btn-sm" onClick={() => fileInput.current?.click()}><Upload size={12} /> Enviar</button>
+                </div>
+                <input ref={fileInput} type="file" multiple accept={MATERIAL_FILE_ACCEPT} hidden onChange={(e) => { void uploadFiles(e.target.files); e.target.value = ''; }} />
+                {m.files.length === 0 && uploading.length === 0 && <p className="text-xs text-muted" style={{ margin: 0 }}>PDF, planilha, ZIP, imagem ou vídeo (até 50 MB).</p>}
+                <ul className="material-files">
+                  {m.files.map((f, i) => (
+                    <li key={f.url}>
+                      <FileText size={15} className="text-muted" />
+                      <div className="material-file-main">
+                        <input className="input material-input-sm" value={f.name} onChange={(e) => updateFile(i, { name: e.target.value })} aria-label="Nome do arquivo no botão" />
+                        <span className="text-xs text-muted">{f.type.toUpperCase()}{f.size ? ` · ${fileSize(f.size)}` : ''}</span>
+                      </div>
+                      <button type="button" className="icon-btn" disabled={i === 0} onClick={() => moveFile(i, -1)} aria-label="Subir"><ArrowUp size={13} /></button>
+                      <button type="button" className="icon-btn" disabled={i === m.files.length - 1} onClick={() => moveFile(i, 1)} aria-label="Descer"><ArrowDown size={13} /></button>
+                      <button type="button" className="icon-btn" onClick={() => set('files', m.files.filter((_, j) => j !== i))} aria-label={`Tirar ${f.name}`}><Trash2 size={13} /></button>
+                    </li>
+                  ))}
+                  {uploading.map((n) => <li key={`up-${n}`} className="text-muted"><Upload size={14} /> Enviando {n}…</li>)}
+                </ul>
+
+                <div className="material-side-sep" />
+
+                <div className="material-side-head">
+                  <span className="material-address-label">Links externos</span>
+                  <button type="button" className="btn btn-sm" onClick={() => set('links', [...m.links, { label: '', url: '' }])}><Link2 size={12} /> Adicionar</button>
+                </div>
+                {m.links.length === 0 && <p className="text-xs text-muted" style={{ margin: 0 }}>Notion, Drive, Figma ou vídeo (viram botões no topo).</p>}
+                <ul className="material-links">
+                  {m.links.map((l, i) => (
+                    <li key={i}>
+                      <input className="input material-input-sm" value={l.label} onChange={(e) => updateLink(i, { label: e.target.value })} placeholder="Texto do botão" aria-label="Texto do link" />
+                      <input className="input material-input-sm" value={l.url} onChange={(e) => updateLink(i, { url: e.target.value })} placeholder="https://…" aria-label="Endereço do link" />
+                      <button type="button" className="icon-btn" onClick={() => set('links', m.links.filter((_, j) => j !== i))} aria-label="Tirar link"><Trash2 size={13} /></button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
-            {(m.access === 'CODE' || m.requireForm !== false) && (
-              <Field
-                label="Formulário"
-                hint={<a href={`#/formularios/${m.formId || 'material'}`} target="_blank" rel="noreferrer">Editar perguntas em Formulários ↗</a>}
-              >
-                <select className="input" value={m.formId ?? ''} onChange={(e) => set('formId', e.target.value)}>
-                  <option value="">Formulário padrão dos materiais</option>
-                  {materialForms.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-                  {m.formId && !materialForms.some((f) => f.id === m.formId) && <option value={m.formId}>{formsLoaded ? 'Formulário excluído (vale o padrão)' : 'Carregando…'}</option>}
-                </select>
-              </Field>
+
+            {sideTab === 'seo' && (
+              <div className="material-side-body">
+                <div className="material-address">
+                  <span className="material-address-label">Endereço</span>
+                  <code>{SITE_URL.replace(/^https?:\/\//, '')}/materiais/{m.slug || slugify(m.title) || '…'}</code>
+                  <small>{m.publishedAt ? 'Fixo após publicação.' : 'Gerado pelo título.'}</small>
+                </div>
+                <div className="material-serp" aria-label="Prévia no Google">
+                  <span className="material-serp-url">{SITE_URL.replace(/^https?:\/\//, '')} › materiais › {m.slug || slugify(m.title) || '…'}</span>
+                  <span className="material-serp-title">{(m.seoTitle || m.title || 'Título do material').trim()}</span>
+                  <span className="material-serp-desc">{(m.seoDescription || m.excerpt || 'Resumo do material no Google.').trim()}</span>
+                </div>
+                <Field label="Título no Google" hint={`${(m.seoTitle || m.title).length}/60`}>
+                  <input className="input" value={m.seoTitle ?? ''} maxLength={255} onChange={(e) => set('seoTitle', e.target.value)} placeholder={m.title || 'Título do material'} />
+                </Field>
+                <Field label="Descrição no Google" hint={`${(m.seoDescription || m.excerpt).length}/160`}>
+                  <textarea className="input" rows={3} value={m.seoDescription ?? ''} maxLength={500} onChange={(e) => set('seoDescription', e.target.value)} placeholder={m.excerpt || 'Resumo nos resultados de busca.'} />
+                </Field>
+                <label className="material-check">
+                  <Switch checked={m.noindex || m.access === 'CODE'} onChange={(v) => set('noindex', v)} label="Esconder do Google" />
+                  <span>Esconder do Google{m.access === 'CODE' && <small> · automático em Por código</small>}</span>
+                </label>
+                {!isNew && (
+                  <>
+                    <div className="material-side-sep" />
+                    <button type="button" className="btn btn-danger btn-sm material-delete" onClick={() => setRemoving(true)}><Trash2 size={13} /> Excluir material</button>
+                  </>
+                )}
+              </div>
             )}
-          </section>
-
-          <section className="panel-card">
-            <div className="material-side-head">
-              <h2 className="section-title">Arquivos para baixar</h2>
-              <button type="button" className="btn btn-sm" onClick={() => fileInput.current?.click()}><Upload size={12} /> Enviar</button>
-            </div>
-            <input ref={fileInput} type="file" multiple accept={MATERIAL_FILE_ACCEPT} hidden onChange={(e) => { void uploadFiles(e.target.files); e.target.value = ''; }} />
-            {m.files.length === 0 && uploading.length === 0 && <p className="text-sm text-muted">PDF, planilha, documento, apresentação, ZIP, imagem, áudio ou vídeo, até 50 MB cada.</p>}
-            <ul className="material-files">
-              {m.files.map((f, i) => (
-                <li key={f.url}>
-                  <FileText size={15} className="text-muted" />
-                  <div className="material-file-main">
-                    <input className="input material-input-sm" value={f.name} onChange={(e) => updateFile(i, { name: e.target.value })} aria-label="Nome do arquivo no botão" />
-                    <span className="text-xs text-muted">{f.type.toUpperCase()}{f.size ? ` · ${fileSize(f.size)}` : ''}</span>
-                  </div>
-                  <button type="button" className="icon-btn" disabled={i === 0} onClick={() => moveFile(i, -1)} aria-label="Subir"><ArrowUp size={13} /></button>
-                  <button type="button" className="icon-btn" disabled={i === m.files.length - 1} onClick={() => moveFile(i, 1)} aria-label="Descer"><ArrowDown size={13} /></button>
-                  <button type="button" className="icon-btn" onClick={() => set('files', m.files.filter((_, j) => j !== i))} aria-label={`Tirar ${f.name}`}><Trash2 size={13} /></button>
-                </li>
-              ))}
-              {uploading.map((n) => <li key={`up-${n}`} className="text-muted"><Upload size={14} /> Enviando {n}…</li>)}
-            </ul>
-          </section>
-
-          <section className="panel-card">
-            <div className="material-side-head">
-              <h2 className="section-title">Links</h2>
-              <button type="button" className="btn btn-sm" onClick={() => set('links', [...m.links, { label: '', url: '' }])}><Link2 size={12} /> Adicionar</button>
-            </div>
-            {m.links.length === 0 && <p className="text-sm text-muted">Notion, Drive, Figma, um vídeo… Viram botões na página.</p>}
-            <ul className="material-links">
-              {m.links.map((l, i) => (
-                <li key={i}>
-                  <input className="input material-input-sm" value={l.label} onChange={(e) => updateLink(i, { label: e.target.value })} placeholder="Texto do botão" aria-label="Texto do link" />
-                  <input className="input material-input-sm" value={l.url} onChange={(e) => updateLink(i, { url: e.target.value })} placeholder="https://…" aria-label="Endereço do link" />
-                  <button type="button" className="icon-btn" onClick={() => set('links', m.links.filter((_, j) => j !== i))} aria-label="Tirar link"><Trash2 size={13} /></button>
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <section className="panel-card">
-            <h2 className="section-title">Endereço e Google</h2>
-            <div className="material-address">
-              <span className="material-address-label">Endereço</span>
-              <code>{SITE_URL.replace(/^https?:\/\//, '')}/materiais/{m.slug || slugify(m.title) || '…'}</code>
-              <small>{m.publishedAt ? 'Fixo após publicação.' : 'Gerado pelo título.'}</small>
-            </div>
-            <div className="material-serp" aria-label="Prévia no Google">
-              <span className="material-serp-url">{SITE_URL.replace(/^https?:\/\//, '')} › materiais › {m.slug || slugify(m.title) || '…'}</span>
-              <span className="material-serp-title">{(m.seoTitle || m.title || 'Título do material').trim()}</span>
-              <span className="material-serp-desc">{(m.seoDescription || m.excerpt || 'A descrição aparece aqui. Sem descrição, o Google usa o resumo do material.').trim()}</span>
-            </div>
-            <Field label="Título no Google" hint={`${(m.seoTitle || m.title).length}/60 · em branco, usa o título do material`}>
-              <input className="input" value={m.seoTitle ?? ''} maxLength={255} onChange={(e) => set('seoTitle', e.target.value)} placeholder={m.title || 'Título do material'} />
-            </Field>
-            <Field label="Descrição no Google" hint={`${(m.seoDescription || m.excerpt).length}/160 · em branco, usa o resumo`}>
-              <textarea className="input" rows={3} value={m.seoDescription ?? ''} maxLength={500} onChange={(e) => set('seoDescription', e.target.value)} placeholder={m.excerpt || 'Uma ou duas frases dizendo o que a pessoa leva.'} />
-            </Field>
-            <label className="material-check">
-              <Switch checked={m.noindex || m.access === 'CODE'} onChange={(v) => set('noindex', v)} label="Esconder do Google" />
-              <span>Esconder do Google{m.access === 'CODE' && <small> · automático em Por código</small>}</span>
-            </label>
-          </section>
-
-          {!isNew && (
-            <button type="button" className="btn btn-danger material-delete" onClick={() => setRemoving(true)}><Trash2 size={13} /> Excluir material</button>
-          )}
+          </div>
         </aside>
       </div>
 
