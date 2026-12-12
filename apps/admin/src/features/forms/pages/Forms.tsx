@@ -86,17 +86,17 @@ const GROUP_META: Record<'diagnostico' | 'blog' | 'materiais', { destination: st
   diagnostico: {
     destination: '→ Leads (Q4)',
     tone: 'accent',
-    capability: 'Multi-etapas (3 a 6) · Conversão Meta e GA4',
+    capability: '3 a 6 etapas · Meta e GA4',
   },
   blog: {
     destination: '→ Newsletter',
     tone: 'info',
-    capability: 'Não vira lead · Nome e e-mail · Textos dos CTAs em Newsletter',
+    capability: 'Inscrição no blog · CTAs em Newsletter',
   },
   materiais: {
     destination: '→ Leads (Q4)',
     tone: 'accent',
-    capability: 'Regra de pular · Permite criar formulários por material',
+    capability: 'Regra de pular · Customizável por material',
   },
 };
 
@@ -141,8 +141,7 @@ function FormSubmissionsPanel({ form, leads, onClose }: { form: SiteFormView; le
                 <tr>
                   <th>Lead</th>
                   <th>Origem / Respostas</th>
-                  <th>Status</th>
-                  <th>Data</th>
+                  <th style={{ width: '96px' }}>Status</th>
                 </tr>
               </thead>
               <tbody>
@@ -155,12 +154,12 @@ function FormSubmissionsPanel({ form, leads, onClose }: { form: SiteFormView; le
                       <td>
                         <div className="cell-stack">
                           <span className="cell-primary">{l.name}</span>
-                          <span className="text-xs text-muted">{[l.email, l.phone].filter(Boolean).join(' · ')}</span>
+                          <span className="text-xs text-muted">{[l.email, formatDate(l.createdAt)].filter(Boolean).join(' · ')}</span>
                         </div>
                       </td>
                       <td>
                         <div className="cell-stack">
-                          {slug && <span className="text-xs">{slug}{code ? ` · código ${code}` : ''}</span>}
+                          {slug && <span className="text-xs">{slug}{code ? ` · ${code}` : ''}</span>}
                           {answers.length > 0 ? (
                             <span className="text-xs text-muted">
                               {answers.slice(0, 2).map((a) => `${a.label}: ${a.value}`).join(' · ')}
@@ -172,7 +171,6 @@ function FormSubmissionsPanel({ form, leads, onClose }: { form: SiteFormView; le
                         </div>
                       </td>
                       <td><LeadStatusBadge status={l.status} /></td>
-                      <td className="text-xs text-muted">{formatDate(l.createdAt)}</td>
                     </tr>
                   );
                 })}
@@ -214,7 +212,7 @@ function FormList() {
     <Page>
       <PageHeader
         title="Formulários do site"
-        subtitle="Separados pelo papel de cada um no site da Kalidash: diagnóstico, inscrição do blog e materiais."
+        subtitle="Diagnóstico, newsletter e captura de materiais."
       />
       {error && <ErrorBanner title="Não consegui ler os formulários." onRetry={() => setAttempt((n) => n + 1)}>{error}</ErrorBanner>}
       {!forms && !error && <LoadingState prefix="Lendo" items={['os formulários do site']} />}
@@ -325,13 +323,11 @@ function FormList() {
           <div className="fx-outside-card" role="note">
             <div className="fx-outside-icon" aria-hidden><Plug size={16} /></div>
             <div className="fx-outside-copy">
-              <strong>Formulários de outros sites e LPs (Projetos conectados)</strong>
-              <p>
-                Formulários de sites de clientes ou landing pages externas usam outra integração (<code className="mono">connect.js</code> / API) e são gerenciados em Projetos conectados — não aqui.
-              </p>
+              <strong>Landing pages externas</strong>
+              <p>Integradas via <code className="mono">connect.js</code> ou API em Projetos conectados.</p>
             </div>
             <button type="button" className="btn btn-sm" onClick={() => navigate('/projetos')}>
-              Abrir Projetos conectados
+              Projetos conectados
             </button>
           </div>
         </div>
@@ -363,7 +359,7 @@ function NewFormDialog({ sources, onClose, onCreated }: { sources: SiteFormView[
   return (
     <PopupDialog
       title="Novo formulário"
-      description="Um formulário com as perguntas que você quiser. Depois de criar, você escolhe onde ele aparece: hoje, em qualquer material (em Materiais, no campo Formulário)."
+      description="Crie um formulário personalizado para vincular a qualquer material."
       onClose={onClose}
       footer={
         <>
@@ -373,7 +369,7 @@ function NewFormDialog({ sources, onClose, onCreated }: { sources: SiteFormView[
       }
     >
       <div className="fx-dialog">
-        <Field label="Nome" hint="Só você vê, na lista e no material. Ex.: Materiais para diretoria.">
+        <Field label="Nome" hint="Ex.: Materiais para diretoria">
           <input className="input" autoFocus maxLength={80} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void create(); }} />
         </Field>
         <Field label="Começar de">
@@ -809,24 +805,24 @@ function FieldForm({ form, field: f, onChange, onRemove }: {
       {options && <OptionsEditor options={f.options ?? []} onChange={(next) => onChange({ options: next })} />}
 
       {(!options || f.type === 'select') && (
-        <Field label={f.type === 'select' ? 'Texto antes de escolher' : 'Exemplo em cinza dentro do campo'}>
+        <Field label={f.type === 'select' ? 'Texto padrão' : 'Placeholder'}>
           <input className="input" maxLength={160} value={f.placeholder ?? ''} placeholder={def?.placeholder} onChange={(e) => onChange({ placeholder: e.target.value })} />
         </Field>
       )}
 
       <div className="fx-toggles">
         <label className="fx-switch">
-          <span>Obrigatória{f.core && <small> sempre, nesta pergunta</small>}</span>
+          <span>Obrigatória{f.core && <small> · fixa</small>}</span>
           <Switch checked={f.required} onChange={(v) => !f.core && onChange({ required: v })} label="Obrigatória" />
         </label>
         <label className="fx-switch">
-          <span>Mostrar no site{f.core && <small> sempre, nesta pergunta</small>}</span>
+          <span>Mostrar no site{f.core && <small> · fixa</small>}</span>
           <Switch checked={!f.hidden} onChange={(v) => !f.core && onChange({ hidden: !v })} label="Mostrar no site" />
         </label>
       </div>
 
       {(f.required || f.type === 'email' || f.type === 'tel') && (
-        <Field label="Aviso quando a resposta falta ou está errada">
+        <Field label="Mensagem de erro">
           <input className="input" maxLength={160} value={f.error ?? ''} placeholder={def?.error || 'Responda esta pergunta.'} onChange={(e) => onChange({ error: e.target.value })} />
         </Field>
       )}
@@ -883,7 +879,7 @@ function OptionsEditor({ options, onChange }: { options: string[]; onChange: (ne
         </div>
       ))}
       <button type="button" className="btn btn-sm" onClick={() => addAt(options.length)}><Plus size={13} /> Adicionar opção</button>
-      <span className="field-hint">Na ordem em que aparecem no site. Enter cria a próxima. Opções em branco ou repetidas saem ao salvar.</span>
+      <span className="field-hint">Enter cria outra opção.</span>
     </div>
   );
 }

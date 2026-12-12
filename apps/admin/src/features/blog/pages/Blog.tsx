@@ -149,7 +149,7 @@ export default function Blog({ postId }: { postId?: string }) {
     <Page>
       <PageHeader
         title="Blog"
-        subtitle="Escreva e publique os artigos do site. O site regenera as páginas sozinho (ISR), sem precisar de novo deploy."
+        subtitle="Artigos e guias publicados no blog da Kalidash."
         actions={<button type="button" className="btn btn-solid" onClick={() => shell.navigate('/blog/novo')}><Plus size={14} /> Novo artigo</button>}
       />
 
@@ -710,7 +710,7 @@ function MaterialBannerDialog({ value, materials, error, hasBanner, onChange, on
         {error && <ErrorBanner title="Não deu para listar os materiais">{error}</ErrorBanner>}
         <Field
           label="Material entregue"
-          hint={value ? <>Abre em /materiais/{value}.</> : 'Sem material: o banner avisa que a equipe da Kalidash manda o material por e-mail.'}
+          hint={value ? <>Abre em /materiais/{value}.</> : 'Sem material: o banner avisa que a equipe envia por e-mail.'}
         >
           <select className="input" value={value} disabled={!materials && !error} onChange={(e) => onChange(e.target.value)}>
             <option value="">{materials || error ? 'Nenhum (envio pela equipe)' : 'Carregando os materiais…'}</option>
@@ -1456,7 +1456,7 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
                         className="canvas-excerpt-input"
                         rows={1}
                         value={excerpt}
-                        placeholder="Adicione um resumo ou subtítulo cativante para introduzir a leitura..."
+                        placeholder="Resumo curto do artigo…"
                         onChange={(e) => { setExcerpt(oneLine(e.target.value)); touch(); }}
                         onKeyDown={(e) => {
                           // Resumo também: Enter vai para o começo do texto do artigo
@@ -1601,14 +1601,14 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
       {/* Modal de SEO & Google */}
       {seoModalOpen && (
         <PopupDialog
-          eyebrow="OTIMIZAÇÃO PARA MOTORES DE BUSCA"
-          title="Configurações de SEO & Google"
-          description="Defina como o artigo será exibido nos resultados de pesquisa do Google e nas redes sociais."
+          eyebrow="SEO"
+          title="SEO & Google"
+          description="Prévia na busca e ao compartilhar o link."
           onClose={() => setSeoModalOpen(false)}
           footer={<button type="button" className="btn btn-solid" onClick={() => setSeoModalOpen(false)}>Concluído</button>}
         >
           <div className="form-stack">
-            <Field label="Título para o Google" hint={`${seoTitle.length}/60 caracteres recomendados`}>
+            <Field label="Título no Google" hint={`${seoTitle.length}/60`}>
               <input
                 className="input"
                 value={seoTitle}
@@ -1617,24 +1617,24 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
                 onChange={(e) => { setSeoTitle(e.target.value); touch(); }}
               />
             </Field>
-            <Field label="Descrição para o Google" hint={`${seoDescription.length}/160 caracteres recomendados`}>
+            <Field label="Descrição no Google" hint={`${seoDescription.length}/160`}>
               <textarea
                 className="textarea"
                 style={{ minHeight: '76px' }}
                 value={seoDescription}
                 maxLength={180}
-                placeholder={excerpt || 'Resumo do artigo nos resultados de busca...'}
+                placeholder={excerpt || 'Resumo nos resultados de busca…'}
                 onChange={(e) => { setSeoDescription(e.target.value); touch(); }}
               />
             </Field>
             <div className="serp" aria-label="Prévia no Google">
-              <div className="serp-url">kalidash.com.br › blog {slug !== 'blog-global' && `› ${slug || clientSlugify(title) || '…'}`}</div>
+              <div className="serp-url">kalidash.com › blog {slug !== 'blog-global' && `› ${slug || clientSlugify(title) || '…'}`}</div>
               <div className="serp-title">{shownTitle.slice(0, 60)}</div>
               <div className="serp-desc">{shownDescription.slice(0, 160)}</div>
             </div>
             {!isGlobal && (
               <>
-                <Field label="Imagem de compartilhamento" hint="O que aparece ao mandar o link no WhatsApp ou no LinkedIn (1200 × 630). Vazio: usa a capa.">
+                <Field label="Imagem de compartilhamento" hint="WhatsApp / LinkedIn (1200 × 630). Vazio: usa a capa.">
                   <input
                     className="input"
                     value={ogImageUrl}
@@ -1643,7 +1643,7 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
                     onChange={(e) => { setOgImageUrl(e.target.value); touch(); }}
                   />
                 </Field>
-                <Field label="Endereço canônico" hint="Só se este texto saiu antes em outro site (LinkedIn, Medium): o Google credita o original. Vazio: este artigo.">
+                <Field label="URL canônica" hint="Só se publicado antes em outro site. Vazio: este artigo.">
                   <input
                     className="input"
                     value={canonicalUrl}
@@ -1656,13 +1656,12 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
                   <input type="checkbox" checked={noindex} onChange={(e) => { setNoindex(e.target.checked); touch(); }} />
                   <span>
                     <strong>Esconder do Google</strong>
-                    <span className="field-hint" style={{ display: 'block' }}>O artigo continua no blog para quem tem o link, mas fica fora da busca e do sitemap. Bom para páginas de teste e conteúdo só para clientes.</span>
+                    <span className="field-hint" style={{ display: 'block' }}>Fora da busca e do sitemap (acessível só pelo link).</span>
                   </span>
                 </label>
-                <p className="field-hint">
-                  Trocar o endereço (slug) de um artigo publicado mantém o antigo funcionando: ele redireciona para o novo.
-                  {article.updatedBy && <> Última edição por {article.updatedBy}.</>}
-                </p>
+                {article.updatedBy && (
+                  <p className="field-hint">Última edição por {article.updatedBy}.</p>
+                )}
               </>
             )}
           </div>
