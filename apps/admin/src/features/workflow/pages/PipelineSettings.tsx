@@ -971,12 +971,15 @@ const SYSTEM_CUSTOM_KEYS = new Set([
 function FieldsTab({ pipeline, patch, onMarkRequired }: { pipeline: Pipeline; patch: Patch; onMarkRequired: (fieldLabel: string) => void }) {
   const { navigate } = useShell();
   const [leads] = useStore(leadsStore);
+  const [creating, setCreating] = useState(false);
   const [label, setLabel] = useState('');
   const [type, setType] = useState<CustomFieldType>('text');
   const [options, setOptions] = useState('');
   const [connecting, setConnecting] = useState(false);
+  const [docsOpen, setDocsOpen] = useState(false);
   const [docMode, setDocMode] = useState<'connect' | 'api'>('connect');
   const [copied, setCopied] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const isDef = isDefaultPipeline(pipeline);
   const hasSources = isDef || pipeline.sources.length > 0;
@@ -985,31 +988,49 @@ function FieldsTab({ pipeline, patch, onMarkRequired }: { pipeline: Pipeline; pa
   const valid = label.trim() !== '' && key !== '' && !duplicate && (type !== 'select' || options.trim() !== '');
 
   const add = () => {
+    if (!valid) return;
     const field: CustomField = { id: newId('cf'), key, label: label.trim(), type, options: type === 'select' ? options.split(',').map((o) => o.trim()).filter(Boolean) : undefined };
     patch((p) => ({ ...p, customFields: [...p.customFields, field] }));
     setLabel('');
     setOptions('');
     setType('text');
+    setCreating(false);
   };
+
+  const pipelineLeads = useMemo(() => leads.filter((l) => l.pipelineId === pipeline.id), [leads, pipeline.id]);
 
   const detectedKeys = useMemo(() => {
     const existing = new Set(pipeline.customFields.map((f) => f.key));
-    const found = new Map<string, string>();
-    for (const l of leads) {
-      if (l.pipelineId !== pipeline.id || !l.customData) continue;
+    const found = new Map<string, { sample: string; inferredType: CustomFieldType; count: number }>();
+    for (const l of pipelineLeads) {
+      if (!l.customData) continue;
       for (const [k, raw] of Object.entries(l.customData)) {
         if (SYSTEM_CUSTOM_KEYS.has(k) || existing.has(k)) continue;
-        if (!found.has(k)) found.set(k, typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'boolean' ? String(raw) : 'JSON');
+        const cur = found.get(k);
+        if (cur) {
+          cur.count += 1;
+        } else {
+          const inferredType: CustomFieldType = typeof raw === 'number' ? 'number' : typeof raw === 'boolean' ? 'boolean' : 'text';
+          const sample = typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'boolean' ? String(raw) : 'JSON';
+          found.set(k, { sample, inferredType, count: 1 });
+        }
       }
     }
-    return [...found.entries()].map(([k, sample]) => ({ key: k, sample }));
-  }, [leads, pipeline.id, pipeline.customFields]);
+    return [...found.entries()].map(([k, info]) => ({ key: k, ...info }));
+  }, [pipelineLeads, pipeline.customFields]);
 
-  const importDetected = (k: string) => {
+  const importDetected = (k: string, inferredType: CustomFieldType) => {
     const pretty = k.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
-    const field: CustomField = { id: newId('cf'), key: k, label: pretty, type: 'text' };
+    const field: CustomField = { id: newId('cf'), key: k, label: pretty, type: inferredType };
     patch((p) => ({ ...p, customFields: [...p.customFields, field] }));
     pushNotificacao('Campo importado', `"${pretty}" (${k}) adicionado aos campos personalizados.`);
+  };
+
+  const copyFieldKey = (k: string) => {
+    void navigator.clipboard?.writeText(k).then(() => {
+      setCopiedKey(k);
+      setTimeout(() => setCopiedKey((prev) => (prev === k ? null : prev)), 1400);
+    });
   };
 
   // Um campo vira obrigatório de verdade quando alguém o marca como tarefa na aba Etapas — sem
@@ -1048,136 +1069,228 @@ function FieldsTab({ pipeline, patch, onMarkRequired }: { pipeline: Pipeline; pa
     });
   };
 
+  const sourceItems = [
+    ...(isDef ? [{ id: 'default-site', name: 'Site principal (/api/public/leads)', active: true }] : []),
+    ...pipeline.sources.map((s) => ({ id: s.id, name: s.name, active: s.active })),
+  ];
+
   return (
     <div className="settings-pane form-stack">
-      <section className={`panel-card cf-inspector ${hasSources ? 'is-ready' : 'is-empty'}`}>
-        <div className="cf-inspector-head">
-          <div className="cf-inspector-copy">
-            <span className="cf-inspector-icon" aria-hidden="true"><Radar size={18} /></span>
-            <div>
-              <h3 className="section-title" style={{ marginBottom: '4px' }}>
-                {hasSources ? 'Inspetor de campos por fonte' : 'Conecte uma fonte para inspecionar campos'}
-              </h3>
-              <p className="text-sm text-muted" style={{ margin: 0 }}>
-                {hasSources
-                  ? 'Inspeciona chaves recebidas das fontes conectadas deste funil para transformar em campos editáveis nas fichas.'
-                  : 'Nenhuma fonte externa está ligada a esta pipeline ainda. Adicione uma fonte para capturar e mapear campos personalizados de formulários.'}
-              </p>
-            </div>
-          </div>
-          <div className="row-actions">
-            <button type="button" className="btn btn-sm" onClick={() => navigate('/projetos')}>
-              <ExternalLink size={13} /> Projetos conectados
-            </button>
-            <button type="button" className="btn btn-solid btn-sm" onClick={() => setConnecting(true)}>
-              <Link2 size={13} /> {hasSources ? 'Adicionar fonte' : 'Conectar fonte'}
-            </button>
-          </div>
+      <div className="pane-head">
+        <div>
+          <h3 className="section-title" style={{ marginBottom: '4px' }}>Campos personalizados</h3>
+          <p className="section-sub" style={{ margin: 0 }}>
+            Aparecem nas fichas e colunas deste funil. Exija um campo em uma etapa para criar uma trava.
+          </p>
         </div>
+        <button type="button" className="btn btn-solid" onClick={() => setCreating((v) => !v)}>
+          <Plus size={14} /> Novo campo
+        </button>
+      </div>
 
-        {hasSources && (
-          <div className="cf-inspector-sources">
-            {isDef && <LabelBadge tone="accent">Site principal (/api/public/leads)</LabelBadge>}
-            {pipeline.sources.map((s) => (
-              <LabelBadge key={s.id} tone={s.active ? 'info' : 'neutral'}>{s.name}</LabelBadge>
-            ))}
-          </div>
-        )}
-
-        {detectedKeys.length > 0 && (
-          <div className="cf-detected-box">
-            <span className="text-xs font-semibold">Chaves detectadas em envios recentes (clique para importar):</span>
-            <div className="cf-detected-list">
-              {detectedKeys.map((d) => (
-                <button key={d.key} type="button" className="btn btn-sm" onClick={() => importDetected(d.key)} title={`Exemplo recebido: ${d.sample}`}>
-                  <Plus size={12} /> <code className="mono">{d.key}</code>
-                </button>
-              ))}
+      <div className="cf-table" role="region" aria-label="Campos personalizados deste funil">
+        {creating && (
+          <div className="cf-create-bar">
+            <div className="cf-create-grid">
+              <Field label="Nome do campo" hint={key ? `Chave: ${key}${duplicate ? ' (já existe)' : ''}` : undefined}>
+                <input
+                  className="input"
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                  placeholder="Ex.: Faturamento mensal"
+                  autoFocus
+                  onKeyDown={(e) => { if (e.key === 'Enter' && valid) add(); }}
+                />
+              </Field>
+              <Field label="Tipo">
+                <CustomSelect className="select" value={type} onChange={(e) => setType(e.target.value as CustomFieldType)}>
+                  {(Object.keys(FIELD_TYPE_LABEL) as CustomFieldType[]).map((t) => <option key={t} value={t}>{FIELD_TYPE_LABEL[t]}</option>)}
+                </CustomSelect>
+              </Field>
+            </div>
+            {type === 'select' && (
+              <Field label="Opções" hint="Separe por vírgula.">
+                <input className="input" value={options} onChange={(e) => setOptions(e.target.value)} placeholder="Ex.: Pequena, Média, Enterprise" />
+              </Field>
+            )}
+            <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
+              <button type="button" className="btn btn-sm" onClick={() => setCreating(false)}>Cancelar</button>
+              <button type="button" className="btn btn-solid btn-sm" disabled={!valid} onClick={add}><Plus size={13} /> Adicionar campo</button>
             </div>
           </div>
         )}
-      </section>
 
-      <section className="panel-card">
-        <div className="pane-head" style={{ marginBottom: '12px' }}>
-          <div>
-            <h3 className="section-title" style={{ marginBottom: '4px' }}>Campos personalizados deste funil</h3>
-            <p className="section-sub" style={{ margin: 0 }}>Aparecem na seção "Campos personalizados" das fichas deste funil. Use "Tornar obrigatório" para exigir na etapa.</p>
-          </div>
-          <span className="tab-count">{pipeline.customFields.length}</span>
+        <div className="cf-head" aria-hidden="true">
+          <span>Campo</span>
+          <span>Chave</span>
+          <span>Tipo</span>
+          <span>Regra na etapa</span>
+          <span />
         </div>
 
         {pipeline.customFields.length === 0 ? (
-          <EmptyState title="Nenhum campo personalizado">Crie o primeiro abaixo ou importe uma chave detectada acima.</EmptyState>
+          <div className="cf-empty">
+            Nenhum campo personalizado ainda. Clique em <strong>Novo campo</strong> ou importe uma chave detectada pelo inspetor abaixo.
+          </div>
         ) : (
-          <ul className="row-list" style={{ marginBottom: 0 }}>
-            {pipeline.customFields.map((f) => {
-              const req = requirementFor(f);
-              return (
-                <li key={f.id} className="row-item">
-                  <div className="cell-stack">
-                    <span className="cell-primary">{f.label}</span>
-                    <span className="text-xs text-muted"><code className="mono">{f.key}</code>{f.options ? ` · ${f.options.join(', ')}` : ''}</span>
-                  </div>
-                  <LabelBadge>{FIELD_TYPE_LABEL[f.type]}</LabelBadge>
-                  {req ? (
-                    <LabelBadge tone={req.gate === 'NONE' ? 'neutral' : 'warning'} title={`Requisito da etapa ${stageName(req.stageId)}${req.assignee ? ` · ${req.assignee}` : ''}`}>
-                      {req.gate === 'NONE' ? 'Vira tarefa' : `Trava em ${stageName(req.stageId)}`}
-                    </LabelBadge>
-                  ) : (
-                    <button type="button" className="btn btn-sm" onClick={() => onMarkRequired(f.label)}>Tornar obrigatório</button>
+          pipeline.customFields.map((f) => {
+            const req = requirementFor(f);
+            return (
+              <div key={f.id} className="cf-row">
+                <div className="cf-cell-label">
+                  <span className="cf-name">{f.label}</span>
+                  {f.options && f.options.length > 0 && (
+                    <span className="cf-opts">{f.options.join(' · ')}</span>
                   )}
-                  <button type="button" className="icon-btn bare" onClick={() => patch((p) => ({ ...p, customFields: p.customFields.filter((x) => x.id !== f.id) }))} aria-label={`Excluir ${f.label}`}><Trash2 size={14} /></button>
-                </li>
-              );
-            })}
-          </ul>
+                </div>
+                <button
+                  type="button"
+                  className="cf-key-btn"
+                  onClick={() => copyFieldKey(f.key)}
+                  title="Copiar chave para usar em formulários ou API"
+                >
+                  <code className="mono">{f.key}</code>
+                  {copiedKey === f.key ? <Check size={11} /> : <Copy size={11} />}
+                </button>
+                <span className="cf-type">{FIELD_TYPE_LABEL[f.type]}</span>
+                <div className="cf-cell-rule">
+                  {req ? (
+                    <span
+                      className={`cf-rule-pill ${req.gate === 'NONE' ? 'is-task' : 'is-gate'}`}
+                      title={`Requisito da etapa ${stageName(req.stageId)}${req.assignee ? ` · ${req.assignee}` : ''}`}
+                    >
+                      {req.gate !== 'NONE' && <Lock size={11} aria-hidden="true" />}
+                      {req.gate === 'NONE' ? `Tarefa em ${stageName(req.stageId)}` : `Trava em ${stageName(req.stageId)}`}
+                    </span>
+                  ) : (
+                    <button type="button" className="cf-link-btn" onClick={() => onMarkRequired(f.label)}>
+                      Exigir em etapa
+                    </button>
+                  )}
+                </div>
+                <div className="stg-row-actions">
+                  <button
+                    type="button"
+                    className="stg-act-btn"
+                    onClick={() => patch((p) => ({ ...p, customFields: p.customFields.filter((x) => x.id !== f.id) }))}
+                    aria-label={`Excluir ${f.label}`}
+                    title="Excluir campo"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </div>
+            );
+          })
         )}
-      </section>
-
-      <div className="panel-card">
-        <h3 className="section-title">Novo campo</h3>
-        <div className="form-grid">
-          <Field label="Nome" hint={key ? `Chave no jsonb: ${key}${duplicate ? ' (já existe)' : ''}` : undefined}><input className="input" value={label} onChange={(e) => setLabel(e.target.value)} /></Field>
-          <Field label="Tipo"><CustomSelect className="select" value={type} onChange={(e) => setType(e.target.value as CustomFieldType)}>{(Object.keys(FIELD_TYPE_LABEL) as CustomFieldType[]).map((t) => <option key={t} value={t}>{FIELD_TYPE_LABEL[t]}</option>)}</CustomSelect></Field>
-        </div>
-        {type === 'select' && <div style={{ marginTop: '12px' }}><Field label="Opções" hint="Separe por vírgula."><input className="input" value={options} onChange={(e) => setOptions(e.target.value)} /></Field></div>}
-        <button type="button" className="btn btn-solid" style={{ marginTop: '12px' }} disabled={!valid} onClick={add}><Plus size={14} /> Adicionar campo</button>
       </div>
 
-      <section className="panel-card cf-docs">
-        <div className="pane-head" style={{ marginBottom: '12px' }}>
-          <div className="cf-inspector-copy">
-            <span className="cf-docs-icon" aria-hidden="true"><BookOpen size={18} /></span>
-            <div>
-              <h3 className="section-title" style={{ marginBottom: '4px' }}>Como enviar campos personalizados de outras fontes</h3>
-              <p className="section-sub" style={{ margin: 0 }}>
-                Qualquer projeto conectado ou integração via API pode enviar as chaves cadastradas acima dentro do objeto <code className="mono">lead</code>.
-              </p>
-            </div>
+      <section className="cf-insp" aria-label="Inspetor de campos por fonte">
+        <div className="cf-insp-head">
+          <div className="cf-insp-title-row">
+            <Radar size={14} className="cf-insp-radar" aria-hidden="true" />
+            <span className="cf-insp-title">Inspetor de fontes</span>
+            {!hasSources ? (
+              <span className="cf-insp-status is-warn">Sem fonte</span>
+            ) : detectedKeys.length > 0 ? (
+              <span className="cf-insp-status is-new">{detectedKeys.length} {detectedKeys.length === 1 ? 'chave nova' : 'chaves novas'}</span>
+            ) : (
+              <span className="cf-insp-status is-ok">Tudo mapeado</span>
+            )}
           </div>
           <div className="row-actions">
-            <div className="vs-seg" role="tablist" aria-label="Formato de integração">
-              <button type="button" role="tab" aria-selected={docMode === 'connect'} className={`vs-seg-btn ${docMode === 'connect' ? 'active' : ''}`} onClick={() => setDocMode('connect')}>
-                connect.js
-              </button>
-              <button type="button" role="tab" aria-selected={docMode === 'api'} className={`vs-seg-btn ${docMode === 'api' ? 'active' : ''}`} onClick={() => setDocMode('api')}>
-                API direta
-              </button>
-            </div>
-            <button type="button" className="btn btn-sm" onClick={copySnippet}>
-              {copied ? <><Check size={13} /> Copiado</> : <><Copy size={13} /> Copiar</>}
+            <button type="button" className="btn btn-sm" onClick={() => navigate('/projetos')}>
+              <ExternalLink size={12} /> Projetos
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => setConnecting(true)}>
+              <Link2 size={12} /> {hasSources ? 'Conectar fonte' : 'Adicionar fonte'}
             </button>
           </div>
         </div>
 
-        <ol className="cf-docs-steps text-sm text-muted">
-          <li>Cadastre o site ou landing page em <a className="link-inline" href="#/projetos">Projetos conectados</a>, vincule-o a esta pipeline (<strong style={{ color: 'var(--text-primary)' }}>{pipeline.name}</strong>) e gere uma chave publicável <code className="mono">kld_live_...</code>.</li>
-          <li>Use exatamente a chave do campo (<code className="mono">{exampleFields.map((f) => f.key).join(', ')}</code>) no atributo <code className="mono">name</code> do formulário ou no JSON de <code className="mono">lead</code>.</li>
-          <li>O servidor salva os valores extras em <code className="mono">customData</code> (chaves alfanuméricas com <code className="mono">_</code>, até 255 caracteres por valor) para aparecerem automaticamente nas fichas e colunas.</li>
-        </ol>
+        <div className="cf-insp-sources">
+          {sourceItems.length === 0 ? (
+            <span className="text-xs text-muted">Nenhuma fonte vinculada a esta pipeline.</span>
+          ) : (
+            sourceItems.map((s) => (
+              <span key={s.id} className={`cf-source-tag ${s.active ? '' : 'is-off'}`}>
+                <span className="cf-source-dot" aria-hidden="true" />
+                {s.name}
+              </span>
+            ))
+          )}
+          <span className="cf-insp-count">
+            {pipelineLeads.length} {pipelineLeads.length === 1 ? 'envio analisado' : 'envios analisados'}
+          </span>
+        </div>
 
-        <pre className="cf-docs-code"><code>{snippet}</code></pre>
+        {detectedKeys.length > 0 ? (
+          <div className="cf-det-list">
+            <div className="cf-det-head" aria-hidden="true">
+              <span>Chave recebida</span>
+              <span>Exemplo</span>
+              <span>Tipo sugerido</span>
+              <span />
+            </div>
+            {detectedKeys.map((d) => (
+              <div key={d.key} className="cf-det-row">
+                <div className="cf-det-key">
+                  <code className="mono">{d.key}</code>
+                  <span className="cf-det-occ">{d.count}×</span>
+                </div>
+                <span className="cf-det-sample" title={d.sample}>{d.sample}</span>
+                <span className="cf-type">{FIELD_TYPE_LABEL[d.inferredType]}</span>
+                <button type="button" className="btn btn-sm" onClick={() => importDetected(d.key, d.inferredType)}>
+                  <Plus size={12} /> Importar
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="cf-insp-foot">
+            {hasSources
+              ? 'Nenhuma chave extra pendente nos envios recebidos. Quando um formulário enviar um campo novo, ele aparece aqui para importar em 1 clique.'
+              : 'Conecte um formulário ou projeto para detectar automaticamente chaves enviadas fora dos campos padrão.'}
+          </div>
+        )}
+      </section>
+
+      <section className="cf-docs-disclosure">
+        <button
+          type="button"
+          className="cf-docs-toggle"
+          aria-expanded={docsOpen}
+          onClick={() => setDocsOpen((v) => !v)}
+        >
+          <ChevronRight size={14} className={`stg-chev ${docsOpen ? 'is-open' : ''}`} aria-hidden="true" />
+          <BookOpen size={14} className="cf-insp-radar" aria-hidden="true" />
+          <span className="cf-docs-toggle-title">Integração para desenvolvedores</span>
+          <span className="cf-docs-toggle-sub">connect.js e API direta</span>
+        </button>
+
+        {docsOpen && (
+          <div className="cf-docs-body">
+            <div className="pane-head" style={{ marginBottom: '10px' }}>
+              <p className="text-xs text-muted" style={{ margin: 0 }}>
+                Envie as chaves cadastradas acima dentro do objeto <code className="mono">lead</code> ou como atributo <code className="mono">name</code> no HTML.
+              </p>
+              <div className="row-actions">
+                <div className="vs-seg" role="tablist" aria-label="Formato de integração">
+                  <button type="button" role="tab" aria-selected={docMode === 'connect'} className={`vs-seg-btn ${docMode === 'connect' ? 'active' : ''}`} onClick={() => setDocMode('connect')}>
+                    connect.js
+                  </button>
+                  <button type="button" role="tab" aria-selected={docMode === 'api'} className={`vs-seg-btn ${docMode === 'api' ? 'active' : ''}`} onClick={() => setDocMode('api')}>
+                    API direta
+                  </button>
+                </div>
+                <button type="button" className="btn btn-sm" onClick={copySnippet}>
+                  {copied ? <><Check size={13} /> Copiado</> : <><Copy size={13} /> Copiar</>}
+                </button>
+              </div>
+            </div>
+            <pre className="cf-docs-code"><code>{snippet}</code></pre>
+          </div>
+        )}
       </section>
 
       {connecting && (
