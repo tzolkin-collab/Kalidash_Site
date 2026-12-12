@@ -688,11 +688,11 @@ html, body, #root, .app-wrapper, .layout { width: 100%; max-width: 100%; min-wid
   background: var(--bg-app);
   overflow: hidden;
 }
-.wf-node { position: relative; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-surface); color: var(--text-primary); box-shadow: var(--shadow-sm); font-size: 13px; }
+.wf-node { position: relative; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-surface); color: var(--text-primary); box-shadow: var(--shadow-sm); font-size: 13px; }
 .wf-node.is-todo { opacity: 0.55; }
-.wf-node.is-done { border-color: rgba(16, 185, 129, 0.6); }
-.wf-node.is-current { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(99, 91, 255, 0.2); }
-.wf-head { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px 10px; border-top: 4px solid var(--border-subtle); border-radius: 12px 12px 0 0; border-bottom: 1px solid var(--border-subtle); }
+.wf-node.is-done { border-color: rgba(16, 185, 129, 0.55); }
+.wf-node.is-current { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent); }
+.wf-head { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px 10px; border-radius: 10px 10px 0 0; border-bottom: 1px solid var(--border-subtle); }
 .wf-title { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .wf-check { color: #10b981; }
 .wf-counts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }

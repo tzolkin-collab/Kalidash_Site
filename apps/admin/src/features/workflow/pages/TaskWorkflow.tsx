@@ -1,6 +1,6 @@
 import TagChip from '../../tags/components/TagChip';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Background, Controls, Handle, MarkerType, Position, ReactFlow, MiniMap } from '@xyflow/react';
+import { Background, Controls, Handle, MarkerType, Position, ReactFlow } from '@xyflow/react';
 import type { Edge, Node, NodeProps, ReactFlowInstance } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import {
@@ -89,7 +89,7 @@ function StageNode({ data }: NodeProps<StageNodeType>) {
   return (
     <div className={`wf-node wf-stage ${state ? `is-${state}` : ''} ${sel.stageId === stage.id && !sel.reqId ? 'is-selected' : ''}`} style={{ width: STAGE_W }}>
       <Handle type="target" position={Position.Left} />
-      <div className="wf-head" style={{ borderTopColor: stage.color, cursor: 'pointer' }} onClick={() => data.onEditStage(stage)}>
+      <div className="wf-head" style={{ cursor: 'pointer' }} onClick={() => data.onEditStage(stage)}>
         <div className="wf-title" style={{ justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span className="mini-dot" style={{ background: stage.color }} />
@@ -541,20 +541,6 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
         >
           <Background gap={20} />
           <Controls showInteractive={false} />
-          <MiniMap
-            position="bottom-right"
-            nodeColor="#ffffff"
-            nodeStrokeColor="#94a3b8"
-            nodeStrokeWidth={2}
-            maskColor="rgba(0,0,0,0.05)"
-            style={{
-              background: 'var(--bg-surface)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: '8px',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.05)',
-              margin: '16px',
-            }}
-          />
         </ReactFlow>
       </div>
 
@@ -565,7 +551,7 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
             <header className="panel-head">
               <div>
                 <h2 className="panel-title">Estrutura do funil</h2>
-                <p className="panel-subtitle">Fontes, etapas e tarefas. Clique para ver e editar, e crie ou remova daqui. O painel fica aberto enquanto você arrasta e dá zoom.</p>
+                <p className="panel-subtitle">Fontes, etapas e tarefas do funil.</p>
               </div>
             </header>
             <div className="panel-body">

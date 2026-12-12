@@ -617,18 +617,18 @@ export default function Opportunities() {
           .reduce((acc, curr) => acc + (curr.value || 0), 0);
         return (
           <div key={col.id} className="column" onDragOver={handleDragOver} onDrop={(e) => handleDrop(e, col.id)}>
-            <div className="column-header" style={{ '--pipe-color': col.color } as React.CSSProperties}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
+            <div className="column-header">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <col.Icon size={16} color={col.color} strokeWidth={2.5} />
+                  <span className="col-stage-dot" style={{ background: col.color }} aria-hidden />
                   <span className="text-sm font-semibold">{col.title}</span>
-                  <span className="tab-count" style={{ marginLeft: '4px' }}>{items.length}</span>
+                  <span className="tab-count">{items.length}</span>
                 </div>
-                <MoreHorizontal size={16} className="text-muted" />
+                <MoreHorizontal size={15} className="text-muted" />
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '2px' }}>
                 <span className="text-xs text-muted">{col.hint}</span>
-                <span className="text-xs font-semibold">{formatCurrency(colValue)}</span>
+                <span className="text-xs font-semibold tabular-nums">{formatCurrency(colValue)}</span>
               </div>
             </div>
             {items.map(renderCard)}

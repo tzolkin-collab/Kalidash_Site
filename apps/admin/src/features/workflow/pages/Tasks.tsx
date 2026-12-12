@@ -213,28 +213,28 @@ export default function Tasks() {
       </section>
 
       <div className="tasks-controls">
-        <div className="chip-row" role="group" aria-label="Recortes rápidos">
-          <button type="button" className={`chip ${scope === 'open' ? 'active' : ''}`} onClick={() => setScope('open')}>
+        <div className="tasks-tabs" role="tablist" aria-label="Recortes rápidos">
+          <button type="button" role="tab" aria-selected={scope === 'open'} className={`tasks-tab ${scope === 'open' ? 'active' : ''}`} onClick={() => setScope('open')}>
             Abertas <span className="tab-count">{summary.open}</span>
           </button>
           {currentUserName && (
-            <button type="button" className={`chip ${scope === 'mine' ? 'active' : ''}`} onClick={() => setScope('mine')}>
+            <button type="button" role="tab" aria-selected={scope === 'mine'} className={`tasks-tab ${scope === 'mine' ? 'active' : ''}`} onClick={() => setScope('mine')}>
               Minhas
             </button>
           )}
-          <button type="button" className={`chip ${scope === 'overdue' ? 'active' : ''}`} onClick={() => setScope('overdue')}>
+          <button type="button" role="tab" aria-selected={scope === 'overdue'} className={`tasks-tab ${scope === 'overdue' ? 'active' : ''}`} onClick={() => setScope('overdue')}>
             Atrasadas <span className="tab-count">{summary.overdue}</span>
           </button>
-          <button type="button" className={`chip ${scope === 'today' ? 'active' : ''}`} onClick={() => setScope('today')}>
+          <button type="button" role="tab" aria-selected={scope === 'today'} className={`tasks-tab ${scope === 'today' ? 'active' : ''}`} onClick={() => setScope('today')}>
             Hoje <span className="tab-count">{summary.today}</span>
           </button>
-          <button type="button" className={`chip ${scope === 'blocking' ? 'active' : ''}`} onClick={() => setScope('blocking')}>
+          <button type="button" role="tab" aria-selected={scope === 'blocking'} className={`tasks-tab ${scope === 'blocking' ? 'active' : ''}`} onClick={() => setScope('blocking')}>
             Bloqueios <span className="tab-count">{summary.blocking}</span>
           </button>
-          <button type="button" className={`chip ${scope === 'done' ? 'active' : ''}`} onClick={() => setScope('done')}>
+          <button type="button" role="tab" aria-selected={scope === 'done'} className={`tasks-tab ${scope === 'done' ? 'active' : ''}`} onClick={() => setScope('done')}>
             Concluídas <span className="tab-count">{summary.done}</span>
           </button>
-          <button type="button" className={`chip ${scope === 'all' ? 'active' : ''}`} onClick={() => setScope('all')}>
+          <button type="button" role="tab" aria-selected={scope === 'all'} className={`tasks-tab ${scope === 'all' ? 'active' : ''}`} onClick={() => setScope('all')}>
             Todas
           </button>
         </div>
