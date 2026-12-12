@@ -561,9 +561,9 @@ function StagesTab({ pipeline, patch, presetField, onConsumePreset }: {
     <div className="settings-pane">
       <div className="pane-head">
         <div>
-          <h3 className="section-title" style={{ marginBottom: '4px' }}>Jornada do funil</h3>
+          <h3 className="section-title" style={{ marginBottom: '4px' }}>Etapas do funil</h3>
           <p className="section-sub" style={{ margin: 0 }}>
-            Clique em qualquer ponto da linha do tempo para abrir sua configuração e visualizar as tarefas abaixo.
+            Clique na etapa para ver as tarefas, ou no lápis para editar.
           </p>
         </div>
         <div className="row-actions">
@@ -576,62 +576,72 @@ function StagesTab({ pipeline, patch, presetField, onConsumePreset }: {
         </div>
       </div>
 
-      <div className="stage-tl-surface">
-        <div className="stage-tl" role="list" aria-label="Linha do tempo das etapas">
-          {pipeline.stages.map((s, idx) => {
-            const reqCount = pipeline.requirements.filter((r) => r.stageId === s.id).length;
-            const hasGate = pipeline.requirements.some((r) => r.stageId === s.id && r.gate !== 'NONE');
-            const regCount = pipeline.counts[s.id] ?? 0;
-            const isSelected = s.id === selectedStage?.id;
-            return (
-              <button
-                key={s.id}
-                type="button"
-                role="listitem"
-                aria-pressed={isSelected}
-                className={`stage-pt ${isSelected ? 'is-selected' : ''}`}
-                style={{ '--stage-color': s.color } as React.CSSProperties}
-                onClick={() => {
+      <div className="stage-grid" role="list" aria-label="Etapas do funil">
+        {pipeline.stages.map((s, idx) => {
+          const reqCount = pipeline.requirements.filter((r) => r.stageId === s.id).length;
+          const hasGate = pipeline.requirements.some((r) => r.stageId === s.id && r.gate !== 'NONE');
+          const regCount = pipeline.counts[s.id] ?? 0;
+          const isSelected = s.id === selectedStage?.id;
+          return (
+            <div
+              key={s.id}
+              role="listitem"
+              tabIndex={0}
+              aria-current={isSelected ? 'step' : undefined}
+              className={`stage-card ${isSelected ? 'is-selected' : ''}`}
+              onClick={() => setSelectedStageId(s.id)}
+              onDoubleClick={() => {
+                setSelectedStageId(s.id);
+                setStageModal({ mode: 'edit', stageId: s.id });
+              }}
+              onKeyDown={(e) => {
+                if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+                  e.preventDefault();
                   setSelectedStageId(s.id);
-                  setStageModal({ mode: 'edit', stageId: s.id });
-                }}
-              >
-                <span className="stage-pt-rail" aria-hidden="true">
-                  <span className="stage-pt-orb">{idx + 1}</span>
-                </span>
-                <span className="stage-pt-card">
-                  <span className="stage-pt-name">{s.name || 'Sem nome'}</span>
-                  <span className="stage-pt-meta">
-                    {KIND_LABEL[s.kind]}
-                    {s.kind === 'OPEN' && s.probability !== undefined ? ` · ${s.probability}%` : ''}
-                  </span>
-                  <span className="stage-pt-foot">
-                    {hasGate && <Lock size={11} aria-hidden="true" />}
-                    <span>{reqCount} {reqCount === 1 ? 'tarefa' : 'tarefas'}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{regCount} reg.</span>
-                  </span>
-                </span>
-              </button>
-            );
-          })}
+                }
+              }}
+            >
+              <div className="stage-card-top">
+                <span className="stage-card-idx">{String(idx + 1).padStart(2, '0')}</span>
+                <span className="stage-card-dot" style={{ background: s.color }} aria-hidden="true" />
+                <span className="stage-card-name">{s.name || 'Sem nome'}</span>
+                <button
+                  type="button"
+                  className="stage-card-edit"
+                  aria-label={`Configurar etapa ${s.name || idx + 1}`}
+                  title="Configurar etapa"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedStageId(s.id);
+                    setStageModal({ mode: 'edit', stageId: s.id });
+                  }}
+                >
+                  <Pencil size={12} />
+                </button>
+              </div>
+              <div className="stage-card-meta">
+                {KIND_LABEL[s.kind]}
+                {s.kind === 'OPEN' && s.probability !== undefined ? ` · ${s.probability}%` : ''}
+              </div>
+              <div className="stage-card-foot">
+                {hasGate && <Lock size={11} aria-hidden="true" />}
+                <span>{reqCount} {reqCount === 1 ? 'tarefa' : 'tarefas'}</span>
+                <span aria-hidden="true">·</span>
+                <span>{regCount} {regCount === 1 ? 'registro' : 'registros'}</span>
+              </div>
+            </div>
+          );
+        })}
 
-          <button
-            type="button"
-            className="stage-pt stage-pt-add"
-            onClick={() => setStageModal({ mode: 'create' })}
-            aria-label="Adicionar nova etapa"
-            title="Adicionar ponto à linha do tempo"
-          >
-            <span className="stage-pt-rail" aria-hidden="true">
-              <span className="stage-pt-plus"><Plus size={14} /></span>
-            </span>
-            <span className="stage-pt-card">
-              <span className="stage-pt-name">Nova etapa</span>
-              <span className="stage-pt-meta">Adicionar ponto</span>
-            </span>
-          </button>
-        </div>
+        <button
+          type="button"
+          className="stage-card stage-card-add"
+          onClick={() => setStageModal({ mode: 'create' })}
+          aria-label="Adicionar nova etapa"
+        >
+          <Plus size={15} />
+          <span>Nova etapa</span>
+        </button>
       </div>
 
       <section className="stage-tasks-section" aria-label="Tarefas da etapa">
