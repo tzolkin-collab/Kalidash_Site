@@ -381,7 +381,7 @@ func processInbound(h inboundWebhook, contentType string, body []byte, ip string
 	if out.WonNow {
 		note += " (venda registrada"
 		if f.Value != nil {
-			note += fmt.Sprintf(": R$ %.2f", *f.Value)
+			note += ": " + formatBRL(*f.Value)
 		}
 		note += ")"
 	}

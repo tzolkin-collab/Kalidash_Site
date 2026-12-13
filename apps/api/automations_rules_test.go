@@ -105,7 +105,7 @@ func TestRenderAutoTemplate(t *testing.T) {
 	}
 
 	in := "Ligar para {{lead.nome}} ({{empresa}}) — {{fonte}} / {{valor}} em {{etapa}} [{{utm_source}}] {{custom.segmento}} {{desconhecida}}"
-	want := "Ligar para Carlos Lima (Lima Tech) — LP Consultoria / R$ 2500.50 em Proposta [google] Saúde "
+	want := "Ligar para Carlos Lima (Lima Tech) — LP Consultoria / R$ 2.500,50 em Proposta [google] Saúde "
 	if got := renderAutoTemplate(in, ctx); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
@@ -329,5 +329,47 @@ func TestSelectStepsToEnqueueStopAfterMatch(t *testing.T) {
 	gotLow := selectStepsToEnqueue(steps, func(s funnelStep) bool { return evalStepConditions(s, lowCtx) })
 	if len(gotLow) != 1 || gotLow[0].ID != "rodizio" {
 		t.Fatalf("lead padrão deveria cair na regra 2 (rodízio): %+v", gotLow)
+	}
+}
+
+func TestRenderAutoTemplatePrimeiroNomeEOportunidade(t *testing.T) {
+	// Regressão do falso buraco em "Fazer 1º contato com {{primeiro_nome}}": a variável é documentada no guia do
+	// MCP e na doc do admin, mas resolveAutoVar caía no default e devolvia "" nas ações de funil.
+	lead := autoEntityContext{Kind: "lead", Name: "GUSTAVO SALES CALDEIRA", ContactName: "Gustavo Sales Caldeira"}
+	if got := renderAutoTemplate("Fazer 1º contato com {{primeiro_nome}}", lead); got != "Fazer 1º contato com GUSTAVO" {
+		t.Errorf("lead: got %q", got)
+	}
+	// Em lead ainda não há negócio: {{oportunidade}} fica vazio de propósito.
+	if got := renderAutoTemplate("[{{oportunidade}}]", lead); got != "[]" {
+		t.Errorf("lead oportunidade: got %q", got)
+	}
+	// Em oportunidade, {{nome}} é o título do negócio; a saudação tem de vir do contato, como em autoEmailVars.
+	opp := autoEntityContext{Kind: "opportunity", Name: "Projeto Acme", ContactName: "Ana Paula Silva"}
+	if got := renderAutoTemplate("Oi {{primeiro_nome}} — {{oportunidade}} ({{nome}})", opp); got != "Oi Ana — Projeto Acme (Projeto Acme)" {
+		t.Errorf("oportunidade: got %q", got)
+	}
+	// Sem contato, cai no próprio nome em vez de sumir.
+	semContato := autoEntityContext{Kind: "lead", Name: "Mariana"}
+	if got := renderAutoTemplate("{{primeiro_nome}}", semContato); got != "Mariana" {
+		t.Errorf("sem contato: got %q", got)
+	}
+}
+
+func TestFormatBRL(t *testing.T) {
+	cases := []struct {
+		in   float64
+		want string
+	}{
+		{12000, "R$ 12.000,00"},
+		{2500.5, "R$ 2.500,50"},
+		{0, "R$ 0,00"},
+		{999, "R$ 999,00"},
+		{1234567.89, "R$ 1.234.567,89"},
+		{-250, "-R$ 250,00"},
+	}
+	for _, c := range cases {
+		if got := formatBRL(c.in); got != c.want {
+			t.Errorf("formatBRL(%v) = %q, want %q", c.in, got, c.want)
+		}
 	}
 }

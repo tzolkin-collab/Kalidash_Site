@@ -318,6 +318,21 @@ func renderAutoTemplate(tmpl string, ctx autoEntityContext) string {
 
 func resolveAutoVar(name string, ctx autoEntityContext) string {
 	switch strings.ToLower(strings.TrimSpace(name)) {
+	// primeiro_nome e oportunidade só existiam no mapa de e-mail (autoEmailVars). Sem eles aqui, título de tarefa,
+	// nota, notificação e corpo de webhook saíam com buraco no lugar da variável que o guia do MCP documenta.
+	case "primeiro_nome":
+		display := firstNonEmpty(strings.TrimSpace(ctx.Name), strings.TrimSpace(ctx.ContactName))
+		if ctx.Kind == "opportunity" {
+			// Em oportunidade o nome é o título do negócio: a saudação vem do contato.
+			display = firstNonEmpty(strings.TrimSpace(ctx.ContactName), strings.TrimSpace(ctx.Name))
+		}
+		first, _, _ := strings.Cut(display, " ")
+		return first
+	case "oportunidade":
+		if ctx.Kind != "opportunity" {
+			return ""
+		}
+		return ctx.Name
 	case "lead.nome", "oportunidade.nome", "nome":
 		if ctx.Name != "" {
 			return ctx.Name
@@ -342,7 +357,7 @@ func resolveAutoVar(name string, ctx autoEntityContext) string {
 		if ctx.Value == nil {
 			return ""
 		}
-		return fmt.Sprintf("R$ %.2f", *ctx.Value)
+		return formatBRL(*ctx.Value)
 	case "etapa":
 		return firstNonEmpty(ctx.StageName, ctx.StageID)
 	case "funil", "pipeline":
@@ -470,7 +485,7 @@ func autoEmailVars(ctx autoEntityContext, recipientName, entityName string) map[
 		"utm_term":      lookupCustomValue(ctx.CustomData, "utm_term"),
 	}
 	if ctx.Value != nil {
-		vars["valor"] = fmt.Sprintf("R$ %.2f", *ctx.Value)
+		vars["valor"] = formatBRL(*ctx.Value)
 	}
 	if ctx.Kind == "opportunity" {
 		vars["oportunidade"] = firstNonEmpty(entityName, ctx.Name)
@@ -640,4 +655,26 @@ func selectStepsToEnqueue(steps []funnelStep, evalCond func(funnelStep) bool) []
 		}
 	}
 	return chosen
+}
+
+// formatBRL escreve o valor como a equipe lê na tela e no CRM — R$ 12.000,00, não R$ 12000.00. Usado nas variáveis
+// {{valor}} de tarefas, notas, notificações e e-mails, que saem para a equipe do cliente.
+func formatBRL(v float64) string {
+	neg := v < 0
+	if neg {
+		v = -v
+	}
+	whole, dec, _ := strings.Cut(fmt.Sprintf("%.2f", v), ".")
+	var b strings.Builder
+	for i := range whole {
+		if i > 0 && (len(whole)-i)%3 == 0 {
+			b.WriteByte('.')
+		}
+		b.WriteByte(whole[i])
+	}
+	out := "R$ " + b.String() + "," + dec
+	if neg {
+		return "-" + out
+	}
+	return out
 }
