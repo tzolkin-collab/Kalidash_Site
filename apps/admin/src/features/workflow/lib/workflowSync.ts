@@ -9,6 +9,7 @@ import { pushAviso, pushErro, pushNotificacao } from '../../../shared/lib/notify
 import { writableSources } from '../../crm/lib/sourceLink.ts';
 import { SEED_DEMO } from '../../../shared/lib/seedDemo.ts';
 import { createStore, useStore } from '../../../shared/lib/store.ts';
+import { createReconnector } from '../../../shared/lib/reconnect.ts';
 
 // Liga as telas de funis e tarefas à API (docs/api-workflow.md).
 //
@@ -69,6 +70,9 @@ async function fetchWithRetry(path: string): Promise<Response> {
 }
 
 const serverError = (res: Response) => errorOf(res, `erro ${res.status}`);
+
+// Falha transitória não pode virar "API desligada" para sempre: volta a tentar sozinho.
+const reconnect = createReconnector(() => initWorkflowSync());
 
 function adoptPipelines(raw: ServerPipeline[]) {
   // As fontes de formulário legadas do `config` saem: a verdade é o projeto conectado (sourceLink.ts, B-05).
@@ -250,19 +254,22 @@ export function initWorkflowSync(): Promise<SyncMode> {
       if (res.status === 404) {
         workflowErrorStore.set(null);
         syncModeStore.set('local');
+        reconnect.clear(); // desligado por flag: estado definitivo, não adianta insistir
         return 'local'; // WORKFLOW_API desligado
       }
       if (!res.ok) {
         const msg = await serverError(res);
+        if (!workflowErrorStore.get()) pushErro('Não consegui carregar os funis do servidor', msg); // só no primeiro tropeço
         workflowErrorStore.set(msg);
-        pushErro('Não consegui carregar os funis do servidor', msg);
         syncModeStore.set('local');
+        reconnect.schedule();
         return 'local';
       }
       const raw = (await res.json()) as ServerPipeline[];
       const list = raw.map((p) => ({ ...normalizePipeline(p), updatedAt: p.updatedAt }));
       workflowErrorStore.set(null);
       syncModeStore.set('api');
+      reconnect.clear();
       const plan = planInitialPipelines(list.length, SEED_DEMO);
       if (plan === 'seed') {
         // Só em desenvolvimento (VITE_SEED_DEMO=1): sobe os funis de exemplo que a tela já mostra, uma única vez.
@@ -287,6 +294,7 @@ export function initWorkflowSync(): Promise<SyncMode> {
     } catch {
       workflowErrorStore.set('Sem conexão com a API.');
       syncModeStore.set('local'); // API fora do ar: segue com os dados de exemplo sem travar nova tentativa
+      reconnect.schedule();
       return 'local';
     } finally {
       inFlight = null;

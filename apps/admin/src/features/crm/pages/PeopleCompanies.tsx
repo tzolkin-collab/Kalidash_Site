@@ -7,19 +7,18 @@ import { maskCpf } from '../lib/documents';
 import { formatDate } from '../../../shared/lib/format';
 import { initials } from '../../../shared/lib/format';
 import { useStore } from '../../../shared/lib/store';
-import { useCrmMode } from '../../../shared/lib/crmMode';
 import { usePaged } from '../../../shared/lib/usePaged';
 import { companiesOf, companiesStore, peopleStore } from '../mocks/people';
 import NewPartyPanels from '../components/NewPartyHost';
 import PartySheets from '../components/PartySheets';
 import type { PartyRef } from '../components/PartySheets';
-import { CustomSelect, EmptyState, Page, PageHeader, Pagination, SampleBanner, SearchBox, Tabs } from '../../../shared/components/ui';
+import { CustomSelect, EmptyState, Page, PageHeader, Pagination, SearchBox, Tabs } from '../../../shared/components/ui';
+import { CrmModeBanner } from '../components/CrmModeBanner';
 import { StatusBadge, LifecycleBadge } from '../../../shared/components/badges';
 
 type View = 'people' | 'companies';
 
 export default function PeopleCompanies() {
-  const crmMode = useCrmMode();
   const [people] = useStore(peopleStore);
   const [companies] = useStore(companiesStore);
   const [view, setView] = useState<View>('people');
@@ -66,7 +65,7 @@ export default function PeopleCompanies() {
           </>
         }
       />
-      {crmMode !== 'api' && <SampleBanner offline />}
+      <CrmModeBanner />
       {notice && (
         <div className="notice" role="status">
           <span>{notice}</span>

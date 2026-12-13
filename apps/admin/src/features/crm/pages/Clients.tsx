@@ -13,7 +13,8 @@ import { resolveStage } from '../../workflow/lib/stages';
 import NewPartyHost from '../components/NewPartyHost';
 import PartySheets from '../components/PartySheets';
 import type { PartyRef } from '../components/PartySheets';
-import { EmptyState, Field, Page, PageHeader, Pagination, SampleBanner, SearchBox, SidePanel, Tabs } from '../../../shared/components/ui';
+import { EmptyState, Field, Page, PageHeader, Pagination, SearchBox, SidePanel, Tabs } from '../../../shared/components/ui';
+import { CrmModeBanner } from '../components/CrmModeBanner';
 import { StatusBadge, LabelBadge } from '../../../shared/components/badges';
 
 type View = 'all' | 'companies' | 'people';
@@ -74,7 +75,7 @@ export default function Clients() {
         subtitle="Pessoas e empresas cujo ciclo de vida é Cliente. Ele nasce quando uma oportunidade é ganha; quem já era cliente antes do sistema entra pelo botão ao lado."
         actions={<button type="button" className="btn btn-solid" onClick={() => setChoosing(true)}><Plus size={14} /> Adicionar cliente existente</button>}
       />
-      {crmMode !== 'api' && <SampleBanner offline />}
+      <CrmModeBanner />
       {notice && (
         <div className="notice" role="status">
           <span>{notice}</span>

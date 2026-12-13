@@ -21,7 +21,8 @@ import { teamStore } from '../../access/mocks/team';
 import LeadSheet from '../components/LeadSheet';
 import PartySheets from '../components/PartySheets';
 import type { PartyRef } from '../components/PartySheets';
-import { CustomSelect, EmptyState, Field, Page, PageHeader, Pagination, SampleBanner, SearchBox, SidePanel, Tabs } from '../../../shared/components/ui';
+import { CustomSelect, EmptyState, Field, Page, PageHeader, Pagination, SearchBox, SidePanel, Tabs } from '../../../shared/components/ui';
+import { CrmModeBanner } from '../components/CrmModeBanner';
 import { lostReasonLabel } from '../lib/lostReasons';
 import { EmptyBadge, StageBadge, StatusBadge } from '../../../shared/components/badges';
 
@@ -34,7 +35,6 @@ const STATUS_TABS: { id: Status; label: string }[] = [
 ];
 
 export default function Leads() {
-  const crmMode = useCrmMode();
   const [leads] = useStore(leadsStore);
   const [pipelines] = useStore(pipelinesStore);
   const [companies] = useStore(companiesStore);
@@ -98,7 +98,7 @@ export default function Leads() {
         subtitle="Quem ainda não virou oportunidade. Todo lead nasce de uma fonte (inbound) ou de alguém da equipe (outbound). Clique em um lead para abrir a ficha e editar campo a campo."
         actions={<button type="button" className="btn btn-solid" onClick={() => setAdding(true)}><Plus size={14} /> Adicionar lead</button>}
       />
-      {crmMode !== 'api' && <SampleBanner offline />}
+      <CrmModeBanner />
       {notice && (
         <div className="notice" role="status">
           <span>{notice}</span>

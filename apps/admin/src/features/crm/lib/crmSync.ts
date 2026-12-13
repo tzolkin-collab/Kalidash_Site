@@ -9,6 +9,7 @@ import { pushAviso, pushErro, pushNotificacao } from '../../../shared/lib/notify
 import type { Store } from '../../../shared/lib/store.ts';
 import { createStore, useStore } from '../../../shared/lib/store.ts';
 import { SEED_DEMO } from '../../../shared/lib/seedDemo.ts';
+import { createReconnector } from '../../../shared/lib/reconnect.ts';
 import { diffById, shouldSeedCrm } from '../../workflow/lib/workflowDiff.ts';
 import { reloadPipelines, reloadTasks } from '../../workflow/lib/workflowSync.ts';
 import { tasksStore } from '../../workflow/mocks/tasks.ts';
@@ -36,6 +37,9 @@ type Spec<T extends { id: string }> = {
 /** Último erro real de carga do CRM (null quando conectado ou módulo 404 desligado). */
 export const crmErrorStore = createStore<string | null>(null);
 export const useCrmError = () => useStore(crmErrorStore)[0];
+
+// Falha transitoria nao pode virar "CRM desligado" para sempre: volta a tentar sozinho.
+const reconnect = createReconnector(() => initCrmSync());
 
 const FLUSH_MS = 600;
 const RETRY_DELAYS_MS = [350, 900];
@@ -261,13 +265,15 @@ export function initCrmSync(): Promise<void> {
       if (probe.status === 404) {
         crmErrorStore.set(null);
         crmModeStore.set('local');
+        reconnect.clear(); // desligado por flag: estado definitivo, não adianta insistir
         return; // CRM_API desligado
       }
       if (!probe.ok) {
         const msg = await serverError(probe);
+        if (!crmErrorStore.get()) pushErro('Não consegui carregar o CRM do servidor', msg); // só no primeiro tropeço
         crmErrorStore.set(msg);
-        pushErro('Não consegui carregar o CRM do servidor', msg);
         crmModeStore.set('local');
+        reconnect.schedule();
         return;
       }
 
@@ -288,18 +294,20 @@ export function initCrmSync(): Promise<void> {
           activeSpecs.push(s);
         } else if (!res.forbidden) {
           console.error('[crmSync] falha ao carregar', s.key, res.error);
+          if (!crmErrorStore.get()) pushErro('Não consegui carregar o CRM do servidor', `Falha ao carregar ${s.label}: ${res.error}`);
           crmErrorStore.set(`${s.key}: ${res.error}`);
-          pushErro('Não consegui carregar o CRM do servidor', `Falha ao carregar ${s.label}: ${res.error}`);
           crmModeStore.set('local');
+          reconnect.schedule();
           return;
         }
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Sem conexão com a API.';
       console.error('[crmSync] erro na inicialização:', err);
+      if (!crmErrorStore.get()) pushErro('Não consegui carregar o CRM do servidor', msg);
       crmErrorStore.set(msg);
-      pushErro('Não consegui carregar o CRM do servidor', msg);
       crmModeStore.set('local');
+      reconnect.schedule();
       return;
     } finally {
       inFlight = null;
@@ -307,6 +315,11 @@ export function initCrmSync(): Promise<void> {
 
     crmErrorStore.set(null);
     crmModeStore.set('api');
+    reconnect.clear();
+    // Numa reconexão, o encadeamento da abertura (App.tsx) já passou: as fontes dos projetos
+    // precisam ser ligadas aqui, senão ficam no estado de exemplo mesmo com a API de volta.
+    // Import dinâmico só para não criar ciclo com projectSources → workflowSync → crmMode.
+    void import('../../projects/lib/projectSources.ts').then((m) => m.startProjectSources());
     void reloadTasks(); // agora que o CRM está na API, as tarefas de leads, pessoas e empresas também
     void startHistorySync(); // e o histórico de mudanças
     if (!subscribed) {
