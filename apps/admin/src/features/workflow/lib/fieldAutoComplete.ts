@@ -21,7 +21,7 @@ export function resolveCheckedFieldKey(req: { kind: string; label: string; field
   return null;
 }
 
-type EntityLookup = {
+export type EntityLookup = {
   companies: Company[];
   people: Person[];
   leads: Lead[];
@@ -70,6 +70,21 @@ function isFieldSatisfied(key: CheckedFieldKey, entity: EntityKind, entityId: st
   const person = ctx.people.find((p) => p.id === personId);
   const val = key === 'email' ? person?.email : person?.phone;
   return Boolean(val?.trim());
+}
+
+/**
+ * O requisito já está cumprido pelo dado do registro? Vale para o gate: campo preenchido é a conclusão do requisito,
+ * então ele não trava a etapa nem precisa de tarefa (mesma regra do servidor, `gateFieldAlreadyFilled` em
+ * `workflow_field_autocomplete.go`). Requisito `ACTION` ou campo que não sabemos conferir devolve false.
+ */
+export function isFieldRequirementSatisfied(
+  req: { kind: string; label: string; fieldKey?: string },
+  entity: EntityKind,
+  entityId: string,
+  ctx: EntityLookup,
+): boolean {
+  const key = resolveCheckedFieldKey(req);
+  return key ? isFieldSatisfied(key, entity, entityId, ctx) : false;
 }
 
 /** Devolve os IDs das tarefas abertas de requisito `FIELD` conhecido que já estão satisfeitas pelos registros em memória. */

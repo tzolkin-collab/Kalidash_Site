@@ -283,6 +283,10 @@ func handleCompanies(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, err)
 			return
 		}
+		// Empresa que já nasce com CNPJ fecha a tarefa "Informar CNPJ" das pessoas ligadas a ela, como no PUT.
+		if strings.TrimSpace(got.Document) != "" {
+			autoCompleteFieldTasksForCompany(got.ID)
+		}
 		writeJSON(w, http.StatusCreated, got)
 	default:
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "método não permitido"})

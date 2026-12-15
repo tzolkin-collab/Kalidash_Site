@@ -236,3 +236,33 @@ func autoCompleteFieldTasksForPerson(personID string) int {
 	}
 	return markFieldTasksDone(toComplete)
 }
+
+// gateFieldAlreadyFilled: requisito FIELD cujo campo o servidor sabe conferir e que JÁ está preenchido no registro.
+// O gate usa isto para não travar o que já está feito: o dado é a conclusão do requisito, não a tarefa (13/12/2026).
+// Requisito ACTION, campo que o servidor não conhece, registro que não tem o campo, banco fora ou CRM desligado
+// devolvem false, e aí vale a regra antiga (trava até a tarefa fechar).
+func gateFieldAlreadyFilled(kind, label, fieldKey, entityKind, entityID string) bool {
+	key := resolveCheckedFieldKey(kind, label, fieldKey)
+	if key == "" || entityKind == "" || entityID == "" || db == nil || !crmEnabled() {
+		return false
+	}
+	if !entitySupportsFieldKey(entityKind, key) {
+		return false
+	}
+	ok, err := fieldSatisfiedForEntity(key, entityKind, entityID)
+	return err == nil && ok
+}
+
+// closeRequirementTask fecha a tarefa aberta de um requisito num registro (o campo já foi preenchido antes de
+// alguém abrir a tarefa). Devolve quantas fecharam: 0 quando não existe ou já estava concluída.
+func closeRequirementTask(requirementID, entityKind, entityID string) int {
+	if db == nil || requirementID == "" || entityKind == "" || entityID == "" {
+		return 0
+	}
+	var id string
+	err := db.QueryRow(`SELECT id FROM Task WHERE requirementId = ? AND entityKind = ? AND entityId = ? AND done = 0`, requirementID, entityKind, entityID).Scan(&id)
+	if err != nil {
+		return 0
+	}
+	return markFieldTasksDone([]string{id})
+}

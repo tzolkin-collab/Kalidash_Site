@@ -546,13 +546,15 @@ func checkGate(in gateInput, attempt bool) ([]Blocker, error) {
 	if in.FromStageID == in.ToStageID {
 		return nil, nil
 	}
-	rows, err := db.Query(`SELECT id, pipelineId, stageId, gate, label, tag, assignee, dueDays FROM StageRequirement WHERE gate <> 'NONE' AND (stageId = ? OR stageId = ?) ORDER BY pipelineId, position`, in.ToStageID, in.FromStageID)
+	rows, err := db.Query(`SELECT id, pipelineId, stageId, gate, label, tag, kind, fieldKey, assignee, dueDays FROM StageRequirement WHERE gate <> 'NONE' AND (stageId = ? OR stageId = ?) ORDER BY pipelineId, position`, in.ToStageID, in.FromStageID)
 	if err != nil {
 		return nil, err
 	}
 	type full struct {
 		gateReq
 		pipelineID string
+		kind       string
+		fieldKey   sql.NullString
 		assignee   sql.NullString
 		dueDays    sql.NullInt64
 	}
@@ -560,7 +562,7 @@ func checkGate(in gateInput, attempt bool) ([]Blocker, error) {
 	var reqs []gateReq
 	for rows.Next() {
 		var f full
-		if err := rows.Scan(&f.ID, &f.pipelineID, &f.StageID, &f.Gate, &f.Label, &f.Tag, &f.assignee, &f.dueDays); err != nil {
+		if err := rows.Scan(&f.ID, &f.pipelineID, &f.StageID, &f.Gate, &f.Label, &f.Tag, &f.kind, &f.fieldKey, &f.assignee, &f.dueDays); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -576,6 +578,14 @@ func checkGate(in gateInput, attempt bool) ([]Blocker, error) {
 	var blockers []Blocker
 	for _, f := range all {
 		if !applies[f.ID] {
+			continue
+		}
+		// Requisito de campo já preenchido não trava nem precisa de tarefa: o dado é a conclusão (13/12/2026).
+		// Na tentativa de mover, a tarefa que já estiver aberta fecha sozinha; a consulta pura não grava nada.
+		if gateFieldAlreadyFilled(f.kind, f.Label, f.fieldKey.String, in.EntityKind, in.EntityID) {
+			if attempt {
+				closeRequirementTask(f.ID, in.EntityKind, in.EntityID)
+			}
 			continue
 		}
 		if attempt {

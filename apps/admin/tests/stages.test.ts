@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { firstOpenStageId, kanbanStages, legacyStage, lostStageId, pipelineOf, resolveStage, stageLabel, wonStageId } from '../src/features/workflow/lib/stages.ts';
+import { boardStages, closingStages, firstOpenStageId, isClosingStageId, legacyStage, lostStageId, oppStages, pipelineOf, resolveStage, stageLabel, wonStageId } from '../src/features/workflow/lib/stages.ts';
 
 const stages = (p: string) => [
   { id: `${p}:novos`, name: 'Novos', kind: 'LEAD', color: '' },
@@ -39,12 +39,31 @@ test('resolveStage entende id de funil e valor antigo', () => {
   assert.equal(resolveStage({ stage: 'lixo' }, all).stage, undefined);
 });
 
-test('colunas do Kanban não incluem etapas de lead; ids úteis', () => {
-  assert.deepEqual(kanbanStages(q4).map((s: { id: string }) => s.id), ['q4:qualificacao', 'q4:proposta', 'q4:ganho', 'q4:perdido']);
+test('etapas de uma oportunidade não incluem as de lead; ids úteis', () => {
+  assert.deepEqual(oppStages(q4).map((s: { id: string }) => s.id), ['q4:qualificacao', 'q4:proposta', 'q4:ganho', 'q4:perdido']);
   assert.equal(firstOpenStageId(q4), 'q4:qualificacao');
   assert.equal(wonStageId(q4), 'q4:ganho');
   assert.equal(lostStageId(q4), 'q4:perdido');
   assert.equal(wonStageId(undefined), undefined);
+});
+
+test('ganho e perdido saem das colunas do quadro e viram conclusão', () => {
+  assert.deepEqual(boardStages(q4).map((s: { id: string }) => s.id), ['q4:qualificacao', 'q4:proposta'], 'coluna é só etapa aberta');
+  assert.deepEqual(closingStages(q4).map((s: { id: string }) => s.id), ['q4:ganho', 'q4:perdido'], 'na ordem do funil');
+  assert.deepEqual(boardStages(undefined), []);
+  assert.deepEqual(closingStages(undefined), []);
+  const semFim = { id: 'x', name: 'Sem fim', stages: [{ id: 'x:a', name: 'A', kind: 'OPEN', color: '' }] } as never;
+  assert.deepEqual(closingStages(semFim), [], 'funil sem ganho/perdido não mostra faixa de conclusão');
+});
+
+test('isClosingStageId reconhece conclusão de qualquer funil e os valores antigos', () => {
+  assert.equal(isClosingStageId('q4:ganho', all), true);
+  assert.equal(isClosingStageId('b2b:perdido', all), true);
+  assert.equal(isClosingStageId('q4:proposta', all), false);
+  assert.equal(isClosingStageId('WON', all), true);
+  assert.equal(isClosingStageId('LOST', all), true);
+  assert.equal(isClosingStageId('INBOUND', all), false);
+  assert.equal(isClosingStageId('q4:ganho', []), false, 'sem funil carregado não dá para afirmar');
 });
 
 test('stageLabel mostra o nome da etapa de qualquer época', () => {

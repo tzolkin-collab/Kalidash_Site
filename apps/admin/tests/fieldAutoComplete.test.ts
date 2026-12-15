@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Company, Lead, Person, Pipeline, TaskItem } from '../src/shared/domain.ts';
 import type { Opportunity } from '../src/shared/types.ts';
-import { findSatisfiedFieldTaskIds, resolveCheckedFieldKey } from '../src/features/workflow/lib/fieldAutoComplete.ts';
+import { findSatisfiedFieldTaskIds, isFieldRequirementSatisfied, resolveCheckedFieldKey } from '../src/features/workflow/lib/fieldAutoComplete.ts';
 
 test('resolveCheckedFieldKey reconhece apenas FIELD conhecidos', () => {
   assert.equal(resolveCheckedFieldKey({ kind: 'ACTION', label: 'Informar CNPJ', fieldKey: 'cnpj' }), null);
@@ -57,4 +57,27 @@ test('findSatisfiedFieldTaskIds conclui tarefas CNPJ sem tocar em ACTION ou FIEL
 
   const got = findSatisfiedFieldTaskIds(tasks, [basePipeline], { companies, people, leads, opportunities });
   assert.deepEqual(got, ['t-opp-ok', 't-lead-ok', 't-co-ok']);
+});
+
+// O gate não pode travar o que já está feito: com o CNPJ da empresa preenchido, o requisito de campo está cumprido e
+// `gate.ts` o pula (sem criar tarefa), igual ao servidor em `gateFieldAlreadyFilled`.
+test('isFieldRequirementSatisfied diz quando o requisito de campo já está cumprido', () => {
+  const companies: Company[] = [
+    { id: 'c1', name: 'Acme', document: '11.222.333/0001-81', status: 'ACTIVE', stakeholders: [], lifecycle: 'LEAD', segment: 'Tech', createdAt: '2026-12-01T00:00:00Z' },
+    { id: 'c2', name: 'Sem Doc', status: 'REVIEW', stakeholders: [], lifecycle: 'LEAD', segment: 'Tech', createdAt: '2026-12-01T00:00:00Z' },
+  ];
+  const opportunities: Opportunity[] = [
+    { id: 'o1', title: 'Com CNPJ', value: 1000, stage: 'g:neg', priority: 'MEDIUM', tags: [], companyId: 'c1' },
+    { id: 'o2', title: 'Sem CNPJ', value: 1000, stage: 'g:neg', priority: 'MEDIUM', tags: [], companyId: 'c2' },
+    { id: 'o3', title: 'Sem empresa', value: 1000, stage: 'g:neg', priority: 'MEDIUM', tags: [] },
+  ];
+  const ctx = { companies, people: [] as Person[], leads: [] as Lead[], opportunities };
+  const [cnpj, acao, desconhecido] = basePipeline.requirements;
+
+  assert.equal(isFieldRequirementSatisfied(cnpj, 'opportunity', 'o1', ctx), true, 'empresa com CNPJ cumpre o requisito');
+  assert.equal(isFieldRequirementSatisfied(cnpj, 'opportunity', 'o2', ctx), false);
+  assert.equal(isFieldRequirementSatisfied(cnpj, 'opportunity', 'o3', ctx), false, 'sem empresa não há CNPJ');
+  assert.equal(isFieldRequirementSatisfied(cnpj, 'company', 'c1', ctx), true);
+  assert.equal(isFieldRequirementSatisfied(acao, 'opportunity', 'o1', ctx), false, 'ACTION nunca é cumprida por campo');
+  assert.equal(isFieldRequirementSatisfied(desconhecido, 'opportunity', 'o1', ctx), false, 'campo que não sabemos conferir continua travando');
 });

@@ -6,7 +6,7 @@ import { apiFetch } from '../../../shared/api/http';
 import { formatCurrency, moneyToInput, parseMoney } from '../../../shared/lib/format';
 import type { ColumnDef } from '../../../shared/lib/columns';
 import ColumnPicker from '../../../shared/components/ColumnPicker';
-import { kanbanStages, lostStageId, resolveStage, wonStageId } from '../../workflow/lib/stages';
+import { boardStages, firstOpenStageId, lostStageId, resolveStage, wonStageId } from '../../workflow/lib/stages';
 import { newId, useStore } from '../../../shared/lib/store';
 import { pipelinesStore } from '../../workflow/mocks/pipelines';
 import { logChange } from '../lib/history';
@@ -98,11 +98,14 @@ export default function OpportunityDetail({
   const crmMode = useCrmMode();
   const auth = useAuth();
   const can = useCan();
-  // Ganho e perdido são etapas do funil da oportunidade (o valor antigo 'WON' só vale sem funil).
+  // Ganho e perdido são a conclusão do negócio, não etapa do dia a dia: ficam nos botões do rodapé, e a lista de
+  // etapas só tem as abertas (a atual entra pelo withCurrent quando a oportunidade já está fechada).
   const { pipeline: oppPipeline, stage: oppStage } = resolveStage(opp, pipelines);
-  const stageOptions = kanbanStages(oppPipeline).map((s) => ({ value: s.id, label: s.name }));
+  const stageOptions = boardStages(oppPipeline).map((s) => ({ value: s.id, label: s.name }));
   const wonId = wonStageId(oppPipeline) ?? 'WON';
   const lostId = lostStageId(oppPipeline);
+  const closedAs = oppStage?.kind === 'WON' ? 'won' : oppStage?.kind === 'LOST' ? 'lost' : null;
+  const reopenId = firstOpenStageId(oppPipeline);
   const [notes, setNotes] = useState<Note[]>([]);
   const [newNote, setNewNote] = useState('');
   const [noteType, setNoteType] = useState('NOTE');
@@ -679,8 +682,27 @@ export default function OpportunityDetail({
       </div>
 
       <footer className="peek-footer">
-        <button type="button" className="btn-won" onClick={() => { onMove(opp.id, wonId); onClose(); }}>Marcar como ganho</button>
-        <button type="button" className="btn-lost" disabled={!lostId} title={lostId ? undefined : 'Este funil não tem uma etapa Perdida'} onClick={() => { if (lostId) { onMove(opp.id, lostId); onClose(); } }}>Marcar como perdido</button>
+        {closedAs ? (
+          <>
+            <span className="opp-closed-state">
+              <LabelBadge tone={closedAs === 'won' ? 'success' : 'danger'}>{closedAs === 'won' ? 'Negócio ganho' : 'Negócio perdido'}</LabelBadge>
+              {closedAs === 'won' && opp.wonAt && <span className="text-xs text-muted">fechado em {new Date(opp.wonAt).toLocaleDateString('pt-BR')}</span>}
+              {closedAs === 'lost' && opp.lostReason && <span className="text-xs text-muted">motivo: {opp.lostReason}</span>}
+            </span>
+            <button
+              type="button" className="btn" disabled={!reopenId}
+              title={reopenId ? 'Volta para a primeira etapa aberta do funil' : 'Este funil não tem etapa aberta'}
+              onClick={() => { if (reopenId) { onMove(opp.id, reopenId); onClose(); } }}
+            >
+              Reabrir negócio
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn-won" onClick={() => { onMove(opp.id, wonId); onClose(); }}>Marcar como ganho</button>
+            <button type="button" className="btn-lost" disabled={!lostId} title={lostId ? undefined : 'Este funil não tem uma etapa Perdida'} onClick={() => { if (lostId) { onMove(opp.id, lostId); onClose(); } }}>Marcar como perdido</button>
+          </>
+        )}
       </footer>
 
       {confirmRemoveProposal && (

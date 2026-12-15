@@ -1,0 +1,74 @@
+/* Fim do funil no quadro de oportunidades: Ganho e Perdido são conclusão, não coluna (13/12/2026).
+   A faixa fica no fim do quadro, com um alvo por conclusão: arrastar encerra o negócio, clicar abre a lista.
+   A cor de cada alvo é a cor da etapa no funil (--closing-color), com o verde/vermelho de .btn-won/.btn-lost
+   (drawer.css) como reserva. */
+
+.opp-closing {
+  width: 240px;
+  max-width: 240px;
+}
+
+.opp-closing .column-header {
+  border-style: dashed;
+}
+
+.opp-closing-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.opp-closing-drop {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 14px;
+  text-align: left;
+  cursor: pointer;
+  border: 1px dashed var(--closing-color, var(--border-focus));
+  border-radius: 8px;
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  transition: background-color 0.2s, border-color 0.2s;
+}
+
+.opp-closing-drop:hover,
+.opp-closing-drop:focus-visible {
+  border-style: solid;
+  background-color: var(--bg-surface-hover);
+}
+
+.opp-closing-drop svg {
+  color: var(--closing-color, var(--text-muted));
+}
+
+.opp-closing-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.opp-closing-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Rodapé da ficha quando a oportunidade já está fechada: mostra o estado, não os botões de fechar de novo. */
+.opp-closed-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 768px) {
+  .opp-closing {
+    width: 100%;
+    max-width: 100%;
+  }
+}

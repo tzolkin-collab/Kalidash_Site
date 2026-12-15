@@ -44,8 +44,23 @@ export function resolveStage(opp: Pick<Opportunity, 'stage' | 'pipeline'>, pipel
   return { pipeline, stage };
 }
 
-/** Etapas que viram colunas do Kanban de oportunidades (as de lead têm o próprio quadro). */
-export const kanbanStages = (p: Pipeline | undefined): Stage[] => (p?.stages ?? []).filter((s) => s.kind !== 'LEAD');
+/** Etapas que uma oportunidade pode ocupar (as de lead têm o próprio quadro): abertas + as de conclusão. */
+export const oppStages = (p: Pipeline | undefined): Stage[] => (p?.stages ?? []).filter((s) => s.kind !== 'LEAD');
+
+/**
+ * Colunas do quadro: só as etapas abertas. Ganho e Perdido **não** são coluna — são a conclusão do negócio
+ * (pedido da Carol, 13/12/2026): o card sai do quadro quando fecha, em vez de ficar parado numa coluna.
+ */
+export const boardStages = (p: Pipeline | undefined): Stage[] => (p?.stages ?? []).filter((s) => s.kind === 'OPEN');
+
+/** Etapas de conclusão do funil (Ganho e Perdido), na ordem em que estão no funil. */
+export const closingStages = (p: Pipeline | undefined): Stage[] => (p?.stages ?? []).filter((s) => s.kind === 'WON' || s.kind === 'LOST');
+
+/** A etapa é uma conclusão (ganho ou perdido) em algum funil? Vale também para os valores antigos WON/LOST. */
+export function isClosingStageId(stageId: string, pipelines: Pipeline[]): boolean {
+  if (stageId === 'WON' || stageId === 'LOST') return true;
+  return pipelines.some((p) => p.stages.some((s) => s.id === stageId && (s.kind === 'WON' || s.kind === 'LOST')));
+}
 
 export const firstOpenStageId = (p: Pipeline | undefined) => p?.stages.find((s) => s.kind === 'OPEN')?.id;
 export const wonStageId = (p: Pipeline | undefined) => p?.stages.find((s) => s.kind === 'WON')?.id;

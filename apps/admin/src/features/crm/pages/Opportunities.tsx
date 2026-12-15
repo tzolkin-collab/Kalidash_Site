@@ -26,8 +26,8 @@ import { companiesStore, peopleStore } from '../mocks/people';
 import { pipelinesStore } from '../../workflow/mocks/pipelines';
 import { tasksStore } from '../../workflow/mocks/tasks';
 import { stageInfo } from '../../dashboard/lib/salesMetrics';
-import { activePipelines, firstOpenStageId, kanbanStages, resolveStage, stageLabel } from '../../workflow/lib/stages';
-import type { Stage, StageKind } from '../../../shared/domain';
+import { activePipelines, boardStages, closingStages, firstOpenStageId, oppStages, resolveStage, stageLabel } from '../../workflow/lib/stages';
+import type { Pipeline, Stage, StageKind } from '../../../shared/domain';
 import { avisoForLabels, pushAviso, pushErro, pushNotificacao } from '../../../shared/lib/notify';
 import { reloadPipelines, reloadTasks } from '../../workflow/lib/workflowSync';
 import { gateBlockers } from '../../workflow/lib/gate';
@@ -41,12 +41,14 @@ import OpportunityDetail from '../components/OpportunityDetail';
 import Peek from '../../../shared/components/Peek';
 import ViewSettingsPopover from '../../../shared/components/ViewSettingsPopover';
 import { EmptyState, ErrorBanner, Pagination, PopupDialog, SearchBox } from '../../../shared/components/ui';
+import './opportunities.css';
 import { TagManagerButton } from '../../tags/components/TagsAdmin';
 import { LabelBadge } from '../../../shared/components/badges';
 
 const ALL = 'Visão Geral';
 
-// Colunas do Kanban = etapas do funil selecionado (as de lead têm o próprio quadro).
+// Colunas do Kanban = as etapas ABERTAS do funil selecionado. As de lead têm o próprio quadro e Ganho/Perdido são a
+// conclusão do negócio (a faixa "Fechar negócio" no fim do quadro), não uma coluna onde o card fica parado.
 const KIND_ICON: Record<StageKind, typeof CircleDot> = { LEAD: CircleDashed, OPEN: CircleDot, WON: CheckCircle2, LOST: X };
 const KIND_HINT: Record<StageKind, string> = { LEAD: 'Lead', OPEN: 'Em andamento', WON: 'Contratos assinados', LOST: 'Não avançou' };
 type KanbanColumn = { id: string; title: string; hint: string; Icon: typeof CircleDot; color: string };
@@ -194,11 +196,12 @@ export default function Opportunities() {
     [selectedContext, pipelines, activePipeline],
   );
   const stageFilters = useMemo(() => {
-    const items = visiblePipelines.flatMap((p) => kanbanStages(p).map((s) => ({
+    const items = visiblePipelines.flatMap((p) => oppStages(p).map((s) => ({
       id: s.id,
       label: visiblePipelines.length > 1 ? `${p.name} · ${s.name}` : s.name,
+      closing: s.kind === 'WON' || s.kind === 'LOST',
     })));
-    return [{ id: '', label: 'Todos os estágios' }, ...items];
+    return [{ id: '', label: 'Todos os estágios', closing: false }, ...items];
   }, [visiblePipelines]);
 
   const { settings, update: updateSettings, reset: resetSettings } = useViewSettings();
@@ -278,7 +281,9 @@ export default function Opportunities() {
     if (original?.isSample) {
       const pipe = stageOf(original).pipeline;
       if (pipe && original.stage !== stageId) {
-        const blockers = gateBlockers(pipe, { kind: 'opportunity', id: original.id, name: original.title }, original.stage, stageId);
+        const blockers = gateBlockers(pipe, { kind: 'opportunity', id: original.id, name: original.title }, original.stage, stageId, {
+          companies: companiesStore.get(), people: peopleStore.get(), leads, opportunities: sampleOppsStore.get(),
+        });
         if (blockers.length > 0) {
           const labels = blockers.map((b) => b.requirement.label);
           const a = avisoForLabels(original.title, labels);
@@ -315,6 +320,8 @@ export default function Opportunities() {
         if (res.ok || !remote) {
           if (original && original.stage !== stageId) {
             logChange({ entity: 'opportunity', entityId: oppId, entityName: original.title, kind: 'edit', field: 'Etapa', from: fromName, to: toName });
+            // Fechar o negócio é uma conclusão: avisa em vez de só mudar o card de lugar.
+            if (won) pushNotificacao('Negócio ganho', `"${original.title}" · ${formatCurrency(original.value)} entrou em ${toName}.`);
           }
           if (remote) void reloadPipelines();
           return;
@@ -445,6 +452,14 @@ export default function Opportunities() {
     () => leads.filter((l) => l.status === 'ACTIVE' && inContext(pipelines.find((p) => p.id === l.pipelineId)?.name)),
     [leads, pipelines, inContext],
   );
+
+  // Em andamento x fechadas: o fim do funil é conclusão, então o cabeçalho conta os dois separados.
+  const closedCount = useMemo(
+    () => contextOpportunities.filter((o) => { const k = stageOf(o).stage?.kind; return k === 'WON' || k === 'LOST'; }).length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [contextOpportunities, pipelines],
+  );
+  const openCount = contextOpportunities.length - closedCount;
 
   const availableTags = useMemo(() => {
     const map = new Map<string, string>();
@@ -580,6 +595,58 @@ export default function Opportunities() {
     </div>
   );
 
+  /** Colunas do quadro: as etapas abertas. A etapa de conclusão só vira coluna quando alguém filtra por ela. */
+  const columnsOf = (pipe: Pipeline | undefined): KanbanColumn[] => {
+    const picked = closingStages(pipe).find((s) => s.id === stageFilter);
+    return [...boardStages(pipe), ...(picked ? [picked] : [])].map(columnFor);
+  };
+
+  /**
+   * Fim do funil: Ganho e Perdido viram uma faixa de conclusão, não colunas (pedido da Carol, 13/12/2026). Arrastar
+   * o card para cá encerra o negócio (Perdido ainda pede o motivo); clicar abre a lista com os fechados daquele lado.
+   */
+  const renderClosing = (pipe: Pipeline | undefined) => {
+    const closing = closingStages(pipe);
+    if (!pipe || closing.length === 0 || stageFilter) return null;
+    return (
+      <div className="column opp-closing" aria-label={`Fechar negócio em ${pipe.name}`}>
+        <div className="column-header">
+          <div className="opp-closing-title">
+            <span className="text-sm font-semibold">Fechar negócio</span>
+          </div>
+          <div className="text-xs text-muted" style={{ marginTop: '4px' }}>Arraste o card para encerrar. Fechado sai do quadro.</div>
+        </div>
+        {closing.map((s) => {
+          const done = contextOpportunities.filter((o) => stageOf(o).stage?.id === s.id && stageOf(o).pipeline?.id === pipe.id);
+          const total = done.reduce((acc, o) => acc + (o.value || 0), 0);
+          const Icon = KIND_ICON[s.kind];
+          return (
+            <button
+              key={s.id}
+              type="button"
+              className="opp-closing-drop"
+              style={{ '--closing-color': s.color } as React.CSSProperties}
+              onDragOver={handleDragOver}
+              onDrop={(e) => handleDrop(e, s.id)}
+              onClick={() => { setStageFilter(s.id); setViewMode('table'); }}
+              title={`Ver ${done.length === 1 ? 'a oportunidade' : 'as oportunidades'} em ${s.name} na lista`}
+            >
+              <span className="opp-closing-head">
+                <Icon size={15} aria-hidden />
+                <span className="text-sm font-semibold">{s.name}</span>
+                <span className="tab-count">{done.length}</span>
+              </span>
+              <span className="opp-closing-foot">
+                <span className="text-xs text-muted">{s.kind === 'WON' ? 'Contratos assinados' : 'Não avançou'}</span>
+                <span className="text-xs font-semibold tabular-nums">{formatCurrency(total)}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
+
   const renderPipelineColumns = (pipelineId: string, columns: KanbanColumn[], boardLeads: Lead[]) => (
     <>
       {showLeads && !stageFilter && LEAD_COLUMNS.map((col) => {
@@ -635,6 +702,7 @@ export default function Opportunities() {
           </div>
         );
       })}
+      {renderClosing(pipelines.find((p) => p.id === pipelineId))}
     </>
   );
 
@@ -652,12 +720,23 @@ export default function Opportunities() {
             <div className="click-catcher" onClick={() => setFilterOpen(false)} />
             <div className="colpicker-menu filter-menu" role="menu">
               <div className="colpicker-group">Estágio</div>
-              {stageFilters.map((s) => (
+              {stageFilters.filter((s) => !s.closing).map((s) => (
                 <button key={s.id} type="button" role="menuitemradio" aria-checked={stageFilter === s.id} className="colpicker-item filter-item" onClick={() => { setStageFilter(s.id); setFilterOpen(false); }}>
                   {s.label}
                   {stageFilter === s.id && <Check size={14} />}
                 </button>
               ))}
+              {stageFilters.some((s) => s.closing) && (
+                <>
+                  <div className="colpicker-group">Fechadas</div>
+                  {stageFilters.filter((s) => s.closing).map((s) => (
+                    <button key={s.id} type="button" role="menuitemradio" aria-checked={stageFilter === s.id} className="colpicker-item filter-item" onClick={() => { setStageFilter(s.id); setFilterOpen(false); }}>
+                      {s.label}
+                      {stageFilter === s.id && <Check size={14} />}
+                    </button>
+                  ))}
+                </>
+              )}
               {availableTags.length > 0 && (
                 <>
                   <div className="context-menu-divider" />
@@ -729,7 +808,8 @@ export default function Opportunities() {
           </button>
 
           <span className="text-xs text-muted hide-on-mobile">
-            {contextOpportunities.length} {contextOpportunities.length === 1 ? 'oportunidade' : 'oportunidades'}
+            {openCount} em andamento
+            {closedCount > 0 && ` · ${closedCount} ${closedCount === 1 ? 'fechada' : 'fechadas'}`}
             {showLeads && ` · ${contextLeads.length} ${contextLeads.length === 1 ? 'lead' : 'leads'}${crmMode !== 'api' ? ' de exemplo' : ''}`}
           </span>
 
@@ -808,13 +888,13 @@ export default function Opportunities() {
             >
               {visiblePipelines[0] && renderPipelineColumns(
                 visiblePipelines[0].id,
-                kanbanStages(visiblePipelines[0]).map(columnFor),
+                columnsOf(visiblePipelines[0]),
                 contextLeads,
               )}
             </div>
           ) : (
             visiblePipelines.map((pipe) => {
-              const pipeCols = kanbanStages(pipe).map(columnFor);
+              const pipeCols = columnsOf(pipe);
               const pipeCount = visibleOpportunities.filter((o) => stageOf(o).pipeline?.id === pipe.id).length;
               const pipeLeads = contextLeads.filter((l) => l.pipelineId === pipe.id);
               return (

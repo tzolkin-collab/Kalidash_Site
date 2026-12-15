@@ -2,6 +2,8 @@ import type { EntityKind, Pipeline, Requirement, TaskItem } from '../../../share
 import { newId } from '../../../shared/lib/store';
 import { tasksStore } from '../mocks/tasks';
 import { logChange } from '../../crm/lib/history';
+import { isFieldRequirementSatisfied } from './fieldAutoComplete';
+import type { EntityLookup } from './fieldAutoComplete';
 
 // Trava real de etapa (D10): um requisito com gate ENTER/EXIT só libera quando a(s) tarefa(s)
 // dele estiverem concluídas para aquele registro. Duas ou mais tarefas podem travar a mesma
@@ -30,13 +32,17 @@ export type Blocker = { requirement: Requirement; task: TaskItem };
 /**
  * O que impede o registro de entrar em `toStageId` ou sair de `fromStageId`. Vazio = pode mover.
  * As tarefas que faltam para entrar já nascem aqui (lazy), para aparecerem na ficha assim que alguém tentar.
+ *
+ * Requisito de campo já preenchido não trava nem vira tarefa: o dado é a conclusão (igual ao servidor,
+ * `gateFieldAlreadyFilled`). Sem `ctx` (os registros em memória para conferir o campo) vale a regra antiga.
  */
-export function gateBlockers(pipeline: Pipeline, entity: EntityRef, fromStageId: string | undefined, toStageId: string): Blocker[] {
+export function gateBlockers(pipeline: Pipeline, entity: EntityRef, fromStageId: string | undefined, toStageId: string, ctx?: EntityLookup): Blocker[] {
   const blockers: Blocker[] = [];
   for (const req of pipeline.requirements) {
     const appliesEnter = req.gate === 'ENTER' && req.stageId === toStageId;
     const appliesExit = req.gate === 'EXIT' && req.stageId === fromStageId;
     if (!appliesEnter && !appliesExit) continue;
+    if (ctx && isFieldRequirementSatisfied(req, entity.kind, entity.id, ctx)) continue;
     const task = ensureTask(req, entity);
     if (!task.done) blockers.push({ requirement: req, task });
   }
