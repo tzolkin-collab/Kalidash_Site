@@ -22,29 +22,33 @@ const sourceSans = Source_Sans_3({ subsets: ["latin"], variable: "--font-source-
 const googleSansFlex = Google_Sans_Flex({ subsets: ["latin"], variable: "--font-label", display: "swap", preload: false });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://kalidash.com"),
+  // O site é servido com www; sem www, a Vercel devolve 308 e o crawler do WhatsApp desiste da miniatura, que foi o
+  // que a Carol viu em 11/12. O padrão aqui é a rede de segurança para quando NEXT_PUBLIC_SITE_URL não estiver na Vercel.
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.kalidash.com"),
   // Propriedade https://www.kalidash.com/ no Search Console (exigida pela verificação de marca do OAuth do admin).
   verification: { google: "yL1slF7R6YqDAfUBp5yye4cHaKPfIu7gpv3YNQ3Bwoo" },
+  // Apresentação da Kalidash (texto da Carol, 11/12): a mesma do topo da Home, para o que se lê no compartilhamento
+  // ser o que se lê ao abrir o site.
   title: {
-    default: "Kalidash — Eficiência operacional na era dos agentes",
+    default: "Kalidash — Aceleradora de eficiência operacional",
     template: "%s | Kalidash",
   },
   description:
-    "A Kalidash prepara empresas, processos e tecnologia para a era dos agentes de IA — cultura, advisory e execução em operações complexas.",
+    "Treinamos equipes, estruturamos a governança e implementamos agentes de IA e automações em empresas da economia real.",
   openGraph: {
     type: "website",
     locale: "pt_BR",
     siteName: "Kalidash",
-    title: "Kalidash — Eficiência operacional na era dos agentes",
+    title: "Kalidash — Aceleradora de eficiência operacional",
     description:
-      "Cultura, advisory e execução para empresas na era dos agentes de IA.",
+      "Treinamos equipes, estruturamos a governança e implementamos agentes de IA e automações em empresas da economia real.",
     images: ["/kalidash-hero-sculpture.png"],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Kalidash — Eficiência operacional na era dos agentes",
+    title: "Kalidash — Aceleradora de eficiência operacional",
     description:
-      "Cultura, advisory e execução para empresas na era dos agentes de IA.",
+      "Treinamos equipes, estruturamos a governança e implementamos agentes de IA e automações em empresas da economia real.",
     images: ["/kalidash-hero-sculpture.png"],
   },
   icons: {

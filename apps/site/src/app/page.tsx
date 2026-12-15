@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import HomePage from "./home/HomePage";
+import { hero } from "./home/content";
 import { SITE_URL } from "@/lib/siteUrl";
 
-const title = "Kalidash — Prepare sua operação para a era dos agentes";
-const ogImage = `${SITE_URL}/home/comite-reuniao.jpg`; // absoluto: o layout commitado não define metadataBase
-const description =
-  "A Kalidash prepara pessoas, processos e tecnologia para conectar agentes, automação e novas formas de trabalhar à operação real.";
+/* O que aparece ao compartilhar a Home é o que se lê no topo dela: a apresentação vem de home/content.ts (texto da
+ * Carol, 11/12), em vez de uma segunda cópia que envelhece sozinha. */
+const title = `Kalidash — ${hero.eyebrow}`;
+const ogImage = `${SITE_URL}/home/comite-reuniao.jpg`; // absoluto, com o domínio www: sem www a Vercel responde 308 e o WhatsApp não mostra miniatura
+const description = hero.paragraphs[0];
 
 export const metadata: Metadata = {
   title: { absolute: title },
