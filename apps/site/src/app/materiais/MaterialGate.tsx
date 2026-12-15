@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MaterialContent, MaterialHead } from "./MaterialView";
-import { MATERIAL_ACCESS_HASH, materialAccessKey, materialLeadSource, type MaterialSettings, type PublicMaterial } from "@/lib/materials";
-import { DEFAULT_FORMS, answersList, answersMessage, fieldError, fieldOf, type Answers, type FormField, type SiteForm } from "@/lib/siteForms";
+import { MATERIAL_ACCESS_HASH, materialAccessKey, materialGateTexts, materialLeadSource, type PublicMaterial } from "@/lib/materials";
+import { DEFAULT_FORMS, answersList, answersMessage, fieldError, type Answers, type FormField, type SiteForm } from "@/lib/siteForms";
 import { getVisitorPass, saveVisitorPass } from "@/lib/visitor";
 import { getAttribution, newEventId, trackLead } from "@/lib/tracking";
 import { trackFormError, trackFormSubmit, trackSessionEvent } from "@/lib/sessionTracker";
@@ -164,14 +164,18 @@ const AUTOCOMPLETE: Record<string, string> = { name: "name", email: "email", pho
 // Formulário "Material" (admin > Formulários > Material): nome, e-mail, WhatsApp e as perguntas criadas no admin, que
 // entram na mensagem do lead. O envio é igual ao do Diagnóstico (lead no CRM, conversão Lead na Meta e no GA4), com a
 // origem do material; a resposta traz o comprovante que abre o material.
-function MaterialLeadForm({ material, code, form, onOpen }: {
+function MaterialLeadForm({ material, code, form, onOpen, preview = false }: {
   material: PublicMaterial;
   code: string;
   form: SiteForm;
   onOpen: (m: PublicMaterial) => void;
+  /** prévia do admin: desenha a tela e não envia nada */
+  preview?: boolean;
 }) {
   const slug = material.slug;
   const t = (k: string) => form.texts[k] || DEFAULT_FORMS.material.texts[k] || "";
+  // Título, texto e botão deste material (admin > Materiais > Entrega); em branco, os do formulário.
+  const gate = materialGateTexts(material, { title: t("title"), text: t("text"), button: t("submit") });
   const eventIdRef = useRef<string | null>(null);
   const [answers, setAnswers] = useState<Answers>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -193,7 +197,7 @@ function MaterialLeadForm({ material, code, form, onOpen }: {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || preview) return;
     const found: Record<string, string> = {};
     for (const f of form.fields) {
       const msg = fieldError(f, answers[f.key]);
@@ -248,17 +252,18 @@ function MaterialLeadForm({ material, code, form, onOpen }: {
           // eslint-disable-next-line @next/next/no-img-element
           <img
             className={styles.leadItemCover}
+            data-plain={material.coverTransparent ? "" : undefined}
             src={material.coverImageUrl}
             alt=""
-            style={{ objectPosition: `50% ${material.coverImagePos ?? 50}%` }}
+            style={{ objectPosition: material.coverTransparent ? undefined : `50% ${material.coverImagePos ?? 50}%` }}
           />
         )}
         <div>
           <p className={styles.leadEyebrow}>{t("eyebrow")}</p>
-          <h2 className={styles.leadTitle}>{t("title")}</h2>
+          <h2 className={styles.leadTitle}>{gate.title}</h2>
         </div>
       </div>
-      {t("text") && <p className={styles.leadText}>{t("text")}</p>}
+      {gate.text && <p className={styles.leadText}>{gate.text}</p>}
       <div className={styles.leadFields}>
         {form.fields.map((f) => {
           const id = `material-${f.key}`;
@@ -333,7 +338,7 @@ function MaterialLeadForm({ material, code, form, onOpen }: {
         })}
         <input className={styles.srOnly} tabIndex={-1} autoComplete="new-password" aria-hidden="true" name="kld_hp_url" value={website} onChange={(e) => setWebsite(e.target.value)} />
       </div>
-      <button className={styles.leadButton} type="submit" disabled={busy}>{busy ? t("sending") : t("submit")}</button>
+      <button className={styles.leadButton} type="submit" disabled={busy}>{busy ? t("sending") : gate.button}</button>
       {failure && <p className={styles.leadFailure} role="alert">{failure}</p>}
       {t("note") && (
         <p className={styles.leadNote}>
@@ -346,70 +351,50 @@ function MaterialLeadForm({ material, code, form, onOpen }: {
   );
 }
 
-// Tela de código (/materiais): sobra só para links e vídeos antigos. O funil novo manda o link do material com o
-// código (?codigo=) e a pessoa só preenche os dados; /materiais?codigo=X também abre direto, sem digitar.
-// Os textos de cima, o rótulo e o exemplo do campo vêm de admin > Formulários > Código do material; título, texto e
-// botão, de Materiais > Tela de código.
-export function CodeScreen({ settings, wanted, initialCode = "", form = DEFAULT_FORMS["material-codigo"] }: { settings: MaterialSettings; wanted?: string; initialCode?: string; form?: SiteForm }) {
-  const field = fieldOf(form, "code") ?? DEFAULT_FORMS["material-codigo"].fields[0];
-  const text = (k: string) => form.texts[k] || DEFAULT_FORMS["material-codigo"].texts[k];
+// Tela de /materiais. Desde 04/12/2026 ninguém digita código: o acesso é pelo link do material, que já abre no
+// formulário, e o código serve só para a equipe saber de onde a pessoa veio. Esta tela sobra para os links e vídeos
+// antigos que apontam para /materiais?codigo=X: ela descobre de qual material é o código e leva para lá. Sem código,
+// explica onde achar o link, em vez de pedir um código que ninguém mais tem para digitar.
+export function MaterialsEntry({ code = "", wanted }: { code?: string; wanted?: string }) {
   const router = useRouter();
-  const [code, setCode] = useState(initialCode);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const sent = useRef(false);
 
-  // O código leva ao material dono dele, que abre no formulário com o código no link (o lead guarda a origem).
-  async function open(value: string) {
-    const v = value.trim();
-    if (!v) return;
-    setBusy(true);
-    setError("");
-    try {
-      const m = await unlockMaterial({ code: v });
-      router.replace(`/materiais/${encodeURIComponent(m.slug)}?${CODE_PARAM}=${encodeURIComponent(v)}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setBusy(false);
-    }
-  }
-  function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (busy || !code.trim()) return;
-    trackFormSubmit("material_codigo");
-    void open(code);
-  }
-  const autoOpened = useRef(false);
   useEffect(() => {
-    if (!initialCode || autoOpened.current) return;
-    autoOpened.current = true;
-    void open(initialCode);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialCode]);
+    if (sent.current) return;
+    sent.current = true;
+    // ?material=slug: veio da página do próprio material, que agora se resolve sozinha.
+    if (!code && wanted) { router.replace(`/materiais/${encodeURIComponent(wanted)}`); return; }
+    if (!code) return;
+    unlockMaterial({ code })
+      .then((m) => router.replace(`/materiais/${encodeURIComponent(m.slug)}?${CODE_PARAM}=${encodeURIComponent(code)}`))
+      .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+  }, [code, wanted, router]);
 
+  if ((code || wanted) && !error) return <p className={styles.codeText} role="status">Abrindo o material…</p>;
   return (
-    <form className={styles.codeCard} onSubmit={submit} data-track-form="material_codigo">
-      <p className={styles.codeEyebrow}>{wanted ? text("eyebrowLocked") : text("eyebrow")}</p>
-      <h1 className={styles.codeTitle}>{settings.gateTitle}</h1>
-      <p className={styles.codeText}>{settings.gateText}</p>
-      <label className={styles.srOnly} htmlFor="material-code">{field.label}</label>
-      <input
-        id="material-code"
-        className={styles.codeInput}
-        value={code}
-        onChange={(e) => setCode(e.target.value)}
-        placeholder={field.placeholder}
-        autoComplete="off"
-        autoCapitalize="none"
-        spellCheck={false}
-        autoFocus
-        maxLength={60}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? "material-code-error" : undefined}
-      />
-      <button className={styles.codeButton} type="submit" disabled={busy || !code.trim()}>
-        {busy ? text("sending") : settings.buttonLabel}
-      </button>
-      {error && <p id="material-code-error" className={styles.codeError} role="alert">{error}</p>}
-    </form>
+    <section className={styles.codeCard}>
+      <p className={styles.codeEyebrow}>Materiais Kalidash</p>
+      <h1 className={styles.codeTitle}>{error ? "Esse link não vale mais" : "O material abre pelo link que você recebeu"}</h1>
+      <p className={styles.codeText}>
+        {error
+          ? "O código desse link não existe mais. Peça o link do material no post, no vídeo ou no e-mail em que ele foi divulgado."
+          : "Não tem código para digitar: o link do material chega por e-mail, no post ou na descrição do vídeo. É nele que você preenche os dados e o material abre na hora."}
+      </p>
+      <div className={styles.notFoundActions}>
+        <Link className={styles.notFoundPrimary} href="/blog">Ver o blog</Link>
+        <Link className={styles.notFoundLink} href="/">Ir para o início</Link>
+      </div>
+    </section>
+  );
+}
+
+/** Só o desenho da tela que pede os dados, para a prévia do editor do admin: nada é enviado. */
+export function MaterialGatePreview({ material, form = DEFAULT_FORMS.material }: { material: PublicMaterial; form?: SiteForm }) {
+  return (
+    <>
+      <MaterialHead material={material} cover={false} />
+      <MaterialLeadForm material={material} code="" form={form} onOpen={() => {}} preview />
+    </>
   );
 }

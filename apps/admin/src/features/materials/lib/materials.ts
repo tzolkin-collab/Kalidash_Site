@@ -16,6 +16,8 @@ export type Material = {
   bodyJson?: string | null;
   coverImageUrl?: string | null;
   coverImagePos: number;
+  /** capa sem fundo (PNG/WebP transparente): o site mostra inteira, sem recorte 16:9 */
+  coverTransparent: boolean;
   published: boolean;
   access: MaterialAccess;
   codes?: string[];
@@ -176,7 +178,7 @@ export function generateCode(length = 6): string {
 export function emptyMaterial(): Material {
   const now = new Date().toISOString();
   return {
-    id: '', title: '', slug: '', excerpt: '', body: '', bodyJson: null, coverImageUrl: null, coverImagePos: 50, published: false,
+    id: '', title: '', slug: '', excerpt: '', body: '', bodyJson: null, coverImageUrl: null, coverImagePos: 50, coverTransparent: false, published: false,
     access: 'CODE', codes: [generateCode()], files: [], links: [], gateTitle: '', gateText: '', buttonLabel: '', seoTitle: null, seoDescription: null,
     noindex: false, requireForm: true, createdAt: now, updatedAt: now,
   };

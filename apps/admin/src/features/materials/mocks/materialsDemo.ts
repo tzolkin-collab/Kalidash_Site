@@ -31,6 +31,7 @@ export const DEMO_MATERIALS: Material[] = [
     links: [
       { label: 'Template no Notion (duplicar)', url: 'https://www.kalidash.com/diagnostico' },
     ],
+    coverTransparent: false,
     gateTitle: '',
     gateText: '',
     buttonLabel: '',
@@ -60,6 +61,7 @@ export const DEMO_MATERIALS: Material[] = [
       { name: 'Calculadora-ROI-IA.xlsx', url: 'https://www.kalidash.com/materiais/como-calcular-roi-de-ia', size: 312000, type: 'xlsx' },
     ],
     links: [],
+    coverTransparent: false,
     gateTitle: '',
     gateText: '',
     buttonLabel: '',
@@ -87,6 +89,7 @@ export const DEMO_MATERIALS: Material[] = [
     codes: [],
     files: [],
     links: [],
+    coverTransparent: false,
     gateTitle: '',
     gateText: '',
     buttonLabel: '',

@@ -64,29 +64,32 @@ type MaterialLink struct {
 }
 
 type Material struct {
-	ID             string         `json:"id"`
-	Title          string         `json:"title"`
-	Slug           string         `json:"slug"`
-	Excerpt        string         `json:"excerpt"`
-	Body           string         `json:"body,omitempty"`
-	BodyJSON       *string        `json:"bodyJson,omitempty"`
-	CoverImageURL  *string        `json:"coverImageUrl,omitempty"`
-	CoverImagePos  int            `json:"coverImagePos"`
-	Published      bool           `json:"published"`
-	Access         string         `json:"access"` // FREE | CODE
-	Codes          []string       `json:"codes,omitempty"`
-	Files          []MaterialFile `json:"files"`
-	Links          []MaterialLink `json:"links"`
-	GateTitle      string         `json:"gateTitle"`
-	GateText       string         `json:"gateText"`
-	ButtonLabel    string         `json:"buttonLabel"`
-	SeoTitle       *string        `json:"seoTitle,omitempty"`
-	SeoDescription *string        `json:"seoDescription,omitempty"`
-	Noindex        bool           `json:"noindex"`
-	CreatedAt      time.Time      `json:"createdAt"`
-	UpdatedAt      time.Time      `json:"updatedAt"`
-	PublishedAt    *time.Time     `json:"publishedAt,omitempty"`
-	UpdatedBy      string         `json:"updatedBy,omitempty"`
+	ID            string  `json:"id"`
+	Title         string  `json:"title"`
+	Slug          string  `json:"slug"`
+	Excerpt       string  `json:"excerpt"`
+	Body          string  `json:"body,omitempty"`
+	BodyJSON      *string `json:"bodyJson,omitempty"`
+	CoverImageURL *string `json:"coverImageUrl,omitempty"`
+	CoverImagePos int     `json:"coverImagePos"`
+	// CoverTransparent: a capa é uma imagem sem fundo (PNG/WebP com transparência). O site mostra ela inteira,
+	// sobre um fundo claro, em vez de recortar em 16:9 (pedido da Carol na call de 04/12).
+	CoverTransparent bool           `json:"coverTransparent"`
+	Published        bool           `json:"published"`
+	Access           string         `json:"access"` // FREE | CODE
+	Codes            []string       `json:"codes,omitempty"`
+	Files            []MaterialFile `json:"files"`
+	Links            []MaterialLink `json:"links"`
+	GateTitle        string         `json:"gateTitle"`
+	GateText         string         `json:"gateText"`
+	ButtonLabel      string         `json:"buttonLabel"`
+	SeoTitle         *string        `json:"seoTitle,omitempty"`
+	SeoDescription   *string        `json:"seoDescription,omitempty"`
+	Noindex          bool           `json:"noindex"`
+	CreatedAt        time.Time      `json:"createdAt"`
+	UpdatedAt        time.Time      `json:"updatedAt"`
+	PublishedAt      *time.Time     `json:"publishedAt,omitempty"`
+	UpdatedBy        string         `json:"updatedBy,omitempty"`
 	// RequireForm: pedir nome, e-mail e WhatsApp (formulário "Material") antes de abrir. Ligado por padrão.
 	RequireForm bool `json:"requireForm"`
 	// FormID: o formulário que este material pede (admin > Formulários). Vazio = o "Material" padrão.
@@ -107,6 +110,7 @@ CREATE TABLE IF NOT EXISTS Material (
 	bodyJson LONGTEXT NULL,
 	coverImageUrl VARCHAR(500) NULL,
 	coverImagePos INT NOT NULL DEFAULT 50,
+	coverTransparent TINYINT(1) NOT NULL DEFAULT 0,
 	published TINYINT(1) NOT NULL DEFAULT 0,
 	access VARCHAR(8) NOT NULL DEFAULT 'FREE',
 	codes JSON NULL,
@@ -148,6 +152,10 @@ func (mod *Module) ensureMaterialSchema() {
 	if err := migrate.AddColumns(mod.db, migrate.Column{Table: "Material", Name: "formId", DDL: "VARCHAR(40) NOT NULL DEFAULT ''"}); err != nil {
 		log.Fatal("❌ Erro ao atualizar a tabela Material:", err)
 	}
+	// Capa sem fundo: mostrada inteira no site, em vez de recortada em 16:9 (call de 04/12).
+	if err := migrate.AddColumns(mod.db, migrate.Column{Table: "Material", Name: "coverTransparent", DDL: "TINYINT(1) NOT NULL DEFAULT 0"}); err != nil {
+		log.Fatal("❌ Erro ao atualizar a tabela Material:", err)
+	}
 	if _, err := mod.db.Exec(grantSchema); err != nil {
 		log.Fatal("❌ Erro ao criar tabela MaterialGrant:", err)
 	}
@@ -186,7 +194,7 @@ var materialCodeRe = regexp.MustCompile(fmt.Sprintf(`^[a-z0-9_-]{%d,40}$`, minCo
 
 // ---- leitura ----
 
-const materialCols = `id, title, slug, COALESCE(excerpt, ''), COALESCE(body, ''), bodyJson, coverImageUrl, coverImagePos, published, access,
+const materialCols = `id, title, slug, COALESCE(excerpt, ''), COALESCE(body, ''), bodyJson, coverImageUrl, coverImagePos, coverTransparent, published, access,
 	codes, files, links, gateTitle, gateText, buttonLabel, seoTitle, seoDescription, noindex, createdAt, updatedAt, publishedAt, COALESCE(updatedBy, ''), requireForm, formId`
 
 func scanMaterial(sc interface{ Scan(...any) error }) (Material, error) {
@@ -194,7 +202,7 @@ func scanMaterial(sc interface{ Scan(...any) error }) (Material, error) {
 	var bodyJSON, cover, seoT, seoD sql.NullString
 	var codes, files, links []byte
 	var pub sql.NullTime
-	err := sc.Scan(&m.ID, &m.Title, &m.Slug, &m.Excerpt, &m.Body, &bodyJSON, &cover, &m.CoverImagePos, &m.Published, &m.Access,
+	err := sc.Scan(&m.ID, &m.Title, &m.Slug, &m.Excerpt, &m.Body, &bodyJSON, &cover, &m.CoverImagePos, &m.CoverTransparent, &m.Published, &m.Access,
 		&codes, &files, &links, &m.GateTitle, &m.GateText, &m.ButtonLabel, &seoT, &seoD, &m.Noindex, &m.CreatedAt, &m.UpdatedAt, &pub, &m.UpdatedBy, &m.RequireForm, &m.FormID)
 	if err != nil {
 		return m, err
@@ -246,24 +254,25 @@ func publicView(m Material, codeOK, formOK bool) Material {
 // ---- validação ----
 
 type materialInput struct {
-	Title          string         `json:"title"`
-	Slug           string         `json:"slug"`
-	Excerpt        string         `json:"excerpt"`
-	Body           string         `json:"body"`
-	BodyJSON       *string        `json:"bodyJson"`
-	CoverImageURL  string         `json:"coverImageUrl"`
-	CoverImagePos  *int           `json:"coverImagePos"`
-	Published      bool           `json:"published"`
-	Access         string         `json:"access"`
-	Codes          []string       `json:"codes"`
-	Files          []MaterialFile `json:"files"`
-	Links          []MaterialLink `json:"links"`
-	GateTitle      string         `json:"gateTitle"`
-	GateText       string         `json:"gateText"`
-	ButtonLabel    string         `json:"buttonLabel"`
-	SeoTitle       string         `json:"seoTitle"`
-	SeoDescription string         `json:"seoDescription"`
-	Noindex        bool           `json:"noindex"`
+	Title            string         `json:"title"`
+	Slug             string         `json:"slug"`
+	Excerpt          string         `json:"excerpt"`
+	Body             string         `json:"body"`
+	BodyJSON         *string        `json:"bodyJson"`
+	CoverImageURL    string         `json:"coverImageUrl"`
+	CoverImagePos    *int           `json:"coverImagePos"`
+	CoverTransparent bool           `json:"coverTransparent"`
+	Published        bool           `json:"published"`
+	Access           string         `json:"access"`
+	Codes            []string       `json:"codes"`
+	Files            []MaterialFile `json:"files"`
+	Links            []MaterialLink `json:"links"`
+	GateTitle        string         `json:"gateTitle"`
+	GateText         string         `json:"gateText"`
+	ButtonLabel      string         `json:"buttonLabel"`
+	SeoTitle         string         `json:"seoTitle"`
+	SeoDescription   string         `json:"seoDescription"`
+	Noindex          bool           `json:"noindex"`
 	// RequireForm: nil (quem não manda o campo) = ligado, o padrão.
 	RequireForm *bool `json:"requireForm"`
 	// FormID: nil (quem não manda o campo) = fica como estava; "" = o formulário padrão.
@@ -552,17 +561,17 @@ func (mod *Module) saveMaterial(w http.ResponseWriter, r *http.Request, id strin
 			return
 		}
 	}
-	args := []any{in.Title, in.Slug, in.Excerpt, in.Body, in.BodyJSON, dbx.NullStr(in.CoverImageURL), pos, in.Published, in.Access,
+	args := []any{in.Title, in.Slug, in.Excerpt, in.Body, in.BodyJSON, dbx.NullStr(in.CoverImageURL), pos, in.CoverTransparent, in.Published, in.Access,
 		dbx.JSONOrNull(in.Codes), dbx.JSONOrNull(in.Files), dbx.JSONOrNull(in.Links), in.GateTitle, in.GateText, in.ButtonLabel,
 		dbx.NullStr(in.SeoTitle), dbx.NullStr(in.SeoDescription), in.Noindex, requireForm, formID, now, publishedAt, actor}
 	var err error
 	if id == "" {
 		id = dbx.NewID("mat")
-		_, err = mod.db.Exec(`INSERT INTO Material (title, slug, excerpt, body, bodyJson, coverImageUrl, coverImagePos, published, access, codes, files, links,
+		_, err = mod.db.Exec(`INSERT INTO Material (title, slug, excerpt, body, bodyJson, coverImageUrl, coverImagePos, coverTransparent, published, access, codes, files, links,
 			gateTitle, gateText, buttonLabel, seoTitle, seoDescription, noindex, requireForm, formId, updatedAt, publishedAt, updatedBy, id, createdAt)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, append(args, id, now)...)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, append(args, id, now)...)
 	} else {
-		_, err = mod.db.Exec(`UPDATE Material SET title = ?, slug = ?, excerpt = ?, body = ?, bodyJson = ?, coverImageUrl = ?, coverImagePos = ?, published = ?,
+		_, err = mod.db.Exec(`UPDATE Material SET title = ?, slug = ?, excerpt = ?, body = ?, bodyJson = ?, coverImageUrl = ?, coverImagePos = ?, coverTransparent = ?, published = ?,
 			access = ?, codes = ?, files = ?, links = ?, gateTitle = ?, gateText = ?, buttonLabel = ?, seoTitle = ?, seoDescription = ?, noindex = ?,
 			requireForm = ?, formId = ?, updatedAt = ?, publishedAt = ?, updatedBy = ? WHERE id = ?`, append(args, id)...)
 	}

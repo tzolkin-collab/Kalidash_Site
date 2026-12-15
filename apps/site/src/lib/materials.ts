@@ -1,5 +1,7 @@
 import { API_URL } from "./api";
 
+export * from "./materialsCore";
+
 // Espelha o struct Material do Go (apps/api/internal/materials). Na rota pública os códigos nunca vêm. Um material por
 // código ainda não liberado vem com locked = true, e um que pede os dados antes de abrir (formulário "Material") vem
 // com needsForm = true enquanto a pessoa não envia; nos dois casos, sem corpo, arquivos e links.
@@ -13,7 +15,13 @@ export type PublicMaterial = {
   body?: string;
   coverImageUrl?: string | null;
   coverImagePos: number;
+  /** capa sem fundo (PNG/WebP com transparência): aparece inteira, sem recorte 16:9 */
+  coverTransparent?: boolean;
   access: "FREE" | "CODE";
+  /** título, texto e botão da tela que pede os dados, só deste material ("" = os do formulário) */
+  gateTitle?: string;
+  gateText?: string;
+  buttonLabel?: string;
   files: MaterialFile[];
   links: MaterialLink[];
   seoTitle?: string | null;
@@ -59,7 +67,9 @@ export async function fetchPublicMaterial(slug: string): Promise<PublicMaterial 
   return res.json();
 }
 
-// Textos da tela de código (/materiais): uma tela só, configurada no admin (Materiais → Tela de código).
+// Textos da antiga tela de código. Desde 04/12/2026 ninguém digita código e /materiais não os usa mais; cada material
+// tem os seus (gateTitle/gateText/buttonLabel, materialGateTexts). Ficam aqui porque a API ainda guarda e serve estes
+// textos (GET /api/public/materials/settings).
 export type MaterialSettings = { gateTitle: string; gateText: string; buttonLabel: string };
 export const DEFAULT_MATERIAL_SETTINGS: MaterialSettings = {
   gateTitle: "Digite o código do seu material",

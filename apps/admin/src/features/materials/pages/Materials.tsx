@@ -17,6 +17,8 @@ import { COVER_GUIDES, COVER_MIN_WIDTH, COVER_PRESETS } from '../../../shared/li
 import { useImagePicker } from '../../../shared/lib/useImagePicker';
 import { deleteMaterial, emptyMaterial, fileSize, generateCode, getMaterial, listMaterials, MATERIAL_FILE_ACCEPT, normalizeCode, saveMaterial, uploadMaterialFile } from '../lib/materials';
 import type { Material, MaterialAccess, MaterialFile, MaterialLink } from '../lib/materials';
+import { gatePlaceholders, mayBeTransparent } from '../lib/materialGate';
+import '../materials.css';
 import { countsByMaterialCode, formatEmailsList, leadMaterialCode, leadsForMaterial } from '../lib/materialLeads';
 import { listForms, type SiteFormView } from '../../forms/lib/forms';
 import { leadsStore } from '../../crm/mocks/leads';
@@ -257,9 +259,9 @@ function MaterialList() {
                   <tr key={m.id} className="clickable material-row" onClick={() => navigate(`/materiais/${m.id}`)}>
                     <td className="cell-block" data-label="Material">
                       <div className="material-row-title">
-                        <div className="material-row-thumb" aria-hidden>
+                        <div className="material-row-thumb" data-plain={m.coverTransparent ? '' : undefined} aria-hidden>
                           {m.coverImageUrl
-                            ? <img src={m.coverImageUrl} alt="" style={{ objectPosition: `50% ${m.coverImagePos ?? 50}%` }} />
+                            ? <img src={m.coverImageUrl} alt="" style={m.coverTransparent ? undefined : { objectPosition: `50% ${m.coverImagePos ?? 50}%` }} />
                             : <FileText size={14} />}
                         </div>
                         <div className="cell-stack">
@@ -383,25 +385,34 @@ function MaterialEditor({ initial }: { initial: Material }) {
   const [removing, setRemoving] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [coverEdit, setCoverEdit] = useState<{ source: File | string; mode: 'new' | 'edit' } | null>(null);
-  const coverPicker = useImagePicker((file) => setCoverEdit({ source: file, mode: 'new' }));
+  // PNG/WebP/AVIF/GIF/SVG podem vir sem fundo (mockup de e-book): já sugere mostrar a capa inteira. A pessoa desmarca
+  // se não for o caso; uma capa que já estava marcada não volta atrás sozinha.
+  const guessPlainCover = (nameOrType: string) => { if (mayBeTransparent(nameOrType)) setM((p) => ({ ...p, coverTransparent: true })); };
+  const coverPicker = useImagePicker((file) => { guessPlainCover(file.type || file.name); setCoverEdit({ source: file, mode: 'new' }); });
 
   const set = <K extends keyof Material>(k: K, v: Material[K]) => { setM((p) => ({ ...p, [k]: v })); setDirty(true); };
   // Formulários de material criados em Formulários (o padrão é a opção vazia do seletor).
-  const [materialForms, setMaterialForms] = useState<SiteFormView[]>([]);
+  const [allForms, setAllForms] = useState<SiteFormView[]>([]);
   const [formsLoaded, setFormsLoaded] = useState(false);
   useEffect(() => {
     let live = true;
     listForms()
-      .then((f) => { if (live) setMaterialForms(f.filter((x) => x.removable)); })
+      .then((f) => { if (live) setAllForms(f); })
       .catch(() => {})
       .finally(() => { if (live) setFormsLoaded(true); });
     return () => { live = false; };
   }, []);
+  const materialForms = useMemo(() => allForms.filter((x) => x.removable), [allForms]);
+  // O formulário que este material pede: os textos dele são o que vale quando o material não tem texto próprio.
+  const gateForm = useMemo(() => allForms.find((f) => f.id === (m.formId || 'material')), [allForms, m.formId]);
+  const gateHint = useMemo(() => gatePlaceholders(gateForm?.texts as Record<string, string> | undefined), [gateForm]);
 
   const initialContent = useRef<PartialBlock[] | undefined>(initial.bodyJson ? (JSON.parse(initial.bodyJson) as PartialBlock[]) : undefined);
   const editor = useCreateBlockNote({ schema: blogSchema, initialContent: initialContent.current as never, uploadFile: uploadImageNotifying, dictionary: blockNoteLocalePt });
-  // Prévia ao lado do texto, como no blog (pedido da Carol na call de 04/12): o site desenha o material já aberto.
+  // Prévia ao lado do texto, como no blog (pedido da Carol na call de 04/12): o site desenha o material, no estado
+  // aberto ou na tela que pede os dados antes de abrir.
   const [view, setView] = useState<'edit' | 'split' | 'preview'>(() => (window.innerWidth >= 1280 ? 'split' : 'edit'));
+  const [previewGate, setPreviewGate] = useState(false);
   const [sideTab, setSideTab] = useState<'delivery' | 'files' | 'seo'>('delivery');
   const [tick, setTick] = useState(0); // a cada edição: reenvia o rascunho para a prévia
   // Material montado em HTML com as peças dos guias (pelo agente, por exemplo): este editor não mantém essas peças.
@@ -417,15 +428,25 @@ function MaterialEditor({ initial }: { initial: Material }) {
     if (richSource && parsedHtmlRef.current !== null) setBodyChanged(editor.blocksToHTMLLossy(editor.document) !== parsedHtmlRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [editor]);
-  useEffect(() => setTick((t) => t + 1), [m]);
+  useEffect(() => setTick((t) => t + 1), [m, previewGate, gateForm]);
+  // Material que pede os dados antes de abrir (por código, ou livre com "pedir dados").
+  const asksForm = m.access === 'CODE' || m.requireForm !== false;
   const buildPayload = () => ({
     id: m.id, slug: m.slug, title: m.title || 'Título do material', excerpt: m.excerpt, coverImageUrl: m.coverImageUrl || null,
-    coverImagePos: m.coverImagePos, access: m.access, files: m.files, links: m.links.filter((l) => l.url.trim()),
-    noindex: m.noindex, updatedAt: m.updatedAt, body: bodyHtml(),
+    coverImagePos: m.coverImagePos, coverTransparent: m.coverTransparent, access: m.access, files: m.files,
+    links: m.links.filter((l) => l.url.trim()), noindex: m.noindex, updatedAt: m.updatedAt, body: bodyHtml(),
+    gateTitle: m.gateTitle, gateText: m.gateText, buttonLabel: m.buttonLabel,
+    // needsForm: a prévia desenha a tela que pede os dados, com o formulário escolhido (sem as perguntas escondidas,
+    // como na rota pública) em vez do material aberto.
+    needsForm: previewGate && asksForm,
+    form: previewGate && asksForm && gateForm
+      ? { id: gateForm.id, steps: gateForm.steps, fields: gateForm.fields.filter((f) => !f.hidden), texts: gateForm.texts, skip: gateForm.skip }
+      : undefined,
   });
   /** Clique na prévia: o título e o resumo vão para os campos; um trecho do texto vai para o bloco dele no editor. */
   const onPreviewFocus = (msg: PreviewFocus) => {
     setView((v) => (v === 'preview' ? 'split' : v));
+    if (msg.focus === 'gate') { setSideTab('delivery'); window.setTimeout(() => document.querySelector<HTMLInputElement>('.material-gate-title')?.focus(), 50); return; }
     if (msg.focus === 'head') { document.querySelector<HTMLTextAreaElement>('.material-title-input')?.focus(); return; }
     const text = (msg.text ?? '').slice(0, 60);
     if (!text) return;
@@ -513,7 +534,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
       }
       const saved = await saveMaterial(isNew ? null : m.id, {
         title: m.title, slug: m.slug, excerpt: m.excerpt, body: bodyHtml(), bodyJson: keepBody ? undefined : JSON.stringify(editor.document),
-        coverImageUrl: m.coverImageUrl ?? '', coverImagePos: m.coverImagePos, published: m.published, access: m.access, codes: pendingCodes,
+        coverImageUrl: m.coverImageUrl ?? '', coverImagePos: m.coverImagePos, coverTransparent: m.coverTransparent, published: m.published, access: m.access, codes: pendingCodes,
         files: m.files, links: m.links.filter((l) => l.url.trim()), gateTitle: m.gateTitle, gateText: m.gateText, buttonLabel: m.buttonLabel,
         seoTitle: m.seoTitle ?? '', seoDescription: m.seoDescription ?? '', noindex: m.noindex, requireForm: m.requireForm !== false, formId: m.formId ?? '',
       });
@@ -567,6 +588,23 @@ function MaterialEditor({ initial }: { initial: Material }) {
             </button>
           ))}
         </div>
+        {view !== 'edit' && asksForm && (
+          <div className="editor-views material-views material-preview-state" role="tablist" aria-label="Estado na prévia">
+            {([[false, 'Aberto'], [true, 'Antes de abrir']] as const).map(([v, label]) => (
+              <button
+                key={label}
+                type="button"
+                role="tab"
+                aria-selected={previewGate === v}
+                className={`btn btn-sm ${previewGate === v ? 'btn-solid' : ''}`}
+                title={v ? 'A tela que pede os dados, com o nome e a capa do material' : 'O material já aberto, com arquivos e texto'}
+                onClick={() => setPreviewGate(v)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         {richSource && !bodyChanged && (
           <span
             className="material-html-pill"
@@ -594,21 +632,27 @@ function MaterialEditor({ initial }: { initial: Material }) {
           <textarea className="material-excerpt-input" rows={2} value={m.excerpt} onChange={(e) => set('excerpt', e.target.value)} placeholder="Resumo curto do material." aria-label="Resumo" />
           <div className="material-cover">
             {m.coverImageUrl ? (
-              <div className="material-cover-img">
-                <img src={m.coverImageUrl} alt="" style={{ objectPosition: `50% ${m.coverImagePos}%` }} onDoubleClick={() => setCoverEdit({ source: m.coverImageUrl!, mode: 'edit' })} />
+              <div className="material-cover-img" data-plain={m.coverTransparent ? '' : undefined}>
+                <img src={m.coverImageUrl} alt="" style={m.coverTransparent ? undefined : { objectPosition: `50% ${m.coverImagePos}%` }} onDoubleClick={() => setCoverEdit({ source: m.coverImageUrl!, mode: 'edit' })} />
                 <div className="material-cover-actions">
                   <button type="button" className="btn btn-sm" onClick={() => setCoverEdit({ source: m.coverImageUrl!, mode: 'edit' })}><Crop size={12} /> Enquadrar</button>
                   <button type="button" className="btn btn-sm" onClick={coverPicker.open}><ImagePlus size={12} /> Trocar</button>
                   <button type="button" className="btn btn-sm" onClick={() => { set('coverImageUrl', null); set('coverImagePos', 50); }}><X size={12} /> Tirar</button>
-                  <label className="material-cover-pos">Foco <input type="range" min={0} max={100} value={m.coverImagePos} onChange={(e) => set('coverImagePos', Number(e.target.value))} /></label>
+                  {!m.coverTransparent && (
+                    <label className="material-cover-pos">Foco <input type="range" min={0} max={100} value={m.coverImagePos} onChange={(e) => set('coverImagePos', Number(e.target.value))} /></label>
+                  )}
                 </div>
+                <label className="material-cover-plain">
+                  <input type="checkbox" checked={m.coverTransparent} onChange={(e) => set('coverTransparent', e.target.checked)} />
+                  <span>Imagem sem fundo<small>{m.coverTransparent ? 'Aparece inteira, sobre um fundo claro.' : 'Recortada em 16:9, como a capa do blog.'}</small></span>
+                </label>
               </div>
             ) : (
               <ImageDropZone
                 compact
                 label="Adicionar capa (opcional)"
-                onFile={(file) => setCoverEdit({ source: file, mode: 'new' })}
-                onUrl={(url) => setCoverEdit({ source: url, mode: 'new' })}
+                onFile={(file) => { guessPlainCover(file.type || file.name); setCoverEdit({ source: file, mode: 'new' }); }}
+                onUrl={(url) => { guessPlainCover(url); setCoverEdit({ source: url, mode: 'new' }); }}
               />
             )}
             {coverPicker.input}
@@ -723,17 +767,61 @@ function MaterialEditor({ initial }: { initial: Material }) {
                     </span>
                   </label>
                 )}
-                {(m.access === 'CODE' || m.requireForm !== false) && (
-                  <Field
-                    label="Formulário"
-                    hint={<a href={`#/formularios/${m.formId || 'material'}`} target="_blank" rel="noreferrer">Editar perguntas em Formulários ↗</a>}
-                  >
-                    <select className="input" value={m.formId ?? ''} onChange={(e) => set('formId', e.target.value)}>
-                      <option value="">Formulário padrão dos materiais</option>
-                      {materialForms.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-                      {m.formId && !materialForms.some((f) => f.id === m.formId) && <option value={m.formId}>{formsLoaded ? 'Formulário excluído (vale o padrão)' : 'Carregando…'}</option>}
-                    </select>
-                  </Field>
+                {asksForm && (
+                  <>
+                    <Field
+                      label="Formulário"
+                      hint={<a href={`#/formularios/${m.formId || 'material'}`} target="_blank" rel="noreferrer">Editar perguntas em Formulários ↗</a>}
+                    >
+                      <select className="input" value={m.formId ?? ''} onChange={(e) => set('formId', e.target.value)}>
+                        <option value="">Formulário padrão dos materiais</option>
+                        {materialForms.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                        {m.formId && !materialForms.some((f) => f.id === m.formId) && <option value={m.formId}>{formsLoaded ? 'Formulário excluído (vale o padrão)' : 'Carregando…'}</option>}
+                      </select>
+                    </Field>
+
+                    {/* Textos só deste material na tela que pede os dados. Em branco, valem os do formulário acima —
+                        por isso o placeholder mostra o texto que vale hoje. */}
+                    <div className="material-gate">
+                      <div className="material-side-head">
+                        <span className="material-address-label">Tela de acesso deste material</span>
+                        {view !== 'edit' && (
+                          <button type="button" className="material-link-btn" onClick={() => setPreviewGate(true)}>Ver na prévia</button>
+                        )}
+                      </div>
+                      <Field label="Título" hint={`${(m.gateTitle || '').length}/255`}>
+                        <input
+                          className="input material-gate-title"
+                          value={m.gateTitle}
+                          maxLength={255}
+                          placeholder={gateHint.title}
+                          onChange={(e) => set('gateTitle', e.target.value)}
+                        />
+                      </Field>
+                      <Field label="Texto" hint={`${(m.gateText || '').length}/600`}>
+                        <textarea
+                          className="input"
+                          rows={3}
+                          value={m.gateText}
+                          maxLength={600}
+                          placeholder={gateHint.text}
+                          onChange={(e) => set('gateText', e.target.value)}
+                        />
+                      </Field>
+                      <Field label="Botão" hint={`${(m.buttonLabel || '').length}/80`}>
+                        <input
+                          className="input"
+                          value={m.buttonLabel}
+                          maxLength={80}
+                          placeholder={gateHint.button}
+                          onChange={(e) => set('buttonLabel', e.target.value)}
+                        />
+                      </Field>
+                      <p className="text-xs text-muted material-gate-note">
+                        Em branco, valem os textos do formulário{gateForm?.name ? ` "${gateForm.name}"` : ''}.
+                      </p>
+                    </div>
+                  </>
                 )}
               </div>
             )}

@@ -5,7 +5,7 @@
 | Tela do admin | O que controla no site |
 |---|---|
 | **Blog** (`/blog`) | Artigos de `/blog` e `/blog/<endereço>` |
-| **Materiais** (`/materiais`) | Páginas `/materiais/<endereço>`; a tela de código `/materiais` sobra só para links antigos |
+| **Materiais** (`/materiais`) | Páginas `/materiais/<endereço>`, com a tela de acesso de cada uma; `/materiais` sem código só explica que o material abre pelo link |
 | **Formulários** (`/formularios`) | As perguntas e os textos de cada formulário do site |
 | **Newsletter** (`/newsletter`) | Inscritos, edições e os quatro pontos do blog que pedem o e-mail |
 
@@ -23,7 +23,7 @@ A tela lista os formulários que o site já tem, separados pelo lugar onde apare
 - **Perguntas:** oito tipos (texto curto, texto longo, e-mail, telefone, número, lista suspensa, botões de uma escolha, caixinhas de várias). Até 30 por formulário. Dá para mudar o texto, o exemplo, o aviso de erro, a ordem, e dizer se é obrigatória.
 - **Perguntas fixas:** as que o envio precisa não somem, não ficam opcionais e não mudam de tipo. Diagnóstico e Material: nome, e-mail e WhatsApp. Newsletter: nome e e-mail. Código: o código.
 - **Etapas (só o Diagnóstico):** de 1 a 6. Cada pergunta diz em qual etapa fica.
-- **Textos:** título, frases, botões, aviso de erro e a tela de depois do envio. Alguns textos ficam em outra tela e a própria página avisa onde (o título da tela de código fica em Materiais; os títulos dos pontos do blog ficam em Newsletter > CTAs do site).
+- **Textos:** título, frases, botões, aviso de erro e a tela de depois do envio. Alguns textos ficam em outra tela e a própria página avisa onde (os títulos dos pontos do blog ficam em Newsletter > CTAs do site). Cada material pode trocar o título, o texto e o botão do formulário dele em Materiais > Entrega; em branco, valem os daqui.
 - **Prévia:** o centro da tela mostra o formulário com o desenho da página onde ele aparece, em largura de computador ou de celular, com ou sem os avisos de erro. Clicar numa pergunta da prévia abre a pergunta.
 - **Outros formulários de material:** a partir do "Material" dá para criar cópias com perguntas diferentes e escolher, em cada material, qual usar. As cópias podem ser renomeadas e excluídas; os quatro formulários originais só voltam ao padrão.
 - **Quem já deixou os dados não preenche de novo** (formulários de material): três opções. *Sempre pedir*; *pular para quem já deixou nome, e-mail e WhatsApp* em outro formulário do site; *pular também para quem só deixou nome e e-mail* (inscrição no blog). Quando pula, o pedido do material entra no CRM igual, mas não dispara de novo o e-mail de boas-vindas nem o envio ao HubSpot se a pessoa já era lead.
@@ -35,9 +35,12 @@ A tela lista os formulários que o site já tem, separados pelo lugar onde apare
 
 ## 📦 Materiais
 
-- **Acesso:** aberto, ou por **código** (a pessoa digita em `/materiais` e cai no material dono do código).
+- **Acesso:** aberto, ou por **código** (o código vai no link; ninguém digita).
 - **Pedir dados antes de abrir:** liga o formulário na página do material. Material por código sempre pede os dados.
-- **Código (desde 04/12/2026):** ninguém digita código. O código vai no link que a automação manda (`/materiais/<endereço>?codigo=agente7`; o editor mostra o link pronto para copiar, um por código) e a pessoa cai direto no formulário, com a capa e o nome do material no topo. O lead entra com a tag `Material`, a tag `Código agente7` e `customData.materialCode`, para filtrar quem veio por cada vídeo ou post. `/materiais?codigo=agente7` também abre direto.
+- **Código (desde 04/12/2026):** ninguém digita código, e desde 13/12/2026 nem existe mais onde digitar. O código vai no link que a automação manda (`/materiais/<endereço>?codigo=agente7`; o editor mostra o link pronto para copiar, um por código) e a pessoa cai direto no formulário, com a capa e o nome do material no topo. O lead entra com a tag `Material`, a tag `Código agente7` e `customData.materialCode`, para filtrar quem veio por cada vídeo ou post. `/materiais?codigo=agente7` (links e vídeos antigos) descobre de qual material é o código e leva para lá; `/materiais` sem código explica que o material abre pelo link recebido, com saída para o blog e para o início.
+- **Tela de acesso deste material** (lateral > Entrega): título, texto e botão só deste material. Em branco, valem os do formulário escolhido — o campo mostra, como exemplo, o texto que vale hoje.
+- **Imagem sem fundo** (abaixo da capa): capa em PNG/WebP transparente (mockup de e-book) aparece inteira, sobre um fundo claro, em vez de recortada em 16:9. Escolher um arquivo PNG/WebP já marca a opção; dá para desmarcar.
+- **Prévia:** ao lado do texto, como no blog, nos dois estados — **Aberto** (o material liberado) e **Antes de abrir** (a tela que pede os dados, com o nome e a capa do material e os textos de Entrega). Clicar na prévia leva ao campo correspondente.
 - **Qual formulário:** o "Material" ou uma das cópias criadas em Formulários.
 - Material por código não entra no Google. A página publicada nunca leva o corpo, os arquivos nem os links: eles só chegam ao navegador depois de liberados.
 - Quem já abriu não preenche de novo naquele navegador.

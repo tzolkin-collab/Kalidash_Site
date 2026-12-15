@@ -41,7 +41,8 @@ export function MaterialContent({ material, html }: { material: PublicMaterial; 
 }
 
 // Cabeçalho escuro e capa, no mesmo desenho do artigo do blog. cover={false}: sem a capa grande (antes de abrir, a
-// capa aparece pequena dentro do formulário).
+// capa aparece pequena dentro do formulário). Capa sem fundo (coverTransparent): aparece inteira, sobre um fundo
+// claro, em vez de recortada em 16:9 — uma mockup de e-book não pode sair cortada (call de 04/12).
 export function MaterialHead({ material, cover = true }: { material: PublicMaterial; cover?: boolean }) {
   return (
     <>
@@ -52,13 +53,13 @@ export function MaterialHead({ material, cover = true }: { material: PublicMater
         {material.excerpt && <div className={articleStyles.excerpt}>{material.excerpt}</div>}
       </header>
       {cover && material.coverImageUrl && (
-        <div className={articleStyles.coverContainer}>
+        <div className={`${articleStyles.coverContainer} ${material.coverTransparent ? styles.coverPlainBox : ""}`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            className={articleStyles.cover}
+            className={`${articleStyles.cover} ${material.coverTransparent ? styles.coverPlain : ""}`}
             src={material.coverImageUrl}
             alt=""
-            style={{ objectPosition: `50% ${material.coverImagePos ?? 50}%` }}
+            style={material.coverTransparent ? undefined : { objectPosition: `50% ${material.coverImagePos ?? 50}%` }}
           />
         </div>
       )}

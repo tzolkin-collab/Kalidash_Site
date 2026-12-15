@@ -206,3 +206,9 @@ textarea.leadInput { min-height: 112px; resize: vertical; line-height: 1.5; }
   background: #f1eef4;
 }
 @media (max-width: 480px) { .leadItemCover { width: 84px; } .leadHead { gap: 14px; } }
+
+/* Capa sem fundo (PNG/WebP transparente, como a mockup de um e-book): inteira, sobre um fundo claro da marca, em vez
+ * de recortada em 16:9 — recortar cortaria o produto. O .cover do artigo é object-fit: cover (article.module.css). */
+.coverPlainBox { background: linear-gradient(180deg, #f6f3f8 0%, #efeaf3 100%); border-radius: 10px; padding: clamp(16px, 3vw, 36px); }
+.coverPlain { object-fit: contain !important; }
+.leadItemCover[data-plain] { object-fit: contain; background: transparent; }

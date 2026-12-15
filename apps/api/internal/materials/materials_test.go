@@ -93,6 +93,41 @@ func TestPublicViewPedeOsDadosAntes(t *testing.T) {
 	}
 }
 
+// A tela que pede os dados é por material desde 04/12/2026: título, texto e botão dele, e a capa sem fundo, precisam
+// chegar ao site antes de o material abrir (é o que o site desenha no formulário).
+func TestPublicViewLevaOsTextosDaTelaEACapaSemFundo(t *testing.T) {
+	m := Material{Access: "CODE", Body: "<p>segredo</p>", Codes: []string{"138dr"}, CoverTransparent: true,
+		GateTitle: "Baixe o guia de agentes", GateText: "Dois minutos e o guia abre aqui.", ButtonLabel: "Quero o guia"}
+	got := publicView(m, false, false)
+	if !got.NeedsForm || got.Body != "" {
+		t.Fatalf("material por código precisa pedir os dados e esconder o corpo: %+v", got)
+	}
+	if got.GateTitle != m.GateTitle || got.GateText != m.GateText || got.ButtonLabel != m.ButtonLabel {
+		t.Errorf("textos da tela de acesso não chegaram: %q / %q / %q", got.GateTitle, got.GateText, got.ButtonLabel)
+	}
+	if !got.CoverTransparent {
+		t.Error("capa sem fundo não chegou ao site")
+	}
+}
+
+func TestValidateMaterialLimpaOsTextosDaTela(t *testing.T) {
+	in := materialInput{Title: "Guia", GateTitle: "  Baixe o guia  ", GateText: "  Dois minutos.  ", ButtonLabel: "  Quero  "}
+	if msg := validateMaterial(&in); msg != "" {
+		t.Fatal(msg)
+	}
+	if in.GateTitle != "Baixe o guia" || in.GateText != "Dois minutos." || in.ButtonLabel != "Quero" {
+		t.Errorf("sem os espaços das pontas: %q / %q / %q", in.GateTitle, in.GateText, in.ButtonLabel)
+	}
+	long := materialInput{Title: "Guia", GateTitle: strings.Repeat("a", 300), GateText: strings.Repeat("b", 700), ButtonLabel: strings.Repeat("c", 90)}
+	if msg := validateMaterial(&long); msg != "" {
+		t.Fatal(msg)
+	}
+	// Os limites são os das colunas (gateTitle 255, gateText 600, buttonLabel 80): texto maior é cortado, não recusado.
+	if len(long.GateTitle) != 255 || len(long.GateText) != 600 || len(long.ButtonLabel) != 80 {
+		t.Errorf("tamanhos: %d / %d / %d", len(long.GateTitle), len(long.GateText), len(long.ButtonLabel))
+	}
+}
+
 func TestSlugFromSource(t *testing.T) {
 	for in, want := range map[string]string{"site-material-guia-ia": "guia-ia", " site-material-x ": "x", "site-material-": "", "site-pagina-diagnostico": "", "blog-newsletter-material-guia": ""} {
 		got, ok := SlugFromSource(in)

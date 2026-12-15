@@ -1,0 +1,19 @@
+/* Materiais: o que é só desta área. O desenho da folha, da lista e da lateral está em pages.css (.material-*). */
+
+/* Capa sem fundo (PNG/WebP transparente, como a mockup de um e-book): inteira, sobre um fundo claro, igual ao site.
+ * Vale no editor, na miniatura da lista e na capinha do formulário. */
+.material-cover-img[data-plain] { background: var(--surface-2, #f6f3f8); }
+.material-cover-img[data-plain] img { object-fit: contain; }
+.material-row-thumb[data-plain] img { object-fit: contain; }
+
+.material-cover-plain { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; font-size: 13px; cursor: pointer; }
+.material-cover-plain input { margin-top: 2px; flex: none; }
+.material-cover-plain span { display: grid; gap: 1px; }
+.material-cover-plain small { color: var(--text-muted); font-size: 12px; }
+
+/* Textos da tela de acesso, por material (lateral > Entrega). */
+.material-gate { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.material-gate-note { margin: 0; }
+
+/* Estado desenhado na prévia (aberto / antes de abrir), ao lado do modo do editor. */
+.material-preview-state { margin-left: auto; }
