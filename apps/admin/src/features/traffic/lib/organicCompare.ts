@@ -18,6 +18,22 @@ export function placeOf(channels: Channels, l: Pick<CampaignLink, 'utm_source' |
   return ch?.place ?? 'Outro lugar';
 }
 
+/** Nome da rede de um utm_source pelos canais cadastrados ("instagram" → "Instagram"; desconhecido vira capitalizado). */
+export const networkName = (channels: Channels, source: string): string => channels.find((c) => c.source === source)?.network ?? cap(source);
+
+/** Rede e lugar de um link, para mostrar de onde ele é ("Instagram · Link da bio"). */
+export function channelOf(channels: Channels, l: Pick<CampaignLink, 'utm_source' | 'utm_content'>): { network: string; place: string } {
+  return { network: networkName(channels, l.utm_source), place: placeOf(channels, l) };
+}
+
+/**
+ * Links avulsos: os que não pertencem a nenhuma peça. São os de lugar fixo (bio, assinatura de e-mail, status),
+ * criados sozinhos; os de uma peça têm o ID dela no fim do utm_content e aparecem dentro da peça.
+ */
+export function looseLinks<C extends { id: string }>(links: CampaignLink[], creatives: C[]): CampaignLink[] {
+  return links.filter((l) => !creatives.some((c) => belongsTo(l.utm_content, c.id)));
+}
+
 /** Um canal (rede) por linha, na ordem da tabela: quem trouxe mais leads, depois cliques, depois mais links. */
 export function byNetwork(channels: Channels, links: CampaignLink[]): CompareRow[] {
   const network = (source: string) => channels.find((c) => c.source === source)?.network ?? cap(source);

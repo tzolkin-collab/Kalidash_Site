@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Archive, Check, Copy, ExternalLink, ImageUp, Plus } from 'lucide-react';
+import { Archive, Check, Copy, ExternalLink, ImageUp, Link2, Plus } from 'lucide-react';
 import type { Article } from '../../../../shared/domain';
 import { listArticles, uploadImage } from '../../../blog/lib/blog';
 import { SITE_PAGES, archiveLink, createLink, fullUrl, linkInputFor, listLinks, shortLabel, shortUrl } from '../../lib/campaignLinks';
@@ -12,15 +12,20 @@ import { FORMATS, archiveCreative, belongsTo, captionWithLink, createCreative, f
 import type { Creative, CreativeFormat } from '../../lib/creatives';
 import { formatDate } from '../../../../shared/lib/format';
 import { CustomSelect, EmptyState, ErrorBanner, Field, SidePanel } from '../../../../shared/components/ui';
+import { Section } from '../../../analytics/components/parts';
+import { channelOf, looseLinks } from '../../lib/organicCompare';
 import { LoadingState } from '../../../../shared/components/LoadingState';
 import { NetworkLogo } from '../../../analytics/components/SourceLogo';
 import { providerOfSource } from '../../../analytics/lib/brandLogos';
 import { ProviderLogo } from '../../../../shared/components/ProviderLogo';
 import { CreativeThumb } from './CreativeThumb';
 
-// Criativos orgânicos: cadastra a peça, o sistema dá o ID e um link curto por lugar de publicação, e a equipe cola.
-// Cliques vêm do link curto; leads e inscrições, da API, que casa o lead com o link pelas UTMs (um lead conta num link só).
-// A peça soma os links dela (o ID no fim do utm_content diz de quem é o link).
+// Tráfego > Orgânico > Links. Duas formas de divulgar, cada uma com a sua lista:
+//   1. Link avulso: um link para um lugar fixo (link da bio, assinatura de e-mail, status do WhatsApp). Nasce aqui e
+//      vive aqui; antes não aparecia em tela nenhuma (só somado em Geral), e era o que ninguém entendia (13/12/2026).
+//   2. Peça: a arte/vídeo que vai ao ar. O sistema dá um ID a ela e um link curto por lugar onde for publicada.
+// Cliques vêm do link curto; leads e inscrições, da API, que casa o lead com o link pelas UTMs (um lead conta num link
+// só). A peça soma os links dela (o ID no fim do utm_content diz de quem é o link).
 
 const DEFAULT_CHANNELS = ['ig-bio', 'ig-stories', 'li-post', 'wa-status'];
 /** Logo da rede (NetworkLogo) com a foto cadastrada dela. */
@@ -65,24 +70,47 @@ export default function Organic() {
 
   const selected = creatives?.find((c) => c.id === open);
   const addLinks = (more: CampaignLink[]) => setLinks((cur) => [...more.filter((m) => !cur.some((x) => x.id === m.id)), ...cur]);
+  // Links que não são de nenhuma peça: a lista que faltava (antes só existiam somados em Geral).
+  const loose = useMemo(() => looseLinks(links, creatives ?? []), [links, creatives]);
 
   return (
     <>
       <div className="tr-toolbar">
-        <p>Cadastre a peça, copie o link de cada lugar e publique. O clique e o lead voltam para ela.</p>
-        <button type="button" className="btn btn-solid" onClick={() => setOpen('new')}><Plus size={14} /> Novo criativo</button>
+        <p>
+          Um <strong>link avulso</strong> fica num lugar fixo (link da bio, assinatura de e-mail). Uma <strong>peça</strong> é
+          a arte ou o vídeo que vai ao ar e ganha um link por lugar onde for publicada. Nos dois, o clique e o lead voltam para cá.
+        </p>
+        <span className="tr-actions">
+          <button type="button" className="btn" onClick={() => setOpen('new-link')}><Link2 size={14} /> Novo link avulso</button>
+          <button type="button" className="btn btn-solid" onClick={() => setOpen('new')}><Plus size={14} /> Nova peça</button>
+        </span>
       </div>
-      {error && <ErrorBanner title="Não foi possível carregar os criativos" onRetry={() => void reload()}>{error}</ErrorBanner>}
+      {error && <ErrorBanner title="Não foi possível carregar os links" onRetry={() => void reload()}>{error}</ErrorBanner>}
 
-      {!creatives && !error && <LoadingState items={['os criativos', 'os links de cada lugar', 'os cliques e leads']} />}
+      {!creatives && !error && <LoadingState items={['os links avulsos', 'as peças', 'os cliques e leads']} />}
+
+      {creatives && (
+        <Section title="Links avulsos" note={`${loose.length} ${loose.length === 1 ? 'link' : 'links'} em lugares fixos, sem peça.`}>
+          {!loose.length ? (
+            <EmptyState title="Nenhum link avulso" action={<button type="button" className="btn btn-solid" onClick={() => setOpen('new-link')}><Link2 size={14} /> Novo link avulso</button>}>
+              Use um link avulso para o que fica parado num lugar: o link da bio, a assinatura de e-mail, o status do WhatsApp.
+            </EmptyState>
+          ) : (
+            <LooseLinks links={loose} channels={channels} onUnlink={(id) => setLinks((cur) => cur.filter((x) => x.id !== id))} />
+          )}
+        </Section>
+      )}
 
       {creatives && !creatives.length && (
-        <EmptyState title="Nenhum criativo orgânico ainda" action={<button type="button" className="btn btn-solid" onClick={() => setOpen('new')}><Plus size={14} /> Novo criativo</button>}>
-          Ao salvar, a peça ganha um ID e um link curto para cada lugar onde for divulgada.
-        </EmptyState>
+        <Section title="Peças" note="A arte ou o vídeo que vai ao ar, com um link por lugar de publicação.">
+          <EmptyState title="Nenhuma peça ainda" action={<button type="button" className="btn btn-solid" onClick={() => setOpen('new')}><Plus size={14} /> Nova peça</button>}>
+            Ao salvar, a peça ganha um ID e um link curto para cada lugar onde for divulgada.
+          </EmptyState>
+        </Section>
       )}
 
       {!!creatives?.length && (
+        <Section title="Peças" note={`${creatives.length} ${creatives.length === 1 ? 'peça' : 'peças'}. Abra uma para copiar os links e registrar onde foi publicada.`}>
         <ul className="tr-gallery">
           {creatives.map((c) => {
             const s = stats.get(c.id)!;
@@ -107,8 +135,18 @@ export default function Organic() {
             );
           })}
         </ul>
+        </Section>
       )}
 
+      {open === 'new-link' && (
+        <NewLink
+          channels={channels}
+          links={links}
+          onPlace={addPlace}
+          onClose={() => setOpen(null)}
+          onCreated={(l) => { addLinks([l]); setOpen(null); }}
+        />
+      )}
       {open === 'new' && (
         <NewCreative
           channels={channels}
@@ -430,5 +468,152 @@ function NewPlaceForm({ channels, onCancel, onCreated }: { channels: ChannelPres
         <button type="button" className="btn" disabled={busy === 'save'} onClick={onCancel}>Cancelar</button>
       </div>
     </div>
+  );
+}
+
+/**
+ * Os links avulsos, um por linha: de onde é (rede · lugar), para onde leva, quanto trouxe e os botões de copiar.
+ * Sem ID de peça no utm_content, então o link é o próprio dono dos cliques e dos leads.
+ */
+function LooseLinks({ links, channels, onUnlink }: { links: CampaignLink[]; channels: ChannelPreset[]; onUnlink: (id: string) => void }) {
+  const [copied, setCopied] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const copy = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(key);
+      window.setTimeout(() => setCopied(''), 1600);
+    } catch {
+      setError('O navegador não deixou copiar. Selecione o link e copie à mão.');
+    }
+  };
+  const disable = (l: CampaignLink) => {
+    if (!window.confirm(`Desativar ${shortLabel(l.code)}? Quem clicar vai para a home do site, sem contar aqui.`)) return;
+    setBusy(true);
+    setError(null);
+    archiveLink(l.id).then(() => onUnlink(l.id)).catch((e: unknown) => setError(errorText(e))).finally(() => setBusy(false));
+  };
+
+  return (
+    <>
+      {error && <ErrorBanner title="Não deu certo">{error}</ErrorBanner>}
+      <ul className="tr-links">
+        {links.map((l) => {
+          const { network, place } = channelOf(channels, l);
+          const ch = channels.find((c) => c.source === l.utm_source && c.content === l.utm_content);
+          return (
+            <li key={l.id}>
+              <div className="tr-link-head">
+                {logoOf(channels, l.utm_source, network, 24, ch?.imageUrl)}
+                <span><strong>{l.label || `${network} · ${place}`}</strong><code>{shortLabel(l.code)}</code></span>
+                <small>
+                  {l.clicks} {l.clicks === 1 ? 'clique' : 'cliques'}
+                  {!!l.leads && ` · ${l.leads} ${l.leads === 1 ? 'lead' : 'leads'}`}
+                  {!!l.signups && ` · ${l.signups} ${l.signups === 1 ? 'inscrição' : 'inscrições'}`}
+                </small>
+              </div>
+              <p>{network} · {place} → <code>{l.destination}</code> · tema <code>{l.utm_campaign}</code></p>
+              <div className="tr-actions">
+                <button type="button" className="btn btn-sm" onClick={() => void copy(l.id, shortUrl(l.code))}>{copied === l.id ? <Check size={12} /> : <Copy size={12} />} {copied === l.id ? 'Copiado' : 'Copiar link'}</button>
+                <button type="button" className="btn btn-sm" title="Endereço longo com as UTMs, para botão ou e-mail, onde o link curto não cabe" onClick={() => void copy(`f${l.id}`, fullUrl(l))}>{copied === `f${l.id}` ? <Check size={12} /> : <Copy size={12} />} {copied === `f${l.id}` ? 'Copiado' : 'Copiar link completo'}</button>
+                <button type="button" className="link-btn" disabled={busy} title="O link curto passa a levar para a home, sem UTMs" onClick={() => disable(l)}>desativar</button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+/**
+ * Novo link avulso: o lugar fixo onde ele vai ficar (link da bio, assinatura de e-mail…), para onde leva e o tema.
+ * Sem ID de peça no utm_content — é isso que o mantém fora das peças (`looseLinks`) e faz o clique contar para ele.
+ */
+function NewLink({ channels: all, links, onPlace, onClose, onCreated }: {
+  channels: ChannelPreset[]; links: CampaignLink[]; onPlace: (p: OrganicPlace) => void; onClose: () => void; onCreated: (l: CampaignLink) => void;
+}) {
+  const [newPlace, setNewPlace] = useState(false);
+  const [articles, setArticles] = useState<Article[]>([]);
+  const [channel, setChannel] = useState(all[0]?.id ?? '');
+  const [destination, setDestination] = useState('/diagnostico');
+  const [campaign, setCampaign] = useState('diagnostico');
+  const [touched, setTouched] = useState(false);
+  const [label, setLabel] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => { listArticles().then((a) => setArticles(a.filter((x) => x.published))).catch(() => setArticles([])); }, []);
+
+  const pickDestination = (value: string) => {
+    setDestination(value);
+    if (touched) return;
+    const page = SITE_PAGES.find((p) => p.path === value);
+    const art = articles.find((a) => `/blog/${a.slug}` === value);
+    setCampaign(page ? page.campaign : art ? campaignForSlug(art.slug) : '');
+  };
+
+  const ch = all.find((c) => c.id === channel);
+  // Peça vazia: o utm_content fica só com o lugar, sem o ID de nenhuma peça.
+  const input = ch ? linkInputFor(destination, campaign, ch, '') : null;
+  // Mesmo lugar, mesmo destino e mesmo tema já viraram um link: criar outro racharia os cliques entre os dois.
+  const twin = input && links.find((l) => l.utm_source === input.utm_source && l.utm_content === input.utm_content
+    && l.utm_campaign === input.utm_campaign && l.destination === input.destination);
+  const ready = !!input && !!normalizeUTM(campaign) && !twin && !busy;
+
+  const save = async () => {
+    if (!input) return;
+    setBusy(true);
+    setError(null);
+    try {
+      onCreated(await createLink({ ...input, label: (label.trim() || input.label).slice(0, 160) }));
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(false);
+    }
+  };
+
+  const networks = [...new Set(all.map((c) => c.network))];
+
+  return (
+    <SidePanel
+      title="Novo link avulso"
+      subtitle="Para um lugar fixo: o link da bio, a assinatura de e-mail, o status do WhatsApp."
+      onClose={onClose}
+      footer={<button type="button" className="btn btn-solid" disabled={!ready} onClick={() => void save()}>{busy ? 'Criando…' : 'Criar link'}</button>}
+    >
+      <div className="tr-form">
+        {error && <ErrorBanner title="Não deu certo">{error}</ErrorBanner>}
+        <Field label="Onde o link vai ficar">
+          <CustomSelect className="select" value={channel} onChange={(e) => setChannel(e.target.value)} aria-label="Lugar do link">
+            {networks.map((n) => (
+              <optgroup key={n} label={n}>
+                {all.filter((c) => c.network === n).map((c) => <option key={c.id} value={c.id}>{c.place}</option>)}
+              </optgroup>
+            ))}
+          </CustomSelect>
+          {ch && <span className="tr-hint tr-net-logo">{logoOf(all, ch.source, ch.network, 18, ch.imageUrl)} {ch.network} · {ch.place}</span>}
+        </Field>
+        {newPlace
+          ? <NewPlaceForm channels={all} onCancel={() => setNewPlace(false)} onCreated={(p) => { onPlace(p); setChannel(`pl-${p.id}`); setNewPlace(false); }} />
+          : <button type="button" className="link-btn tr-add-place" onClick={() => setNewPlace(true)}><Plus size={13} /> Cadastrar outro lugar</button>}
+        <Field label="Para onde o link leva">
+          <CustomSelect className="select" value={destination} onChange={(e) => pickDestination(e.target.value)} aria-label="Página de destino">
+            {SITE_PAGES.map((p) => <option key={p.path} value={p.path}>{p.label}</option>)}
+            {articles.map((a) => <option key={a.id} value={`/blog/${a.slug}`}>Artigo: {a.title}</option>)}
+          </CustomSelect>
+        </Field>
+        <Field label="Tema" hint={campaign && normalizeUTM(campaign) !== campaign ? `Vai como: ${normalizeUTM(campaign)}` : 'Links do mesmo tema são comparados juntos.'}>
+          <input className="input" value={campaign} onChange={(e) => { setCampaign(e.target.value); setTouched(true); }} />
+        </Field>
+        <Field label="Nome do link (opcional)" hint={input ? `Sem nome, fica "${input.label}".` : undefined}>
+          <input className="input" value={label} maxLength={160} onChange={(e) => setLabel(e.target.value)} placeholder="ex.: Link da bio do Instagram" />
+        </Field>
+        {twin && <ErrorBanner title="Esse link já existe">Já há um link deste lugar para esta página com o mesmo tema ({shortLabel(twin.code)}). Use ele, ou mude o tema, para os cliques não se dividirem em dois.</ErrorBanner>}
+        {input && !twin && <p className="tr-hint">Vai gravar: <code>{fullUrl(input)}</code></p>}
+      </div>
+    </SidePanel>
   );
 }
