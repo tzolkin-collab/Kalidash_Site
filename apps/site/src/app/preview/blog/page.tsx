@@ -1,6 +1,7 @@
 "use client";
 import { BlogGalleryView } from "../../blog/views";
 import type { GalleryCategory, GalleryItem } from "../../blog/views";
+import { closeDetails } from "../closedDetails";
 import { usePreviewData } from "../usePreviewData";
 
 type GalleryDraft = {
@@ -15,7 +16,7 @@ export default function PreviewBlogPage() {
   if (!draft) return null; // espera o admin mandar o rascunho
   return (
     <BlogGalleryView
-      heroHtml={draft.heroHtml}
+      heroHtml={draft.heroHtml ? closeDetails(draft.heroHtml) : null}
       items={draft.items}
       categoriesCatalog={draft.categoriesCatalog}
       initialCategorySlug={draft.activeCategorySlug ?? null}
