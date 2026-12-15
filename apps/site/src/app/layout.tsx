@@ -10,7 +10,7 @@ import "./globals.css";
 const archivo = Archivo({
   subsets: ["latin"],
   variable: "--font-archivo",
-  weight: ["400", "500", "600", "700"],
+  display: "swap",
 });
 
 // Fontes do design system, carregadas uma única vez no layout raiz e disponíveis em todas as rotas.
