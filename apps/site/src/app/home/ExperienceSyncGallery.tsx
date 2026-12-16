@@ -24,6 +24,10 @@ const ROW_1: PhotoItem[] = [
   { src: "/home/g17-fdc-tech-week-1.jpg", alt: "Fundação Dom Cabral ∙ Tech Week", tag: "Fundação Dom Cabral ∙ Tech Week" },
   { src: "/home/g19-sifra-1.jpg", alt: "Grupo Sifra ∙ Treinamento de Claude e Lovable", tag: "Grupo Sifra ∙ Treinamento de Claude e Lovable" },
   { src: "/home/g21-cba-premio.jpg", alt: "CBA ∙ Vencedora Prêmio Inovativos 2026", tag: "CBA ∙ Vencedora Prêmio Inovativos 2026" },
+  // Fotos novas enviadas pela Carol em 11/12/2026.
+  { src: "/home/g22-sonangol-1.jpg", alt: "Sonangol ∙ RH mais estratégico com IA", tag: "Sonangol ∙ RH mais estratégico com IA" },
+  // Fotos novas enviadas pela Carol em 10/12/2026 (Drive "Puratos Brazil — Copilot na prática").
+  { src: "/home/g24-puratos-1.jpg", alt: "Puratos Brazil ∙ Copilot na prática", tag: "Puratos Brazil ∙ Copilot na prática" },
 ];
 
 const ROW_2: PhotoItem[] = [
@@ -37,6 +41,8 @@ const ROW_2: PhotoItem[] = [
   { src: "/home/evento-sala.jpg", alt: "Treinamento Corporativo", tag: "Treinamento Corporativo" },
   { src: "/home/g18-fdc-tech-week-2.jpg", alt: "Fundação Dom Cabral ∙ Tech Week", tag: "Fundação Dom Cabral ∙ Tech Week" },
   { src: "/home/g20-sifra-2.jpg", alt: "Grupo Sifra ∙ Treinamento de Claude e Lovable", tag: "Grupo Sifra ∙ Treinamento de Claude e Lovable" },
+  { src: "/home/g23-sonangol-2.jpg", alt: "Sonangol ∙ RH mais estratégico com IA", tag: "Sonangol ∙ RH mais estratégico com IA" },
+  { src: "/home/g25-puratos-2.jpg", alt: "Puratos Brazil ∙ Copilot na prática", tag: "Puratos Brazil ∙ Copilot na prática" },
 ];
 
 // Duplicamos as listas para permitir loop contínuo infinito e sem emendas

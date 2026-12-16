@@ -42,14 +42,14 @@ export const metadata: Metadata = {
     title: "Kalidash — Aceleradora de eficiência operacional",
     description:
       "Treinamos equipes, estruturamos a governança e implementamos agentes de IA e automações em empresas da economia real.",
-    images: ["/kalidash-hero-sculpture.png"],
+    images: [{ url: "/og-kalidash.jpg", width: 1200, height: 630, alt: "Kalidash — Aceleradora de eficiência operacional" }],
   },
   twitter: {
     card: "summary_large_image",
     title: "Kalidash — Aceleradora de eficiência operacional",
     description:
       "Treinamos equipes, estruturamos a governança e implementamos agentes de IA e automações em empresas da economia real.",
-    images: ["/kalidash-hero-sculpture.png"],
+    images: ["/og-kalidash.jpg"],
   },
   icons: {
     icon: [
