@@ -2,6 +2,9 @@ import type { MetadataRoute } from "next";
 import { SITE_URL } from "@/lib/siteUrl";
 import { articleModifiedAt, fetchBlogCategories, fetchPublishedArticles, isReservedArticleSlug } from "@/lib/blog";
 
+// Revalida automaticamente a cada 5 min para incluir artigos novos ou recém-indexados sem depender de redeploy.
+export const revalidate = 300;
+
 // Home, blog, categorias e cada artigo publicado. Se a API estiver fora do ar na geração, sai só o que é fixo.
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const [articles, categories] = await Promise.all([

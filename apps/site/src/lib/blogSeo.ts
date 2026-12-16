@@ -2,8 +2,8 @@ import { articleModifiedAt } from "./blog";
 import type { Article } from "./blog";
 import { SITE_URL } from "./siteUrl";
 
-// Imagem de compartilhamento quando o artigo não tem capa nem ogImageUrl.
-export const DEFAULT_OG_IMAGE = "/kalidash-hero-sculpture.png";
+// Imagem de compartilhamento quando o artigo não tem capa nem ogImageUrl (1200×630, 93 KB).
+export const DEFAULT_OG_IMAGE = "/og-kalidash.jpg";
 
 export const absoluteUrl = (url: string) =>
   /^https?:\/\//.test(url) ? url : `${SITE_URL}${url.startsWith("/") ? "" : "/"}${url}`;

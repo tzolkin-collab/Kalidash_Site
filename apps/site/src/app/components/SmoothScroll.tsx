@@ -40,9 +40,30 @@ export default function SmoothScroll() {
     let lenis: LenisLike | null = null;
     let cancelled = false;
 
+    let cachedRanges: Array<readonly [number, number]> = [];
+    let measureFrame = 0;
+    let bodyResizeObserver: ResizeObserver | null = null;
+    const refreshRanges = () => {
+      cachedRanges = stageRanges();
+    };
+    const scheduleRefresh = () => {
+      if (measureFrame) return;
+      measureFrame = requestAnimationFrame(() => {
+        measureFrame = 0;
+        refreshRanges();
+      });
+    };
+
     /* A instância fica em window.__lenis para quem precisa rolar por código (o índice clicável de "O que construímos"). */
     const shared = window as unknown as { __lenis?: LenisLike };
     const stop = () => {
+      if (measureFrame) {
+        cancelAnimationFrame(measureFrame);
+        measureFrame = 0;
+      }
+      bodyResizeObserver?.disconnect();
+      bodyResizeObserver = null;
+      window.removeEventListener("resize", scheduleRefresh);
       if (shared.__lenis === lenis) delete shared.__lenis;
       lenis?.destroy();
       lenis = null;
@@ -52,6 +73,12 @@ export default function SmoothScroll() {
       if (lenis) return;
       const { default: Lenis } = await import("lenis");
       if (cancelled || !allowed.matches || lenis) return;
+      refreshRanges();
+      window.addEventListener("resize", scheduleRefresh, { passive: true });
+      if (typeof ResizeObserver !== "undefined" && document.body) {
+        bodyResizeObserver = new ResizeObserver(scheduleRefresh);
+        bodyResizeObserver.observe(document.body);
+      }
       const instance: LenisLike = new Lenis({
         autoRaf: true,
         lerp: LERP,
@@ -66,7 +93,7 @@ export default function SmoothScroll() {
           const to = from + data.deltaY;
           const lo = Math.min(from, to);
           const hi = Math.max(from, to);
-          const inStage = stageRanges().some(([a, b]) => hi >= a && lo <= b);
+          const inStage = cachedRanges.some(([a, b]) => hi >= a && lo <= b);
           instance.options.lerp = inStage ? STAGE_LERP : LERP;
           if (!inStage) return true;
           const maxLead = window.innerHeight * STAGE_LEAD;

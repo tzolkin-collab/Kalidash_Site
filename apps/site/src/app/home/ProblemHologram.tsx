@@ -50,7 +50,8 @@ export default function ProblemHologram({
           preload.disconnect();
         }
       },
-      { rootMargin: "1200px 0px" }
+      // 500px antecipa o download antes de entrar na tela sem disputar banda/CPU com o LCP no topo da Home.
+      { rootMargin: "500px 0px" }
     );
 
     const visibility = new IntersectionObserver(
@@ -69,14 +70,24 @@ export default function ProblemHologram({
     };
   }, []);
 
-  // Mouse parallax interaction
+  // Mouse parallax interaction (rect cacheado fora do pointermove para evitar forced reflow a cada pixel)
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
+    let cachedRect: DOMRect | null = null;
+    const refreshRect = () => {
+      cachedRect = el.getBoundingClientRect();
+    };
+    refreshRect();
+
+    const rectObserver = new ResizeObserver(refreshRect);
+    rectObserver.observe(el);
+
     const onPointerMove = (e: PointerEvent) => {
       if (e.pointerType !== "mouse" || !isVisibleRef.current) return;
-      const rect = el.getBoundingClientRect();
+      const rect = cachedRect ?? el.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
       pointerRef.current = {
         x: Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width) * 2 - 1)),
         y: Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height) * 2 - 1)),
@@ -87,10 +98,13 @@ export default function ProblemHologram({
       pointerRef.current = { x: 0, y: 0 };
     };
 
+    window.addEventListener("scroll", refreshRect, { passive: true });
     window.addEventListener("pointermove", onPointerMove, { passive: true });
     document.documentElement.addEventListener("pointerleave", onPointerLeave);
 
     return () => {
+      rectObserver.disconnect();
+      window.removeEventListener("scroll", refreshRect);
       window.removeEventListener("pointermove", onPointerMove);
       document.documentElement.removeEventListener("pointerleave", onPointerLeave);
     };

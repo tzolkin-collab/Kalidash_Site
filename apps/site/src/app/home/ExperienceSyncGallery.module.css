@@ -10,6 +10,8 @@
   gap: 10px;
   margin: 52px 0 56px;
   user-select: none;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 3.5%, #000 96.5%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 3.5%, #000 96.5%, transparent 100%);
 }
 
 .syncRow {
@@ -38,8 +40,10 @@
   transition: transform 0.55s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.syncCard:hover .syncImg {
-  transform: scale(1.035);
+@media (hover: hover) {
+  .syncCard:hover .syncImg {
+    transform: scale(1.035);
+  }
 }
 
 .syncVignette {
@@ -51,8 +55,10 @@
   transition: opacity 0.32s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.syncCard:hover .syncVignette {
-  opacity: 1;
+@media (hover: hover) {
+  .syncCard:hover .syncVignette {
+    opacity: 1;
+  }
 }
 
 .syncBadge {
@@ -85,9 +91,21 @@
   flex-shrink: 0;
 }
 
-.syncCard:hover .syncBadge {
-  opacity: 1;
-  transform: translateY(0);
+@media (hover: hover) {
+  .syncCard:hover .syncBadge {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (hover: none) {
+  .syncVignette {
+    opacity: 0.72;
+  }
+  .syncBadge {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @media (max-width: 768px) {

@@ -14,9 +14,9 @@ import styles from "./logo-intro.module.css";
 const KEY = "kalidash:intro-played";
 const TOTAL_MS = 4500;
 
-/* As 4 primeiras seções da Home carregam por baixo da abertura; o resto, quando ela termina.
- * Só roda quando a abertura roda: sem ela, o lazy nativo segue como sempre foi. */
-const EARLY_BLOCKS = ["home-hero", "home-problem", "home-fronts", "home-experience"];
+/* As 3 primeiras seções da Home carregam por baixo da abertura; a galeria e o resto só quando ela termina (idle),
+ * para não disparar 50+ downloads de foto durante a animação de entrada. */
+const EARLY_BLOCKS = ["home-hero", "home-problem", "home-fronts"];
 
 function promote(selector: string) {
   document.querySelectorAll<HTMLImageElement>(`${selector} img[loading="lazy"]`).forEach((img) => {

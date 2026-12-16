@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import styles from "./ExperienceSyncGallery.module.css";
 
 interface PhotoItem {
@@ -54,98 +54,124 @@ export default function ExperienceSyncGallery() {
   const row1Ref = useRef<HTMLDivElement>(null);
   const row2Ref = useRef<HTMLDivElement>(null);
 
-  const [isHovered, setIsHovered] = useState(false);
+  // Ref (sem useState): passar o mouse pausa a deriva sem re-renderizar 52 cards nem resetar o loop/transform.
+  const isHoveredRef = useRef(false);
+  const isVisibleRef = useRef(false);
 
-  // Posições base iniciais exatamente como na referência da Lastlink
-  const currentX1 = useRef<number>(-132.815);
-  const currentX2 = useRef<number>(-87.185);
-
+  // Posições contínuas (sem wrap) — o wrap é aplicado só ao pintar, eliminando o salto de rebobinamento na emenda.
+  const smoothX1 = useRef<number>(-132.815);
+  const smoothX2 = useRef<number>(-87.185);
   const ambientOffset = useRef<number>(0);
-  const isVisible = useRef<boolean>(true);
 
   useEffect(() => {
-    // Respeito à preferência de redução de movimento do sistema operacional
     if (typeof window === "undefined") return;
+    const wrapEl = wrapRef.current;
+    const row1El = row1Ref.current;
+    const row2El = row2Ref.current;
+    if (!wrapEl || !row1El || !row2El) return;
+
+    row1El.style.transform = `translate3d(${smoothX1.current.toFixed(2)}px, 0, 0)`;
+    row2El.style.transform = `translate3d(${smoothX2.current.toFixed(2)}px, 0, 0)`;
+
     const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (prefersReducedMotion) return;
 
-    const wrapEl = wrapRef.current;
-    if (!wrapEl) return;
+    // Mede a largura real de metade da faixa (1 cópia da fila): funciona igual no desktop (280+10) e no mobile (220+8).
+    let setWidth1 = ROW_1.length * 290;
+    let setWidth2 = ROW_2.length * 290;
+    const measureWidths = () => {
+      const w1 = row1El.scrollWidth / 2;
+      const w2 = row2El.scrollWidth / 2;
+      if (w1 > 0) setWidth1 = w1;
+      if (w2 > 0) setWidth2 = w2;
+    };
+    measureWidths();
+    const resizeObserver = new ResizeObserver(measureWidths);
+    resizeObserver.observe(row1El);
+    resizeObserver.observe(row2El);
 
-    // Observer de visibilidade para zerar o uso de GPU quando fora da tela
+    const wrapValue = (val: number, max: number) => {
+      const mod = val % max;
+      return mod > 0 ? mod - max : mod;
+    };
+
+    let animationFrameId = 0;
+    let lastTime = 0;
+
+    const tick = (now: number) => {
+      if (!isVisibleRef.current) {
+        // Pausa o rAF de verdade fora da viewport (zero custo de CPU/GPU no topo/rodapé).
+        animationFrameId = 0;
+        lastTime = 0;
+        return;
+      }
+
+      const dt = lastTime ? Math.min((now - lastTime) / 1000, 0.05) : 1 / 60;
+      lastTime = now;
+
+      const rect = wrapEl.getBoundingClientRect();
+      const windowHeight = window.innerHeight;
+      const totalTravel = windowHeight + rect.height;
+      const currentProgress = Math.max(0, Math.min(1, (windowHeight - rect.top) / totalTravel));
+
+      // Deriva normalizada por tempo (~21 px/s): mesma velocidade em 60Hz, 120Hz e 144Hz.
+      if (!isHoveredRef.current) {
+        ambientOffset.current += 21 * dt;
+      }
+
+      const target1 = -132.815 - currentProgress * 420 - ambientOffset.current;
+      const target2 = -87.185 + currentProgress * 360 + ambientOffset.current * 0.8;
+
+      // Interpolação independente de frame rate sobre o valor contínuo (nunca rebobina na emenda).
+      const factor = 1 - Math.pow(1 - 0.09, dt * 60);
+      smoothX1.current += (target1 - smoothX1.current) * factor;
+      smoothX2.current += (target2 - smoothX2.current) * factor;
+
+      const draw1 = wrapValue(smoothX1.current, setWidth1);
+      const draw2 = wrapValue(smoothX2.current, setWidth2);
+
+      row1El.style.transform = `translate3d(${draw1.toFixed(2)}px, 0, 0)`;
+      row2El.style.transform = `translate3d(${draw2.toFixed(2)}px, 0, 0)`;
+
+      animationFrameId = requestAnimationFrame(tick);
+    };
+
+    const start = () => {
+      if (!animationFrameId) {
+        lastTime = 0;
+        animationFrameId = requestAnimationFrame(tick);
+      }
+    };
+
     const observer = new IntersectionObserver(
       (entries) => {
-        const [entry] = entries;
-        isVisible.current = entry.isIntersecting;
+        const visible = Boolean(entries[0]?.isIntersecting);
+        isVisibleRef.current = visible;
+        if (visible) {
+          start();
+        } else if (animationFrameId) {
+          cancelAnimationFrame(animationFrameId);
+          animationFrameId = 0;
+          lastTime = 0;
+        }
       },
       { rootMargin: "250px 0px" }
     );
     observer.observe(wrapEl);
 
-    let animationFrameId: number;
-
-    const tick = () => {
-      if (isVisible.current && wrapRef.current) {
-        const rect = wrapRef.current.getBoundingClientRect();
-        const windowHeight = window.innerHeight;
-
-        // Progresso do scroll do elemento na tela (0 no rodapé da janela, 1 no topo)
-        const totalTravel = windowHeight + rect.height;
-        const currentProgress = Math.max(0, Math.min(1, (windowHeight - rect.top) / totalTravel));
-
-        // Deriva sutil contínua quando o cursor não está pausando sobre os cards
-        if (!isHovered) {
-          ambientOffset.current += 0.35;
-        }
-
-        // Card width 280px + 10px gap = 290px. Meio bloco = itens de uma linha * 290px
-        const setWidth1 = ROW_1.length * 290;
-        const setWidth2 = ROW_2.length * 290;
-
-        // Cálculo de translação com scroll parallax + drift suave
-        // Linha 1 corre para a esquerda conforme scrolla para baixo
-        const target1 = -132.815 - currentProgress * 420 - ambientOffset.current;
-        // Linha 2 corre para a direita (ou contra-fluxo) conforme scrolla
-        const target2 = -87.185 + currentProgress * 360 + ambientOffset.current * 0.8;
-
-        // Normalização matemática para wrap infinito
-        const wrapValue = (val: number, max: number) => {
-          const mod = val % max;
-          return mod > 0 ? mod - max : mod;
-        };
-
-        const wrapped1 = wrapValue(target1, setWidth1);
-        const wrapped2 = wrapValue(target2, setWidth2);
-
-        // Interpolação suave (Lerp) para fluidez de 60-120fps nativa
-        currentX1.current += (wrapped1 - currentX1.current) * 0.09;
-        currentX2.current += (wrapped2 - currentX2.current) * 0.09;
-
-        if (row1Ref.current) {
-          row1Ref.current.style.transform = `translate3d(${currentX1.current.toFixed(2)}px, 0, 0)`;
-        }
-        if (row2Ref.current) {
-          row2Ref.current.style.transform = `translate3d(${currentX2.current.toFixed(2)}px, 0, 0)`;
-        }
-      }
-
-      animationFrameId = requestAnimationFrame(tick);
-    };
-
-    animationFrameId = requestAnimationFrame(tick);
-
     return () => {
-      cancelAnimationFrame(animationFrameId);
+      if (animationFrameId) cancelAnimationFrame(animationFrameId);
       observer.disconnect();
+      resizeObserver.disconnect();
     };
-  }, [isHovered]);
+  }, []);
 
   return (
     <div
       ref={wrapRef}
       className={`${styles.syncScrollWrap} sync-scroll-wrap`}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
+      onMouseEnter={() => { isHoveredRef.current = true; }}
+      onMouseLeave={() => { isHoveredRef.current = false; }}
       aria-label="Galeria de registros de campo, imersões e workshops da Kalidash"
     >
       {/* Linha 1 */}
@@ -153,9 +179,6 @@ export default function ExperienceSyncGallery() {
         id="sync-row1"
         ref={row1Ref}
         className={styles.syncRow}
-        style={{
-          transform: "translate3d(-132.815px, 0, 0)",
-        }}
       >
         {FULL_ROW_1.map((item, idx) => (
           <div key={`row1-${idx}`} className={styles.syncCard}>
@@ -179,9 +202,6 @@ export default function ExperienceSyncGallery() {
         id="sync-row2"
         ref={row2Ref}
         className={styles.syncRow}
-        style={{
-          transform: "translate3d(-87.185px, 0, 0)",
-        }}
       >
         {FULL_ROW_2.map((item, idx) => (
           <div key={`row2-${idx}`} className={styles.syncCard}>

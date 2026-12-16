@@ -50,9 +50,12 @@ export default function RouteTransition() {
 
       e.preventDefault();
       e.stopImmediatePropagation();
+      const dest = url.pathname + url.search + url.hash;
       pending.current = url.pathname;
+      // Prefetch imediato no toque: baixa a rota nova em paralelo enquanto a cortina fecha (zera espera pós-cortina).
+      router.prefetch(dest);
       setPhase("cover");
-      later(() => router.push(url.pathname + url.search + url.hash), COVER_MS);
+      later(() => router.push(dest), COVER_MS);
       later(() => {
         pending.current = null;
         setPhase("idle");

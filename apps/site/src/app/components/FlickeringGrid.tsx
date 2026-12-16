@@ -110,6 +110,11 @@ export default function FlickeringGrid({
     let currentHeight = height || container.clientHeight || 200;
 
     let { cols, rows, squares, dpr } = setupCanvas(canvas, currentWidth, currentHeight);
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reducedMotion) {
+      drawGrid(ctx, currentWidth, currentHeight, cols, rows, squares, dpr);
+      return;
+    }
 
     let lastTime = 0;
     let lastDrawTime = 0;

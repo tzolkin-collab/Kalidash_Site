@@ -132,7 +132,7 @@ export default function HomePage() {
           </div>
           </div>
           <div className={heroStyles.bust} aria-hidden="true">
-            <Image src="/kalidash-hero-sculpture.png" alt="" width={1122} height={1402} priority sizes="(max-width: 1023px) 70vw, 36vw" />
+            <Image src="/kalidash-hero-sculpture.png" alt="" width={1122} height={1402} priority fetchPriority="high" sizes="(max-width: 1023px) 70vw, 36vw" />
           </div>
           </div>
 
