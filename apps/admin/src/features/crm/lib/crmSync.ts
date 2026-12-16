@@ -261,7 +261,11 @@ export function initCrmSync(): Promise<void> {
   inFlight = (async () => {
     const activeSpecs: Spec<{ id: string }>[] = [];
     try {
-      const probe = await fetchWithRetry('/api/crm/people?limit=1');
+      // Uma ida só ao servidor pelas três coleções. A resposta de pessoas (o primeiro spec) também é a sonda:
+      // 404 = CRM_API desligado. Antes a sonda era uma chamada à parte, antes destas — meio segundo de espera
+      // em cima de cada abertura do admin, só para repetir o que a contagem de pessoas já diz (15/12/2026).
+      const countResponses = await Promise.all(specs.map((s) => fetchWithRetry(`${s.path}?archived=1&limit=1`)));
+      const probe = countResponses[0];
       if (probe.status === 404) {
         crmErrorStore.set(null);
         crmModeStore.set('local');
@@ -278,7 +282,6 @@ export function initCrmSync(): Promise<void> {
       }
 
       // Servidor vazio (contando arquivados) nas três coleções: só semeia com VITE_SEED_DEMO=1 (D37); em produção fica vazio.
-      const countResponses = await Promise.all(specs.map((s) => fetchWithRetry(`${s.path}?archived=1&limit=1`)));
       if (countResponses.every((r) => r.ok)) {
         const counts = countResponses.map((r) => Number(r.headers.get('X-Total-Count') ?? '1'));
         if (shouldSeedCrm(counts, SEED_DEMO)) {
@@ -288,8 +291,12 @@ export function initCrmSync(): Promise<void> {
         }
       }
 
-      for (const s of specs) {
-        const res = await hydrateDetailed(s);
+      // As três coleções baixam ao mesmo tempo: são independentes, e em série a abertura custava a soma das
+      // três (cada ida à API leva ~0,4s em produção). O primeiro erro que não é de permissão manda para o modo
+      // local, como antes — a ordem do relato segue a de `specs`, não a de quem respondeu primeiro.
+      const hydrated = await Promise.all(specs.map((s) => hydrateDetailed(s)));
+      for (const [i, s] of specs.entries()) {
+        const res = hydrated[i];
         if (res.ok) {
           activeSpecs.push(s);
         } else if (!res.forbidden) {

@@ -465,15 +465,27 @@ html, body, * { scrollbar-width: none; }
   align-items: center;
   justify-content: center;
   z-index: 9999;
-  transition: opacity 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+  /* A saída é curta de propósito: a splash cobre o primeiro quadro, não é uma abertura para assistir. */
+  transition: opacity 0.26s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .splash-screen.hide {
   opacity: 0;
   pointer-events: none;
 }
-.animate-sidebar { opacity: 0; animation: slideRightFade 0.6s ease-out 0.3s forwards; }
-.animate-header { opacity: 0; animation: slideUpFade 0.6s ease-out 0.4s forwards; }
-.animate-board { opacity: 0; animation: slideUpFade 0.7s ease-out 0.5s forwards; }
+/* Entrada em cascata do shell: a barra lateral puxa, o cabeçalho e o conteúdo seguem logo atrás. Os atrasos
+   antigos (0,3s / 0,4s / 0,5s, com 0,6–0,7s de duração) somavam mais de um segundo até a tela assentar — a
+   ordem se lê igual com um terço disso. */
+.animate-sidebar { opacity: 0; animation: slideRightFade 0.34s ease-out forwards; }
+.animate-header { opacity: 0; animation: slideUpFade 0.34s ease-out 0.05s forwards; }
+.animate-board { opacity: 0; animation: slideUpFade 0.38s ease-out 0.1s forwards; }
+
+/* Quem pede menos movimento no sistema vê a tela pronta, sem cascata nem fade da splash. */
+@media (prefers-reduced-motion: reduce) {
+  .splash-screen { transition-duration: 0.01s; }
+  .animate-sidebar,
+  .animate-header,
+  .animate-board { opacity: 1; animation: none; }
+}
 
 
 /* ==========================================================================

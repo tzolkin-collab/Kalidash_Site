@@ -108,9 +108,13 @@ export default function App() {
     return () => { document.documentElement.classList.remove('dark'); };
   }, [isDarkMode]);
 
+  // A splash sai no primeiro quadro em que a tela já está desenhada, não num tempo fixo: eram 600ms parados
+  // mesmo com tudo em cache, e quem abre o admin dez vezes por dia sentia isso toda vez (15/12/2026).
+  // Os dois requestAnimationFrame garantem que a saída comece depois do primeiro paint, não junto dele.
   useEffect(() => {
-    const t = setTimeout(() => setIsReady(true), 600);
-    return () => clearTimeout(t);
+    let frame = 0;
+    frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => setIsReady(true)); });
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   const toggleTheme = (e: React.MouseEvent) => {

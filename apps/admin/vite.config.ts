@@ -40,10 +40,19 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // O bundle do editor de e-mail (TipTap + MJML + easy-email) passa de 3 MB e o Workbox
-        // recusa pré-cachear qualquer coisa acima de 2 MB. A tela já carrega sob demanda
-        // (lazy) e é pouco usada — sem isto o build inteiro quebra por causa de um só chunk.
-        globIgnores: ['**/Emails-*.js'],
+        // O que fica FORA do precache. O precache é baixado inteiro no primeiro acesso, antes de a pessoa
+        // pedir qualquer tela: só vale a pena para o que todo mundo usa. Tudo aqui continua funcionando,
+        // carregado sob demanda pela rede (o admin não serve offline de qualquer forma — dado de CRM é
+        // NetworkOnly). Tirando estes três, o primeiro acesso baixa ~1,4 MB a menos (15/12/2026).
+        globIgnores: [
+          // Editor de e-mail (TipTap + MJML + easy-email): o JS passa de 3 MB, acima do teto de 2 MB do
+          // Workbox — sem ignorar, o build inteiro quebra por causa de um só chunk. O CSS dele (~500 KB)
+          // não tem serventia no cache sem o JS que o acompanha.
+          '**/Emails-*.js',
+          '**/Emails-*.css',
+          // Prévia do site dentro do editor (~960 KB): abre num iframe que já depende da rede.
+          '**/PreviewFrame-*.js',
+        ],
         // Rota profunda sem rede abre o index.html (SPA), mas nunca as rotas que a Vercel repassa
         // à API (login, OAuth do MCP, connect.js): essas não são páginas do app (pwaRoutes.ts).
         navigateFallbackDenylist: API_PATHS,
