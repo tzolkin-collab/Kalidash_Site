@@ -5,7 +5,8 @@ import { API_URL } from "@/lib/api";
  * UTMs na URL; lá o tracking do site (lib/tracking.ts) guarda a atribuição como em qualquer link de campanha.
  * O referrer original (ex.: Instagram) e os ids de clique que a rede acrescenta (fbclid…) seguem no
  * redirecionamento. Código desconhecido ou arquivado leva para a
- * home, sem UTMs: um link antigo num post nunca dá erro. */
+ * home, sem UTMs: um link antigo num post nunca dá erro. O destino pode ser também o endereço completo de um projeto
+ * conectado (LP de evento com o connect.js): a API só grava esse endereço se o domínio for de um projeto conectado. */
 
 const CODE = /^[a-z0-9]{4,16}$/i;
 
@@ -27,11 +28,23 @@ async function resolve(code: string, userAgent: string, clientIp: string): Promi
     });
     if (!res.ok) return null;
     const data = (await res.json()) as Resolved;
-    // A API só grava caminhos do site; conferir de novo impede que um destino adulterado vire redirecionamento aberto.
-    if (typeof data.destination !== "string" || !data.destination.startsWith("/") || data.destination.startsWith("//")) return null;
+    // A API só grava caminhos do site ou endereços de projeto conectado; conferir a forma de novo impede que um
+    // destino adulterado vire redirecionamento para javascript:, outro esquema ou "//host".
+    if (!validDestination(data.destination)) return null;
     return data;
   } catch {
     return null;
+  }
+}
+
+function validDestination(d: unknown): d is string {
+  if (typeof d !== "string") return false;
+  if (d.startsWith("/")) return !d.startsWith("//") && !d.includes("\\");
+  try {
+    const u = new URL(d);
+    return (u.protocol === "https:" || u.protocol === "http:") && !u.username && !u.password;
+  } catch {
+    return false;
   }
 }
 
