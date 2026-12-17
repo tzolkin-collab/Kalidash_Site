@@ -4,6 +4,8 @@ import type { Article } from '../../../../shared/domain';
 import { listArticles, uploadImage } from '../../../blog/lib/blog';
 import { listMaterials } from '../../../materials/lib/materials';
 import type { Material } from '../../../materials/lib/materials';
+import { loadProjects, useApiProjects } from '../../../projects/lib/connectSync';
+import { projectDestinations } from '../../lib/linkDestinations';
 import { SITE_PAGES, archiveLink, createLink, fullUrl, linkInputFor, listLinks, shortLabel, shortUrl } from '../../lib/campaignLinks';
 import { campaignForSlug, normalizeUTM } from '../../../../shared/lib/utm';
 import { createPlace, useChannels } from '../../lib/places';
@@ -36,17 +38,23 @@ const logoOf = (channels: ChannelPreset[], source: string, name: string, size = 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Erro desconhecido.');
 
 /**
- * Destinos de um link: as páginas fixas, os artigos publicados e os materiais publicados. Material entra para a Kalidash
- * medir quantos vieram de cada post para um material específico (Papo site, 16/12/2026); a API e o /l/ do site já
- * aceitam /materiais/<slug> e levam as UTMs até lá.
+ * Destinos de um link: o site (padrão: páginas fixas, artigos e materiais publicados) e os projetos conectados. Material
+ * entra para a Kalidash medir quantos vieram de cada post para um material específico (Papo site, 16/12/2026). Projeto
+ * conectado é o que falta rastrear: o que é do site o próprio site já tagueia, o que vai para fora (a LP de um evento)
+ * precisa do link com UTM; a API só aceita o endereço completo se o domínio for de um projeto conectado.
  */
 function useDestinations() {
   const [articles, setArticles] = useState<Article[]>([]);
   const [materials, setMaterials] = useState<Material[]>([]);
+  const projectsLoad = useApiProjects();
   useEffect(() => {
     listArticles().then((all) => setArticles(all.filter((a) => a.published))).catch(() => setArticles([]));
     listMaterials().then((all) => setMaterials(all.filter((m) => m.published))).catch(() => setMaterials([]));
+    // Projetos conectados (Integrações > Projetos): o link pode levar para fora do site, para a LP de um deles.
+    if (projectsLoad.status === 'idle') void loadProjects();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const projects = useMemo(() => projectDestinations(projectsLoad.data ?? []), [projectsLoad.data]);
   /** Tema sugerido para o destino escolhido ('' quando não há sugestão). */
   const campaignFor = (value: string) => {
     const page = SITE_PAGES.find((p) => p.path === value);
@@ -54,11 +62,14 @@ function useDestinations() {
     const art = articles.find((a) => `/blog/${a.slug}` === value);
     if (art) return campaignForSlug(art.slug);
     const mat = materials.find((m) => `/materiais/${m.slug}` === value);
-    return mat ? campaignForSlug(mat.slug) : '';
+    if (mat) return campaignForSlug(mat.slug);
+    return projects.find((p) => p.value === value)?.campaign ?? '';
   };
   const options = (
     <>
-      {SITE_PAGES.map((p) => <option key={p.path} value={p.path}>{p.label}</option>)}
+      <optgroup label="Site Kalidash">
+        {SITE_PAGES.map((p) => <option key={p.path} value={p.path}>{p.label}</option>)}
+      </optgroup>
       {articles.length > 0 && (
         <optgroup label="Artigos">
           {articles.map((a) => <option key={a.id} value={`/blog/${a.slug}`}>Artigo: {a.title}</option>)}
@@ -67,6 +78,11 @@ function useDestinations() {
       {materials.length > 0 && (
         <optgroup label="Materiais">
           {materials.map((m) => <option key={m.id} value={`/materiais/${m.slug}`}>Material: {m.title}</option>)}
+        </optgroup>
+      )}
+      {projects.length > 0 && (
+        <optgroup label="Projetos conectados">
+          {projects.map((p) => <option key={p.id} value={p.value}>{p.name} ({p.host})</option>)}
         </optgroup>
       )}
     </>

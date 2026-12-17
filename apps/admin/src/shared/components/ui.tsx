@@ -20,7 +20,8 @@ export function CustomSelect({ value, onChange, children, className = '', disabl
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (autoFocus) triggerRef.current?.focus(); }, []);
 
-  const options: { value: string; label: string; disabled?: boolean }[] = [];
+  // group: título de um <optgroup> (só rótulo, não escolhível), para a lista mostrar as seções como o select nativo.
+  const options: { value: string; label: string; disabled?: boolean; group?: boolean }[] = [];
 
   // Um <option> com mais de um filho (ex.: {label} ({id})) chega aqui como array — "".toString()
   // nisso junta tudo com vírgula ("Rótulo, (,id,)"), não concatena. Percorre e junta de verdade.
@@ -43,13 +44,15 @@ export function CustomSelect({ value, onChange, children, className = '', disabl
           disabled: props.disabled,
         });
       } else if (child.props && (child.props as { children?: ReactNode }).children) {
+        const label = child.type === 'optgroup' ? (child.props as { label?: unknown }).label : undefined;
+        if (typeof label === 'string' && label) options.push({ value: `\u0000group:${options.length}`, label, group: true });
         extract((child.props as { children?: ReactNode }).children);
       }
     });
   };
   extract(children);
 
-  const selected = options.find((o) => o.value === String(value));
+  const selected = options.find((o) => !o.group && o.value === String(value));
 
   return (
     <div className={`custom-select-wrapper ${className}`} ref={ref} title={title} style={style} aria-label={ariaLabel}>
@@ -60,7 +63,9 @@ export function CustomSelect({ value, onChange, children, className = '', disabl
       {open && !disabled && (
         <div className="custom-select-popover">
           <ul className="custom-select-list" role="listbox">
-            {options.map((o) => (
+            {options.map((o) => o.group ? (
+              <li key={o.value} role="presentation" className="custom-select-group">{o.label}</li>
+            ) : (
               <li 
                 key={o.value} 
                 role="option" 

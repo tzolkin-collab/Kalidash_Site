@@ -227,6 +227,16 @@ html, body, #root, .app-wrapper, .layout { width: 100%; max-width: 100%; min-wid
 .custom-select-item.selected { background-color: color-mix(in srgb, var(--accent) 9%, var(--bg-surface)); font-weight: 650; color: var(--accent); }
 .custom-select-item.disabled { opacity: 0.5; cursor: not-allowed; }
 .custom-select-item.disabled:hover { background-color: transparent; }
+.custom-select-group {
+  padding: 10px 12px 4px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  cursor: default;
+}
+.custom-select-group:first-child { padding-top: 4px; }
 .custom-select-check { color: var(--accent); }
 
 .search-box {
