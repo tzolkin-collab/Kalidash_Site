@@ -1,5 +1,6 @@
 import type { Pipeline, StageKind } from '../../../shared/domain';
 import type { Opportunity } from '../../../shared/types';
+import { addDays, startBR, todayBR } from '../../../shared/lib/day.ts';
 
 // Métricas de valor das oportunidades (Dashboard). Sem dependências de React para poder ser testado
 // com `node --test`. Somas em centavos inteiros: somar reais em ponto flutuante acumula erro.
@@ -37,13 +38,18 @@ export function stageInfo(stage: string, pipelines: Pipeline[]): StageInfo | und
 
 export const toCents = (reais: number | null | undefined) => Math.round((reais || 0) * 100);
 
-/** Início do período (ms) ou `null` para "Tudo". */
+/**
+ * Início do período (ms) ou `null` para "Tudo", sempre em dias inteiros do Brasil, qualquer que seja o fuso da máquina.
+ * "30 dias" são hoje e os 29 dias anteriores: o mesmo trecho que a rota de investimento recebe (dayBR(from) até hoje).
+ * Antes era agora − 30×24 h, o que fazia o investimento cobrir 31 dias contra 30 de leads e inflava o custo por lead.
+ */
 export function periodStart(period: Period, now: Date): number | null {
+  const today = todayBR(now);
   switch (period) {
-    case 'month': return new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-    case 'year': return new Date(now.getFullYear(), 0, 1).getTime();
-    case '30d': return now.getTime() - 30 * 86_400_000;
-    case '90d': return now.getTime() - 90 * 86_400_000;
+    case 'month': return startBR(`${today.slice(0, 8)}01`);
+    case 'year': return startBR(`${today.slice(0, 4)}-01-01`);
+    case '30d': return startBR(addDays(today, -29));
+    case '90d': return startBR(addDays(today, -89));
     default: return null;
   }
 }

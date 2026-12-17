@@ -16,5 +16,11 @@ export const todayBR = (now: Date = new Date()): string => dayBR(now);
 /** Soma (ou subtrai) dias de um AAAA-MM-DD, sem passar pelo fuso. */
 export const addDays = (d: string, n: number): string => new Date(ms(d) + n * DAY).toISOString().slice(0, 10);
 
+/**
+ * Início (ms) de um dia do Brasil AAAA-MM-DD: meia-noite em America/Sao_Paulo. O Brasil não tem horário de verão
+ * desde 2019, então é sempre UTC−3. Serve para montar períodos que não dependem do fuso da máquina.
+ */
+export const startBR = (d: string): number => ms(d) + 3 * 3_600_000;
+
 /** Dias entre duas datas AAAA-MM-DD (to − from). */
 export const daysBetween = (from: string, to: string): number => Math.round((ms(to) - ms(from)) / DAY);

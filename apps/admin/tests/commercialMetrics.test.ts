@@ -122,9 +122,19 @@ test('janelas: mês até hoje contra o mesmo trecho do mês passado; 30d contra 
   assert.equal(m.prevTo - m.prevFrom, m.to - m.from);
   const d = periodWindows('30d', now)!;
   assert.equal(d.prevTo, d.from);
-  assert.equal(d.to - d.from, 30 * 86_400_000);
+  // 30 dias = hoje e os 29 anteriores, em dias do Brasil: começa à meia-noite de Brasília (03:00 UTC), como o investimento.
+  assert.equal(new Date(d.from).toISOString(), '2026-09-16T03:00:00.000Z');
   assert.equal(periodWindows('all', now), null);
   assert.equal(new Date(periodWindows('year', now)!.prevFrom).getFullYear(), 2025);
+});
+
+test('os períodos não dependem do fuso da máquina', () => {
+  // 01/11 às 01:00 em Brasília ainda é 31/10 às 22:00 em Los Angeles e já é 01/11 às 04:00 UTC.
+  const at = new Date('2026-11-01T04:00:00Z');
+  const m = periodWindows('month', at)!;
+  assert.equal(new Date(m.from).toISOString(), '2026-11-01T03:00:00.000Z');
+  assert.equal(new Date(m.prevFrom).toISOString(), '2026-10-01T03:00:00.000Z');
+  assert.equal(new Date(periodWindows('year', at)!.prevFrom).toISOString(), '2025-01-01T03:00:00.000Z');
 });
 
 test('o mês passado nunca invade o mês atual nos fins de mês longos', () => {

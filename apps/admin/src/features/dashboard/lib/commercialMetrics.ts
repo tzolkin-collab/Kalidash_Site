@@ -1,6 +1,7 @@
 import type { ChangeEntry, Lead, Pipeline, TaskItem } from '../../../shared/domain.ts';
 import type { Opportunity } from '../../../shared/types.ts';
 import { periodStart, stageInfo, toCents } from './salesMetrics.ts';
+import { addDays, dayBR, startBR } from '../../../shared/lib/day.ts';
 import type { Period } from './salesMetrics.ts';
 import { campaignLabelOf, campaignOf } from '../../analytics/lib/channels.ts';
 import { campaignKey, campaignSpellings } from '../../../shared/lib/utm.ts';
@@ -254,10 +255,10 @@ export function periodWindows(period: Period, now = new Date()): Windows | null 
   const from = periodStart(period, now);
   if (from === null) return null;
   const to = now.getTime();
-  const start = new Date(from);
+  const start = dayBR(from);
   let prevFrom: number;
-  if (period === 'month') prevFrom = new Date(start.getFullYear(), start.getMonth() - 1, 1).getTime();
-  else if (period === 'year') prevFrom = new Date(start.getFullYear() - 1, 0, 1).getTime();
+  if (period === 'month') prevFrom = startBR(`${addDays(start, -1).slice(0, 8)}01`);
+  else if (period === 'year') prevFrom = startBR(`${Number(start.slice(0, 4)) - 1}-01-01`);
   else prevFrom = from - (to - from);
   const prevTo = period === 'month' || period === 'year' ? Math.min(prevFrom + (to - from), from - 1) : prevFrom + (to - from);
   return { from, to, prevFrom, prevTo };

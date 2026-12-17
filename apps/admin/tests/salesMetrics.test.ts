@@ -67,5 +67,5 @@ test('toCents e início do período', () => {
   assert.equal(toCents(19.9), 1990);
   assert.equal(toCents(null), 0);
   assert.equal(periodStart('all', now), null);
-  assert.equal(periodStart('month', now), new Date('2026-10-01T00:00:00').getTime());
+  assert.equal(periodStart('month', now), new Date('2026-10-01T00:00:00-03:00').getTime());
 });
