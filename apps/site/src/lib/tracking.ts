@@ -16,6 +16,7 @@
 import { cookieValue, gaClientIdFrom, gaSessionIdFrom, nextLastTouch, normalizeUTM, type LastTouch } from "./trackingCore";
 import type { ShareMethod } from "./trackingCore";
 import { currentSessionId, trackSessionEvent } from "./sessionTracker";
+import { trackingScope } from "./trackingScope";
 
 const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"] as const;
 const CLICK_KEYS = ["gclid", "gbraid", "wbraid", "fbclid"] as const;
@@ -76,6 +77,18 @@ function externalReferrer(): string {
  * primeira página conta como chegada de outro site (trackingCore.nextLastTouch). */
 let landingSeen = false;
 
+/* Recarregar e voltar/avançar mantêm o document.referrer da entrada: não são chegada nova. Antes, recarregar o
+ * /diagnostico depois de entrar por um anúncio (utm + fbclid, vindo do facebook.com) trocava o último toque por
+ * "indicação do facebook.com" e o lead perdia a campanha e o id do clique. */
+function isFreshNavigation(): boolean {
+  try {
+    const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    return !nav || nav.type === "navigate" || nav.type === "prerender";
+  } catch {
+    return true;
+  }
+}
+
 /* Chamado a cada página vista (components/Analytics). Grava primeiro e último toque. */
 export function captureAttribution() {
   if (typeof window === "undefined") return;
@@ -83,7 +96,8 @@ export function captureAttribution() {
   const store = readStore();
   const touch = touchFromUrl(window.location.search);
   const referrer = externalReferrer();
-  const landing = !landingSeen;
+  // A URL da página (UTM, clique) vale sempre (nextLastTouch); só a chegada pelo referrer depende de ser navegação nova.
+  const landing = !landingSeen && isFreshNavigation();
   landingSeen = true;
 
   store.last = nextLastTouch(store.last as LastTouch | undefined, touch as LastTouch, referrer, landing, now) as Touch | undefined;
@@ -119,6 +133,9 @@ export function getAttribution(): Record<string, string> {
   // Sessão do site em que o formulário foi enviado (lib/sessionTracker.ts): o lead abre a ficha da visita no admin.
   const sessionId = currentSessionId();
   if (sessionId) attr.session_id = sessionId;
+  // Navegador da equipe (?interno=1) ou endereço não medido: a API grava o lead, mas não manda conversão pelo
+  // servidor (public_leads.go, internalTraffic).
+  if (trackingScope(window.location.hostname, document.cookie) !== "public") attr.traffic_type = "internal";
   for (const k of LAST_KEYS) if (last[k]) attr[k] = last[k] as string;
   if (last.fbclid && last.fbclid_at) attr.fbclid_at = String(last.fbclid_at);
 
@@ -206,6 +223,8 @@ interface LeadResponse {
   /** Honeypot preenchido: a API respondeu sucesso para o robô, mas não gravou nada. Não é conversão. */
   ignored?: boolean;
   serverSide?: { meta?: boolean; ga4?: boolean };
+  /** Envio com o passe do visitante: a pessoa já converteu antes; a API não manda conversão, o navegador também não. */
+  reused?: boolean;
 }
 
 type Win = Window & {
@@ -218,7 +237,7 @@ type Win = Window & {
  * andamento (pending) não dispara de novo: a 1ª resposta e a camada servidor já cobrem. Envio de robô (ignored, o
  * honeypot) e resposta sem eventId (a API não gravou) não são conversão. */
 function isConversion(res: LeadResponse): boolean {
-  return !res.duplicate && !res.pending && !res.ignored && !!res.eventId;
+  return !res.duplicate && !res.pending && !res.ignored && !res.reused && !!res.eventId;
 }
 
 export function trackLead(eventId: string, formName: string, res: LeadResponse, extra: Record<string, unknown> = {}) {
