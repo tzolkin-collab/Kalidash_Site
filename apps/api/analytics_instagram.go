@@ -146,93 +146,166 @@ type igAccountRef struct {
 
 // listIGUsers junta todas as contas profissionais do Instagram que o token alcança, sem repetir: as ligadas à conta
 // de anúncios (o token dos anúncios sempre a enxerga), as das páginas e as dos portfólios. Só entra conta cujo perfil
-// abre de fato com o token.
+// abre de fato com o token. As consultas à Graph API correm em paralelo para não prender a tela por dezenas de segundos.
 func listIGUsers(ctx context.Context, c igConfig) ([]igAccountRef, error) {
-	var out []igAccountRef
-	seen := map[string]bool{}
-	var tried []string
-	add := func(id string) {
-		if id == "" || seen[id] {
-			return
-		}
-		seen[id] = true
-		var p igAccountRef
-		if igGet(ctx, c, id, url.Values{"fields": {"id,username"}}, &p) == nil && p.Username != "" && !seen["u:"+p.ID] {
-			seen["u:"+p.ID] = true
-			out = append(out, p)
-		}
-	}
 	type idList struct {
 		Data []struct {
 			ID string `json:"id"`
 		} `json:"data"`
 	}
-	if ad := loadSpendConfig().MetaAccount; ad != "" {
-		for _, edge := range []string{"connected_instagram_accounts", "instagram_accounts"} {
-			var l idList
-			if err := igGet(ctx, c, "act_"+ad+"/"+edge, url.Values{"fields": {"id"}, "limit": {"100"}}, &l); err != nil {
-				tried = append(tried, "conta de anúncios ("+edge+"): "+err.Error())
-				continue
-			}
-			for _, a := range l.Data {
-				add(a.ID)
-			}
+	var mu sync.Mutex
+	candidateIDs := map[string]bool{}
+	bizIDs := map[string]bool{}
+	var tried []string
+
+	addCandidate := func(id string) {
+		if id == "" {
+			return
 		}
+		mu.Lock()
+		candidateIDs[id] = true
+		mu.Unlock()
 	}
-	var pages struct {
-		Data []struct {
-			IG *struct {
-				ID string `json:"id"`
-			} `json:"instagram_business_account"`
-		} `json:"data"`
+	addTried := func(msg string) {
+		mu.Lock()
+		tried = append(tried, msg)
+		mu.Unlock()
 	}
-	if err := igGet(ctx, c, "me/accounts", url.Values{"fields": {"instagram_business_account"}, "limit": {"100"}}, &pages); err != nil {
-		tried = append(tried, "páginas: "+err.Error())
-	} else {
+
+	ad := loadSpendConfig().MetaAccount
+
+	// Fase 1: descoberta independente em paralelo (conta de anúncios, páginas, portfólios e portfólio dono do ad account).
+	var wg1 sync.WaitGroup
+	if ad != "" {
+		for _, edge := range []string{"connected_instagram_accounts", "instagram_accounts"} {
+			edge := edge
+			wg1.Add(1)
+			go func() {
+				defer wg1.Done()
+				var l idList
+				if err := igGet(ctx, c, "act_"+ad+"/"+edge, url.Values{"fields": {"id"}, "limit": {"100"}}, &l); err != nil {
+					addTried("conta de anúncios (" + edge + "): " + err.Error())
+					return
+				}
+				for _, a := range l.Data {
+					addCandidate(a.ID)
+				}
+			}()
+		}
+		// Usuário do sistema não aparece em me/businesses nem vê páginas sem tarefa atribuída; o portfólio dono da conta
+		// de anúncios lista todas as contas do Instagram dele (owned_instagram_accounts), inclusive as que não estão
+		// ligadas à conta de anúncios.
+		wg1.Add(1)
+		go func() {
+			defer wg1.Done()
+			var act struct {
+				Business *struct {
+					ID string `json:"id"`
+				} `json:"business"`
+			}
+			if err := igGet(ctx, c, "act_"+ad, url.Values{"fields": {"business{id}"}}, &act); err != nil {
+				addTried("portfólio da conta de anúncios: " + err.Error())
+			} else if act.Business != nil && act.Business.ID != "" {
+				mu.Lock()
+				bizIDs[act.Business.ID] = true
+				mu.Unlock()
+			}
+		}()
+	}
+	wg1.Add(2)
+	go func() {
+		defer wg1.Done()
+		var pages struct {
+			Data []struct {
+				IG *struct {
+					ID string `json:"id"`
+				} `json:"instagram_business_account"`
+			} `json:"data"`
+		}
+		if err := igGet(ctx, c, "me/accounts", url.Values{"fields": {"instagram_business_account"}, "limit": {"100"}}, &pages); err != nil {
+			addTried("páginas: " + err.Error())
+			return
+		}
 		for _, p := range pages.Data {
 			if p.IG != nil {
-				add(p.IG.ID)
+				addCandidate(p.IG.ID)
 			}
 		}
-		tried = append(tried, fmt.Sprintf("páginas: %d", len(pages.Data)))
-	}
-	var biz struct {
-		Data []struct {
-			ID string `json:"id"`
-		} `json:"data"`
-	}
-	if err := igGet(ctx, c, "me/businesses", url.Values{"fields": {"id"}, "limit": {"50"}}, &biz); err != nil {
-		tried = append(tried, "portfólios: "+err.Error())
-	} else {
-		tried = append(tried, fmt.Sprintf("portfólios: %d", len(biz.Data)))
-	}
-	// Usuário do sistema não aparece em me/businesses nem vê páginas sem tarefa atribuída; o portfólio dono da conta
-	// de anúncios lista todas as contas do Instagram dele (owned_instagram_accounts), inclusive as que não estão
-	// ligadas à conta de anúncios.
-	if ad := loadSpendConfig().MetaAccount; ad != "" {
-		var act struct {
-			Business *struct {
+		addTried(fmt.Sprintf("páginas: %d", len(pages.Data)))
+	}()
+	go func() {
+		defer wg1.Done()
+		var biz struct {
+			Data []struct {
 				ID string `json:"id"`
-			} `json:"business"`
+			} `json:"data"`
 		}
-		if err := igGet(ctx, c, "act_"+ad, url.Values{"fields": {"business{id}"}}, &act); err != nil {
-			tried = append(tried, "portfólio da conta de anúncios: "+err.Error())
-		} else if act.Business != nil && act.Business.ID != "" {
-			biz.Data = append(biz.Data, struct {
-				ID string `json:"id"`
-			}{ID: act.Business.ID})
+		if err := igGet(ctx, c, "me/businesses", url.Values{"fields": {"id"}, "limit": {"50"}}, &biz); err != nil {
+			addTried("portfólios: " + err.Error())
+			return
 		}
+		mu.Lock()
+		for _, b := range biz.Data {
+			if b.ID != "" {
+				bizIDs[b.ID] = true
+			}
+		}
+		mu.Unlock()
+		addTried(fmt.Sprintf("portfólios: %d", len(biz.Data)))
+	}()
+	wg1.Wait()
+
+	// Fase 2: edges de cada portfólio em paralelo (com concorrência limitada para não estourar rate limit da Meta).
+	if len(bizIDs) > 0 {
+		sem := make(chan struct{}, 6)
+		var wg2 sync.WaitGroup
+		for bID := range bizIDs {
+			for _, edge := range []string{"instagram_business_accounts", "owned_instagram_accounts", "instagram_accounts", "client_instagram_assets"} {
+				bID, edge := bID, edge
+				wg2.Add(1)
+				go func() {
+					defer wg2.Done()
+					sem <- struct{}{}
+					defer func() { <-sem }()
+					var l idList
+					if igGet(ctx, c, bID+"/"+edge, url.Values{"fields": {"id"}, "limit": {"100"}}, &l) == nil {
+						for _, a := range l.Data {
+							addCandidate(a.ID)
+						}
+					}
+				}()
+			}
+		}
+		wg2.Wait()
 	}
-	for _, b := range biz.Data {
-		for _, edge := range []string{"instagram_business_accounts", "owned_instagram_accounts", "instagram_accounts", "client_instagram_assets"} {
-			var l idList
-			if igGet(ctx, c, b.ID+"/"+edge, url.Values{"fields": {"id"}, "limit": {"100"}}, &l) == nil {
-				for _, a := range l.Data {
-					add(a.ID)
+
+	// Fase 3: confirma cada perfil único em paralelo.
+	var out []igAccountRef
+	seenUsers := map[string]bool{}
+	if len(candidateIDs) > 0 {
+		sem := make(chan struct{}, 6)
+		var wg3 sync.WaitGroup
+		for id := range candidateIDs {
+			id := id
+			wg3.Add(1)
+			go func() {
+				defer wg3.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				var p igAccountRef
+				if igGet(ctx, c, id, url.Values{"fields": {"id,username"}}, &p) == nil && p.Username != "" {
+					mu.Lock()
+					if !seenUsers[p.ID] {
+						seenUsers[p.ID] = true
+						out = append(out, p)
+					}
+					mu.Unlock()
 				}
-			}
+			}()
 		}
+		wg3.Wait()
 	}
+
 	if len(out) == 0 {
 		return nil, fmt.Errorf("o token da Meta não alcança nenhuma conta profissional do Instagram (%s). Ligue a conta do Instagram à conta de anúncios ou atribua ao usuário do sistema (Gerenciador de Negócios > Usuários do sistema > Atribuir ativos)", strings.Join(tried, "; "))
 	}
@@ -643,7 +716,8 @@ func handleInstagramOverview(w http.ResponseWriter, r *http.Request) {
 				failed++
 				log.Printf("❌ analytics (Instagram, visão geral, @%s): %s", p.Account.Username, p.Error)
 			}
-			partial = partial || p.Error != "" || p.Warning != ""
+			// Aviso puramente informativo (ex.: igNotClosed quando to == hoje) não envenena o TTL do cache.
+			partial = partial || p.Error != "" || (p.Warning != "" && p.Warning != igNotClosed)
 		}
 		if failed == len(rep.Profiles) {
 			rep.Error = "nenhum perfil abriu: " + rep.Profiles[0].Error

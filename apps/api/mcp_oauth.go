@@ -279,8 +279,8 @@ func randomSecret(prefix string, n int) string {
 	return prefix + base64.RawURLEncoding.EncodeToString(b)
 }
 
-// publicBaseURL: o endereço público da API (issuer). PUBLIC_API_URL manda; sem ela, o host da requisição
-// (atrás de proxy, X-Forwarded-Proto/Host).
+// publicBaseURL: o endereço público da API (issuer). PUBLIC_API_URL manda; sem ela, usa o host da requisição
+// (X-Forwarded-Host só é aceito quando bate com uma origem configurada, evitando Host Header Injection).
 func publicBaseURL(r *http.Request) string {
 	if v := strings.TrimRight(strings.TrimSpace(os.Getenv("PUBLIC_API_URL")), "/"); v != "" {
 		return v
@@ -289,12 +289,14 @@ func publicBaseURL(r *http.Request) string {
 	if r.TLS != nil {
 		scheme = "https"
 	}
-	if p := r.Header.Get("X-Forwarded-Proto"); p != "" {
-		scheme = strings.TrimSpace(strings.Split(p, ",")[0])
+	if p := strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0])); p == "http" || p == "https" {
+		scheme = p
 	}
 	host := r.Host
-	if h := r.Header.Get("X-Forwarded-Host"); h != "" {
-		host = strings.TrimSpace(strings.Split(h, ",")[0])
+	if h := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Host"), ",")[0]); h != "" && !strings.ContainsAny(h, "/\\ \t\r\n@") {
+		if origins := configuredOrigins(); len(origins) == 0 || originAllowed(scheme+"://"+h, origins) {
+			host = h
+		}
 	}
 	return scheme + "://" + host
 }
@@ -672,8 +674,9 @@ func authorizeParamsFrom(q url.Values) authorizeParams {
 	}
 }
 
-// checkAuthorize valida o pedido. clientErr: não dá para devolver ao redirect (cliente ou redirect inválidos).
-func checkAuthorize(p authorizeParams, responseType string) (c oauthClient, clientErr, redirectErr string) {
+// checkAuthorize valida o pedido (por ponteiro para preencher RedirectURI padrão quando omitido).
+// clientErr: não dá para devolver ao redirect (cliente ou redirect inválidos).
+func checkAuthorize(p *authorizeParams, responseType string) (c oauthClient, clientErr, redirectErr string) {
 	c, err := oauthDB.Client(p.ClientID)
 	if err != nil {
 		return c, "cliente desconhecido: registre o agente de novo", ""
@@ -718,7 +721,7 @@ func handleOAuthAuthorize(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	p := authorizeParamsFrom(q)
-	_, clientErr, redirectErr := checkAuthorize(p, q.Get("response_type"))
+	_, clientErr, redirectErr := checkAuthorize(&p, q.Get("response_type"))
 	if clientErr != "" {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusBadRequest)
@@ -743,7 +746,7 @@ func handleOAuthConsent(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		q := r.URL.Query()
 		p := authorizeParamsFrom(q)
-		c, clientErr, redirectErr := checkAuthorize(p, q.Get("response_type"))
+		c, clientErr, redirectErr := checkAuthorize(&p, q.Get("response_type"))
 		if clientErr != "" || redirectErr != "" {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": clientErr + redirectErr})
 			return
@@ -787,7 +790,7 @@ func handleOAuthConsent(w http.ResponseWriter, r *http.Request) {
 			q.Set(k, v)
 		}
 		p := authorizeParamsFrom(q)
-		_, clientErr, redirectErr := checkAuthorize(p, q.Get("response_type"))
+		_, clientErr, redirectErr := checkAuthorize(&p, q.Get("response_type"))
 		if clientErr != "" || redirectErr != "" {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": clientErr + redirectErr})
 			return

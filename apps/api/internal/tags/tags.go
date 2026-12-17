@@ -323,7 +323,13 @@ func (mod *Module) handleTagCategoryByID(w http.ResponseWriter, r *http.Request)
 		}
 		httpx.JSON(w, http.StatusOK, c)
 	case http.MethodDelete:
-		res, err := mod.db.Exec(`DELETE FROM TagCategory WHERE id = ?`, id)
+		tx, err := mod.db.Begin()
+		if err != nil {
+			httpx.Err(w, err)
+			return
+		}
+		defer tx.Rollback()
+		res, err := tx.Exec(`DELETE FROM TagCategory WHERE id = ?`, id)
 		if err != nil {
 			httpx.Err(w, err)
 			return
@@ -332,7 +338,14 @@ func (mod *Module) handleTagCategoryByID(w http.ResponseWriter, r *http.Request)
 			httpx.Err(w, httpx.ErrNotFound)
 			return
 		}
-		_, _ = mod.db.Exec(`UPDATE Tag SET category = ?, updatedAt = ? WHERE category = ?`, tagGeneral, time.Now(), id)
+		if _, err := tx.Exec(`UPDATE Tag SET category = ?, updatedAt = ? WHERE category = ?`, tagGeneral, time.Now(), id); err != nil {
+			httpx.Err(w, err)
+			return
+		}
+		if err := tx.Commit(); err != nil {
+			httpx.Err(w, err)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		httpx.JSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "método não permitido"})

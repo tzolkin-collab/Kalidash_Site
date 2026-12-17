@@ -16,6 +16,7 @@ import (
 	"os"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -120,6 +121,11 @@ func (mod *Module) ensureBlogSchema() {
 		migrate.Column{Table: "Article", Name: "gateMaterial", DDL: "VARCHAR(191) NULL"},
 	); err != nil {
 		log.Fatal("❌ Blog: ", err)
+	}
+	if err := migrate.AddIndexes(mod.db,
+		migrate.Index{Table: "Article", Name: "idx_article_pub_gate", Cols: "published, gateMaterial"},
+	); err != nil {
+		log.Println("⚠️ Blog índice:", err)
 	}
 
 	// Slugs antigos: trocar o slug de um artigo guarda o anterior aqui, e /blog/<antigo> responde 301 para o atual.
@@ -345,23 +351,53 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 
 		rows, err := mod.db.Query(query, args...)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httpx.Err(w, err)
 			return
 		}
 		defer rows.Close()
 
+		summaryOnly := r.URL.Query().Get("summary") == "1" || r.URL.Query().Get("summary") == "true"
 		articles := []Article{}
 		for rows.Next() {
 			a, err := scanArticle(rows)
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				httpx.Err(w, err)
 				return
 			}
+			if summaryOnly {
+				a.Body = ""
+				a.BodyJSON = nil
+			}
 			articles = append(articles, a)
+		}
+		if err := rows.Err(); err != nil {
+			httpx.Err(w, err)
+			return
 		}
 
 		if isPublishedOnly {
 			articles = mod.applyGalleryHybridOrder(articles)
+		}
+		// Paginação opcional (?limit=&offset=): preserva o contrato atual (lista inteira) quando omitida.
+		if rawLim := strings.TrimSpace(r.URL.Query().Get("limit")); rawLim != "" {
+			if lim, err := strconv.Atoi(rawLim); err == nil && lim > 0 {
+				if lim > 200 {
+					lim = 200
+				}
+				off := 0
+				if rawOff := strings.TrimSpace(r.URL.Query().Get("offset")); rawOff != "" {
+					if v, err := strconv.Atoi(rawOff); err == nil && v > 0 {
+						off = v
+					}
+				}
+				w.Header().Set("X-Total-Count", strconv.Itoa(len(articles)))
+				if off >= len(articles) {
+					articles = []Article{}
+				} else {
+					end := min(off+lim, len(articles))
+					articles = articles[off:end]
+				}
+			}
 		}
 
 		w.Header().Set("Content-Type", "application/json")
@@ -420,12 +456,12 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Já existe um artigo com este endereço (slug).", http.StatusConflict)
 				return
 			}
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httpx.Err(w, err)
 			return
 		}
 		// Um slug novo que era o antigo de outro artigo passa a ser deste: o redirecionamento antigo sai.
 		_, _ = mod.db.Exec(`DELETE FROM ArticleSlugHistory WHERE oldSlug = ?`, a.Slug)
-		mod.deps.NotifySite(articlePaths(a.Slug))
+		mod.deps.NotifySite(mod.articleRevalidatePaths([]string{a.Slug}, a.Categories))
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		json.NewEncoder(w).Encode(a)
@@ -460,15 +496,20 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 		var prevExcerpt, prevBody sql.NullString
 		var prevPublished, prevNoindex bool
 		var prevOg, prevCanonical, prevGate *string
-		err = mod.db.QueryRow(`SELECT publishedAt, slug, title, excerpt, body, published, contentUpdatedAt, noindex, ogImageUrl, canonicalUrl, gateMaterial FROM Article WHERE id = ?`, a.ID).
-			Scan(&alreadyPublishedAt, &previousSlug, &prevTitle, &prevExcerpt, &prevBody, &prevPublished, &prevContentUpdatedAt, &prevNoindex, &prevOg, &prevCanonical, &prevGate)
+		var prevCatsRaw []byte
+		err = mod.db.QueryRow(`SELECT publishedAt, slug, title, excerpt, body, published, contentUpdatedAt, noindex, ogImageUrl, canonicalUrl, gateMaterial, categories FROM Article WHERE id = ?`, a.ID).
+			Scan(&alreadyPublishedAt, &previousSlug, &prevTitle, &prevExcerpt, &prevBody, &prevPublished, &prevContentUpdatedAt, &prevNoindex, &prevOg, &prevCanonical, &prevGate, &prevCatsRaw)
 		if err != nil {
 			if err == sql.ErrNoRows {
 				http.Error(w, "Artigo não encontrado", http.StatusNotFound)
 				return
 			}
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httpx.Err(w, err)
 			return
+		}
+		var prevCats []string
+		if len(prevCatsRaw) > 0 {
+			_ = json.Unmarshal(prevCatsRaw, &prevCats)
 		}
 
 		normalizeArticleText(&a)
@@ -530,7 +571,7 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 
 		tx, err := mod.db.Begin()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httpx.Err(w, err)
 			return
 		}
 		defer tx.Rollback()
@@ -545,7 +586,7 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Já existe um artigo com este endereço (slug).", http.StatusConflict)
 				return
 			}
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httpx.Err(w, err)
 			return
 		}
 		affected, _ := res.RowsAffected()
@@ -554,18 +595,18 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := recordSlugChange(tx, a.ID, previousSlug, a.Slug, a.UpdatedAt); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httpx.Err(w, err)
 			return
 		}
 		if err := tx.Commit(); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httpx.Err(w, err)
 			return
 		}
 		// Reconsulta em vez de devolver `a` direto: o corpo do PUT não manda createdAt, então
 		// devolver `a` sem mais nada voltava com data de criação zerada (0001-01-01).
 		rows, err := mod.db.Query(`SELECT `+articleColumns+` FROM Article WHERE id = ?`, a.ID)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httpx.Err(w, err)
 			return
 		}
 		defer rows.Close()
@@ -575,10 +616,10 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 		}
 		updated, err := scanArticle(rows)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httpx.Err(w, err)
 			return
 		}
-		mod.deps.NotifySite(articlePaths(previousSlug, updated.Slug))
+		mod.deps.NotifySite(mod.articleRevalidatePaths([]string{previousSlug, updated.Slug}, append(prevCats, updated.Categories...)))
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(updated)
 
@@ -589,10 +630,15 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var deletedSlug string
-		mod.db.QueryRow(`SELECT slug FROM Article WHERE id = ?`, id).Scan(&deletedSlug)
+		var deletedCatsRaw []byte
+		_ = mod.db.QueryRow(`SELECT slug, categories FROM Article WHERE id = ?`, id).Scan(&deletedSlug, &deletedCatsRaw)
+		var deletedCats []string
+		if len(deletedCatsRaw) > 0 {
+			_ = json.Unmarshal(deletedCatsRaw, &deletedCats)
+		}
 		res, err := mod.db.Exec(`DELETE FROM Article WHERE id = ?`, id)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httpx.Err(w, err)
 			return
 		}
 		affected, _ := res.RowsAffected()
@@ -601,7 +647,7 @@ func (mod *Module) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = mod.db.Exec(`DELETE FROM ArticleSlugHistory WHERE articleId = ?`, id)
-		mod.deps.NotifySite(articlePaths(deletedSlug))
+		mod.deps.NotifySite(mod.articleRevalidatePaths([]string{deletedSlug}, deletedCats))
 		w.WriteHeader(http.StatusOK)
 		fmt.Fprint(w, `{"status":"success"}`)
 
@@ -670,7 +716,7 @@ func (mod *Module) handleBlogSlugAvailable(w http.ResponseWriter, r *http.Reques
 
 	var count int
 	if err := mod.db.QueryRow(query, args...).Scan(&count); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		httpx.Err(w, err)
 		return
 	}
 	if count > 0 {
@@ -691,7 +737,7 @@ func (mod *Module) handleBlogSettings(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		var s BlogSettings
 		if _, err := mod.blogSettingsStore().Load(&s.PreTitle, &s.TitlePrefix, &s.TitleSpan, &s.Description); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httpx.Err(w, err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -705,9 +751,10 @@ func (mod *Module) handleBlogSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := mod.blogSettingsStore().Save(s.PreTitle, s.TitlePrefix, s.TitleSpan, s.Description); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httpx.Err(w, err)
 			return
 		}
+		mod.deps.NotifySite([]string{"/blog"})
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(s)
 
@@ -753,7 +800,7 @@ func scanCategory(rows *sql.Rows) (BlogCategory, error) {
 }
 
 func categoryPaths(slugs ...string) []string {
-	paths := []string{"/blog"}
+	paths := []string{"/blog", "/sitemap.xml"}
 	seen := map[string]bool{}
 	for _, s := range slugs {
 		s = strings.TrimSpace(s)
@@ -762,6 +809,47 @@ func categoryPaths(slugs ...string) []string {
 		}
 		seen[s] = true
 		paths = append(paths, "/blog/categoria/"+s)
+	}
+	return paths
+}
+
+// articleRevalidatePaths junta /blog, /sitemap.xml, os /blog/<slug> dos artigos e os /blog/categoria/<slug>
+// correspondentes às categorias do artigo (olhando BlogCategory ou text.Slugify como fallback).
+func (mod *Module) articleRevalidatePaths(slugs []string, catNames []string) []string {
+	paths := articlePaths(slugs...)
+	if len(catNames) == 0 {
+		return paths
+	}
+	seen := map[string]bool{}
+	for _, p := range paths {
+		seen[p] = true
+	}
+	catSlugByName := map[string]string{}
+	if mod != nil && mod.db != nil {
+		if rows, err := mod.db.Query(`SELECT name, slug FROM BlogCategory`); err == nil {
+			for rows.Next() {
+				var name, slug string
+				if rows.Scan(&name, &slug) == nil && slug != "" {
+					catSlugByName[strings.ToLower(strings.TrimSpace(name))] = slug
+				}
+			}
+			rows.Close()
+		}
+	}
+	for _, cn := range catNames {
+		cn = strings.TrimSpace(cn)
+		if cn == "" {
+			continue
+		}
+		slug := catSlugByName[strings.ToLower(cn)]
+		if slug == "" {
+			slug = text.Slugify(cn)
+		}
+		p := "/blog/categoria/" + slug
+		if !seen[p] {
+			seen[p] = true
+			paths = append(paths, p)
+		}
 	}
 	return paths
 }
@@ -778,7 +866,7 @@ func (mod *Module) handleBlogCategories(w http.ResponseWriter, r *http.Request) 
 		query += ` ORDER BY sortOrder ASC, name ASC`
 		rows, err := mod.db.Query(query)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httpx.Err(w, err)
 			return
 		}
 		defer rows.Close()
@@ -787,10 +875,14 @@ func (mod *Module) handleBlogCategories(w http.ResponseWriter, r *http.Request) 
 		for rows.Next() {
 			c, err := scanCategory(rows)
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				httpx.Err(w, err)
 				return
 			}
 			cats = append(cats, c)
+		}
+		if err := rows.Err(); err != nil {
+			httpx.Err(w, err)
+			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(cats)
@@ -834,7 +926,7 @@ func (mod *Module) handleBlogCategories(w http.ResponseWriter, r *http.Request) 
 				http.Error(w, "Já existe uma categoria com este endereço (slug).", http.StatusConflict)
 				return
 			}
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httpx.Err(w, err)
 			return
 		}
 		mod.deps.NotifySite(categoryPaths(c.Slug))
@@ -877,7 +969,7 @@ func (mod *Module) handleBlogCategories(w http.ResponseWriter, r *http.Request) 
 				http.Error(w, "Categoria não encontrada", http.StatusNotFound)
 				return
 			}
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httpx.Err(w, err)
 			return
 		}
 
@@ -901,7 +993,7 @@ func (mod *Module) handleBlogCategories(w http.ResponseWriter, r *http.Request) 
 				http.Error(w, "Já existe uma categoria com este endereço (slug).", http.StatusConflict)
 				return
 			}
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httpx.Err(w, err)
 			return
 		}
 
@@ -912,7 +1004,7 @@ func (mod *Module) handleBlogCategories(w http.ResponseWriter, r *http.Request) 
 
 		rows, err := mod.db.Query(`SELECT `+categoryColumns+` FROM BlogCategory WHERE id = ?`, c.ID)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httpx.Err(w, err)
 			return
 		}
 		defer rows.Close()
@@ -922,7 +1014,7 @@ func (mod *Module) handleBlogCategories(w http.ResponseWriter, r *http.Request) 
 		}
 		updated, err := scanCategory(rows)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httpx.Err(w, err)
 			return
 		}
 		mod.deps.NotifySite(categoryPaths(prevSlug, updated.Slug))
@@ -939,7 +1031,7 @@ func (mod *Module) handleBlogCategories(w http.ResponseWriter, r *http.Request) 
 		_ = mod.db.QueryRow(`SELECT slug FROM BlogCategory WHERE id = ?`, id).Scan(&deletedSlug)
 		res, err := mod.db.Exec(`DELETE FROM BlogCategory WHERE id = ?`, id)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httpx.Err(w, err)
 			return
 		}
 		affected, _ := res.RowsAffected()

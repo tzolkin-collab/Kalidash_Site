@@ -198,6 +198,10 @@ func handleHistory(w http.ResponseWriter, r *http.Request) {
 			}
 			out = append(out, c)
 		}
+		if err := rows.Err(); err != nil {
+			writeErr(w, err)
+			return
+		}
 		w.Header().Set("X-Total-Count", itoa(total))
 		writeJSON(w, http.StatusOK, out)
 	case http.MethodPost:

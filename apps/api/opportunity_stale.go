@@ -30,13 +30,18 @@ func findStaleOpportunities(now time.Time) ([]staleOpportunity, error) {
 	if db == nil {
 		return nil, nil
 	}
-	rows, err := db.Query(`SELECT o.id, o.title, COALESCE(o.pipelineId, s.pipelineId), o.stage, s.name, s.alertDays, o.updatedAt
+	rows, err := db.Query(`SELECT o.id, o.title, COALESCE(o.pipelineId, s.pipelineId), o.stage, s.name, s.alertDays, COALESCE(o.enteredStageAt, o.updatedAt)
 		FROM Opportunity o
 		JOIN PipelineStage s ON s.id = o.stage
 		JOIN Pipeline p ON p.id = COALESCE(o.pipelineId, s.pipelineId)
 		WHERE s.kind = 'OPEN' AND s.alertDays IS NOT NULL AND s.alertDays > 0
-			AND o.archivedAt IS NULL AND p.archivedAt IS NULL
-		ORDER BY o.updatedAt ASC LIMIT 200`)
+			AND p.archivedAt IS NULL
+			AND NOT EXISTS (
+				SELECT 1 FROM AutomationJob aj
+				WHERE aj.event = 'oportunidade.parada' AND aj.entityKind = 'opportunity'
+					AND aj.entityId = o.id AND aj.stageId = o.stage
+			)
+		ORDER BY COALESCE(o.enteredStageAt, o.updatedAt) ASC LIMIT 200`)
 	if err != nil {
 		return nil, err
 	}

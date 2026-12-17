@@ -179,7 +179,7 @@ func firstPath(data any, path string, fallbacks ...string) string {
 	return ""
 }
 
-// parseMoney aceita "1234.5", "1.234,50", "R$ 1.234,50" e números.
+// parseMoney aceita "1234.5", "1,234.50" (US), "1.234,50" (BR), "R$ 1.234,50" e números.
 func parseMoney(raw string, cents bool) (*float64, bool) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -187,9 +187,24 @@ func parseMoney(raw string, cents bool) (*float64, bool) {
 	}
 	s = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(s, "R$"), "BRL"))
 	s = strings.ReplaceAll(s, " ", "")
-	if strings.Contains(s, ",") {
-		s = strings.ReplaceAll(s, ".", "")
-		s = strings.ReplaceAll(s, ",", ".")
+	lastComma, lastDot := strings.LastIndex(s, ","), strings.LastIndex(s, ".")
+	switch {
+	case lastComma >= 0 && lastDot >= 0:
+		if lastComma > lastDot {
+			// Formato BR: "1.234,50"
+			s = strings.ReplaceAll(s, ".", "")
+			s = strings.ReplaceAll(s, ",", ".")
+		} else {
+			// Formato US: "1,234.50"
+			s = strings.ReplaceAll(s, ",", "")
+		}
+	case lastComma >= 0:
+		// Só vírgula: se houver 1 ou 2 dígitos após a última vírgula ("12,50") é decimal; se 3 ("1,234") é milhar.
+		if strings.Count(s, ",") == 1 && len(s)-lastComma-1 <= 2 {
+			s = strings.ReplaceAll(s, ",", ".")
+		} else {
+			s = strings.ReplaceAll(s, ",", "")
+		}
 	}
 	v, err := strconv.ParseFloat(s, 64)
 	if err != nil {

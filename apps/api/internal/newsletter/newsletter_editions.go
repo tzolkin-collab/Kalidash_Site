@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"kalidash-logs/internal/platform/dbx"
 	"kalidash-logs/internal/platform/httpx"
 	"kalidash-logs/internal/platform/mail"
@@ -222,6 +223,29 @@ func nullIfEmpty(s string) any {
 }
 
 func (mod *Module) handleNewsletterEditions(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		rows, err := mod.db.Query(`SELECT ` + editionCols + editionFrom + ` ORDER BY e.createdAt DESC LIMIT 200`)
+		if err != nil {
+			httpx.Err(w, err)
+			return
+		}
+		defer rows.Close()
+		eds := []NewsletterEditionDTO{}
+		for rows.Next() {
+			e, err := scanEdition(rows)
+			if err != nil {
+				httpx.Err(w, err)
+				return
+			}
+			eds = append(eds, e)
+		}
+		if err := rows.Err(); err != nil {
+			httpx.Err(w, err)
+			return
+		}
+		httpx.JSON(w, http.StatusOK, eds)
+		return
+	}
 	if r.Method != http.MethodPost {
 		httpx.MethodNotAllowed(w)
 		return
@@ -496,7 +520,10 @@ func (mod *Module) handleNewsletterEditionSend(w http.ResponseWriter, r *http.Re
 		ScheduledAt string `json:"scheduledAt"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
-	_ = json.NewDecoder(r.Body).Decode(&in)
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+		httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "corpo JSON inválido; o envio não foi disparado"})
+		return
+	}
 	var when *time.Time
 	if s := strings.TrimSpace(in.ScheduledAt); s != "" {
 		t, err := time.Parse(time.RFC3339, s)

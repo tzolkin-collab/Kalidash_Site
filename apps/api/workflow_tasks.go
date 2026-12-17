@@ -200,6 +200,56 @@ func writeTaskErr(w http.ResponseWriter, err error) {
 	writeErr(w, err)
 }
 
+// taskPipelineID descobre o funil de um registro para preencher Task.pipelineId em tarefas manuais.
+func taskPipelineID(kind, entityID string) any {
+	switch kind {
+	case "pipeline":
+		return entityID
+	case "opportunity":
+		var pid sql.NullString
+		var stage string
+		if err := db.QueryRow(`SELECT pipelineId, stage FROM Opportunity WHERE id = ?`, entityID).Scan(&pid, &stage); err == nil {
+			if resolved, err := oppPipeline(pid, stage); err == nil && resolved != "" {
+				return resolved
+			}
+		}
+	case "lead":
+		if crmEnabled() {
+			var pid string
+			if err := db.QueryRow(`SELECT pipelineId FROM `+leadTbl+` WHERE id = ?`, entityID).Scan(&pid); err == nil && pid != "" {
+				return pid
+			}
+		}
+	}
+	return nil
+}
+
+// resolveGateAssigneeMember devolve o TeamMember.id de uma tarefa criada pelo gate: tenta casar o texto de
+// StageRequirement.assignee com um membro ativo, ou cai no responsável do próprio registro (lead/oportunidade)
+// para que filtros de Vendedor (tasks:own) enxerguem o bloqueio.
+func resolveGateAssigneeMember(assigneeText sql.NullString, entityKind, entityID string) any {
+	if authEnabled() && assigneeText.Valid && strings.TrimSpace(assigneeText.String) != "" {
+		want := strings.TrimSpace(assigneeText.String)
+		var mid string
+		if err := db.QueryRow(`SELECT id FROM TeamMember WHERE active = 1 AND (LOWER(name) = LOWER(?) OR LOWER(email) = LOWER(?)) LIMIT 1`, want, want).Scan(&mid); err == nil && mid != "" {
+			return mid
+		}
+	}
+	if crmEnabled() {
+		var owner sql.NullString
+		switch entityKind {
+		case "opportunity":
+			_ = db.QueryRow(`SELECT ownerMemberId FROM Opportunity WHERE id = ?`, entityID).Scan(&owner)
+		case "lead":
+			_ = db.QueryRow(`SELECT ownerMemberId FROM `+leadTbl+` WHERE id = ?`, entityID).Scan(&owner)
+		}
+		if owner.Valid && owner.String != "" {
+			return owner.String
+		}
+	}
+	return nil
+}
+
 // GET /api/tasks?entity=&entityId=&pipelineId=&done=0|1&assignee=  |  POST cria tarefa manual.
 func handleTasks(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
@@ -244,6 +294,10 @@ func handleTasks(w http.ResponseWriter, r *http.Request) {
 			}
 			out = append(out, t)
 		}
+		if err := rows.Err(); err != nil {
+			writeErr(w, err)
+			return
+		}
 		writeJSON(w, http.StatusOK, out)
 	case http.MethodPost:
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
@@ -285,8 +339,9 @@ func handleTasks(w http.ResponseWriter, r *http.Request) {
 		if t.RequirementID != nil {
 			verb = "INSERT IGNORE"
 		}
-		res, err := db.Exec(verb+` INTO Task (id, title, tag, source, entityKind, entityId, entityName, requirementId, assignee, assigneeMemberId, dueAt, done, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
-			t.ID, t.Title, t.Tag, t.Source, t.Entity, t.EntityID, t.EntityName, t.RequirementID, t.Assignee, t.AssigneeMemberID, t.DueAt, t.CreatedAt)
+		pid := taskPipelineID(t.Entity, t.EntityID)
+		res, err := db.Exec(verb+` INTO Task (id, title, tag, source, entityKind, entityId, entityName, pipelineId, requirementId, assignee, assigneeMemberId, dueAt, done, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+			t.ID, t.Title, t.Tag, t.Source, t.Entity, t.EntityID, t.EntityName, pid, t.RequirementID, t.Assignee, t.AssigneeMemberID, t.DueAt, t.CreatedAt)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -569,6 +624,10 @@ func checkGate(in gateInput, attempt bool) ([]Blocker, error) {
 		all = append(all, f)
 		reqs = append(reqs, f.gateReq)
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
 	rows.Close()
 
 	applies := map[string]bool{}
@@ -593,8 +652,9 @@ func checkGate(in gateInput, attempt bool) ([]Blocker, error) {
 			if f.dueDays.Valid {
 				due = time.Now().Add(time.Duration(f.dueDays.Int64) * 24 * time.Hour)
 			}
-			if _, err := db.Exec(`INSERT IGNORE INTO Task (id, title, tag, source, entityKind, entityId, entityName, pipelineId, requirementId, assignee, dueAt, done, createdAt) VALUES (?, ?, ?, 'requisito', ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
-				wfID("task"), f.Label, f.Tag, in.EntityKind, in.EntityID, in.EntityName, f.pipelineID, f.ID, f.assignee, due, time.Now()); err != nil {
+			assigneeMember := resolveGateAssigneeMember(f.assignee, in.EntityKind, in.EntityID)
+			if _, err := db.Exec(`INSERT IGNORE INTO Task (id, title, tag, source, entityKind, entityId, entityName, pipelineId, requirementId, assignee, assigneeMemberId, dueAt, done, createdAt) VALUES (?, ?, ?, 'requisito', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+				wfID("task"), f.Label, f.Tag, in.EntityKind, in.EntityID, in.EntityName, f.pipelineID, f.ID, f.assignee, assigneeMember, due, time.Now()); err != nil {
 				return nil, err
 			}
 		}

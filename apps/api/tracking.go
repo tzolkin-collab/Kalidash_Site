@@ -22,6 +22,7 @@ import (
 
 	"kalidash-logs/internal/platform/meta"
 	"kalidash-logs/internal/platform/migrate"
+	"kalidash-logs/internal/platform/remote"
 )
 
 // Camada servidor do rastreamento de conversão (formulários do site, POST /api/public/leads).
@@ -125,6 +126,9 @@ func ensureTrackingSchema() {
 	// outra configuração (GA4 ligado, CAPI desligada) na mesma tabela, e não havia como saber de onde vieram.
 	if _, err := migrate.AddColumn(db, colSpec{Table: "TrackingEvent", Name: "origin", DDL: "VARCHAR(80) NOT NULL DEFAULT '' AFTER source"}); err != nil {
 		log.Println("⚠️ TrackingEvent.origin:", err)
+	}
+	if err := migrate.AddIndexes(db, migrate.Index{Table: "TrackingEvent", Name: "idx_tracking_created_updated", Cols: "createdAt, updatedAt"}); err != nil {
+		log.Println("⚠️ TrackingEvent índice:", err)
 	}
 }
 
@@ -248,9 +252,29 @@ func buildSignupConversion(in leadInput, eventID, ip, ua string) conversionEvent
 	return ev
 }
 
+var trackingWG sync.WaitGroup
+
+// shutdownTracking espera as conversões Meta/GA4 em voo terminarem antes de derrubar a API.
+func shutdownTracking(timeout time.Duration) {
+	done := make(chan struct{})
+	go func() {
+		trackingWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(timeout):
+		log.Printf("⚠️ tracking: %v esgotado ao aguardar conversões em andamento", timeout)
+	}
+}
+
 // dispatchConversion roda em segundo plano depois que o lead gravou. Trocável nos testes.
 var dispatchConversion = func(ev conversionEvent) {
-	go deliverConversion(loadTrackingConfig(), ev)
+	trackingWG.Add(1)
+	go func() {
+		defer trackingWG.Done()
+		deliverConversion(loadTrackingConfig(), ev)
+	}()
 }
 
 var trackingHTTP = &http.Client{Timeout: 8 * time.Second}
@@ -302,6 +326,11 @@ func postJSON(endpoint string, body any) (bool, error) {
 	}
 	resp, err := trackingHTTP.Post(endpoint, "application/json", bytes.NewReader(buf))
 	if err != nil {
+		// *url.Error inclui a URL inteira (com api_secret do GA4 na query): redige antes de logar/gravar em TrackingEvent.lastError.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			return true, fmt.Errorf("%s %s: %v", ue.Op, remote.RedactURL(ue.URL), ue.Err)
+		}
 		return true, err // rede: vale repetir
 	}
 	defer resp.Body.Close()

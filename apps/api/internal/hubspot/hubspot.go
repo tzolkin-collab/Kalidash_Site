@@ -446,7 +446,8 @@ func withoutNewerKeys(props map[string]string, newer []map[string]string) map[st
 }
 
 func (mod *Module) runHubspotWorkerOnce(now time.Time) int {
-	jobs, err := mod.claimHubspotJobs(now, 50)
+	// Lote de 20 (<= 300s no pior caso) fica bem abaixo de outbox.StaleAfter (600s), evitando re-execução concorrente.
+	jobs, err := mod.claimHubspotJobs(now, 20)
 	if err != nil {
 		log.Printf("⚠️ fila do HubSpot: %v", err)
 	}
@@ -633,7 +634,7 @@ func (mod *Module) handleHubspotRetry(w http.ResponseWriter, r *http.Request) {
 	hubspotPropsOnce.Lock()
 	hubspotPropsOnce.done = false
 	hubspotPropsOnce.Unlock()
-	q := `UPDATE HubspotJob SET status = 'QUEUED', attempts = 0, runAt = ?, lastError = '' WHERE status = 'FAILED'`
+	q := `UPDATE HubspotJob SET status = 'QUEUED', attempts = 0, lockedAt = NULL, runAt = ?, lastError = '' WHERE status = 'FAILED'`
 	args := []any{time.Now()}
 	if body.ID != "" {
 		q += ` AND id = ?`
@@ -641,7 +642,7 @@ func (mod *Module) handleHubspotRetry(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := mod.db.Exec(q, args...)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		httpx.Err(w, err)
 		return
 	}
 	n, _ := res.RowsAffected()

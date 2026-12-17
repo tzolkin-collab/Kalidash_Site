@@ -67,6 +67,15 @@ func (c *Cache[T]) Get(key string, o Opts, fetch func() (T, error)) (T, error) {
 	c.calls[key] = cl
 	c.mu.Unlock()
 
+	completed := false
+	defer func() {
+		if !completed {
+			c.mu.Lock()
+			delete(c.calls, key)
+			c.mu.Unlock()
+			close(cl.done)
+		}
+	}()
 	cl.val, cl.err = fetch()
 
 	c.mu.Lock()
@@ -74,6 +83,7 @@ func (c *Cache[T]) Get(key string, o Opts, fetch func() (T, error)) (T, error) {
 	c.items[key] = entry[T]{val: cl.val, err: cl.err, at: c.now()}
 	c.evict()
 	c.mu.Unlock()
+	completed = true
 	close(cl.done)
 	return cl.val, cl.err
 }

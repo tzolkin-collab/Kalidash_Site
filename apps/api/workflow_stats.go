@@ -73,17 +73,30 @@ func fillCountsAndStats(out []PipelineDTO, index map[string]int, reqIdx map[stri
 
 	leadPipe := map[string]string{}
 	if crmEnabled() {
-		lr, err := db.Query(`SELECT id, pipelineId FROM ` + leadTbl + ` WHERE archivedAt IS NULL`)
+		lr, err := db.Query(`SELECT id, pipelineId, stageId, status, COALESCE(estimatedValue, 0) FROM ` + leadTbl + ` WHERE archivedAt IS NULL`)
 		if err != nil {
 			return err
 		}
 		defer lr.Close()
 		for lr.Next() {
-			var id, pid string
-			if err := lr.Scan(&id, &pid); err != nil {
+			var id, pid, stageID, status string
+			var est float64
+			if err := lr.Scan(&id, &pid, &stageID, &status, &est); err != nil {
 				return err
 			}
 			leadPipe[id] = pid
+			if status == "ACTIVE" {
+				if i, loaded := index[pid]; loaded {
+					out[i].Stats.Records++
+					if stageOwner[stageID] == pid {
+						out[i].Counts[stageID]++
+						out[i].Values[stageID] += est
+					}
+				}
+			}
+		}
+		if err := lr.Err(); err != nil {
+			return err
 		}
 	}
 

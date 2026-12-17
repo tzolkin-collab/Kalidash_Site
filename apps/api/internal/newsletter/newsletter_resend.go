@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
+	"time"
 )
 
 // Newsletter do blog no Resend. A inscrição entra na lista da newsletter (subscribers.go); depois de gravar, a
@@ -89,8 +91,36 @@ func syncNewsletterContact(c newsletterContact) error {
 	}
 }
 
+var (
+	resendWG          sync.WaitGroup
+	resendRetryDelays = []time.Duration{0, 2 * time.Second, 8 * time.Second}
+)
+
+// Shutdown espera os envios de contato ao Resend em andamento terminarem até o prazo dado.
+func Shutdown(timeout time.Duration) {
+	done := make(chan struct{})
+	go func() {
+		resendWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(timeout):
+		log.Printf("⚠️ newsletter → Resend: %v esgotado ao aguardar envios em andamento", timeout)
+	}
+}
+
+func isRetryableResendErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	// Erros 4xx (exceto 429) são definitivos; rede, 429 e 5xx valem nova tentativa.
+	return strings.Contains(msg, "(429)") || strings.Contains(msg, "(5") || !strings.Contains(msg, "recusou")
+}
+
 // Dispatch põe quem se inscreveu no segmento da newsletter no Resend, em segundo plano (roda depois da resposta ao
-// site). O log não leva o e-mail.
+// site), com até 3 tentativas para falhas transitórias (rede/429/5xx) e drenagem no encerramento. O log não leva o e-mail.
 func (mod *Module) Dispatch(in Subscriber) {
 	if mod.deps.HubSpotOn() { // a newsletter mora no HubSpot: o contato vai pela fila do HubSpot (hubspot.go)
 		return
@@ -99,9 +129,21 @@ func (mod *Module) Dispatch(in Subscriber) {
 	if !ok {
 		return
 	}
+	resendWG.Add(1)
 	go func() {
-		if err := syncNewsletterContact(c); err != nil {
-			log.Printf("⚠️ newsletter → Resend (%s): %v", in.Source, err)
+		defer resendWG.Done()
+		var lastErr error
+		for _, d := range resendRetryDelays {
+			if d > 0 {
+				time.Sleep(d)
+			}
+			lastErr = syncNewsletterContact(c)
+			if lastErr == nil || !isRetryableResendErr(lastErr) {
+				break
+			}
+		}
+		if lastErr != nil {
+			log.Printf("⚠️ newsletter → Resend (%s): %v", in.Source, lastErr)
 		}
 	}()
 }

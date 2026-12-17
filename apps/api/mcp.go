@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // Servidor MCP (Model Context Protocol) do Kalidash: agentes (Claude, Cursor, n8n…) leem e agem no CRM.
@@ -320,7 +321,11 @@ func runMCPTool(r *http.Request, m Member, t *mcpTool, args map[string]any) (str
 	}
 	out := strings.TrimSpace(renderResult(v))
 	if len(out) > mcpMaxResult {
-		out = out[:mcpMaxResult] + "\n… (resultado cortado: use filtros, limit menor ou offset)"
+		cut := mcpMaxResult
+		for cut > 0 && !utf8.RuneStart(out[cut]) {
+			cut--
+		}
+		out = out[:cut] + "\n… (resultado cortado: use filtros, limit menor ou offset)"
 	}
 	if out == "" {
 		out = "ok"

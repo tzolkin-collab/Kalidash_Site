@@ -91,10 +91,15 @@ func mergeSubmission(current map[string]any, in inboundLead, now time.Time) map[
 		last["formId"] = in.Form.ID
 		last["formName"] = in.Form.Name
 	}
-	for _, k := range []string{"via", "formSource", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "channel", "pageUrl"} {
+	for _, k := range []string{"via", "formSource", "materialSlug", "materialCode", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "channel", "pageUrl"} {
 		if v, ok := in.Custom[k]; ok && strOf(v) != "" {
 			last[k] = strOf(v)
+		} else if av := attrValue(in.Custom["attribution"], k); av != "" {
+			last[k] = av
 		}
+	}
+	if answers, ok := in.Custom["formAnswers"]; ok && answers != nil {
+		last["formAnswers"] = answers
 	}
 	if msg := strings.TrimSpace(in.Message); msg != "" {
 		last["message"] = clip(msg, 4000)

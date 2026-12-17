@@ -78,6 +78,11 @@ var crmIndexes = []migrate.Index{
 var crmOwnerIndexes = []migrate.Index{
 	// D29: a consulta de deduplicação é (projectId, email, status) — o índice evita varrer a tabela a cada envio.
 	{Table: leadTbl, Name: "idx_lead_project_email", Cols: "projectId, email, status"},
+	// Listagem filtrada por responsável (leads:own / opportunities:own), conversões offline e links/stats por data.
+	{Table: leadTbl, Name: "idx_lead_owner", Cols: "ownerMemberId"},
+	{Table: "Opportunity", Name: "idx_opp_owner", Cols: "ownerMemberId"},
+	{Table: leadTbl, Name: "idx_lead_converted_opp", Cols: "convertedOpportunityId"},
+	{Table: leadTbl, Name: "idx_lead_archived_created", Cols: "archivedAt, createdAt"},
 }
 
 const crmTables = `

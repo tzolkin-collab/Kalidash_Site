@@ -28,6 +28,9 @@ func ensureOpportunitySchema() {
 		}
 	}
 
+	if _, err := migrate.AddColumn(db, colSpec{Table: "Opportunity", Name: "enteredStageAt", DDL: "DATETIME NULL"}); err != nil {
+		log.Println("⚠️ Opportunity.enteredStageAt:", err)
+	}
 	added, err := migrate.AddColumn(db, colSpec{Table: "Opportunity", Name: "wonAt", DDL: "DATETIME NULL"})
 	if err != nil {
 		log.Println("⚠️ Opportunity.wonAt:", err)

@@ -95,6 +95,7 @@ func ensureWebhookSchema() {
 	if err := migrate.AddColumns(db,
 		colSpec{Table: "OutboundWebhook", Name: "headersEnc", DDL: "TEXT NULL"},
 		colSpec{Table: "OutboundWebhook", Name: "bodyTemplate", DDL: "MEDIUMTEXT NULL"},
+		colSpec{Table: "OutboundWebhook", Name: "secretEnc", DDL: "TEXT NULL"},
 		colSpec{Table: "InboundWebhook", Name: "secretEnc", DDL: "TEXT NULL"},
 	); err != nil {
 		log.Println("⚠️ colunas extras em OutboundWebhook/InboundWebhook:", err)
@@ -209,9 +210,43 @@ func validWebhookURL(raw string) error {
 	return errors.New("o webhook precisa de um endereço https://")
 }
 
-// privateIP: endereços que um webhook não pode alcançar (o próprio servidor e a rede interna).
+var blockedWebhookCIDRs = func() []*net.IPNet {
+	cidrs := []string{
+		"0.0.0.0/8",      // "esta rede" (RFC 1122)
+		"100.64.0.0/10",  // CGNAT / Tailscale / infra interna (RFC 6598)
+		"192.0.0.0/24",   // IETF protocol assignments
+		"192.0.2.0/24",   // TEST-NET-1
+		"198.18.0.0/15",  // benchmark (RFC 2544)
+		"198.51.100.0/24", // TEST-NET-2
+		"203.0.113.0/24", // TEST-NET-3
+		"240.0.0.0/4",    // reservado
+	}
+	out := make([]*net.IPNet, 0, len(cidrs))
+	for _, c := range cidrs {
+		if _, n, err := net.ParseCIDR(c); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}()
+
+// privateIP: endereços que um webhook não pode alcançar (o próprio servidor, CGNAT, reservados e rede interna).
 func privateIP(ip net.IP) bool {
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()
+	if ip == nil {
+		return true
+	}
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+		return true
+	}
+	for _, n := range blockedWebhookCIDRs {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // webhookClient recusa, na hora de conectar, endereço que resolve para rede interna (mesmo que o DNS mude depois
@@ -548,8 +583,8 @@ func processDelivery(id string, now time.Time) {
 	var customHeaders map[string]string
 	if hookID.Valid {
 		var active bool
-		var headersEnc sql.NullString
-		err := db.QueryRow(`SELECT secret, active, headersEnc FROM OutboundWebhook WHERE id = ?`, hookID.String).Scan(&secret, &active, &headersEnc)
+		var headersEnc, secretEnc sql.NullString
+		err := db.QueryRow(`SELECT secret, secretEnc, active, headersEnc FROM OutboundWebhook WHERE id = ?`, hookID.String).Scan(&secret, &secretEnc, &active, &headersEnc)
 		if errors.Is(err, sql.ErrNoRows) || (err == nil && !active) {
 			finishDelivery(id, "CANCELED", 0, "o webhook foi apagado ou desligado antes do envio", nil, now)
 			return
@@ -558,6 +593,14 @@ func processDelivery(id string, now time.Time) {
 			at := now.Add(outbox.RetryDelay(attempts))
 			finishDelivery(id, outbox.Queued, 0, err.Error(), &at, now)
 			return
+		}
+		if secretEnc.Valid && strings.TrimSpace(secretEnc.String) != "" {
+			plain, decErr := decryptDoc(secretEnc.String)
+			if decErr != nil {
+				finishDelivery(id, outbox.Failed, 0, "não foi possível decifrar o segredo do webhook (verifique DATA_KEY)", nil, now)
+				return
+			}
+			secret = plain
 		}
 		if headersEnc.Valid && strings.TrimSpace(headersEnc.String) != "" {
 			hdrs, decErr := decryptWebhookHeaders(headersEnc.String)
@@ -591,7 +634,7 @@ func finishDelivery(id, status string, code int, errMsg string, runAt *time.Time
 	if runAt != nil {
 		at = *runAt
 	}
-	if _, err := db.Exec(`UPDATE WebhookDelivery SET status = ?, responseCode = ?, lastError = ?, lockedAt = NULL, sentAt = COALESCE(?, sentAt), runAt = COALESCE(?, runAt) WHERE id = ?`,
+	if _, err := db.Exec(`UPDATE WebhookDelivery SET status = ?, responseCode = ?, lastError = ?, lockedAt = NULL, sentAt = COALESCE(?, sentAt), runAt = COALESCE(?, runAt) WHERE id = ? AND status = 'SENDING'`,
 		status, code, text.Trunc(errMsg, 500), sentAt, at, id); err != nil {
 		log.Printf("⚠️ fila de webhooks: não gravei o resultado de %s: %v", id, err)
 	}
@@ -739,8 +782,9 @@ func handleOutboundWebhooks(w http.ResponseWriter, r *http.Request) {
 		h.ID, h.Secret = wfID("wh"), newSecret()
 		now := time.Now()
 		evs, _ := json.Marshal(h.Events)
-		if _, err := db.Exec(`INSERT INTO OutboundWebhook (id, name, url, secret, events, pipelineId, active, headersEnc, bodyTemplate, createdAt, updatedAt, updatedBy) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
-			h.ID, h.Name, h.URL, h.Secret, string(evs), nullStr(h.PipelineID), nullStr(headersEnc), nullStr(h.BodyTemplate), now, now, actorName(r)); err != nil {
+		plainSec, encSec := encryptInboundSecret(h.Secret)
+		if _, err := db.Exec(`INSERT INTO OutboundWebhook (id, name, url, secret, secretEnc, events, pipelineId, active, headersEnc, bodyTemplate, createdAt, updatedAt, updatedBy) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
+			h.ID, h.Name, h.URL, plainSec, encSec, string(evs), nullStr(h.PipelineID), nullStr(headersEnc), nullStr(h.BodyTemplate), now, now, actorName(r)); err != nil {
 			httpx.Err(w, err)
 			return
 		}
@@ -751,7 +795,7 @@ func handleOutboundWebhooks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		got := list[0]
-		got.Secret = h.Secret // o segredo aparece inteiro só na criação (e no GET do próprio webhook)
+		got.Secret = h.Secret // o segredo aparece inteiro só na criação
 		writeJSON(w, http.StatusCreated, got)
 	default:
 		methodNotAllowed(w)
@@ -772,7 +816,6 @@ func handleOutboundWebhookByID(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		got := list[0]
-		_ = db.QueryRow(`SELECT secret FROM OutboundWebhook WHERE id = ?`, id).Scan(&got.Secret)
 		writeJSON(w, http.StatusOK, got)
 	case http.MethodPut:
 		var h outboundWebhookDTO

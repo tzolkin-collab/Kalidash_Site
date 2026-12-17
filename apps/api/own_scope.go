@@ -10,22 +10,29 @@ import (
 // (ownerMemberId = a pessoa da sessão). Quem tem leads:read/leads:write enxerga tudo, como sempre.
 // Sem AUTH_API=1 nada disto age.
 
-// ownScopeOf diz qual escopo "own" vale para uma rota: /api/crm/leads* é a área "leads" (Lead v2);
-// /api/leads* é a área "opportunities" (oportunidades).
+// ownScopeOf diz qual escopo "own" vale para uma rota: apenas /api/crm/leads* (leads:own) e
+// /api/leads* (opportunities:own). Qualquer outra rota com leads:read/leads:write (ex.: /api/tags*,
+// /api/email/newsletter/subscribers) devolve "" e exige o escopo cheio — nunca libera via "own".
 func ownScopeOf(path string) string {
-	if strings.HasPrefix(path, "/api/crm/leads") {
+	switch {
+	case path == "/api/crm/leads" || strings.HasPrefix(path, "/api/crm/leads/"):
 		return "leads:own"
+	case path == "/api/leads" || strings.HasPrefix(path, "/api/leads/"):
+		return "opportunities:own"
+	default:
+		return ""
 	}
-	return "opportunities:own"
 }
 
-// scopeSatisfied: o escopo pedido pela rota, ou — nas rotas de leads e oportunidades — o "own" da área.
+// scopeSatisfied: o escopo pedido pela rota, ou — exclusivamente nas rotas de leads e oportunidades — o "own" da área.
 func scopeSatisfied(have []string, scope, path string) bool {
 	if hasScope(have, scope) {
 		return true
 	}
 	if scope == "leads:read" || scope == "leads:write" {
-		return hasScope(have, ownScopeOf(path))
+		if own := ownScopeOf(path); own != "" {
+			return hasScope(have, own)
+		}
 	}
 	return false
 }

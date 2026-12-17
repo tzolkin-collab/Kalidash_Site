@@ -236,3 +236,30 @@ func TestUnlockTetoDeErrosNaoDependeDoIP(t *testing.T) {
 		t.Fatalf("depois de um minuto a conferência volta, deu %d", c)
 	}
 }
+
+func TestGaleriaPublicaSoResponeAGet(t *testing.T) {
+	// A rota da galeria entra no mesmo mux das outras e recusa escrita antes de tocar no banco (db nil aqui).
+	mux := http.NewServeMux()
+	New(nil, Deps{}).Register(mux)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/public/materials", nil))
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST na galeria deveria dar 405, deu %d", w.Code)
+	}
+}
+
+func TestMaterialCardNaoLevaConteudo(t *testing.T) {
+	// O card é a vitrine: nada de corpo, arquivo, link ou código, que só saem depois do formulário.
+	b, err := json.Marshal(MaterialCard{Title: "Guia", Slug: "guia", Excerpt: "resumo", FileCount: 3, RequireForm: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, proibido := range []string{"body", "bodyJson", "files", "links", "codes", "gateText", "updatedBy"} {
+		if strings.Contains(string(b), `"`+proibido+`"`) {
+			t.Errorf("o card da galeria não pode levar %q: %s", proibido, b)
+		}
+	}
+	if !strings.Contains(string(b), `"fileCount":3`) {
+		t.Errorf("o card precisa dizer quantos arquivos o material entrega: %s", b)
+	}
+}

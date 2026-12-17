@@ -43,7 +43,7 @@ func integrationDB(t *testing.T) {
 	if _, err := db.Exec(`CREATE TABLE Opportunity (
 		id VARCHAR(64) PRIMARY KEY, title VARCHAR(255) NOT NULL, value DECIMAL(14,2) NULL,
 		stage VARCHAR(128) NOT NULL, priority VARCHAR(16) NOT NULL DEFAULT 'MEDIUM', tags JSON NULL,
-		createdAt DATETIME NOT NULL, updatedAt DATETIME NOT NULL, wonAt DATETIME NULL)`); err != nil {
+		createdAt DATETIME NOT NULL, updatedAt DATETIME NOT NULL, wonAt DATETIME NULL, enteredStageAt DATETIME NULL)`); err != nil {
 		t.Fatal(err)
 	}
 	ensureWorkflowSchema()

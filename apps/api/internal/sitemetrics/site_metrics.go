@@ -2,6 +2,7 @@ package sitemetrics
 
 import (
 	"bytes"
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -182,18 +183,26 @@ func serviceAccountJWT(a *ga4Account, now time.Time) (string, error) {
 
 var ga4HTTP = &http.Client{Timeout: 20 * time.Second}
 
-func ga4AccessToken(a *ga4Account) (string, error) {
+func ga4AccessToken(ctx context.Context, a *ga4Account) (string, error) {
 	ga4Token.Lock()
-	defer ga4Token.Unlock()
 	if ga4Token.value != "" && ga4Token.email == a.ClientEmail && time.Until(ga4Token.expires) > time.Minute {
-		return ga4Token.value, nil
+		tok := ga4Token.value
+		ga4Token.Unlock()
+		return tok, nil
 	}
+	ga4Token.Unlock()
+
 	assertion, err := serviceAccountJWT(a, time.Now())
 	if err != nil {
 		return "", err
 	}
 	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:jwt-bearer"}, "assertion": {assertion}}
-	res, err := ga4HTTP.PostForm(a.TokenURI, form)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.TokenURI, strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	res, err := ga4HTTP.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("Google não respondeu ao pedir o token: %w", err)
 	}
@@ -204,12 +213,16 @@ func ga4AccessToken(a *ga4Account) (string, error) {
 		Error       string `json:"error"`
 		Description string `json:"error_description"`
 	}
-	json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&out)
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&out); err != nil {
+		return "", fmt.Errorf("resposta inválida do Google ao pedir o token (%d)", res.StatusCode)
+	}
 	if res.StatusCode != http.StatusOK || out.AccessToken == "" {
 		return "", fmt.Errorf("o Google recusou a conta de serviço (%s %s)", out.Error, out.Description)
 	}
+	ga4Token.Lock()
 	ga4Token.value, ga4Token.email = out.AccessToken, a.ClientEmail
 	ga4Token.expires = time.Now().Add(time.Duration(out.ExpiresIn) * time.Second)
+	ga4Token.Unlock()
 	return out.AccessToken, nil
 }
 
@@ -260,9 +273,12 @@ func siteRanges(period string, now time.Time) (cur ga4Range, prev *ga4Range) {
 	}
 }
 
-func ga4BatchRun(property, token string, requests []map[string]any) ([]ga4Report, error) {
+func ga4BatchRun(ctx context.Context, property, token string, requests []map[string]any) ([]ga4Report, error) {
 	body, _ := json.Marshal(map[string]any{"requests": requests})
-	req, _ := http.NewRequest(http.MethodPost, fmt.Sprintf("%s/properties/%s:batchRunReports", ga4DataBase, property), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/properties/%s:batchRunReports", ga4DataBase, property), bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	res, err := ga4HTTP.Do(req)
@@ -375,8 +391,8 @@ func buildSiteMetrics(period string, cur ga4Range, prev *ga4Range, reports []ga4
 	return m
 }
 
-func fetchSiteMetrics(property string, acc *ga4Account, period string) (siteMetrics, error) {
-	token, err := ga4AccessToken(acc)
+func fetchSiteMetrics(ctx context.Context, property string, acc *ga4Account, period string) (siteMetrics, error) {
+	token, err := ga4AccessToken(ctx, acc)
 	if err != nil {
 		return siteMetrics{}, err
 	}
@@ -403,7 +419,7 @@ func fetchSiteMetrics(property string, acc *ga4Account, period string) (siteMetr
 		{"dateRanges": []ga4Range{cur}, "dimensions": dim("sessionDefaultChannelGroup"), "metrics": metric("sessions"), "orderBys": desc("sessions"), "limit": 8},
 		{"dateRanges": []ga4Range{cur}, "dimensions": dim("sessionSourceMedium"), "metrics": metric("sessions"), "orderBys": desc("sessions"), "limit": 8},
 	}
-	reports, err := ga4BatchRun(property, token, requests)
+	reports, err := ga4BatchRun(ctx, property, token, requests)
 	if err != nil {
 		// Nem o ID da propriedade nem o e-mail da conta são segredos: mostrar os dois ajuda a achar o engano no GA4.
 		return siteMetrics{}, fmt.Errorf("%w (propriedade %s, conta %s)", err, property, acc.ClientEmail)
@@ -442,7 +458,9 @@ func handleSiteMetrics(w http.ResponseWriter, r *http.Request) {
 	period := validSitePeriod(r.URL.Query().Get("period"))
 	opts := ttlcache.Opts{TTL: siteMetricsTTL, ErrTTL: time.Minute, Fresh: r.URL.Query().Get("fresh") == "1"}
 	m, err := siteCache.Get(property+"|"+period, opts, func() (siteMetrics, error) {
-		m, err := fetchSiteMetrics(property, acc, period)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 25*time.Second)
+		defer cancel()
+		m, err := fetchSiteMetrics(ctx, property, acc, period)
 		if err != nil {
 			log.Printf("⚠️ métricas do site (GA4): %v", err)
 		}

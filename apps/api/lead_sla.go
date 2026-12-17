@@ -96,9 +96,13 @@ func overdueFirstContact(now time.Time) ([]slaOverdueLead, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(`SELECT id, name, pipelineId, COALESCE(ownerMemberId, ''), createdAt FROM `+leadTbl+`
-		WHERE status = 'ACTIVE' AND archivedAt IS NULL AND firstContactAt IS NULL AND createdAt <= ?
-		ORDER BY createdAt LIMIT ?`, now.Add(-time.Duration(cut)*time.Minute), slaBatch)
+	rows, err := db.Query(`SELECT l.id, l.name, l.pipelineId, COALESCE(l.ownerMemberId, ''), l.createdAt FROM `+leadTbl+` l
+		WHERE l.status = 'ACTIVE' AND l.archivedAt IS NULL AND l.firstContactAt IS NULL AND l.createdAt <= ?
+			AND NOT EXISTS (
+				SELECT 1 FROM Task t
+				WHERE t.requirementId = ? AND t.entityKind = 'lead' AND t.entityId = l.id
+			)
+		ORDER BY l.createdAt LIMIT ?`, now.Add(-time.Duration(cut)*time.Minute), taskReqFirstContact, slaBatch)
 	if err != nil {
 		return nil, err
 	}

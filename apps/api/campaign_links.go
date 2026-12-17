@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -319,7 +321,10 @@ func handlePublicLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ua := firstNonEmpty(r.Header.Get("X-Client-User-Agent"), r.Header.Get("User-Agent"))
-	ip := firstNonEmpty(strings.TrimSpace(r.Header.Get("X-Client-IP")), clientIP(r))
+	ip := clientIP(r)
+	if fwd := strings.TrimSpace(r.Header.Get("X-Client-IP")); fwd != "" && trustedInternalProxy(r) {
+		ip = fwd
+	}
 	count := !previewBot.MatchString(ua) && countClick(code, ip, time.Now())
 	l, err := campaignLinks.Resolve(code, count)
 	if err != nil {
@@ -337,6 +342,17 @@ func handlePublicLink(w http.ResponseWriter, r *http.Request) {
 			"utm_content": l.UTMContent, "utm_term": l.UTMTerm,
 		},
 	})
+}
+
+// trustedInternalProxy: X-Client-IP só é aceito quando a chamada vem do proxy confiável do site (mesmo segredo de
+// revalidação). Em dev, sem REVALIDATE_SECRET, aceita normalmente.
+func trustedInternalProxy(r *http.Request) bool {
+	secret := strings.TrimSpace(os.Getenv("REVALIDATE_SECRET"))
+	if secret == "" {
+		return true
+	}
+	got := strings.TrimSpace(r.Header.Get("X-Internal-Proxy-Secret"))
+	return got != "" && subtle.ConstantTimeCompare([]byte(got), []byte(secret)) == 1
 }
 
 // ---- contagem de cliques ----

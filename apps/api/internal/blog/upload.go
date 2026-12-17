@@ -8,6 +8,7 @@ package blog
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/gif"
@@ -90,11 +91,12 @@ func isOpaque(img image.Image) bool {
 }
 
 // checkDimensions recusa imagem com pixels demais ANTES de decodificar (bomba de descompressão:
-// um PNG pequeno pode declarar 30000x30000 e consumir gigabytes ao abrir).
+// um PNG pequeno pode declarar 30000x30000 e consumir gigabytes ao abrir). Como JPEG, PNG, GIF e WebP
+// têm decodificadores registrados, falha no DecodeConfig indica arquivo corrompido ou poliglota e é recusada.
 func checkDimensions(data []byte) error {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return nil // formato que a stdlib não lê (ex.: WebP): sobe sem processar, com o limite de 8MB
+		return errors.New("arquivo de imagem inválido ou corrompido")
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width*cfg.Height > maxImagePixels {
 		return fmt.Errorf("imagem grande demais (%dx%d); o limite é %d megapixels", cfg.Width, cfg.Height, maxImagePixels/1_000_000)
@@ -123,6 +125,9 @@ func (mod *Module) handleBlogUpload(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseMultipartForm(maxUploadBytes); err != nil {
 		http.Error(w, "Arquivo maior que 8MB ou formulário inválido.", http.StatusRequestEntityTooLarge)
 		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
 	}
 	file, _, err := r.FormFile("file")
 	if err != nil {

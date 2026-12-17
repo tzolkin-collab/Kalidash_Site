@@ -69,4 +69,4 @@ func (mod *Module) EnsureSchema() { mod.ensureMaterialSchema() }
 func (mod *Module) Register(mux *http.ServeMux) { mod.registerMaterialRoutes(mux) }
 
 // Tables são as tabelas do módulo (para alinhar a collation com as do Prisma).
-var Tables = []string{"Material", "MaterialSettings", "MaterialGrant"}
+var Tables = []string{"Material", "MaterialSettings", "MaterialGrant", "MaterialCode"}

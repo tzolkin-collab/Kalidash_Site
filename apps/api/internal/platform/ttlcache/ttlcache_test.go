@@ -74,3 +74,26 @@ func TestLimiteTiraOMaisAntigo(t *testing.T) {
 		t.Error("os outros ficam")
 	}
 }
+
+func TestPanicNoFetchNaoTravaSingleflight(t *testing.T) {
+	c := New[int](10)
+	panicked := false
+	func() {
+		defer func() {
+			if recover() != nil {
+				panicked = true
+			}
+		}()
+		_, _ = c.Get("boom", Opts{TTL: time.Minute}, func() (int, error) {
+			panic("falha inesperada")
+		})
+	}()
+	if !panicked {
+		t.Fatal("esperava propagação do panic")
+	}
+	// A chave não pode ficar presa em inflight após panic: nova chamada deve executar normalmente.
+	v, err := c.Get("boom", Opts{TTL: time.Minute}, func() (int, error) { return 42, nil })
+	if err != nil || v != 42 {
+		t.Fatalf("após panic, nova chamada deveria recuperar: v=%d err=%v", v, err)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -116,6 +117,30 @@ func listOpportunities(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		opps = append(opps, o)
+	}
+	if err := rows.Err(); err != nil {
+		writeErr(w, err)
+		return
+	}
+	// Paginação opcional (?limit=&offset=): preserva o contrato atual (lista inteira) quando omitida.
+	if rawLim := strings.TrimSpace(r.URL.Query().Get("limit")); rawLim != "" {
+		if lim, err := strconv.Atoi(rawLim); err == nil && lim > 0 {
+			if lim > 500 {
+				lim = 500
+			}
+			off := 0
+			if rawOff := strings.TrimSpace(r.URL.Query().Get("offset")); rawOff != "" {
+				if v, err := strconv.Atoi(rawOff); err == nil && v > 0 {
+					off = v
+				}
+			}
+			w.Header().Set("X-Total-Count", strconv.Itoa(len(opps)))
+			if off >= len(opps) {
+				opps = []Opportunity{}
+			} else {
+				opps = opps[off:min(off+lim, len(opps))]
+			}
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(opps)
@@ -289,6 +314,20 @@ func createOpportunity(w http.ResponseWriter, r *http.Request) {
 		add("ownerMemberId", owner)
 		newOpp.OwnerMemberID = &owner
 	}
+	if oppOriginReady {
+		if pr.has("sourceName") {
+			add("sourceName", nullStr(clean(pr.linkValue("sourceName"), 200)))
+		}
+		if pr.has("origin") {
+			orig := strings.ToUpper(clean(pr.linkValue("origin"), 16))
+			if orig == "" || leadOrigins[orig] {
+				add("origin", nullStr(orig))
+			}
+		}
+		if pr.has("customData") && len(newOpp.CustomData) > 0 && len(newOpp.CustomData) <= 64<<10 && json.Valid(newOpp.CustomData) {
+			add("customData", []byte(newOpp.CustomData))
+		}
+	}
 	marks := strings.TrimRight(strings.Repeat("?, ", len(cols)), ", ")
 	if _, err := db.Exec(`INSERT INTO Opportunity (`+strings.Join(cols, ", ")+`) VALUES (`+marks+`)`, vals...); err != nil {
 		writeErr(w, err)
@@ -396,6 +435,24 @@ func updateOpportunity(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				sets, args = append(sets, "lostReason = ?", "lostReasonNote = ?"), append(args, reason, nullStr(note))
+			}
+		}
+	}
+	if oppOriginReady {
+		if pr.has("sourceName") {
+			sets, args = append(sets, "sourceName = ?"), append(args, nullStr(clean(pr.linkValue("sourceName"), 200)))
+		}
+		if pr.has("origin") {
+			orig := strings.ToUpper(clean(pr.linkValue("origin"), 16))
+			if orig == "" || leadOrigins[orig] {
+				sets, args = append(sets, "origin = ?"), append(args, nullStr(orig))
+			}
+		}
+		if pr.has("customData") {
+			if len(opp.CustomData) == 0 || string(opp.CustomData) == "null" {
+				sets = append(sets, "customData = NULL")
+			} else if len(opp.CustomData) <= 64<<10 && json.Valid(opp.CustomData) {
+				sets, args = append(sets, "customData = ?"), append(args, []byte(opp.CustomData))
 			}
 		}
 	}

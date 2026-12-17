@@ -6,13 +6,39 @@
 package outbox
 
 import (
+	"context"
 	"database/sql"
 	"log"
+	"runtime/debug"
+	"sync"
 	"time"
 
 	"kalidash-logs/internal/platform/mail"
-	"runtime/debug"
 )
+
+var (
+	stopMu     sync.Mutex
+	stopCtx, stopCancel = context.WithCancel(context.Background())
+	workerWG   sync.WaitGroup
+)
+
+// Shutdown sinaliza todos os workers ligados via Every para pararem e aguarda o ciclo em andamento terminar.
+func Shutdown(timeout time.Duration) {
+	stopMu.Lock()
+	cancel := stopCancel
+	stopMu.Unlock()
+	cancel()
+	done := make(chan struct{})
+	go func() {
+		workerWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(timeout):
+		log.Printf("⚠️ workers ainda finalizando após %s", timeout)
+	}
+}
 
 // Status que o outbox conhece. Os módulos podem ter outros (SENT, CANCELED...).
 const (
@@ -95,14 +121,26 @@ func (q Queue) Claim(now time.Time, limit int) ([]string, error) {
 }
 
 // Every roda `run` agora e depois a cada `every`, em segundo plano. Uma pane numa volta (dado inesperado num job)
-// vai para o log e o worker segue na próxima volta; antes derrubava a API inteira.
+// vai para o log e o worker segue na próxima volta; antes derrubava a API inteira. Encerra limpo em Shutdown().
 func Every(name string, every time.Duration, run func(now time.Time) int) {
+	stopMu.Lock()
+	ctx := stopCtx
+	stopMu.Unlock()
+	workerWG.Add(1)
 	go func() {
+		defer workerWG.Done()
 		t := time.NewTicker(every)
 		defer t.Stop()
 		for {
+			if ctx.Err() != nil {
+				return
+			}
 			safeRun(name, run, time.Now())
-			<-t.C
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
 		}
 	}()
 	log.Printf("✅ %s ligado (a cada %s)", name, every)

@@ -84,6 +84,19 @@ func clarityTargetDay(now time.Time) (string, bool) {
 	return local.AddDate(0, 0, -1).Format(period.Layout), true
 }
 
+// clarityNextWait devolve quanto esperar até a próxima tentativa. Dentro da janela 00:00–00:10 BRT, dorme exatamente
+// até 00:12 BRT em vez de pular 1 hora inteira.
+func clarityNextWait(now time.Time) time.Duration {
+	local := now.In(period.BRT)
+	if local.Hour() == 0 && local.Minute() < 10 {
+		target := time.Date(local.Year(), local.Month(), local.Day(), 0, 12, 0, 0, period.BRT)
+		if d := target.Sub(local); d > 0 {
+			return d
+		}
+	}
+	return time.Hour
+}
+
 func startClaritySync() {
 	if clarityToken() == "" || db == nil {
 		return
@@ -91,10 +104,26 @@ func startClaritySync() {
 	go func() {
 		time.Sleep(45 * time.Second) // deixa a API subir e o banco aquecer
 		for {
-			claritySyncOnce(time.Now())
-			time.Sleep(time.Hour)
+			now := time.Now()
+			claritySyncOnce(now)
+			time.Sleep(clarityNextWait(now))
 		}
 	}()
+}
+
+// clarityUsedTodayDB conta quantas leituras já foram gravadas hoje (BRT) no banco para que um reinício da API
+// não zere o teto diário e estoure os 10 pedidos/dia do Clarity.
+func clarityUsedTodayDB(now time.Time) int {
+	if db == nil {
+		return 0
+	}
+	local := now.In(period.BRT)
+	startOfDay := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, period.BRT).UnixMilli()
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM ClarityDay WHERE fetchedAt >= ?`, startOfDay).Scan(&n); err != nil {
+		return 0
+	}
+	return n
 }
 
 func claritySyncOnce(now time.Time) {
@@ -114,16 +143,24 @@ func claritySyncOnce(now time.Time) {
 			have[d] = true
 		}
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		log.Printf("⚠️ Clarity: %v", err)
+		return
+	}
 	rows.Close()
 
 	today := now.In(period.BRT).Format(period.Layout)
+	dbUsed := clarityUsedTodayDB(now)
 	for _, dim := range clarityDims {
 		if have[dim] {
 			continue
 		}
 		claritySync.Lock()
 		if claritySync.day != today {
-			claritySync.day, claritySync.used, claritySync.blocked = today, 0, false
+			claritySync.day, claritySync.used, claritySync.blocked = today, dbUsed, false
+		} else if dbUsed > claritySync.used {
+			claritySync.used = dbUsed
 		}
 		if claritySync.blocked || claritySync.used >= clarityDailyBudget {
 			claritySync.Unlock()
@@ -244,6 +281,11 @@ func handleClarity(w http.ResponseWriter, r *http.Request) {
 			d.Data = json.RawMessage(payload)
 			d.FetchedAt = time.UnixMilli(at).UTC()
 			days = append(days, d)
+		}
+		if err := rows.Err(); err != nil {
+			log.Printf("❌ Clarity: %v", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "não consegui ler os dados do Clarity"})
+			return
 		}
 	}
 	claritySync.Lock()

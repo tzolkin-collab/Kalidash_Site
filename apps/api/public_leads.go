@@ -17,6 +17,7 @@ import (
 	"kalidash-logs/internal/newsletter"
 	"kalidash-logs/internal/platform/httpx"
 	"kalidash-logs/internal/platform/ratelimit"
+	"kalidash-logs/internal/siteforms"
 )
 
 // Captura pública de lead (formulário do diagnóstico da Home). É a única rota escrita por
@@ -123,6 +124,53 @@ func digits(s string) string {
 // leadMaxSource: a origem do material leva o slug do artigo ("blog-newsletter-material-<slug>"); com 60 o slug
 // de guia longo era cortado e o material pedido se perdia. Só a coluna TrackingEvent.source (60) corta, lá.
 const leadMaxSource = 200
+
+// validateRequiredCustomAnswers confere se todas as perguntas customizadas obrigatórias e visíveis do formulário
+// vieram preenchidas em Answers (no servidor, não só no navegador).
+func validateRequiredCustomAnswers(fields []siteforms.Field, answers []leadAnswer) string {
+	byKey := map[string]string{}
+	byLabel := map[string]string{}
+	for _, a := range answers {
+		if v := strings.TrimSpace(a.Value); v != "" {
+			if a.Key != "" {
+				byKey[a.Key] = v
+			}
+			if a.Label != "" {
+				byLabel[strings.ToLower(strings.TrimSpace(a.Label))] = v
+			}
+		}
+	}
+	for _, f := range fields {
+		if !f.Custom || f.Hidden || !f.Required {
+			continue
+		}
+		if byKey[f.Key] != "" || byLabel[strings.ToLower(strings.TrimSpace(f.Label))] != "" ||
+			(f.Short != "" && byLabel[strings.ToLower(strings.TrimSpace(f.Short))] != "") {
+			continue
+		}
+		if strings.TrimSpace(f.Error) != "" {
+			return strings.TrimSpace(f.Error)
+		}
+		return "Preencha o campo obrigatório: " + f.Label + "."
+	}
+	return ""
+}
+
+func formIDForLead(in leadInput, isMaterial bool, materialFormID string) string {
+	switch {
+	case isMaterial:
+		if materialFormID != "" {
+			return materialFormID
+		}
+		return siteforms.BaseMaterial
+	case in.Signup.Newsletter:
+		return "newsletter"
+	case in.Source == "site" || in.Source == "site-pagina-diagnostico":
+		return "diagnostico"
+	default:
+		return ""
+	}
+}
 
 // validateLead normaliza a entrada e devolve o 1º erro de validação (mensagem segura pro cliente).
 func validateLead(in leadInput) (leadInput, string) {
@@ -278,6 +326,7 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": msg})
 		return
 	}
+	var materialFormID string
 	if isMaterial {
 		info, err := siteMaterials().CanGrant(materialSlug, in.MaterialCode)
 		if err != nil {
@@ -291,7 +340,17 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// Só o código que é do material vai para o lead; o resto (link editado) some sem atrapalhar.
-		in.MaterialCode, in.materialTitle = info.Code, info.Title
+		in.MaterialCode, in.materialTitle, materialFormID = info.Code, info.Title, info.FormID
+	}
+	if !in.Reused && db != nil {
+		if fid := formIDForLead(in, isMaterial, materialFormID); fid != "" {
+			if formDef, ok, err := siteFormsModule().Load(fid); err == nil && ok {
+				if cmsg := validateRequiredCustomAnswers(formDef.Fields, in.Answers); cmsg != "" {
+					writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": cmsg})
+					return
+				}
+			}
+		}
 	}
 
 	// Idempotência por event_id (tracking.go): o mesmo envio nunca grava 2 leads nem dispara 2 conversões.

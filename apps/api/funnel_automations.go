@@ -498,7 +498,7 @@ func processAutomationJob(j autoJob, now time.Time) {
 	if status != outbox.Queued {
 		doneAt = now
 	}
-	if _, err := db.Exec(`UPDATE AutomationJob SET status = ?, result = ?, lastError = ?, lockedAt = NULL, doneAt = ?, runAt = COALESCE(?, runAt) WHERE id = ?`,
+	if _, err := db.Exec(`UPDATE AutomationJob SET status = ?, result = ?, lastError = ?, lockedAt = NULL, doneAt = ?, runAt = COALESCE(?, runAt) WHERE id = ? AND status = 'SENDING'`,
 		status, text.Trunc(result, 500), text.Trunc(errMsg, 500), doneAt, runAt, j.ID); err != nil {
 		log.Printf("⚠️ fila das automações: não gravei o resultado de %s: %v", j.ID, err)
 	}

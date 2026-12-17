@@ -39,14 +39,15 @@ type moveOutcome struct {
 // applyOpportunityMove aplica o movimento. errOppNotFound, linkError (422) ou erro do banco.
 func applyOpportunityMove(in moveInput) (moveOutcome, error) {
 	var out moveOutcome
-	updateQuery := `UPDATE Opportunity SET stage = ?, wonAt = CASE WHEN ? IS NULL THEN NULL ELSE COALESCE(wonAt, ?) END WHERE id = ?`
-	won := wonAtFor(in.Stage, in.Won, time.Now())
+	now := time.Now()
+	updateQuery := `UPDATE Opportunity SET stage = ?, wonAt = CASE WHEN ? IS NULL THEN NULL ELSE COALESCE(wonAt, ?) END, updatedAt = ?, enteredStageAt = ? WHERE id = ?`
+	won := wonAtFor(in.Stage, in.Won, now)
 	if !in.Won && workflowEnabled() {
 		if kind, err := stageKindOf(in.Stage); err == nil && kind == "WON" {
-			won = time.Now()
+			won = now
 		}
 	}
-	args := []any{in.Stage, won, won, in.ID}
+	args := []any{in.Stage, won, won, now, now, in.ID}
 	var title string
 	if workflowEnabled() {
 		// WP4-1: a etapa de destino precisa existir (422), o gate vale nas duas pontas (inclusive entre funis)
@@ -90,8 +91,8 @@ func applyOpportunityMove(in moveInput) (moveOutcome, error) {
 			return out, nil
 		}
 		if destPid != "" {
-			updateQuery = `UPDATE Opportunity SET stage = ?, pipelineId = ?, wonAt = CASE WHEN ? IS NULL THEN NULL ELSE COALESCE(wonAt, ?) END WHERE id = ?`
-			args = []any{in.Stage, destPid, won, won, in.ID}
+			updateQuery = `UPDATE Opportunity SET stage = ?, pipelineId = ?, wonAt = CASE WHEN ? IS NULL THEN NULL ELSE COALESCE(wonAt, ?) END, updatedAt = ?, enteredStageAt = ? WHERE id = ?`
+			args = []any{in.Stage, destPid, won, won, now, now, in.ID}
 		}
 		if extraSet != "" { // lostReason/lostReasonNote entram no mesmo UPDATE: etapa e motivo mudam juntos
 			updateQuery = strings.Replace(updateQuery, " WHERE id = ?", extraSet+" WHERE id = ?", 1)

@@ -204,3 +204,16 @@ func TestNormalizeArticleText(t *testing.T) {
 		t.Fatalf("%q %q", a.Title, a.Excerpt)
 	}
 }
+
+func TestArticlePathsIncludesSitemap(t *testing.T) {
+	got := articlePaths("case-cba", "blog-global", "case-cba")
+	want := []string{"/blog", "/sitemap.xml", "/blog/case-cba"}
+	if len(got) != len(want) {
+		t.Fatalf("articlePaths = %v, esperado %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("articlePaths[%d] = %q, esperado %q", i, got[i], want[i])
+		}
+	}
+}

@@ -291,7 +291,7 @@ func mcpContentTools() []mcpTool {
 		merge("editar_config_de_materiais", "Editar configuração de materiais", "Muda os textos da página de materiais. Mande em \"campos\" só o que muda.",
 			"/api/materials/settings", http.MethodPut, "/api/materials/settings",
 			need("campos", "object", "Campos a mudar, com os nomes de ver_config_de_materiais."),
-		).fixing(spreadCampos),
+		).fixing(spreadMaterialSettings),
 	}
 }
 
@@ -349,6 +349,28 @@ func formFromArgs(cur, a map[string]any) {
 		delete(cur, k)
 	}
 	for k, v := range body {
+		cur[k] = v
+	}
+}
+
+// spreadMaterialSettings desembrulha cur["settings"] (GET /api/materials/settings devolve {settings, defaults})
+// para o nível raiz esperado pelo PUT, preservando os campos não enviados em "campos".
+func spreadMaterialSettings(cur, a map[string]any) {
+	merged := map[string]any{}
+	if s, ok := cur["settings"].(map[string]any); ok {
+		for k, v := range s {
+			merged[k] = v
+		}
+	}
+	if m, ok := a["campos"].(map[string]any); ok {
+		for k, v := range m {
+			merged[k] = v
+		}
+	}
+	for k := range cur {
+		delete(cur, k)
+	}
+	for k, v := range merged {
 		cur[k] = v
 	}
 }

@@ -13,9 +13,9 @@ import (
 
 var idCounter atomic.Uint64
 
-// NewID gera ids únicos mesmo em laços rápidos (nanossegundo + contador): "<prefixo>-<número>".
+// NewID gera ids únicos e lexicograficamente monotônicos (nanossegundo + contador com zero-padding): "<prefixo>-<número>".
 func NewID(prefix string) string {
-	return fmt.Sprintf("%s-%d%d", prefix, time.Now().UnixNano(), idCounter.Add(1)%1000)
+	return fmt.Sprintf("%s-%d%03d", prefix, time.Now().UnixNano(), idCounter.Add(1)%1000)
 }
 
 // JSONOrNull guarda nil/vazio como NULL e o resto como JSON.

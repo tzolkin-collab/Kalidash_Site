@@ -1,17 +1,21 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"kalidash-logs/internal/newsletter"
 	"kalidash-logs/internal/platform/mail/resend"
+	"kalidash-logs/internal/platform/outbox"
 	"kalidash-logs/internal/sitemetrics"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
@@ -90,6 +94,11 @@ func initDB() {
 	if err != nil {
 		log.Fatal("❌ Erro ao instanciar conexão MySQL:", err)
 	}
+	// Pool explícito: evita reconexões TLS em rajadas paralelas (padrão do Go é MaxIdleConns=2) e EOFs em conexões velhas.
+	db.SetMaxOpenConns(25)
+	db.SetMaxIdleConns(10)
+	db.SetConnMaxLifetime(5 * time.Minute)
+	db.SetConnMaxIdleTime(2 * time.Minute)
 
 	if err := db.Ping(); err != nil {
 		log.Fatal("❌ Erro ao conectar com o banco de dados:", err)
@@ -138,7 +147,12 @@ func initDB() {
 	ensureTrackingSchema()          // tabela nova TrackingEvent (idempotência da captura de lead); não altera nada existente
 	ensureSiteSessionSchema()       // sessões do site: páginas, eventos, origem e funil de cada visita (site_sessions.go)
 	ensureClaritySchema()           // fotos diárias do Microsoft Clarity (clarity.go)
-	alignCollations()               // tabelas da API na mesma collation das do Prisma (collation.go)
+	alignCollations() // tabelas da API na mesma collation das do Prisma (collation.go)
+	if workflowEnabled() {
+		if err := backfillOpportunityPipelines(); err != nil {
+			log.Println("⚠️ Funis: backfill de Opportunity.pipelineId falhou (as contagens usam a etapa):", err)
+		}
+	}
 	initStorage()
 }
 
@@ -468,6 +482,16 @@ func main() {
 	} else {
 		hubspotModule().RegisterStatus(mux) // responde {configured:false}
 	}
+	mux.HandleFunc("/api/healthz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		if err := db.PingContext(ctx); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	})
+
 	var handler http.Handler = mux
 	if authEnabled() {
 		handler = withAuth(mux) // protege /api/* e restringe o CORS (auth_middleware.go)
@@ -488,10 +512,28 @@ func main() {
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
+		WriteTimeout:      120 * time.Second, // acima dos contextos de 90s de Ads/Instagram
 		IdleTimeout:       120 * time.Second,
 	}
-	if err := srv.ListenAndServe(); err != nil {
+	sigCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	// drained segura o main até a drenagem terminar: srv.Shutdown faz ListenAndServe retornar na hora,
+	// e sem esta espera o processo morreria no meio dos workers (o "gracioso" viraria só cosmético).
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		<-sigCtx.Done()
+		log.Println("🛑 Sinal de encerramento recebido; drenando requisições e workers…")
+		shutCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutCtx)
+		outbox.Shutdown(10 * time.Second)
+		shutdownTracking(8 * time.Second)
+		newsletter.Shutdown(8 * time.Second)
+		_ = db.Close()
+	}()
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("Erro ao iniciar API: %v", err)
 	}
+	<-drained
 }

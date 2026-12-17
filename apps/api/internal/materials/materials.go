@@ -141,6 +141,16 @@ CREATE TABLE IF NOT EXISTS MaterialGrant (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 `
 
+// codeSchema: tabela normalizada de códigos de acesso de materiais (PK em code) — elimina full scan
+// com JSON_CONTAINS(codes, ?) no desbloqueio público e garante unicidade no banco.
+const codeSchema = `
+CREATE TABLE IF NOT EXISTS MaterialCode (
+	code VARCHAR(40) NOT NULL PRIMARY KEY,
+	materialId VARCHAR(64) NOT NULL,
+	INDEX idx_matcode_mat (materialId)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+`
+
 func (mod *Module) ensureMaterialSchema() {
 	if _, err := mod.db.Exec(materialSchema); err != nil {
 		log.Fatal("❌ Erro ao criar tabela Material:", err)
@@ -159,7 +169,42 @@ func (mod *Module) ensureMaterialSchema() {
 	if _, err := mod.db.Exec(grantSchema); err != nil {
 		log.Fatal("❌ Erro ao criar tabela MaterialGrant:", err)
 	}
+	if _, err := mod.db.Exec(codeSchema); err != nil {
+		log.Fatal("❌ Erro ao criar tabela MaterialCode:", err)
+	}
+	mod.backfillMaterialCodes()
 	mod.ensureMaterialSettingsSchema()
+}
+
+// backfillMaterialCodes popula MaterialCode a partir da coluna JSON Material.codes (idempotente no boot).
+func (mod *Module) backfillMaterialCodes() {
+	rows, err := mod.db.Query(`SELECT id, codes FROM Material WHERE codes IS NOT NULL`)
+	if err != nil {
+		log.Println("⚠️ MaterialCode backfill:", err)
+		return
+	}
+	type pair struct {
+		id    string
+		codes []string
+	}
+	var all []pair
+	for rows.Next() {
+		var id string
+		var raw []byte
+		if rows.Scan(&id, &raw) == nil {
+			if cs := dbx.DecodeJSON(raw, []string{}); len(cs) > 0 {
+				all = append(all, pair{id: id, codes: cs})
+			}
+		}
+	}
+	rows.Close()
+	for _, p := range all {
+		for _, c := range p.codes {
+			if nc := normalizeCode(c); nc != "" {
+				_, _ = mod.db.Exec(`INSERT IGNORE INTO MaterialCode (code, materialId) VALUES (?, ?)`, nc, p.id)
+			}
+		}
+	}
 }
 
 func (mod *Module) registerMaterialRoutes(mux *http.ServeMux) {
@@ -167,6 +212,7 @@ func (mod *Module) registerMaterialRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/materials/upload", mod.deps.Wrap(mod.handleMaterialUpload))
 	mux.HandleFunc("/api/materials/settings", mod.deps.Wrap(mod.handleMaterialSettings))
 	mux.HandleFunc("/api/materials/{id}", mod.deps.Wrap(mod.handleMaterialByID))
+	mux.HandleFunc("/api/public/materials", mod.deps.Wrap(mod.handlePublicMaterials))
 	mux.HandleFunc("/api/public/materials/unlock", mod.deps.Wrap(mod.handleMaterialUnlock))
 	mux.HandleFunc("/api/public/materials/settings", mod.deps.Wrap(mod.handlePublicMaterialSettings))
 	mux.HandleFunc("/api/public/materials/{slug}", mod.deps.Wrap(mod.handlePublicMaterial))
@@ -373,32 +419,30 @@ func validateMaterial(in *materialInput) string {
 }
 
 // mod.codeTaken devolve o título do outro material que já usa um destes códigos ("" = livre).
+// Usa a tabela indexada MaterialCode (PK em code) em vez de varrer todos os materiais.
 func (mod *Module) codeTaken(codes []string, exceptID string) (string, string, error) {
 	if len(codes) == 0 {
 		return "", "", nil
 	}
-	rows, err := mod.db.Query(`SELECT id, title, codes FROM Material WHERE id <> ? AND codes IS NOT NULL`, exceptID)
+	ph := strings.Repeat("?,", len(codes))
+	ph = ph[:len(ph)-1]
+	args := make([]any, 0, len(codes)+1)
+	args = append(args, exceptID)
+	for _, c := range codes {
+		args = append(args, c)
+	}
+	var title, code string
+	err := mod.db.QueryRow(
+		`SELECT m.title, mc.code FROM MaterialCode mc INNER JOIN Material m ON m.id = mc.materialId WHERE mc.materialId <> ? AND mc.code IN (`+ph+`) LIMIT 1`,
+		args...,
+	).Scan(&title, &code)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", nil
+	}
 	if err != nil {
 		return "", "", err
 	}
-	defer rows.Close()
-	want := map[string]bool{}
-	for _, c := range codes {
-		want[c] = true
-	}
-	for rows.Next() {
-		var id, title string
-		var raw []byte
-		if err := rows.Scan(&id, &title, &raw); err != nil {
-			return "", "", err
-		}
-		for _, c := range dbx.DecodeJSON(raw, []string{}) {
-			if want[c] {
-				return title, c, nil
-			}
-		}
-	}
-	return "", "", rows.Err()
+	return title, code, nil
 }
 
 // mod.uniqueMaterialSlug devolve base, ou base-2, base-3... o primeiro livre (sem contar o próprio material).
@@ -487,6 +531,10 @@ func (mod *Module) handleMaterialByID(w http.ResponseWriter, r *http.Request) {
 			httpx.Err(w, err)
 			return
 		}
+		if _, err := mod.db.Exec(`DELETE FROM MaterialCode WHERE materialId = ?`, id); err != nil {
+			httpx.Err(w, err)
+			return
+		}
 		if _, err := mod.db.Exec(`DELETE FROM Material WHERE id = ?`, id); err != nil {
 			httpx.Err(w, err)
 			return
@@ -564,14 +612,19 @@ func (mod *Module) saveMaterial(w http.ResponseWriter, r *http.Request, id strin
 	args := []any{in.Title, in.Slug, in.Excerpt, in.Body, in.BodyJSON, dbx.NullStr(in.CoverImageURL), pos, in.CoverTransparent, in.Published, in.Access,
 		dbx.JSONOrNull(in.Codes), dbx.JSONOrNull(in.Files), dbx.JSONOrNull(in.Links), in.GateTitle, in.GateText, in.ButtonLabel,
 		dbx.NullStr(in.SeoTitle), dbx.NullStr(in.SeoDescription), in.Noindex, requireForm, formID, now, publishedAt, actor}
-	var err error
+	tx, err := mod.db.Begin()
+	if err != nil {
+		httpx.Err(w, err)
+		return
+	}
+	defer tx.Rollback()
 	if id == "" {
 		id = dbx.NewID("mat")
-		_, err = mod.db.Exec(`INSERT INTO Material (title, slug, excerpt, body, bodyJson, coverImageUrl, coverImagePos, coverTransparent, published, access, codes, files, links,
+		_, err = tx.Exec(`INSERT INTO Material (title, slug, excerpt, body, bodyJson, coverImageUrl, coverImagePos, coverTransparent, published, access, codes, files, links,
 			gateTitle, gateText, buttonLabel, seoTitle, seoDescription, noindex, requireForm, formId, updatedAt, publishedAt, updatedBy, id, createdAt)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, append(args, id, now)...)
 	} else {
-		_, err = mod.db.Exec(`UPDATE Material SET title = ?, slug = ?, excerpt = ?, body = ?, bodyJson = ?, coverImageUrl = ?, coverImagePos = ?, coverTransparent = ?, published = ?,
+		_, err = tx.Exec(`UPDATE Material SET title = ?, slug = ?, excerpt = ?, body = ?, bodyJson = ?, coverImageUrl = ?, coverImagePos = ?, coverTransparent = ?, published = ?,
 			access = ?, codes = ?, files = ?, links = ?, gateTitle = ?, gateText = ?, buttonLabel = ?, seoTitle = ?, seoDescription = ?, noindex = ?,
 			requireForm = ?, formId = ?, updatedAt = ?, publishedAt = ?, updatedBy = ? WHERE id = ?`, append(args, id)...)
 	}
@@ -580,6 +633,24 @@ func (mod *Module) saveMaterial(w http.ResponseWriter, r *http.Request, id strin
 		return
 	}
 	if err != nil {
+		httpx.Err(w, err)
+		return
+	}
+	if _, err := tx.Exec(`DELETE FROM MaterialCode WHERE materialId = ?`, id); err != nil {
+		httpx.Err(w, err)
+		return
+	}
+	for _, c := range in.Codes {
+		if _, err := tx.Exec(`INSERT INTO MaterialCode (code, materialId) VALUES (?, ?)`, c, id); err != nil {
+			if httpx.IsDuplicateKey(err) {
+				httpx.JSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("o código %q já pertence a outro material", c)})
+				return
+			}
+			httpx.Err(w, err)
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		httpx.Err(w, err)
 		return
 	}
@@ -632,6 +703,67 @@ func (mod *Module) handlePublicMaterial(w http.ResponseWriter, r *http.Request) 
 	httpx.JSON(w, http.StatusOK, publicView(m, false, false))
 }
 
+// MaterialCard é o material visto de fora na galeria de /materiais: só o que o card mostra. Daqui nunca sai corpo,
+// arquivo, link nem código — quem quer o material abre /materiais/<slug> e manda os dados no formulário.
+type MaterialCard struct {
+	Title            string  `json:"title"`
+	Slug             string  `json:"slug"`
+	Excerpt          string  `json:"excerpt"`
+	CoverImageURL    *string `json:"coverImageUrl,omitempty"`
+	CoverImagePos    int     `json:"coverImagePos"`
+	CoverTransparent bool    `json:"coverTransparent"`
+	// RequireForm: o card pode avisar que este material pede os dados antes de abrir.
+	RequireForm bool `json:"requireForm"`
+	// FileCount: quantos arquivos o material entrega ("3 arquivos" no card), sem o nome nem o endereço de nenhum.
+	FileCount   int        `json:"fileCount"`
+	PublishedAt *time.Time `json:"publishedAt,omitempty"`
+}
+
+// materialCardsLimit: teto de cards da galeria. A Kalidash tem dezenas de materiais, não milhares; o teto existe
+// para a rota pública não virar uma cópia da tabela inteira se um dia publicarem em massa.
+const materialCardsLimit = 200
+
+// mod.handlePublicMaterials lista os materiais publicados para a galeria de /materiais (decidido com a Carol na call
+// de 16/12/2026: a galeria mostra todos os materiais e cada card leva ao formulário do seu material). A página não
+// tem link no site: só chega nela quem recebeu o endereço da Kalidash. Os mais novos primeiro.
+func (mod *Module) handlePublicMaterials(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		httpx.MethodNotAllowed(w)
+		return
+	}
+	rows, err := mod.db.Query(`SELECT title, slug, COALESCE(excerpt, ''), coverImageUrl, coverImagePos, coverTransparent, (requireForm = 1 OR access = 'CODE'), files, publishedAt
+		FROM Material WHERE published = 1 ORDER BY COALESCE(publishedAt, updatedAt) DESC LIMIT ?`, materialCardsLimit)
+	if err != nil {
+		httpx.Err(w, err)
+		return
+	}
+	defer rows.Close()
+	out := []MaterialCard{}
+	for rows.Next() {
+		var c MaterialCard
+		var cover sql.NullString
+		var files []byte
+		var pub sql.NullTime
+		if err := rows.Scan(&c.Title, &c.Slug, &c.Excerpt, &cover, &c.CoverImagePos, &c.CoverTransparent, &c.RequireForm, &files, &pub); err != nil {
+			httpx.Err(w, err)
+			return
+		}
+		if cover.Valid && cover.String != "" {
+			c.CoverImageURL = &cover.String
+		}
+		if pub.Valid {
+			c.PublishedAt = &pub.Time
+		}
+		c.FileCount = len(dbx.DecodeJSON(files, []MaterialFile{}))
+		out = append(out, c)
+	}
+	if err := rows.Err(); err != nil {
+		httpx.Err(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, out)
+}
+
 // unlocksPerMinute limita tentativas de código por IP (evita adivinhar código na força bruta).
 const unlocksPerMinute = 20
 
@@ -670,13 +802,17 @@ func (mod *Module) handleMaterialUnlock(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	now := mod.now()
-	if mod.unlockFails.Full("", unlockFailuresPerMinute, now) {
+	ipKey := "ip:" + httpx.ClientIP(r)
+	const unlockIPFailuresPerMinute = 10
+	// Limite por IP vem antes do teto global: um único IP barulhento leva 429 sem travar o site inteiro para os demais.
+	if mod.unlockFails.Full(ipKey, unlockIPFailuresPerMinute, now) || mod.unlockFails.Full("", unlockFailuresPerMinute, now) {
 		w.Header().Set("Retry-After", "60")
-		httpx.JSON(w, http.StatusTooManyRequests, map[string]string{"error": "Muitas tentativas de código no site agora. Espere um minuto e tente de novo."})
+		httpx.JSON(w, http.StatusTooManyRequests, map[string]string{"error": "Muitas tentativas de código agora. Espere um minuto e tente de novo."})
 		return
 	}
 	code := normalizeCode(in.Code)
 	wrong := func() {
+		mod.unlockFails.Add(ipKey, now)
 		mod.unlockFails.Add("", now)
 		httpx.JSON(w, http.StatusNotFound, map[string]string{"error": "Código não encontrado. Confira e tente de novo."})
 	}
@@ -684,26 +820,21 @@ func (mod *Module) handleMaterialUnlock(w http.ResponseWriter, r *http.Request) 
 		wrong()
 		return
 	}
-	cond, arg := "published = 1 AND JSON_CONTAINS(codes, ?)", any(string(must(json.Marshal(code))))
-	rows, err := mod.db.Query(`SELECT `+materialCols+` FROM Material WHERE `+cond, arg)
+	// Busca indexada via MaterialCode (PK em code) + PK de Material (sem full scan JSON_CONTAINS).
+	m, err := mod.getMaterial("id = (SELECT materialId FROM MaterialCode WHERE code = ? LIMIT 1) AND published = 1", code)
+	if errors.Is(err, sql.ErrNoRows) {
+		wrong()
+		return
+	}
 	if err != nil {
 		httpx.Err(w, err)
 		return
 	}
-	defer rows.Close()
-	for rows.Next() {
-		m, err := scanMaterial(rows)
-		if err != nil {
-			httpx.Err(w, err)
-			return
-		}
-		if in.Slug != "" && m.Slug != in.Slug {
-			continue
-		}
-		httpx.JSON(w, http.StatusOK, publicView(m, true, false)) // o código abre; o formulário, se pedido, ainda falta
+	if in.Slug != "" && m.Slug != in.Slug {
+		wrong()
 		return
 	}
-	wrong()
+	httpx.JSON(w, http.StatusOK, publicView(m, true, false)) // o código abre; o formulário, se pedido, ainda falta
 }
 
 // mod.unlockByToken abre o material com um comprovante: o do formulário "Material" (MaterialGrant, só sai com o
@@ -765,8 +896,9 @@ func SlugFromSource(source string) (string, bool) {
 
 // GrantInfo: o que o lead do material guarda dele. Code só vem quando o código do link é deste material.
 type GrantInfo struct {
-	Title string
-	Code  string
+	Title  string
+	Code   string
+	FormID string
 }
 
 // asksForm: o material pede os dados antes de abrir. "Por código" sempre pede (o código foi para o link).
@@ -783,7 +915,7 @@ func (mod *Module) CanGrant(slug, code string) (GrantInfo, error) {
 	if err != nil {
 		return GrantInfo{}, err
 	}
-	info := GrantInfo{Title: m.Title}
+	info := GrantInfo{Title: m.Title, FormID: m.FormID}
 	if n := normalizeCode(code); n != "" {
 		for _, c := range m.Codes {
 			if c == n {
@@ -885,6 +1017,9 @@ func (mod *Module) handleMaterialUpload(w http.ResponseWriter, r *http.Request) 
 		httpx.JSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "Arquivo maior que 50 MB ou formulário inválido."})
 		return
 	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
 	file, hdr, err := r.FormFile("file")
 	if err != nil {
 		httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "Envie o arquivo no campo 'file'."})
@@ -906,9 +1041,13 @@ func (mod *Module) handleMaterialUpload(w http.ResponseWriter, r *http.Request) 
 		httpx.JSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "Arquivo maior que 50 MB."})
 		return
 	}
-	// Conteúdo que o navegador executaria (HTML disfarçado de .txt, por exemplo) não entra.
+	// Conteúdo que o navegador executaria (HTML/SVG/XML disfarçado) ou assinatura incompatível com a extensão não entra.
 	if sniff := http.DetectContentType(data); strings.HasPrefix(sniff, "text/html") || strings.HasPrefix(sniff, "text/xml") {
 		httpx.JSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "O conteúdo do arquivo parece uma página HTML. Envie o arquivo original."})
+		return
+	}
+	if !validMaterialMagic(ext, data) {
+		httpx.JSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "O conteúdo do arquivo não confere com a extensão enviada."})
 		return
 	}
 	name := fileNameSafe(hdr.Filename) + "." + ext
@@ -926,4 +1065,46 @@ func (mod *Module) handleMaterialUpload(w http.ResponseWriter, r *http.Request) 
 	}
 	display := strings.TrimSuffix(filepath.Base(hdr.Filename), filepath.Ext(hdr.Filename))
 	httpx.JSON(w, http.StatusOK, MaterialFile{Name: text.Trunc(display, 160), URL: url, Size: int64(len(data)), Type: ext})
+}
+
+// validMaterialMagic confere assinatura real para formatos binários/imagem/áudio/vídeo e barra HTML/SVG em texto.
+func validMaterialMagic(ext string, data []byte) bool {
+	if len(data) == 0 {
+		return false
+	}
+	hasPrefix := func(p ...byte) bool { return len(data) >= len(p) && string(data[:len(p)]) == string(p) }
+	switch ext {
+	case "pdf":
+		head := data
+		if len(head) > 1024 {
+			head = head[:1024]
+		}
+		return strings.Contains(string(head), "%PDF-")
+	case "zip", "xlsx", "docx", "pptx":
+		return hasPrefix('P', 'K', 0x03, 0x04) || hasPrefix('P', 'K', 0x05, 0x06) || hasPrefix('P', 'K', 0x07, 0x08)
+	case "xls", "doc", "ppt":
+		return hasPrefix(0xD0, 0xCF, 0x11, 0xE0) || hasPrefix('P', 'K', 0x03, 0x04)
+	case "png":
+		return hasPrefix(0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n')
+	case "jpg", "jpeg":
+		return hasPrefix(0xFF, 0xD8, 0xFF)
+	case "gif":
+		return hasPrefix('G', 'I', 'F', '8', '7', 'a') || hasPrefix('G', 'I', 'F', '8', '9', 'a')
+	case "webp":
+		return len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WEBP"
+	case "mp3":
+		return hasPrefix('I', 'D', '3') || (len(data) >= 2 && data[0] == 0xFF && (data[1]&0xE0) == 0xE0)
+	case "mp4":
+		return len(data) >= 12 && string(data[4:8]) == "ftyp"
+	case "json":
+		return json.Valid(data)
+	case "csv", "txt", "md":
+		head := data
+		if len(head) > 4096 {
+			head = head[:4096]
+		}
+		low := strings.ToLower(string(head))
+		return !strings.Contains(low, "<html") && !strings.Contains(low, "<script") && !strings.Contains(low, "<svg") && !strings.Contains(low, "<!doctype html")
+	}
+	return true
 }

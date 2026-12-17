@@ -103,6 +103,7 @@ func buildLinkStatsRange(from, to time.Time) (linkStats, error) {
 	}
 	leads, err := campaignLinks.LeadRows(prev, to)
 	if err != nil {
+		log.Printf("⚠️ links/stats (leads): %v", err)
 		leads = nil // sem a tabela Lead: só os cliques
 	}
 
@@ -130,6 +131,9 @@ func buildLinkStatsRange(from, to time.Time) (linkStats, error) {
 	for _, c := range clicks {
 		if active[c.LinkID] {
 			add(c.LinkID, c.Day, linkCount{Clicks: c.N})
+		} else if i, ok := index[c.Day]; ok {
+			// Link arquivado não volta nos cards ativos, mas seus cliques históricos não somem da série diária.
+			daily[i].linkCount = daily[i].plus(linkCount{Clicks: c.N})
 		}
 	}
 	for _, r := range leads {

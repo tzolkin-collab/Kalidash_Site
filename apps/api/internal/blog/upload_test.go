@@ -165,8 +165,8 @@ func TestBombaDeDescompressao(t *testing.T) {
 	if err := checkDimensions(jpegBytes(100, 100)); err != nil {
 		t.Errorf("imagem comum: %v", err)
 	}
-	if err := checkDimensions([]byte("não é imagem")); err != nil {
-		t.Errorf("formato que a stdlib não lê segue para o limite de bytes: %v", err)
+	if err := checkDimensions([]byte("não é imagem")); err == nil {
+		t.Error("arquivo corrompido ou poliglota deveria ser recusado em checkDimensions")
 	}
 }
 

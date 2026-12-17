@@ -216,6 +216,10 @@ func handleCRMLeads(w http.ResponseWriter, r *http.Request) {
 			}
 			out = append(out, l)
 		}
+		if err := rows.Err(); err != nil {
+			writeErr(w, err)
+			return
+		}
 		w.Header().Set("X-Total-Count", itoa(total))
 		writeJSON(w, http.StatusOK, out)
 	case http.MethodPost:
@@ -347,6 +351,15 @@ func handleCRMLeadByID(w http.ResponseWriter, r *http.Request) {
 		} else {
 			l.CustomData = cur.CustomData // corpo sem customData não apaga os campos (A18)
 		}
+		// Campos controlados pelo servidor não podem ser sobrescritos nem apagados por PUT.
+		l.ProjectID = cur.ProjectID
+		l.ReturningClient = cur.ReturningClient
+		if !pr.has("wasSeen") {
+			l.WasSeen = cur.WasSeen
+		}
+		if !pr.has("firstContactAt") || cur.FirstContactAt != nil {
+			l.FirstContactAt = cur.FirstContactAt
+		}
 		// WP4-2: não qualifica pelo PUT (só por .../qualify); o descarte pede motivo da lista; restaurar limpa o motivo.
 		if err := leadLifecycleRules(&l, &cur); err != nil {
 			writeLinkErr(w, err)
@@ -365,7 +378,11 @@ func handleCRMLeadByID(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if err := saveLeadRecord(&l, true); err != nil {
+		if err := updateLeadAtomic(&l, cur.Status); err != nil {
+			if errors.Is(err, errLeadStatusConflict) {
+				writeJSON(w, http.StatusConflict, map[string]string{"error": "o lead mudou de situação durante a edição; recarregue e tente novamente"})
+				return
+			}
 			writeErr(w, err)
 			return
 		}
@@ -396,24 +413,65 @@ func handleCRMLeadByID(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+var errLeadStatusConflict = errors.New("status do lead mudou concorrentemente")
+
+// updateLeadAtomic trava a linha do lead (FOR UPDATE) e exige que o status ainda seja expectedStatus antes de gravar,
+// evitando que um PUT concorrente sobrescreva uma qualificação (ACTIVE → QUALIFIED) recém-concluída.
+func updateLeadAtomic(l *LeadDTO, expectedStatus string) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var currentStatus string
+	if err := tx.QueryRow(`SELECT status FROM `+leadTbl+` WHERE id = ? FOR UPDATE`, l.ID).Scan(&currentStatus); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return errNotFound
+		}
+		return err
+	}
+	if currentStatus != expectedStatus {
+		return errLeadStatusConflict
+	}
+	now := time.Now()
+	if _, err := tx.Exec(`UPDATE `+leadTbl+` SET name = ?, email = ?, phone = ?, personId = ?, companyId = ?, pipelineId = ?, stageId = ?, origin = ?, sourceName = ?, owner = ?, estimatedValue = ?, expectedCloseAt = ?, tags = ?, message = ?, status = ?, discardReason = ?, wasSeen = ?, firstContactAt = ?, convertedOpportunityId = ?, returningClient = ?, customData = ?, archivedAt = ?, updatedAt = ?, ownerMemberId = ?, discardNote = ?, projectId = ? WHERE id = ? AND status = ?`,
+		l.Name, l.Email, nullStr(l.Phone), nullStr(l.PersonID), nullStr(l.CompanyID), l.PipelineID, l.StageID, l.Origin, l.SourceName, nullStr(l.Owner), l.EstimatedValue, ptrTime(l.ExpectedCloseAt),
+		jsonOrNull(l.Tags), nullStr(l.Message), l.Status, nullStr(l.DiscardReason), l.WasSeen, ptrTime(l.FirstContactAt), nullStr(l.ConvertedOpportunityID), l.ReturningClient, jsonOrNull(l.CustomData),
+		ptrTime(l.ArchivedAt), now, nullStr(l.OwnerID), nullStr(l.DiscardNote), nullStr(l.ProjectID), l.ID, expectedStatus); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // systemCustomKeys: chaves de customData que só a entrada grava (site, connect.js, API): de onde o lead veio, os
-// dados de correspondência das conversões e a marca de teste. O PUT do admin manda o lead inteiro a partir do que
-// está na tela; um retrato velho apagava a atribuição e o match, e tirar "test" mandava as conversões offline de um
-// lead de teste para o pixel de verdade. No PUT essas chaves vêm sempre do registro atual (nem apagam, nem entram).
-var systemCustomKeys = []string{"attribution", "match", "test", "projectId", "projectName", "env", "tokenId", "via",
-	"formSource", "formId", "formName", "formSelector"}
+// dados de correspondência das conversões, respostas de formulários/materiais e a marca de teste. O PUT do admin
+// manda o lead inteiro a partir do que está na tela; um retrato velho apagava a atribuição e o match, e tirar "test"
+// mandava as conversões offline de um lead de teste para o pixel de verdade. No PUT essas chaves vêm sempre do
+// registro atual (nem apagam, nem entram).
+var systemCustomKeys = []string{
+	"attribution", "match", "test", "projectId", "projectName", "env", "tokenId", "via",
+	"formSource", "formId", "formName", "formSelector",
+	"formAnswers", "formReused", "materialSlug", "materialCode", "submissions", "lastSubmission", "lastSubmissionAt",
+}
 
 func keepSystemCustomData(next, cur map[string]any) map[string]any {
+	var out map[string]any
+	if next != nil {
+		out = make(map[string]any, len(next))
+		for k, v := range next {
+			out[k] = v
+		}
+	}
 	for _, k := range systemCustomKeys {
 		v, had := cur[k]
 		switch {
-		case had && next == nil:
-			next = map[string]any{k: v}
+		case had && out == nil:
+			out = map[string]any{k: v}
 		case had:
-			next[k] = v
+			out[k] = v
 		default:
-			delete(next, k)
+			delete(out, k)
 		}
 	}
-	return next
+	return out
 }

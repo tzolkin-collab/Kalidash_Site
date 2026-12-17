@@ -74,7 +74,7 @@ func loadSpendConfig() spendConfig {
 		GAdsVersion:       envStr("GOOGLE_ADS_API_VERSION"),
 	}
 	if c.GAdsVersion == "" {
-		c.GAdsVersion = "v26"
+		c.GAdsVersion = "v19"
 	}
 	return c
 }

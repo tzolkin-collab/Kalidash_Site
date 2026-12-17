@@ -136,8 +136,8 @@ func isWrite(method string) bool {
 func withAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		scope, public := routeScope(r)
-		if r.URL.Path == "/api/public/leads" || strings.HasPrefix(r.URL.Path, "/api/connect/") || oauthBypass(r.URL.Path) {
-			next.ServeHTTP(w, r) // CORS e autenticação próprios (public_leads.go, connect_ingest.go)
+		if r.URL.Path == "/api/public/leads" || r.URL.Path == "/api/public/track" || r.URL.Path == "/api/public/newsletter/unsubscribe" || strings.HasPrefix(r.URL.Path, "/api/connect/") || strings.HasPrefix(r.URL.Path, "/api/webhooks/in/") || oauthBypass(r.URL.Path) {
+			next.ServeHTTP(w, r) // CORS e autenticação próprios (public_leads.go, site_sessions.go, connect_ingest.go, webhooks_in.go)
 			return
 		}
 		// /api/mcp só aceita "Authorization: Bearer" (nunca o cookie). Sem cookie não há CSRF, então qualquer origem

@@ -36,7 +36,7 @@ var apiTables = []string{
 	"HubspotJob",                                          // hubspot.go
 	"AutomationJob", "OutboundWebhook", "WebhookDelivery", "TeamNotification", // funnel_automations.go, webhooks_out.go, notifications.go
 	"InboundWebhook", "InboundWebhookEvent", // webhooks_in.go
-	"Material", "MaterialSettings", "MaterialGrant", // internal/materials
+	"Material", "MaterialSettings", "MaterialGrant", "MaterialCode", // internal/materials
 	"SiteFormConfig",  // internal/siteforms
 	"SiteVisitorPass", // site_visitor.go
 	"SiteSession",    // site_sessions.go

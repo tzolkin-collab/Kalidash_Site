@@ -130,6 +130,9 @@ func Render(text string, vars map[string]string, escape bool) string {
 		key := strings.ToLower(strings.TrimSpace(text[i+2 : i+j]))
 		val := vars[key]
 		if escape {
+			if isURLAttrContext(b.String()) {
+				val = sanitizeAttrURL(val)
+			}
 			val = html.EscapeString(val)
 		} else {
 			val = strings.NewReplacer("\r", " ", "\n", " ").Replace(val)
@@ -138,6 +141,53 @@ func Render(text string, vars map[string]string, escape bool) string {
 		text = text[i+j+2:]
 	}
 	return b.String()
+}
+
+// isURLAttrContext detecta se o ponto atual do HTML acabou de abrir um atributo href="..." ou src="...".
+func isURLAttrContext(prefix string) bool {
+	s := strings.TrimRight(prefix, " \t\r\n")
+	if len(s) == 0 {
+		return false
+	}
+	if last := s[len(s)-1]; last == '"' || last == '\'' {
+		s = strings.TrimRight(s[:len(s)-1], " \t\r\n")
+	}
+	if len(s) == 0 || s[len(s)-1] != '=' {
+		return false
+	}
+	s = strings.ToLower(strings.TrimRight(s[:len(s)-1], " \t\r\n"))
+	for _, attr := range []string{"href", "src"} {
+		if strings.HasSuffix(s, attr) {
+			if len(s) == len(attr) {
+				return true
+			}
+			prev := s[len(s)-len(attr)-1]
+			if prev == ' ' || prev == '\t' || prev == '\n' || prev == '\r' || prev == '<' {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// sanitizeAttrURL bloqueia esquemas executáveis (javascript:, vbscript:, data:) em href/src de e-mails.
+func sanitizeAttrURL(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	// Remove caracteres de controle/espaços usados para ofuscar "java\tscript:".
+	var clean strings.Builder
+	for _, r := range trimmed {
+		if r > 0x20 && r != 0x7f {
+			clean.WriteRune(r)
+		}
+	}
+	low := strings.ToLower(clean.String())
+	if strings.HasPrefix(low, "javascript:") || strings.HasPrefix(low, "vbscript:") || strings.HasPrefix(low, "data:") {
+		return ""
+	}
+	return raw
 }
 
 // Atoi lê um inteiro não negativo (só dígitos, até ~1 bilhão); qualquer outra coisa devolve def.

@@ -260,6 +260,32 @@ func (mod *Module) customIDs() ([]string, error) {
 	return ids, rows.Err()
 }
 
+// loadAll carrega todas as linhas de SiteFormConfig em uma única consulta (elimina N+1 no handleList).
+func (mod *Module) loadAll() (map[string]record, error) {
+	rows, err := mod.db.Query(`SELECT id, config, updatedAt, updatedBy FROM SiteFormConfig`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	all := map[string]record{}
+	for rows.Next() {
+		var id, raw string
+		var at time.Time
+		var by sql.NullString
+		if err := rows.Scan(&id, &raw, &at, &by); err != nil {
+			return nil, err
+		}
+		atCopy := at
+		rec := record{found: true, UpdatedAt: &atCopy, UpdatedBy: by.String}
+		if err := json.Unmarshal([]byte(raw), &rec.stored); err != nil {
+			log.Printf("⚠️ Formulário %s: configuração ilegível, fica o padrão: %v", id, err)
+			rec.stored = stored{}
+		}
+		all[id] = rec
+	}
+	return all, rows.Err()
+}
+
 func (mod *Module) handleList(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		mod.create(w, r)
@@ -269,31 +295,23 @@ func (mod *Module) handleList(w http.ResponseWriter, r *http.Request) {
 		httpx.MethodNotAllowed(w)
 		return
 	}
-	out := []View{}
-	for _, def := range Catalog {
-		rec, err := mod.load(def.ID)
-		if err != nil {
-			httpx.Err(w, err)
-			return
-		}
-		out = append(out, view(withSteps(def, rec.Steps), rec))
-	}
-	ids, err := mod.customIDs()
+	all, err := mod.loadAll()
 	if err != nil {
 		httpx.Err(w, err)
 		return
 	}
+	out := make([]View, 0, len(Catalog))
+	for _, def := range Catalog {
+		rec := all[def.ID]
+		out = append(out, view(withSteps(def, rec.Steps), rec))
+	}
 	custom := []View{}
 	created := map[string]time.Time{}
-	for _, id := range ids {
-		def, rec, ok, err := mod.resolve(id)
-		if err != nil {
-			httpx.Err(w, err)
-			return
-		}
-		if !ok {
+	for id, rec := range all {
+		if !IsCustomID(id) {
 			continue
 		}
+		def := withSteps(customDef(id, rec.Name), rec.Steps)
 		if rec.CreatedAt != nil {
 			created[id] = *rec.CreatedAt
 		}
@@ -320,6 +338,25 @@ func (mod *Module) put(id string, cfg stored, actor string, now time.Time) error
 		ON DUPLICATE KEY UPDATE config = VALUES(config), updatedAt = VALUES(updatedAt), updatedBy = VALUES(updatedBy)`,
 		id, string(raw), now, actor)
 	return err
+}
+
+func (mod *Module) insertNew(id string, cfg stored, actor string, now time.Time) error {
+	raw, _ := json.Marshal(cfg)
+	_, err := mod.db.Exec(`INSERT INTO SiteFormConfig (id, config, updatedAt, updatedBy) VALUES (?, ?, ?, ?)`,
+		id, string(raw), now, actor)
+	return err
+}
+
+// cloneStored copia campos/textos/skip/steps ao clonar um formulário existente.
+func cloneStored(name string, now time.Time, from *record) stored {
+	cfg := stored{Name: name, CreatedAt: &now}
+	if from != nil {
+		cfg.Fields = from.Fields
+		cfg.Texts = from.Texts
+		cfg.Skip = from.Skip
+		cfg.Steps = from.Steps
+	}
+	return cfg
 }
 
 // create faz um formulário de material novo: em branco (as perguntas e os textos do "Material" padrão) ou copiando
@@ -349,7 +386,7 @@ func (mod *Module) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now()
-	cfg := stored{Name: name, CreatedAt: &now}
+	var fromRec *record
 	if in.From != "" {
 		def, rec, ok, err := mod.resolve(in.From)
 		if err != nil {
@@ -360,17 +397,25 @@ func (mod *Module) create(w http.ResponseWriter, r *http.Request) {
 			httpx.JSON(w, http.StatusBadRequest, map[string]string{"error": "só dá para copiar um formulário de material"})
 			return
 		}
-		cfg.Fields, cfg.Texts, cfg.Skip = rec.Fields, rec.Texts, rec.Skip
+		fromRec = &rec
 	}
-	id := "mf_" + newCustomKey()[2:]
+	cfg := cloneStored(name, now, fromRec)
 	actor := mod.deps.Actor(r)
-	if err := mod.put(id, cfg, actor, now); err != nil {
+	var id string
+	for attempt := 0; attempt < 5; attempt++ {
+		id = "mf_" + newCustomKey()[2:]
+		err = mod.insertNew(id, cfg, actor, now)
+		if err == nil || !httpx.IsDuplicateKey(err) {
+			break
+		}
+	}
+	if err != nil {
 		httpx.Err(w, err)
 		return
 	}
 	log.Printf("AUTH: %s criou o formulário %s (%s)", actor, id, name)
 	mod.deps.NotifySiteTags([]string{CacheTag})
-	httpx.JSON(w, http.StatusCreated, view(customDef(id, name), record{stored: cfg, found: true, UpdatedAt: &now, UpdatedBy: actor}))
+	httpx.JSON(w, http.StatusCreated, view(withSteps(customDef(id, name), cfg.Steps), record{stored: cfg, found: true, UpdatedAt: &now, UpdatedBy: actor}))
 }
 
 func notFound(w http.ResponseWriter) {

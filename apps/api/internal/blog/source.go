@@ -43,7 +43,11 @@ var publicIP = func(ip net.IP) bool {
 	return true
 }
 
-func sourceClient() *http.Client {
+var sharedSourceClient = newSourceClient()
+
+func sourceClient() *http.Client { return sharedSourceClient }
+
+func newSourceClient() *http.Client {
 	dialer := &net.Dialer{
 		Timeout: 5 * time.Second,
 		// Control roda com o IP já resolvido, em toda conexão (inclusive a de um redirecionamento).

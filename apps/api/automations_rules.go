@@ -537,6 +537,10 @@ func evaluateJobStillWanted(j autoJob, step funnelStep, stepFound bool, ctx auto
 	if !step.Enabled {
 		return "Cancelado: a regra foi pausada antes da execução"
 	}
+	// Ação agendada (runAt > createdAt): reavalia condições no momento real de rodar (mesmo com cancelOnAdvance=false).
+	if len(step.Conditions) > 0 && j.RunAt.After(j.CreatedAt) && !evalStepConditions(step, ctx) {
+		return "Cancelado: as condições da regra não batem mais"
+	}
 	if !step.shouldCancelOnAdvance() {
 		return ""
 	}
@@ -558,10 +562,6 @@ func evaluateJobStillWanted(j autoJob, step funnelStep, stepFound bool, ctx auto
 		if step.StageID != "" && ctx.StageID != "" && ctx.StageID != step.StageID {
 			return "Cancelado: a oportunidade saiu da etapa da regra"
 		}
-	}
-	// Ação agendada (runAt > createdAt): reavalia condições no momento real de rodar.
-	if len(step.Conditions) > 0 && j.RunAt.After(j.CreatedAt) && !evalStepConditions(step, ctx) {
-		return "Cancelado: as condições da regra não batem mais"
 	}
 	return ""
 }

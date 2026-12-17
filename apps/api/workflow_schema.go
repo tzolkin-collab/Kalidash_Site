@@ -111,13 +111,18 @@ func ensureWorkflowColumns() {
 	if err := migrate.AddColumns(db, workflowColumns...); err != nil {
 		log.Fatalf("❌ Funis: %v", err)
 	}
+	if err := migrate.AddIndexes(db,
+		migrate.Index{Table: "Task", Name: "idx_task_assignee", Cols: "assigneeMemberId"},
+		migrate.Index{Table: "Task", Name: "idx_task_done", Cols: "done"},
+		migrate.Index{Table: "Opportunity", Name: "idx_opp_pipeline", Cols: "pipelineId"},
+	); err != nil {
+		log.Println("⚠️ Funis (índices):", err)
+	}
 	// Tarefa já concluída antes do status existir vira DONE (idempotente: só toca em quem está incoerente).
 	if _, err := db.Exec(`UPDATE Task SET status = 'DONE' WHERE done = 1 AND status <> 'DONE'`); err != nil {
 		log.Println("⚠️ Funis: backfill de Task.status falhou (o status é derivado de `done` na leitura):", err)
 	}
-	if err := backfillOpportunityPipelines(); err != nil {
-		log.Println("⚠️ Funis: backfill de Opportunity.pipelineId falhou (as contagens usam a etapa):", err)
-	}
+	// backfillOpportunityPipelines roda em main.go depois de alignCollations() para evitar Error 1267 no 1º boot em MySQL 8.
 }
 
 // backfillOpportunityPipelines grava o funil nas oportunidades que ainda não têm, a partir do id da etapa.

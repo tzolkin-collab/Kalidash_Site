@@ -129,8 +129,12 @@ func handleNotificationRead(w http.ResponseWriter, r *http.Request) {
 	mid := currentMemberID(r)
 	var err error
 	if mid != "" {
-		// Só marca como lida a notificação do próprio membro (evita que um clique apague broadcast de toda a equipe).
-		_, err = db.Exec(`UPDATE TeamNotification SET readAt = COALESCE(readAt, ?) WHERE id = ? AND memberId = ?`, time.Now(), id, mid)
+		// Quem vê broadcasts antigos (memberId = '', com leads:read) também consegue marcá-los como lidos.
+		if m, ok := principalOf(r); ok && hasScope(m.Scopes, "leads:read") {
+			_, err = db.Exec(`UPDATE TeamNotification SET readAt = COALESCE(readAt, ?) WHERE id = ? AND (memberId = ? OR memberId = '')`, time.Now(), id, mid)
+		} else {
+			_, err = db.Exec(`UPDATE TeamNotification SET readAt = COALESCE(readAt, ?) WHERE id = ? AND memberId = ?`, time.Now(), id, mid)
+		}
 	} else {
 		_, err = db.Exec(`UPDATE TeamNotification SET readAt = COALESCE(readAt, ?) WHERE id = ?`, time.Now(), id)
 	}
@@ -149,7 +153,11 @@ func handleNotificationsReadAll(w http.ResponseWriter, r *http.Request) {
 	mid := currentMemberID(r)
 	var err error
 	if mid != "" {
-		_, err = db.Exec(`UPDATE TeamNotification SET readAt = ? WHERE readAt IS NULL AND memberId = ?`, time.Now(), mid)
+		if m, ok := principalOf(r); ok && hasScope(m.Scopes, "leads:read") {
+			_, err = db.Exec(`UPDATE TeamNotification SET readAt = ? WHERE readAt IS NULL AND (memberId = ? OR memberId = '')`, time.Now(), mid)
+		} else {
+			_, err = db.Exec(`UPDATE TeamNotification SET readAt = ? WHERE readAt IS NULL AND memberId = ?`, time.Now(), mid)
+		}
 	} else {
 		_, err = db.Exec(`UPDATE TeamNotification SET readAt = ? WHERE readAt IS NULL`, time.Now())
 	}

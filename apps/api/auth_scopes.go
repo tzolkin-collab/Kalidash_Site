@@ -182,6 +182,9 @@ func routeScope(r *http.Request) (scope string, public bool) {
 	case !strings.HasPrefix(p, "/api/"):
 		// /auth/* tem login/callback/logout/me, que se autenticam por conta própria. O resto nem existe (404).
 		return "", true
+	case read && p == "/api/healthz":
+		// Sonda de saúde do EasyPanel / proxy: responde só ok/status do banco.
+		return "", true
 	case p == "/api/public/leads":
 		// Captura de lead pelos formulários das LPs. Tem origem permitida, limite por IP e honeypot próprios.
 		return "", true
@@ -224,11 +227,16 @@ func routeScope(r *http.Request) (scope string, public bool) {
 		// O site (Next) lê o artigo publicado por slug, as categorias, os textos da galeria e os textos e blocos do
 		// blog (internal/blog/texts.go) sem login.
 		return "", true
+	case p == "/api/public/newsletter/unsubscribe":
+		// Descadastro público da newsletter via token do inscrito (LGPD, internal/newsletter/subscribers.go).
+		return "", true
 	case read && p == "/api/public/newsletter/ctas":
 		// Textos e liga/desliga dos CTAs de inscrição: o site lê sem login (internal/newsletter/ctas.go).
 		return "", true
-	case strings.HasPrefix(p, "/api/public/materials/"):
-		// Materiais publicados (o site lê sem login) e a conferência do código, com limite por IP (materials.go).
+	case p == "/api/public/materials" || strings.HasPrefix(p, "/api/public/materials/"):
+		// Materiais publicados (o site lê sem login: a galeria de /materiais e cada material por slug) e a
+		// conferência do código, com limite por IP (materials.go). Sem o caminho exato, a galeria cairia no
+		// "nega por padrão" do fim desta função e o visitante anônimo levaria 401.
 		return "", true
 	case read && strings.HasPrefix(p, "/api/public/forms/"):
 		// Perguntas e textos dos formulários do site: o site lê sem login (internal/siteforms).

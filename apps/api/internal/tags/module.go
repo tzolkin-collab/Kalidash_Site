@@ -32,4 +32,4 @@ func (mod *Module) EnsureSchema() { mod.ensureTagSchema() }
 func (mod *Module) Register(mux *http.ServeMux) { mod.registerTagRoutes(mux) }
 
 // Tables são as tabelas do módulo.
-var Tables = []string{"Tag"}
+var Tables = []string{"Tag", "TagCategory"}

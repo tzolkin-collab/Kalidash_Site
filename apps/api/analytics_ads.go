@@ -301,8 +301,11 @@ func handleAnalyticsAds(w http.ResponseWriter, r *http.Request) {
 		if rep.Error != "" {
 			return rep, errors.New(rep.Error)
 		}
-		if rep.Warning != "" {
-			return rep, errors.New(rep.Warning) // relatório parcial fica só o tempo de erro: a próxima abertura tenta de novo
+		// Só reduz TTL para ErrTTL quando alguma conta realmente falhou; avisos informativos (ex.: multi-moeda) mantêm TTL normal.
+		for _, a := range rep.Accounts {
+			if a.Error != "" {
+				return rep, errors.New(rep.Warning)
+			}
 		}
 		return rep, nil
 	})

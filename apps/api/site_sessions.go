@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"kalidash-logs/internal/platform/migrate"
 	"kalidash-logs/internal/platform/period"
 )
 
@@ -157,6 +158,10 @@ func ensureSiteSessionSchema() {
 		)`)
 	if err != nil {
 		log.Println("⚠️ SiteSession:", err)
+		return
+	}
+	if err := migrate.AddIndexes(db, migrate.Index{Table: "SiteSession", Name: "idx_sitesession_visitor_started", Cols: "visitorId, startedAt"}); err != nil {
+		log.Println("⚠️ SiteSession índice:", err)
 	}
 }
 
@@ -434,9 +439,19 @@ func handlePublicTrack(w http.ResponseWriter, r *http.Request) {
 // atropelam). A sessão só nasce com uma página vista: presença e eventos soltos de uma sessão desconhecida são
 // descartados (aba aberta antes do deploy, ou sessão que o site já trocou).
 func recordTrack(in trackInput, ua string, now time.Time) error {
+	for attempt := 0; attempt < 2; attempt++ {
+		retry, err := recordTrackOnce(in, ua, now)
+		if !retry {
+			return err
+		}
+	}
+	return nil
+}
+
+func recordTrackOnce(in trackInput, ua string, now time.Time) (bool, error) {
 	tx, err := db.Begin()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
 
@@ -447,7 +462,7 @@ func recordTrack(in trackInput, ua string, now time.Time) error {
 			hasView = hasView || ev.Name == "page_view"
 		}
 		if !hasView {
-			return nil
+			return false, nil
 		}
 		start := now
 		for _, ev := range in.Events {
@@ -461,30 +476,31 @@ func recordTrack(in trackInput, ua string, now time.Time) error {
 			Origin: map[string]string{}, Step: "visita",
 		}
 		if !s.apply(in, now) {
-			return nil
+			return false, nil
 		}
 		if err := insertSession(tx, s); err != nil {
 			if isDuplicateKey(err) {
-				// outro lote criou a sessão ao mesmo tempo: o próximo envio junta os eventos
-				return nil
+				// Outro lote criou a sessão ao mesmo tempo: refaz a transação já encontrando a linha existente
+				// para não perder eventos (ex.: form_start/lead) que chegaram no segundo lote.
+				return true, nil
 			}
-			return err
+			return false, err
 		}
-		return tx.Commit()
+		return false, tx.Commit()
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	if in.VisitorID != "" && s.VisitorID != "" && in.VisitorID != s.VisitorID {
-		return nil // id de sessão de outro visitante: não mistura
+		return false, nil // id de sessão de outro visitante: não mistura
 	}
 	if !s.apply(in, now) {
-		return nil
+		return false, nil
 	}
 	if err := updateSession(tx, s); err != nil {
-		return err
+		return false, err
 	}
-	return tx.Commit()
+	return false, tx.Commit()
 }
 
 const selSession = `SELECT id, visitorId, newVisitor, startedAt, lastSeenAt, device, browser, landingPath, referrer,
@@ -615,6 +631,11 @@ func handleSiteSessions(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		out = append(out, summarize(s, now))
+	}
+	if err := rows.Err(); err != nil {
+		log.Printf("❌ sessões do site: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "não consegui ler as sessões"})
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"sessions": out, "truncated": truncated, "now": isoMs(now)})
 }

@@ -519,10 +519,11 @@ func (mod *Module) Facts(from, to time.Time) ([]SignupFact, error) {
 	return out, rows.Err()
 }
 
-// RegisterList liga a leitura da lista. Fica de fora de Register porque não depende de EMAIL_AUTOMATIONS: a tela
-// Newsletter mostra os inscritos mesmo com as edições desligadas.
+// RegisterList liga a leitura da lista e o descadastro público (LGPD). Fica de fora de Register porque não depende
+// de EMAIL_AUTOMATIONS: a tela Newsletter mostra os inscritos e o opt-out funciona mesmo com as edições desligadas.
 func (mod *Module) RegisterList(mux *http.ServeMux) {
 	mux.HandleFunc("/api/email/newsletter/subscribers", mod.deps.Wrap(mod.handleSubscribers))
+	mux.HandleFunc("/api/public/newsletter/unsubscribe", mod.handlePublicUnsubscribe)
 }
 
 func (mod *Module) handleSubscribers(w http.ResponseWriter, r *http.Request) {
@@ -530,11 +531,68 @@ func (mod *Module) handleSubscribers(w http.ResponseWriter, r *http.Request) {
 		httpx.MethodNotAllowed(w)
 		return
 	}
-	mod.importLegacyQuietly()
 	list, err := mod.List()
 	if err != nil {
 		httpx.Err(w, err)
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"subscribers": list})
+}
+
+// UnsubscribeByToken marca o inscrito dono do token como UNSUBSCRIBED (idempotente). Devolve false se o token não existir.
+func (mod *Module) UnsubscribeByToken(token string, now time.Time) (bool, error) {
+	token = strings.TrimSpace(token)
+	if len(token) < 20 || len(token) > 64 {
+		return false, nil
+	}
+	var subID string
+	err := mod.db.QueryRow(`SELECT subscriberId FROM NewsletterSignup WHERE accessToken = ? LIMIT 1`, token).Scan(&subID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	_, err = mod.db.Exec(`UPDATE NewsletterSubscriber SET status = ?, unsubscribedAt = COALESCE(unsubscribedAt, ?), updatedAt = ? WHERE id = ?`,
+		StatusUnsubscribed, now, now, subID)
+	return err == nil, err
+}
+
+// GET/POST /api/public/newsletter/unsubscribe?token=... (LGPD: revogação de consentimento via token do inscrito).
+func (mod *Module) handlePublicUnsubscribe(w http.ResponseWriter, r *http.Request) {
+	var token string
+	switch r.Method {
+	case http.MethodGet:
+		token = strings.TrimSpace(r.URL.Query().Get("token"))
+	case http.MethodPost:
+		var body struct {
+			Token string `json:"token"`
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		token = strings.TrimSpace(body.Token)
+		if token == "" {
+			token = strings.TrimSpace(r.URL.Query().Get("token"))
+		}
+	default:
+		httpx.MethodNotAllowed(w)
+		return
+	}
+	ok, err := mod.UnsubscribeByToken(token, time.Now())
+	if err != nil {
+		httpx.Err(w, err)
+		return
+	}
+	if !ok {
+		httpx.JSON(w, http.StatusNotFound, map[string]string{"error": "link de descadastro inválido ou expirado"})
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Descadastro confirmado — Kalidash</title><body style="font-family:system-ui;max-width:28rem;margin:4rem auto;padding:0 1rem"><h1>Descadastro confirmado</h1><p>Seu e-mail foi removido da lista da newsletter da Kalidash.</p></body>`))
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true, "status": StatusUnsubscribed})
 }

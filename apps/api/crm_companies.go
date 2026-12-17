@@ -249,6 +249,11 @@ func handleCompanies(w http.ResponseWriter, r *http.Request) {
 			}
 			out = append(out, c)
 		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			writeErr(w, err)
+			return
+		}
 		rows.Close()
 		if err := loadStakeholders(out); err != nil {
 			writeErr(w, err)
