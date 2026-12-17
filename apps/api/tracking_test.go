@@ -382,3 +382,18 @@ func TestDeliverConversion(t *testing.T) {
 		t.Error("sem configuração deve marcar skipped")
 	}
 }
+
+// Telefone para a Meta: o brasileiro sem DDI ganha 55; o escrito com "+" já traz o país e fica como veio.
+func TestNormPhone(t *testing.T) {
+	for in, want := range map[string]string{
+		"(11) 98888-7777":    "5511988887777",
+		"11 3333-4444":       "551133334444",
+		"+55 11 98888-7777":  "5511988887777",
+		"+1 415 555 1234":    "14155551234",
+		"0055 11 98888-7777": "5511988887777",
+	} {
+		if got := normPhone(in); got != want {
+			t.Errorf("normPhone(%q) = %q, queria %q", in, got, want)
+		}
+	}
+}

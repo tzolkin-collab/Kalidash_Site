@@ -349,9 +349,13 @@ func sha256Hex(s string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// normPhone: só dígitos, com o código do país. Número brasileiro sem DDI (10 ou 11 dígitos) ganha 55.
+// normPhone: só dígitos, com o código do país. Número brasileiro sem DDI (10 ou 11 dígitos) ganha 55. Escrito
+// com "+", o número já traz o país: +1 415 555 1234 também tem 11 dígitos e virava um número brasileiro no hash.
 func normPhone(p string) string {
 	d := strings.TrimLeft(digits(p), "0")
+	if strings.HasPrefix(strings.TrimSpace(p), "+") {
+		return d
+	}
 	if len(d) == 10 || len(d) == 11 {
 		d = "55" + d
 	}
