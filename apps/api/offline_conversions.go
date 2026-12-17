@@ -99,9 +99,15 @@ var projectMediaOn = func(projectID string) bool {
 	return err == nil && p.MediaConversions
 }
 
-// dispatchOffline: em segundo plano, uma vez por event_id (TrackingEvent). Trocável nos testes.
+// dispatchOffline: em segundo plano, uma vez por event_id (TrackingEvent). Trocável nos testes. Entra no trackingWG
+// como as conversões do site: num deploy, a API espera o envio em voo terminar (shutdownTracking) em vez de cortá-lo
+// no meio, já com o event_id marcado como processado e a conversão nunca mais enviada.
 var dispatchOffline = func(ev conversionEvent) {
-	go deliverOffline(loadTrackingConfig(), ev)
+	trackingWG.Add(1)
+	go func() {
+		defer trackingWG.Done()
+		deliverOffline(loadTrackingConfig(), ev)
+	}()
 }
 
 func deliverOffline(cfg trackingConfig, ev conversionEvent) {
