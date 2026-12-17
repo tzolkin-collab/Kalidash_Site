@@ -81,8 +81,6 @@ export default function NewsletterSignup({ placement, variant = "band", origem, 
       trackFormError(`newsletter_${placement}`, Object.keys(next));
       return;
     }
-    trackFormSubmit(`newsletter_${placement}`);
-
     setStatus("sending");
     const eventId = (eventIdRef.current ??= newEventId());
     try {
@@ -103,6 +101,7 @@ export default function NewsletterSignup({ placement, variant = "band", origem, 
       });
       if (!res.ok) throw new Error(String(res.status));
       const out = await res.json().catch(() => ({}));
+      trackFormSubmit(`newsletter_${placement}`, out);
       eventIdRef.current = null;
       saveVisitorPass(out);
       onSent?.(out);

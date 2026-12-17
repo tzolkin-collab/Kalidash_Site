@@ -56,8 +56,6 @@ export default function DiagnosticoForm() {
       trackFormError("home_diagnostico", Object.keys(next));
       return;
     }
-    trackFormSubmit("home_diagnostico");
-
     setStatus("sending");
     const eventId = (eventIdRef.current ??= newEventId());
     try {
@@ -68,6 +66,7 @@ export default function DiagnosticoForm() {
       });
       if (!res.ok) throw new Error(String(res.status));
       const out = await res.json().catch(() => ({}));
+      trackFormSubmit("home_diagnostico", out);
       setStatus("sent");
       eventIdRef.current = null;
       trackLead(eventId, "home_diagnostico", out, {

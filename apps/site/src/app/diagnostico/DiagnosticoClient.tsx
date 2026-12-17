@@ -115,7 +115,6 @@ export default function DiagnosticoClient({ form = DEFAULT_FORMS.diagnostico }: 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!validateStep(step)) return;
-    trackFormSubmit("diagnostico");
 
     const attribution = getAttribution();
     if (interest) attribution.interest = interest;
@@ -143,6 +142,7 @@ export default function DiagnosticoClient({ form = DEFAULT_FORMS.diagnostico }: 
       });
       if (!res.ok) throw new Error(String(res.status));
       const out = await res.json().catch(() => ({}));
+      trackFormSubmit("diagnostico", out);
       setStatus("sent");
       eventIdRef.current = null;
       saveVisitorPass(out);

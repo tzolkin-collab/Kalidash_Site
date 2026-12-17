@@ -36,7 +36,9 @@ let firstView = true;
 let scrollDone = new Set<number>();
 let formsStarted = new Set<string>();
 
-const off = () => typeof window === "undefined" || isUntracked(window.location.pathname);
+// Só depois de startSessionTracking, que só o público liga (components/Analytics): antes os formulários da equipe
+// (?interno=1) e do endereço *.vercel.app ainda gravavam sessão, lead e etapas no nosso banco.
+const off = () => typeof window === "undefined" || !started || isUntracked(window.location.pathname);
 // Caminho e, da busca, só a origem (sessionCore.originSearch): antes ia a busca inteira, com o que viesse nela.
 const here = () => window.location.pathname + originSearch(window.location.search);
 
@@ -182,12 +184,17 @@ export function trackFormStep(form: string, step: string) {
   enqueue({ name: "form_step", data: { form, step } }, true);
 }
 
-/** Campos com erro de validação (só os nomes). */
-/** Envio de formulário que passou na validação (chamado pelo formulário, antes de mandar para a API). */
-export function trackFormSubmit(form: string) {
+/**
+ * Envio de formulário que a API aceitou (chamado depois da resposta ok). Antes saía antes do envio: um 422, um 5xx ou
+ * a rede fora ficavam como "Enviou o formulário" no admin, e cada nova tentativa somava outro. Robô (ignored) e
+ * reenvio do mesmo event_id (duplicate) não contam.
+ */
+export function trackFormSubmit(form: string, res: { ignored?: boolean; duplicate?: boolean } = {}) {
+  if (res.ignored || res.duplicate) return;
   enqueue({ name: "form_submit", data: { form } }, true);
 }
 
+/** Campos com erro de validação (só os nomes). */
 export function trackFormError(form: string, fields: string[]) {
   if (fields.length) enqueue({ name: "form_error", data: { form, field: fields.join(",").slice(0, 160) } });
 }
@@ -273,7 +280,9 @@ function presence() {
 
 function onHide() {
   if (document.visibilityState === "hidden") {
-    if (!off()) queue.push({ name: "ping", t: Date.now(), url: here() }); // fecha o tempo na página
+    // Fecha o tempo na página, só com a sessão ainda viva: uma aba parada há horas reabria a visita velha (duração
+    // inflada e "No site agora") ao ser escondida.
+    if (!off() && currentSessionId()) queue.push({ name: "ping", t: Date.now(), url: here() });
     flush(true);
   }
 }

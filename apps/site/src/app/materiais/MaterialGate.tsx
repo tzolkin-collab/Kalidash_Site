@@ -71,7 +71,10 @@ function openWithPass(slug: string, code: string): Promise<PublicMaterial | null
         if (!token) return null;
         try { localStorage.setItem(materialAccessKey(slug), token); } catch {}
         saveVisitorPass(out);
-        trackSessionEvent("cta_click", { label: "Material aberto com cadastro anterior", href: `/materiais/${slug}` }, true);
+        // O pedido virou lead no CRM: a visita fica como convertida e liga à ficha do lead (event_id), como no
+        // formulário. Antes ia um cta_click inventado, que contava clique em CTA e não marcava a conversão. Sem
+        // Pixel nem GA4: a API não manda conversão para o passe (reused), a pessoa já converteu antes.
+        if (typeof out.eventId === "string") trackSessionEvent("lead", { form: "material", event_id: out.eventId }, true);
         return await unlockMaterial({ token, slug });
       } catch {
         return null;
@@ -205,7 +208,6 @@ function MaterialLeadForm({ material, code, form, onOpen, preview = false }: {
     }
     setErrors(found);
     if (Object.keys(found).length) { trackFormError("material", Object.keys(found)); return; }
-    trackFormSubmit("material");
     const eventId = (eventIdRef.current ??= newEventId());
     const text = (k: string) => (typeof answers[k] === "string" ? (answers[k] as string).trim() : "");
     setBusy(true);
@@ -230,6 +232,7 @@ function MaterialLeadForm({ material, code, form, onOpen, preview = false }: {
       });
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new UnlockError(typeof out.error === "string" && res.status < 500 ? out.error : t("error"), res.status);
+      trackFormSubmit("material", out);
       eventIdRef.current = null;
       saveVisitorPass(out);
       trackLead(eventId, "material", out, { lead_source: source, material: slug });
