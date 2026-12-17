@@ -1515,6 +1515,9 @@
 .page .body :global(.author) :is(figure, img) ~ strong { align-self: end; }
 .page .body :global(.author) :is(figure, img) ~ p { align-self: start; }
 .page .body :global(.author):not(:last-child) { margin-bottom: 1.8em; }
+/* Nome em negrito abrindo a frase da bio: fica um texto só, centrado ao lado da foto, com o nome em negrito comum */
+.page .body :global(.author) :is(figure, img) + p { grid-row: 1 / span 2; align-self: center; margin: 0; }
+.page .body :global(.author) p strong { display: inline; font-family: inherit; font-size: inherit; font-weight: 700; }
 
 /* FAQ: perguntas entre réguas, sem caixas */
 .page .body :global(.faq) { margin: 1.4em 0 2em; border-bottom: 1px solid var(--rule); }
