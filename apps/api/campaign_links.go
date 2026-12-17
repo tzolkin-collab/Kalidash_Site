@@ -137,7 +137,7 @@ func normalizeDestination(raw string) (string, error) {
 			return "", errors.New("o destino precisa ser uma página do site (ex.: /blog/artigo)")
 		}
 		if !siteHost(u.Hostname()) {
-			if u.User != nil || !connectedProjectHost(u.Hostname()) {
+			if u.User != nil || !connectedProjectOrigin(u.Scheme+"://"+strings.ToLower(u.Host)) {
 				return "", errors.New("o destino precisa ser uma página do site (ex.: /blog/artigo) ou de um projeto conectado")
 			}
 			external = true
@@ -179,9 +179,11 @@ func siteHost(h string) bool {
 		h == "kalidash.com" || strings.HasSuffix(h, ".kalidash.com")
 }
 
-// connectedProjectHost diz se o domínio é de um projeto conectado ativo (o domínio do URL dele ou de uma das origens
-// extras), com ou sem "www.". Variável para os testes trocarem a fonte.
-var connectedProjectHost = func(h string) bool {
+// connectedProjectOrigin diz se a origem (https://dominio) é de um projeto conectado ativo, pela mesma regra com que
+// o projeto aceita lead do connect.js (Project.originAllowed: a origem do URL e as origens extras, com curinga de
+// subdomínio e "www." indiferente). Um link só leva para onde o lead dele também seria aceito. Variável para os
+// testes trocarem a fonte.
+var connectedProjectOrigin = func(origin string) bool {
 	if !connectEnabled() {
 		return false
 	}
@@ -190,20 +192,13 @@ var connectedProjectHost = func(h string) bool {
 		log.Println("⚠️ destino de link: projetos conectados:", err)
 		return false
 	}
-	return hostInProjects(h, projects)
+	return originInProjects(origin, projects)
 }
 
-func hostInProjects(h string, projects []Project) bool {
-	bare := func(x string) string { return strings.TrimPrefix(strings.ToLower(strings.TrimSpace(x)), "www.") }
-	h = bare(h)
-	if h == "" {
-		return false
-	}
-	for _, p := range projects {
-		for _, raw := range append([]string{p.URL}, p.Origins...) {
-			if pu, err := url.Parse(strings.TrimSpace(raw)); err == nil && pu.Hostname() != "" && bare(pu.Hostname()) == h {
-				return true
-			}
+func originInProjects(origin string, projects []Project) bool {
+	for i := range projects {
+		if len(projects[i].allowedOrigins()) > 0 && projects[i].originAllowed(origin) {
+			return true
 		}
 	}
 	return false

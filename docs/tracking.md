@@ -79,8 +79,9 @@ Exemplo (link do "comente aqui" no Instagram que leva ao material):
 
 ### 2.1 Links de divulgação (tagueamento orgânico)
 
-Admin > **Links de divulgação** (`apps/admin/src/features/traffic/pages/traffic/Organic.tsx`, quem edita o blog). Escolha o conteúdo (página do
-site ou artigo publicado), confira o tema (`utm_campaign`, vem do slug) e copie, por canal:
+Admin > **Links de divulgação** (`apps/admin/src/features/traffic/pages/traffic/Organic.tsx`, quem edita o blog). Escolha o conteúdo em
+"Para onde o link leva": o **site Kalidash** é o padrão (página fixa, artigo ou material publicado) e, abaixo, os
+**projetos conectados** (seção 6). Confira o tema (`utm_campaign`, vem do slug ou do nome do projeto) e copie, por canal:
 
 - **Link curto** `kalidash.com.br/l/<código>`: para bio, stories e WhatsApp. O site (`apps/site/src/app/l/[code]/route.ts`)
   pergunta à API (`GET /api/public/links/<código>`) e redireciona (302) para a página com as UTMs; o tracking do site
@@ -90,7 +91,13 @@ site ou artigo publicado), confira o tema (`utm_campaign`, vem do slug) e copie,
 
 Os links ficam na tabela `CampaignLink` (`apps/api/campaign_links.go`): o mesmo destino com as mesmas UTMs reaproveita
 o mesmo código. A aba "Links criados" mostra cliques e leads (leads cuja última campanha bate com a do link). O destino é
-sempre um caminho do próprio site, nunca um endereço externo (o link curto não vira redirecionamento aberto).
+um caminho do próprio site ou o endereço completo de um projeto conectado: a API (`normalizeDestination`) só aceita
+endereço externo cuja origem o projeto aceitaria para lead (`Project.originAllowed`: a origem do URL e as origens extras,
+com curinga de subdomínio), e o `/l/` só redireciona para `http(s)`. Outro domínio é recusado (o link curto não vira
+redirecionamento aberto). Página do site já é rastreada pelo próprio site; o link com UTM é o que falta para quem vai
+direto à LP de um projeto. O lead da LP conta no link pelo mesmo caminho (o `connect.js` grava as UTMs do último toque
+em `customData.attribution`, como o site). Projeto sem funil aparece na lista com aviso: o clique conta, o lead é
+recusado.
 
 ## 3. Atribuição (o que é guardado e quando)
 
@@ -195,6 +202,8 @@ Para subir a nota: pedir cidade/estado/CEP nos formulários (`ct`, `st`, `zp`) e
 - Chave de teste (`kld_test_`) grava o lead com a tag *Teste* e não manda nada para a mídia.
 - O Clarity só é usado se a LP já o carrega (o `connect.js` não instala).
 - Evento para a página: `window` `kalidash:lead` com `{ ok, status, form, eventId }`.
+- **Link de divulgação para a LP**: todo projeto conectado ativo aparece em Tráfego > Orgânico, "Para onde o link
+  leva", grupo "Projetos conectados" (seção 2.1). O link curto do site leva à LP com as UTMs; o `connect.js` as guarda.
 
 ## 7. Variáveis
 

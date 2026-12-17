@@ -164,16 +164,17 @@ func TestNormalizeDestination(t *testing.T) {
 
 // Projeto conectado (LP de evento): o endereço completo vale como destino e fica inteiro, sem as UTMs velhas.
 func TestNormalizeDestinationProjetoConectado(t *testing.T) {
-	old := connectedProjectHost
-	projects := []Project{{URL: "https://evento.kalidash.events/inscricao", Origins: []string{"https://www.lp-parceira.com.br"}}}
-	connectedProjectHost = func(h string) bool { return hostInProjects(h, projects) }
-	t.Cleanup(func() { connectedProjectHost = old })
+	old := connectedProjectOrigin
+	projects := []Project{{URL: "https://evento.kalidash.events/inscricao", Origins: []string{"https://www.lp-parceira.com.br", "https://*.eventos-kalidash.com"}}}
+	connectedProjectOrigin = func(o string) bool { return originInProjects(o, projects) }
+	t.Cleanup(func() { connectedProjectOrigin = old })
 
 	ok := map[string]string{
 		"https://evento.kalidash.events":                           "https://evento.kalidash.events/",
 		"https://Evento.Kalidash.events/ingresso?utm_source=x&a=1": "https://evento.kalidash.events/ingresso?a=1",
 		"https://www.evento.kalidash.events/":                      "https://www.evento.kalidash.events/",
 		"https://lp-parceira.com.br/":                              "https://lp-parceira.com.br/",
+		"https://sp.eventos-kalidash.com/vip":                      "https://sp.eventos-kalidash.com/vip",
 		"https://kalidash.com.br/blog/x":                           "/blog/x",
 	}
 	for in, want := range ok {
@@ -182,7 +183,7 @@ func TestNormalizeDestinationProjetoConectado(t *testing.T) {
 			t.Errorf("normalizeDestination(%q) = %q, %v; queria %q", in, got, err, want)
 		}
 	}
-	for _, bad := range []string{"https://evil.com/x", "https://evento.kalidash.events.evil.com/", "https://user@evento.kalidash.events/", "ftp://evento.kalidash.events/"} {
+	for _, bad := range []string{"https://evil.com/x", "https://evento.kalidash.events.evil.com/", "https://user@evento.kalidash.events/", "ftp://evento.kalidash.events/", "http://evento.kalidash.events/", "https://eventos-kalidash.com.evil.com/"} {
 		if got, err := normalizeDestination(bad); err == nil {
 			t.Errorf("normalizeDestination(%q) deveria recusar, deu %q", bad, got)
 		}
