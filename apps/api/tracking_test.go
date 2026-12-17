@@ -397,3 +397,19 @@ func TestNormPhone(t *testing.T) {
 		}
 	}
 }
+
+// Formulário da página do material: lead no CRM, mas a conversão de mídia é a de material (CompleteRegistration /
+// sign_up com content_category = material), não o Lead do diagnóstico (decisão de 17/12).
+func TestMaterialPageConversionIsSignup(t *testing.T) {
+	in := leadInput{Name: "Ana", Email: "ana@x.com", Source: "site-material-guia-ia"}
+	if got := conversionName(in); got != "CompleteRegistration" {
+		t.Fatalf("conversionName = %q, queria CompleteRegistration", got)
+	}
+	ev := buildMaterialConversion(in, "evt-material-1", "8.0.0.1", "ua")
+	if ev.Name != "CompleteRegistration" || ev.GA4Name != "sign_up" || ev.Extra["content_category"] != "material" || ev.Extra["content_name"] != "site-material-guia-ia" {
+		t.Fatalf("evento do material: %+v", ev)
+	}
+	if got := conversionName(leadInput{Source: "site-home-diagnostico"}); got != "Lead" {
+		t.Fatalf("diagnóstico continua Lead, veio %q", got)
+	}
+}

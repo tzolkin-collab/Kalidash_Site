@@ -431,6 +431,8 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 		if !in.Reused && !internal {
 			dispatchConversion(buildSignupConversion(in, eventID, ip, ua))
 		}
+	case !in.Reused && !internal && isMaterial: // formulário da página do material: inscrição, não Lead (17/12)
+		dispatchConversion(buildMaterialConversion(in, eventID, ip, ua))
 	case !in.Reused && !internal: // envio com o passe: a pessoa não converteu de novo, só abriu outro material
 		dispatchConversion(buildConversion(in, eventID, ip, ua))
 	}
@@ -593,10 +595,10 @@ func saveLead(in leadInput) error {
 }
 
 // conversionName é o nome do evento que sai para a Meta (e fica em TrackingEvent.name, que a saúde do rastreio
-// agrupa): inscrição e material são CompleteRegistration; o resto é Lead. Antes a idempotência gravava "Lead" para
-// tudo e o painel de saúde contava inscrição como Lead.
+// agrupa): inscrição e material (do banner do blog ou da página do material) são CompleteRegistration; o resto é
+// Lead. Antes a idempotência gravava "Lead" para tudo e o painel de saúde contava inscrição como Lead.
 func conversionName(in leadInput) string {
-	if in.Signup.Newsletter {
+	if _, material := materials.SlugFromSource(in.Source); in.Signup.Newsletter || material {
 		return "CompleteRegistration"
 	}
 	return "Lead"

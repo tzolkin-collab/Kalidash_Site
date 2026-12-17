@@ -245,10 +245,20 @@ func buildConversion(in leadInput, eventID, ip, ua string) conversionEvent {
 // Meta, uma conversão personalizada com o filtro content_category = material vira a meta das campanhas de material.
 // O navegador dispara o mesmo evento com o mesmo event_id (lib/tracking.ts, trackSignup).
 func buildSignupConversion(in leadInput, eventID, ip, ua string) conversionEvent {
-	ev := buildConversion(in, eventID, ip, ua)
-	kind := in.Signup.Kind() // "material" ou "newsletter" (newsletter.ParseSource)
-	ev.Name, ev.GA4Name = conversionName(in), "sign_up"
-	ev.Extra = map[string]string{"content_category": kind, "content_name": in.Source, "method": kind}
+	return asSignup(buildConversion(in, eventID, ip, ua), in.Signup.Kind(), in.Source) // "material" ou "newsletter"
+}
+
+// buildMaterialConversion: o formulário da página do material (/materiais/<slug>, fonte site-material-<slug>). O
+// pedido vira lead no CRM como antes, mas a conversão de mídia é a do material (CompleteRegistration com
+// content_category = material), a mesma do banner do blog: decisão de 17/12, para as campanhas de material otimizarem
+// pela conversão delas e o Lead ficar só para diagnóstico e contato (docs/tracking.md §4).
+func buildMaterialConversion(in leadInput, eventID, ip, ua string) conversionEvent {
+	return asSignup(buildConversion(in, eventID, ip, ua), "material", in.Source)
+}
+
+func asSignup(ev conversionEvent, kind, source string) conversionEvent {
+	ev.Name, ev.GA4Name = "CompleteRegistration", "sign_up"
+	ev.Extra = map[string]string{"content_category": kind, "content_name": source, "method": kind}
 	return ev
 }
 
