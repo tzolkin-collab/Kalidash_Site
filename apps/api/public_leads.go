@@ -356,6 +356,13 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 	// Idempotência por event_id (tracking.go): o mesmo envio nunca grava 2 leads nem dispara 2 conversões.
 	eventID := normalizeEventID(in.EventID)
 	resp := map[string]any{"ok": true, "eventId": eventID, "serverSide": loadTrackingConfig().serverSide()}
+	// Envio da equipe (site marcado com ?interno=1): o lead é gravado, para o teste valer, mas nenhuma conversão sai
+	// pelo servidor. A Meta otimizaria campanha com ele e o GA4 não tem como filtrar o evento do servidor; o
+	// navegador da equipe manda o generate_lead com traffic_type=internal, que o filtro do GA4 tira dos relatórios.
+	internal := internalTraffic(in.Attribution)
+	if internal {
+		resp["serverSide"] = map[string]bool{"meta": false, "ga4": false}
+	}
 	grant := func() {
 		if !isMaterial {
 			return
@@ -421,13 +428,19 @@ func handlePublicLead(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case in.Signup.Newsletter:
 		dispatchNewsletter(in) // contato no Resend, segmento da newsletter (newsletter_resend.go)
-		if !in.Reused {
+		if !in.Reused && !internal {
 			dispatchConversion(buildSignupConversion(in, eventID, ip, ua))
 		}
-	case !in.Reused: // envio com o passe: a pessoa não converteu de novo, só abriu outro material
+	case !in.Reused && !internal: // envio com o passe: a pessoa não converteu de novo, só abriu outro material
 		dispatchConversion(buildConversion(in, eventID, ip, ua))
 	}
 	writeJSON(w, http.StatusCreated, resp)
+}
+
+// internalTraffic diz se o envio veio do navegador da equipe (attribution.traffic_type, posto pelo site).
+func internalTraffic(attr map[string]any) bool {
+	v, _ := attr["traffic_type"].(string)
+	return v == "internal"
 }
 
 // leadSaver escolhe o destino do pedido de diagnóstico ou contato (trocável nos testes). Com CRM_API=1 grava um

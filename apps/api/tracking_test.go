@@ -110,6 +110,34 @@ func TestPublicLeadIdempotent(t *testing.T) {
 	}
 }
 
+// Envio da equipe (traffic_type=internal): grava o lead, mas não dispara conversão pelo servidor e avisa o navegador.
+func TestPublicLeadInternalTrafficSendsNoConversion(t *testing.T) {
+	t.Setenv("ALLOWED_ORIGINS", "")
+	t.Setenv("SITE_URL", "")
+	t.Setenv("META_PIXEL_ID", "123")
+	t.Setenv("META_CAPI_ACCESS_TOKEN", "tok")
+	saves, dispatched := 0, 0
+	oldStore, oldSaver, oldDispatch := tracking, leadSaver, dispatchConversion
+	tracking = newMemTracking()
+	leadSaver = func(in leadInput, ip string) error { saves++; return nil }
+	dispatchConversion = func(ev conversionEvent) { dispatched++ }
+	t.Cleanup(func() { tracking, leadSaver, dispatchConversion = oldStore, oldSaver, oldDispatch })
+
+	body := `{"name":"Equipe Teste","email":"time@x.com","phone":"(11) 98888-7777","source":"site-home-diagnostico","event_id":"1b6e1f4e-3c1a-4c7e-9d1e-2f9b8a7c6d5e","attribution":{"traffic_type":"internal"}}`
+	req := httptest.NewRequest("POST", "/api/public/leads", strings.NewReader(body))
+	req.Header.Set("X-Forwarded-For", "8.0.0.9")
+	rec := httptest.NewRecorder()
+	handlePublicLead(rec, req)
+	var out map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	if rec.Code != 201 || saves != 1 || dispatched != 0 {
+		t.Fatalf("queria 201, 1 lead e nenhuma conversão: %d, %d lead(s), %d conversão(ões)", rec.Code, saves, dispatched)
+	}
+	if ss := out["serverSide"].(map[string]any); ss["meta"] != false || ss["ga4"] != false {
+		t.Errorf("serverSide deve vir desligado para a equipe: %v", ss)
+	}
+}
+
 // Newsletter e material do blog: entram sem WhatsApp, vão para a lista da newsletter (nunca para o funil: o
 // gravador de lead não é chamado) e disparam a conversão de inscrição (CompleteRegistration / sign_up), nunca o Lead
 // da mídia paga. O pedido de material devolve o comprovante que abre o material no site.
