@@ -22,11 +22,16 @@ test('canal: mídia paga pelas UTMs e pelo autotag do Google', () => {
   assert.equal(ch({ utm_source: 'google', utm_medium: 'cpc' }), 'Google Ads');
   assert.equal(ch({ gclid: 'abc' }), 'Google Ads');
   assert.equal(ch({ utm_source: 'linkedin', utm_medium: 'paid_social' }), 'LinkedIn Ads');
+  // Grafias antigas do Google caem no mesmo canal que recebe o investimento, não numa linha "Mídia paga · Google Ads".
+  assert.equal(channelOf(lead({ utm_source: 'google_ads', utm_medium: 'cpc' }), 'last').key, 'google_ads');
+  assert.equal(channelOf(lead({ utm_source: 'adwords', utm_medium: 'ppc' }), 'last').key, 'google_ads');
 });
 
 test('canal: fbclid sozinho é orgânico (a Meta põe fbclid em link de post)', () => {
   assert.equal(ch({ fbclid: 'x' }), 'Orgânico · Facebook/Instagram');
   assert.equal(ch({ fbclid: 'x', referrer: 'https://l.instagram.com/' }), 'Orgânico · Instagram');
+  // O resto do fbclid tem chave própria: não se junta ao Facebook (que ficaria com o rótulo que viesse primeiro).
+  assert.notEqual(channelOf(lead({ fbclid: 'x' }), 'last').key, channelOf(lead({ referrer: 'https://www.facebook.com/' }), 'last').key);
 });
 
 test('canal: orgânico, mensagens e referrer', () => {
@@ -34,6 +39,11 @@ test('canal: orgânico, mensagens e referrer', () => {
   assert.equal(ch({ utm_source: 'whatsapp', utm_medium: 'messaging' }), 'WhatsApp');
   assert.equal(ch({ utm_source: 'newsletter', utm_medium: 'email' }), 'E-mail e newsletter');
   assert.equal(ch({ referrer: 'https://www.google.com/' }), 'Busca orgânica');
+  assert.equal(ch({ referrer: 'https://www.google.com.br/' }), 'Busca orgânica');
+  assert.equal(ch({ referrer: 'https://br.search.yahoo.com/' }), 'Busca orgânica');
+  // E-mail aberto no Gmail ou link num documento do Google não é busca.
+  assert.equal(ch({ referrer: 'https://mail.google.com/' }), 'Indicação (outros sites)');
+  assert.equal(ch({ referrer: 'https://docs.google.com/document/d/x' }), 'Indicação (outros sites)');
   assert.equal(ch({ referrer: 'https://www.linkedin.com/feed/' }), 'Orgânico · LinkedIn');
   assert.equal(ch({ referrer: 'https://blog.parceiro.com.br/post' }), 'Indicação (outros sites)');
   assert.equal(ch({ referrer: 'https://kalidash.com.br/blog' }), 'Direto / sem origem');

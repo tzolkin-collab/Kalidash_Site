@@ -47,7 +47,11 @@ const titleCase = (s: string) => s.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) =
 const networkName = (source: string) => NETWORK[source] ?? titleCase(source || 'outra rede');
 
 const PAID_MEDIUM = /^(cpc|ppc|paid|paid_social|paidsocial|paid-social|display|cpm)$/;
-const SEARCH_HOST = /(^|\.)(google|bing|duckduckgo|yahoo|ecosia|yandex|baidu|search\.brave)\./;
+// Só o buscador: antes qualquer host do Google contava (mail.google.com, docs.google.com e o app do Gmail,
+// android-app://com.google.android.gm) e um e-mail aberto no Gmail virava "Busca orgânica".
+const SEARCH_HOST = /^(www\.)?(google|bing|duckduckgo|yahoo|ecosia|yandex|baidu)\.[a-z.]+$|(^|\.)search\.(yahoo|brave)\.com$|^com\.google\.android\.googlequicksearchbox$/;
+/** utm_source de anúncio do Google: o autotag e as contas antigas escrevem de jeitos diferentes. */
+const GOOGLE_ADS_SOURCE = new Set(['google', 'google_ads', 'googleads', 'adwords']);
 const SOCIAL_HOST: [RegExp, string][] = [
   [/(^|\.)instagram\.com$/, 'instagram'],
   [/(^|\.)(linkedin\.com|lnkd\.in)$/, 'linkedin'],
@@ -91,7 +95,7 @@ function fromUtm(source: string, medium: string): Channel | null {
   if (!source && !medium) return null;
   if (META_PLACEMENT.test(source) && medium && !OWN_MEDIUM.has(medium)) return { key: 'meta_ads', label: 'Meta Ads', group: 'pago' };
   if (PAID_MEDIUM.test(medium)) {
-    if (source === 'google' || medium === 'cpc' && !source) return { key: 'google_ads', label: 'Google Ads', group: 'pago' };
+    if (GOOGLE_ADS_SOURCE.has(source) || medium === 'cpc' && !source) return { key: 'google_ads', label: 'Google Ads', group: 'pago' };
     if (['meta', 'facebook', 'fb', 'instagram', 'ig'].includes(source)) return { key: 'meta_ads', label: 'Meta Ads', group: 'pago' };
     if (source === 'linkedin') return { key: 'linkedin_ads', label: 'LinkedIn Ads', group: 'pago' };
     return { key: `pago_${source || 'outro'}`, label: `Mídia paga · ${titleCase(source || 'outra')}`, group: 'pago' };
@@ -124,7 +128,8 @@ function fromClick(google: boolean, meta: boolean, referrer: string | undefined)
   if (google) return { key: 'google_ads', label: 'Google Ads', group: 'pago' };
   if (!meta) return null;
   const ref = fromReferrer(referrer);
-  return ref?.group === 'organico' ? ref : { key: 'org_facebook', label: 'Orgânico · Facebook/Instagram', group: 'organico' };
+  // Chave própria: com 'org_facebook' o agrupamento juntava esse resto com o Facebook e ficava com o rótulo que viesse primeiro.
+  return ref?.group === 'organico' ? ref : { key: 'org_meta', label: 'Orgânico · Facebook/Instagram', group: 'organico' };
 }
 
 const GOOGLE_CLICK = new Set(['gclid', 'gbraid', 'wbraid']);
