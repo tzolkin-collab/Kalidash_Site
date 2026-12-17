@@ -52,6 +52,7 @@ const FORM_LABEL: Record<string, string> = {
   newsletter_blog: 'Newsletter · página do blog',
   newsletter_material: 'Material gratuito',
   material_codigo: 'Código de material',
+  material: 'Material (formulário de acesso)',
 };
 export function formLabel(form: string): string {
   if (!form) return '';

@@ -153,9 +153,32 @@ export function trackSessionEvent(name: Exclude<EventName, "page_view" | "ping">
   enqueue({ name, data }, flushNow);
 }
 
+/*
+ * Formulários já começados NESTA sessão, guardados no navegador. O Set em memória zera a cada página vista; sem isto,
+ * recarregar ou voltar à página do material soltava outro form_start na mesma sessão (Papo site, 16/12/2026: "a pessoa
+ * fica entrando e saindo e ele vai marcando de novo"). Sessão nova (30 min parada) começa do zero.
+ */
+const FORMS_KEY = "kld_forms";
+type FormMarks = { sid: string; started: string[] };
+
+function startedInSession(form: string): boolean {
+  const sid = currentSessionId();
+  const marks = sid ? readJSON<FormMarks>(FORMS_KEY) : null;
+  return !!marks && marks.sid === sid && Array.isArray(marks.started) && marks.started.includes(form);
+}
+
+function markStarted(form: string) {
+  formsStarted.add(form);
+  const sid = currentSessionId();
+  if (!sid) return;
+  const marks = readJSON<FormMarks>(FORMS_KEY);
+  const started = marks && marks.sid === sid && Array.isArray(marks.started) ? marks.started : [];
+  if (!started.includes(form)) write(FORMS_KEY, JSON.stringify({ sid, started: [...started, form].slice(-20) }));
+}
+
 /** Etapa alcançada num formulário de várias etapas (o nome da etapa, nunca o que foi preenchido). */
 export function trackFormStep(form: string, step: string) {
-  formsStarted.add(form);
+  markStarted(form);
   enqueue({ name: "form_step", data: { form, step } }, true);
 }
 
@@ -219,9 +242,10 @@ function onFocusIn(e: FocusEvent) {
   const target = e.target as Element | null;
   if (!target?.matches?.("input, textarea, select")) return;
   const f = formNameOf(target);
-  if (!f || formsStarted.has(f.name)) return;
+  if (!f || formsStarted.has(f.name) || startedInSession(f.name)) return;
   formsStarted.add(f.name);
   enqueue({ name: "form_start", data: { form: f.name, ...(placementOf(f.form) ? { placement: placementOf(f.form) } : {}) } });
+  markStarted(f.name); // depois do enqueue: se a sessão renovou ali, a marca vai para a sessão nova
 }
 
 let scrollQueued = false;
