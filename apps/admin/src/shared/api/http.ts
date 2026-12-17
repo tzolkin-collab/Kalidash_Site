@@ -51,6 +51,15 @@ export async function request<T>(path: string, init: ApiInit = {}, fallback?: (r
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 /**
  * Lê uma lista paginada da API inteira (páginas de `pageSize`, total no cabeçalho X-Total-Count). `query` vai junto
  * em toda página ("archived=1"). Antes cada tela (CRM, Tempo real) tinha o próprio laço.
@@ -60,7 +69,7 @@ export async function fetchAllPages<T>(path: string, { query = '', pageSize = 50
   const sep = path.includes('?') ? '&' : '?';
   for (let offset = 0; ; offset += pageSize) {
     const res = await apiFetch(`${path}${sep}${query ? `${query}&` : ''}limit=${pageSize}&offset=${offset}`);
-    if (!res.ok) throw new Error(await errorOf(res));
+    if (!res.ok) throw new ApiError(await errorOf(res), res.status);
     const page = (await res.json()) as T[];
     out.push(...page);
     const total = Number(res.headers.get('X-Total-Count') ?? out.length);

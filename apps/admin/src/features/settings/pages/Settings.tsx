@@ -11,11 +11,12 @@ import { loadTokens, tokensStore } from '../../access/lib/accessSync';
 import type { ApiToken } from '../../access/lib/accessSync';
 import { activeTokensOf } from '../../access/lib/scopes';
 import { useCrmMode } from '../../../shared/lib/crmMode';
+import { retryCrmSync, useCrmError } from '../../crm/lib/crmSync';
 import { historyStore } from '../../crm/lib/history';
 import { auditRowOf } from '../../crm/lib/historyText';
 import { loadRecentHistory } from '../../crm/lib/historySync';
 import { auditLog, LOCAL_USER_ID, localUserStore, teamStore } from '../../access/mocks/team';
-import { CustomSelect, EmptyState, Field, Page, PageHeader, PopupDialog, SampleBanner, SearchBox, SidePanel, Switch, Tabs } from '../../../shared/components/ui';
+import { CustomSelect, EmptyState, ErrorBanner, Field, Page, PageHeader, PopupDialog, SampleBanner, SearchBox, SidePanel, Switch, Tabs } from '../../../shared/components/ui';
 import { PermissionsTab, TokensTab } from '../../access/components/Access';
 import { WebhooksTab } from '../components/WebhooksTab';
 import { McpTab } from '../../access/components/McpTab';
@@ -41,13 +42,19 @@ const ROLE_MATRIX: { role: Role; sees: string; does: string }[] = [
 
 export default function Settings({ initialTab }: { initialTab?: string }) {
   const crmMode = useCrmMode();
+  const crmError = useCrmError();
   const auth = useAuth();
   const [tab, setTab] = useState<Tab>(() => resolveSettingsTab(initialTab));
   return (
     <Page>
       <PageHeader title="Configurações" subtitle="Seu perfil, a equipe e os acessos, os agentes conectados por MCP, os webhooks de entrada e saída e o registro do que foi feito." />
+      {crmError && tab !== 'webhooks' && (
+        <ErrorBanner title="Não consegui sincronizar o CRM com o servidor." onRetry={() => void retryCrmSync()}>
+          {crmError}
+        </ErrorBanner>
+      )}
       {/* Com o login e o CRM na API tudo aqui é real; os webhooks gravam na API (webhooks_in.go, webhooks_out.go). */}
-      {!(auth.status === 'in' && crmMode === 'api') && tab !== 'webhooks' && (
+      {!crmError && crmMode !== 'loading' && !(auth.status === 'in' && crmMode === 'api') && tab !== 'webhooks' && (
         <SampleBanner>
           {auth.status === 'in' ? 'A equipe, o perfil, as permissões e os tokens de API são reais (login ligado).' : 'O login está desligado neste servidor: a equipe e o perfil são de exemplo e o admin abre sem autenticação.'}{' '}
           {crmMode === 'api' ? 'A Auditoria já mostra o histórico real de mudanças.' : 'A Auditoria só vira real quando o CRM está na API.'} O que é de exemplo não é gravado.

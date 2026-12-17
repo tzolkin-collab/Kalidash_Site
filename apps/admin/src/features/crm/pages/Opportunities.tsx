@@ -41,6 +41,7 @@ import OpportunityDetail from '../components/OpportunityDetail';
 import Peek from '../../../shared/components/Peek';
 import ViewSettingsPopover from '../../../shared/components/ViewSettingsPopover';
 import { EmptyState, ErrorBanner, Pagination, PopupDialog, SearchBox } from '../../../shared/components/ui';
+import { LoadingState } from '../../../shared/components/LoadingState';
 import './opportunities.css';
 import { TagManagerButton } from '../../tags/components/TagsAdmin';
 import { LabelBadge } from '../../../shared/components/badges';
@@ -875,6 +876,9 @@ export default function Opportunities() {
       </header>
 
       {error && <div className="opp-error-wrap"><ErrorBanner title={error} onRetry={reload} /></div>}
+      {loading && opportunities.length === 0 && (
+        <div className="opp-error-wrap"><LoadingState compact items={['as oportunidades', 'os funis']} /></div>
+      )}
 
       {viewMode === 'kanban' ? (
         <div className="animate-board opp-board-wrap">

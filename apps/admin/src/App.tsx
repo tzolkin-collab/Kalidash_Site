@@ -1,14 +1,9 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { LogOut, Moon, Settings, Sun } from 'lucide-react';
-import PipelineBuilder from './features/workflow/PipelineBuilder';
 import Dashboard from './features/dashboard/pages/Dashboard';
-import Automations from './features/email/pages/Automations';
-import AutomationRuleEditor from './features/email/pages/AutomationRuleEditor';
 import Clients from './features/crm/pages/Clients';
 import Leads from './features/crm/pages/Leads';
-import Newsletter from './features/email/pages/Newsletter';
-import Traffic from './features/traffic/pages/Traffic';
 import Opportunities from './features/crm/pages/Opportunities';
 import PeopleCompanies from './features/crm/pages/PeopleCompanies';
 import PipelineSettings from './features/workflow/pages/PipelineSettings';
@@ -18,6 +13,7 @@ import AuthorizeAgent, { OAUTH_PENDING_KEY } from './features/access/pages/Autho
 import Unreachable from './features/access/pages/Unreachable';
 import SettingsPage from './features/settings/pages/Settings';
 import Tasks from './features/workflow/pages/Tasks';
+import { ErrorBoundary } from './shared/components/ErrorBoundary';
 import { NAV_GROUPS, isActive } from './nav';
 import { useHashRoute } from './shared/lib/router';
 import { ShellContext, useShell } from './shared/lib/shell';
@@ -51,6 +47,12 @@ const Materials = lazy(() => import('./features/materials/pages/Materials'));
 const Forms = lazy(() => import('./features/forms/pages/Forms'));
 // Analytics usa recharts e as métricas de aquisição: só carrega quando a página abre.
 const Analytics = lazy(() => import('./features/analytics/pages/Analytics'));
+// Tráfego, Automações, Newsletter e PipelineBuilder sob demanda: reduz o bundle inicial.
+const Traffic = lazy(() => import('./features/traffic/pages/Traffic'));
+const Automations = lazy(() => import('./features/email/pages/Automations'));
+const AutomationRuleEditor = lazy(() => import('./features/email/pages/AutomationRuleEditor'));
+const PipelineBuilder = lazy(() => import('./features/workflow/PipelineBuilder'));
+const Newsletter = lazy(() => import('./features/email/pages/Newsletter'));
 // Documentação extensa (equipe + devs): carregada sob demanda.
 const Docs = lazy(() => import('./features/docs/pages/Docs'));
 function NotFound({ path }: { path: string }) {
@@ -330,7 +332,9 @@ export default function App() {
           </aside>
 
           <main className="main-content" style={{ background: 'var(--bg-app)' }}>
-            <Suspense fallback={<Loading />}>{page}</Suspense>
+            <ErrorBoundary resetKey={path}>
+              <Suspense fallback={<Loading />}>{page}</Suspense>
+            </ErrorBoundary>
           </main>
         </div>
         <ToastHost />

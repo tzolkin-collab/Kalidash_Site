@@ -4,7 +4,7 @@ import { paidSample } from '../../lib/paidSample';
 import { METRICS, PAID_PERIODS, accountOverview, inPeriod, mergeAds, periodDays, sum } from '../../lib/paidMedia';
 import type { AdAccountInfo, Period } from '../../lib/paidMedia';
 import { useShell } from '../../../../shared/lib/shell';
-import { CustomSelect, ErrorBanner, Tabs } from '../../../../shared/components/ui';
+import { CustomSelect, EmptyState, ErrorBanner, Tabs } from '../../../../shared/components/ui';
 import { BrandLogo } from '../../../analytics/components/SourceLogo';
 import { loadAds } from '../../../analytics/lib/analyticsApi';
 import type { AdsReport } from '../../../analytics/lib/analyticsApi';
@@ -99,7 +99,11 @@ export default function Paid({ view }: { view?: string }) {
       {picked?.error && !failure && <ErrorBanner title={`Não consegui ler a conta ${picked.name}`} onRetry={() => setAttempt((n) => n + 1)}>{picked.error}</ErrorBanner>}
       {foreign.length > 0 && <ErrorBanner title="Moeda da conta">{foreign.map((a) => `${a.name} usa ${a.currency}`).join('; ')}: esses valores de gasto não estão em reais.</ErrorBanner>}
       {joined && joined.unmatched > 0 && <p className="tr-hint">{joined.unmatched} {joined.unmatched === 1 ? 'lead de Meta Ads não foi ligado' : 'leads de Meta Ads não foram ligados'} a um anúncio (UTM fora do padrão ou anúncio sem entrega no período).</p>}
-      {current_ && !failure && <><dl className="tr-summary">
+      {current_ && !failure && rows.length === 0 && !isSample ? (
+        <EmptyState title="Nenhum anúncio entregue no período">
+          Não houve gasto nem impressões nas contas conectadas para o intervalo selecionado.
+        </EmptyState>
+      ) : current_ && !failure && <><dl className="tr-summary">
         {SUMMARY.map(([main, extra]) => (
           <div key={main} title={metric(main).hint}>
             <dt>{metric(main).label}</dt>

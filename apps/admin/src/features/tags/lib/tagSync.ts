@@ -33,6 +33,8 @@ const saveJSON = (key: string, value: unknown) => {
 };
 
 export const tagCatalogStore = createStore<CatalogTag[]>([]);
+export const tagSyncErrorStore = createStore<string | null>(null);
+export const useTagSyncError = () => useStore(tagSyncErrorStore)[0];
 export const customCategoriesStore = createStore<CustomTagCategory[]>(loadJSON<CustomTagCategory[]>(CAT_STORAGE_KEY, []));
 customCategoriesStore.subscribe(() => saveJSON(CAT_STORAGE_KEY, customCategoriesStore.get()));
 
@@ -84,16 +86,25 @@ export async function loadTagCatalog(): Promise<void> {
   try {
     const list = await request<Wire[] | null>('/api/tags');
     tagCatalogStore.set((list ?? []).map(fromWire));
+    tagSyncErrorStore.set(null);
     loaded = true;
-  } catch {
-    // sem a rota ou sem rede: fica o que já estava (palpite por palavras)
+  } catch (err) {
+    // 404 (rota ausente/desligada) fica silencioso; erro real (5xx/rede) aparece no painel de tags.
+    const status = typeof err === 'object' && err && 'status' in err ? (err as { status?: number }).status : undefined;
+    if (status !== 404) {
+      tagSyncErrorStore.set(err instanceof Error ? err.message : 'Não consegui carregar o catálogo de tags.');
+    }
   }
 }
 
 export async function loadTagCategories(): Promise<void> {
   try {
     const res = await apiFetch('/api/tag-categories');
-    if (!res.ok) return;
+    if (res.status === 404) return;
+    if (!res.ok) {
+      tagSyncErrorStore.set(await errorOf(res, 'Não consegui carregar as categorias de tags.'));
+      return;
+    }
     const list = ((await res.json()) as WireCategory[] | null) ?? [];
     const merged = list.map(fromWireCategory);
     for (const local of customCategoriesStore.get()) {
@@ -101,8 +112,8 @@ export async function loadTagCategories(): Promise<void> {
     }
     customCategoriesStore.set(merged);
     categoriesLoaded = true;
-  } catch {
-    /* mantém localStorage */
+  } catch (err) {
+    tagSyncErrorStore.set(err instanceof Error ? err.message : 'Sem conexão ao carregar categorias de tags.');
   }
 }
 

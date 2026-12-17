@@ -1,7 +1,7 @@
 import type { Company, Lead, Person } from '../../../shared/domain';
 import { leadsStore } from '../mocks/leads.ts';
 import { companiesStore, peopleStore } from '../mocks/people.ts';
-import { apiFetch, errorOf, fetchAllPages } from '../../../shared/api/http.ts';
+import { ApiError, apiFetch, errorOf, fetchAllPages } from '../../../shared/api/http.ts';
 import { crmModeStore } from '../../../shared/lib/crmMode.ts';
 import { formatCnpj } from './documents.ts';
 import { startHistorySync } from './historySync.ts';
@@ -92,7 +92,7 @@ const specs = [people, companies, leads] as unknown as Spec<{ id: string }>[];
 
 const serverError = (res: Response) => errorOf(res, `erro ${res.status}`);
 
-type HydrateResult = { ok: true } | { ok: false; forbidden?: boolean; error: string };
+type HydrateResult = { ok: true } | { ok: false; notFound?: boolean; forbidden?: boolean; error: string };
 
 /** Baixa tudo (inclusive arquivados) em páginas de 500, com retry curto em falha transitória e preservando a causa real. */
 async function hydrateDetailed(spec: Spec<{ id: string }>): Promise<HydrateResult> {
@@ -108,7 +108,10 @@ async function hydrateDetailed(spec: Spec<{ id: string }>): Promise<HydrateResul
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       lastError = msg || lastError;
-      if (/permiss|proibid|403/i.test(msg)) return { ok: false, forbidden: true, error: lastError };
+      if (err instanceof ApiError && err.status === 404) return { ok: false, notFound: true, error: lastError };
+      if ((err instanceof ApiError && err.status === 403) || /permiss|proibid|403/i.test(msg)) {
+        return { ok: false, forbidden: true, error: lastError };
+      }
       if (attempt < RETRY_DELAYS_MS.length) await sleep(RETRY_DELAYS_MS[attempt]);
     }
   }
@@ -261,40 +264,44 @@ export function initCrmSync(): Promise<void> {
   inFlight = (async () => {
     const activeSpecs: Spec<{ id: string }>[] = [];
     try {
-      // Uma ida só ao servidor pelas três coleções. A resposta de pessoas (o primeiro spec) também é a sonda:
-      // 404 = CRM_API desligado. Antes a sonda era uma chamada à parte, antes destas — meio segundo de espera
-      // em cima de cada abertura do admin, só para repetir o que a contagem de pessoas já diz (15/12/2026).
-      const countResponses = await Promise.all(specs.map((s) => fetchWithRetry(`${s.path}?archived=1&limit=1`)));
-      const probe = countResponses[0];
-      if (probe.status === 404) {
-        crmErrorStore.set(null);
-        crmModeStore.set('local');
-        reconnect.clear(); // desligado por flag: estado definitivo, não adianta insistir
-        return; // CRM_API desligado
-      }
-      if (!probe.ok) {
-        const msg = await serverError(probe);
-        if (!crmErrorStore.get()) pushErro('Não consegui carregar o CRM do servidor', msg); // só no primeiro tropeço
-        crmErrorStore.set(msg);
-        crmModeStore.set('local');
-        reconnect.schedule();
-        return;
-      }
-
-      // Servidor vazio (contando arquivados) nas três coleções: só semeia com VITE_SEED_DEMO=1 (D37); em produção fica vazio.
-      if (countResponses.every((r) => r.ok)) {
-        const counts = countResponses.map((r) => Number(r.headers.get('X-Total-Count') ?? '1'));
-        if (shouldSeedCrm(counts, SEED_DEMO)) {
-          const { failed, withoutKey } = await seed();
-          if (!failed) pushNotificacao('Pessoas, empresas e leads de exemplo criados no servidor', 'A partir de agora são salvos na API.');
-          if (withoutKey) pushAviso('CPFs de exemplo não foram salvos', 'O servidor não tem DATA_KEY configurada. Defina-a na API para guardar CPFs.');
+      // Em desenvolvimento com VITE_SEED_DEMO=1, checa contagens antes de hidratar para semear exemplos se tudo estiver vazio.
+      // Em produção (SEED_DEMO=false), pula essa rodada inteira (~0,4s economizados) e deixa a própria hidratação
+      // distinguir 404 (CRM_API desligado) e 403 (permissão por coleção, sem derrubar o CRM inteiro do Vendedor).
+      if (SEED_DEMO) {
+        const countResponses = await Promise.all(specs.map((s) => fetchWithRetry(`${s.path}?archived=1&limit=1`)));
+        if (countResponses.some((r) => r.status === 404)) {
+          crmErrorStore.set(null);
+          crmModeStore.set('local');
+          reconnect.clear();
+          return;
+        }
+        const firstErr = countResponses.find((r) => !r.ok && r.status !== 403);
+        if (firstErr) {
+          const msg = await serverError(firstErr);
+          if (!crmErrorStore.get()) pushErro('Não consegui carregar o CRM do servidor', msg);
+          crmErrorStore.set(msg);
+          crmModeStore.set('local');
+          reconnect.schedule();
+          return;
+        }
+        if (countResponses.every((r) => r.ok)) {
+          const counts = countResponses.map((r) => Number(r.headers.get('X-Total-Count') ?? '1'));
+          if (shouldSeedCrm(counts, SEED_DEMO)) {
+            const { failed, withoutKey } = await seed();
+            if (!failed) pushNotificacao('Pessoas, empresas e leads de exemplo criados no servidor', 'A partir de agora são salvos na API.');
+            if (withoutKey) pushAviso('CPFs de exemplo não foram salvos', 'O servidor não tem DATA_KEY configurada. Defina-a na API para guardar CPFs.');
+          }
         }
       }
 
-      // As três coleções baixam ao mesmo tempo: são independentes, e em série a abertura custava a soma das
-      // três (cada ida à API leva ~0,4s em produção). O primeiro erro que não é de permissão manda para o modo
-      // local, como antes — a ordem do relato segue a de `specs`, não a de quem respondeu primeiro.
+      // As três coleções baixam ao mesmo tempo; 404 = CRM_API desligado; 403 = coleção sem permissão (segue com as demais).
       const hydrated = await Promise.all(specs.map((s) => hydrateDetailed(s)));
+      if (hydrated.some((r) => !r.ok && r.notFound)) {
+        crmErrorStore.set(null);
+        crmModeStore.set('local');
+        reconnect.clear(); // desligado por flag: estado definitivo, não adianta insistir
+        return;
+      }
       for (const [i, s] of specs.entries()) {
         const res = hydrated[i];
         if (res.ok) {

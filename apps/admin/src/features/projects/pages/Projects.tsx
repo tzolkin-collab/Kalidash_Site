@@ -6,8 +6,10 @@ import { newId, useStore } from '../../../shared/lib/store';
 import { SCOPE_INFO, apiKeysStore, projectsStore } from '../mocks/projects';
 import { useAuth } from '../../access/lib/auth';
 import { useCrmMode } from '../../../shared/lib/crmMode';
+import { retryCrmSync, useCrmError } from '../../crm/lib/crmSync';
 import ProjectsLive from '../components/ProjectsLive';
-import { CustomSelect, EmptyState, Field, Page, PageHeader, SampleBanner, SidePanel, Tabs } from '../../../shared/components/ui';
+import { CustomSelect, EmptyState, ErrorBanner, Field, Page, PageHeader, SampleBanner, SidePanel, Tabs } from '../../../shared/components/ui';
+import { LoadingState } from '../../../shared/components/LoadingState';
 import type { Tone } from '../../../shared/components/ui';
 import { StatusBadge, LabelBadge } from '../../../shared/components/badges';
 
@@ -33,6 +35,15 @@ const SUBTITLE = 'As LPs, sites e formulários que a Kalidash lança, com o Conn
 export default function Projects() {
   const auth = useAuth();
   const crm = useCrmMode();
+  const crmError = useCrmError();
+  if (crm === 'loading') {
+    return (
+      <Page>
+        <PageHeader title="Projetos conectados" subtitle={SUBTITLE} />
+        <LoadingState items={['os projetos conectados']} />
+      </Page>
+    );
+  }
   if (auth.status === 'in' && crm === 'api') {
     return (
       <Page>
@@ -41,10 +52,10 @@ export default function Projects() {
       </Page>
     );
   }
-  return <SampleProjects />;
+  return <SampleProjects crmError={crmError} />;
 }
 
-function SampleProjects() {
+function SampleProjects({ crmError }: { crmError: string | null }) {
   const [projects] = useStore(projectsStore);
   const [keys] = useStore(apiKeysStore);
   const [tab, setTab] = useState<Tab>('projects');
@@ -52,7 +63,13 @@ function SampleProjects() {
   return (
     <Page>
       <PageHeader title="Projetos conectados" subtitle={SUBTITLE} />
-      <SampleBanner offline>Projetos e chaves não estão sendo salvos no servidor: o que for criado aqui vale só até recarregar a página.</SampleBanner>
+      {crmError ? (
+        <ErrorBanner title="Não consegui carregar os projetos conectados." onRetry={() => void retryCrmSync()}>
+          {crmError}
+        </ErrorBanner>
+      ) : (
+        <SampleBanner offline>Projetos e chaves não estão sendo salvos no servidor: o que for criado aqui vale só até recarregar a página.</SampleBanner>
+      )}
       <Tabs
         tabs={[{ id: 'projects' as Tab, label: 'Projetos', count: projects.length }, { id: 'integrations' as Tab, label: 'Integrações' }, { id: 'keys' as Tab, label: 'Chaves de API', count: keys.filter((k) => k.status === 'ACTIVE').length }]}
         value={tab}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import { GitBranch, Plus, RefreshCw, RotateCcw, Settings } from 'lucide-react';
 import type { Pipeline, Step } from '../../../shared/domain';
 import { useShell } from '../../../shared/lib/shell';
@@ -10,16 +10,19 @@ import {
   formatActionParts,
   triggerTitle,
 } from '../../workflow/components/StepsEditor';
-import FunnelWorkflowGallery from '../../workflow/components/FunnelWorkflowGallery';
-import { EmailFlowsTab } from '../components/EmailFlows';
 import { useEmail } from '../lib/emailApi';
 import { RUN_STATUS, classifyStepExecution, refreshRuns, retryRun, useAutomationServerBoot } from '../lib/automationsApi';
 import type { AutomationRun } from '../lib/automationsApi';
-import { HubspotPanel } from '../components/HubspotPanel';
-import { WebhooksTab } from '../../settings/components/WebhooksTab';
 import { CustomSelect, EmptyState, Page, PageHeader, SearchBox, SidePanel, StatCard, Tabs } from '../../../shared/components/ui';
+import { LoadingState } from '../../../shared/components/LoadingState';
 import { StatusBadge } from '../../../shared/components/badges';
 import './automations.css';
+
+// Abas secundárias sob demanda: abrir Regras não baixa Funis visuais, E-mails/HubSpot nem Webhooks.
+const FunnelWorkflowGallery = lazy(() => import('../../workflow/components/FunnelWorkflowGallery'));
+const EmailFlowsTab = lazy(() => import('../components/EmailFlows').then((m) => ({ default: m.EmailFlowsTab })));
+const HubspotPanel = lazy(() => import('../components/HubspotPanel').then((m) => ({ default: m.HubspotPanel })));
+const WebhooksTab = lazy(() => import('../../settings/components/WebhooksTab').then((m) => ({ default: m.WebhooksTab })));
 
 type Tab = 'automations' | 'workflows' | 'emails' | 'webhooks' | 'runs';
 type ExecFilter = '' | 'server' | 'partial' | 'browser';
@@ -324,17 +327,25 @@ export default function Automations({ initialTab = 'automations' }: { initialTab
         </>
       )}
 
-      {tab === 'workflows' && <FunnelWorkflowGallery />}
+      {tab === 'workflows' && (
+        <Suspense fallback={<LoadingState items={['os funis visuais']} compact />}>
+          <FunnelWorkflowGallery />
+        </Suspense>
+      )}
 
       {tab === 'emails' && (
-        <>
+        <Suspense fallback={<LoadingState items={['os fluxos de e-mail e HubSpot']} compact />}>
           <HubspotPanel />
           <h2 className="section-title">Fluxos disparados pelo Kalidash</h2>
           <EmailFlowsTab onEditTemplates={() => navigate('/emails')} />
-        </>
+        </Suspense>
       )}
 
-      {tab === 'webhooks' && <WebhooksTab />}
+      {tab === 'webhooks' && (
+        <Suspense fallback={<LoadingState items={['os webhooks']} compact />}>
+          <WebhooksTab />
+        </Suspense>
+      )}
 
       {tab === 'runs' && <ServerRuns runs={serverState.runs} onServer={onServer} />}
 

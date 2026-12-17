@@ -1,9 +1,11 @@
+import { Suspense, lazy } from 'react';
 import { useShell } from '../../../shared/lib/shell';
 import { Page, PageHeader, Tabs } from '../../../shared/components/ui';
-import Organic from './traffic/Organic';
-import OrganicOverview from './traffic/OrganicOverview';
-import Instagram from './traffic/Instagram';
-import Paid from './traffic/Paid';
+import { LoadingState } from '../../../shared/components/LoadingState';
+const Organic = lazy(() => import('./traffic/Organic'));
+const OrganicOverview = lazy(() => import('./traffic/OrganicOverview'));
+const Instagram = lazy(() => import('./traffic/Instagram'));
+const Paid = lazy(() => import('./traffic/Paid'));
 import '../../analytics/pages/analytics/analytics.css';
 import './traffic/traffic.css';
 
@@ -30,17 +32,24 @@ export default function Traffic({ view, sub }: { view?: string; sub?: string }) 
         value={top}
         onChange={(id) => navigate(id === 'pago' ? '/trafego/pago' : '/trafego')}
       />
+      {/* Abas sob demanda: a sub-barra permanece fixa enquanto o chunk da aba carrega. */}
       {top === 'organico' && (
         <>
           <div className="tr-subbar">
             <Tabs tabs={ORGANIC} value={organic} onChange={(id) => navigate(organicPath(id))} />
           </div>
-          {organic === 'geral' && <OrganicOverview />}
-          {organic === 'links' && <Organic />}
-          {organic === 'instagram' && <Instagram />}
+          <Suspense fallback={<LoadingState items={['o que a equipe divulgou']} compact />}>
+            {organic === 'geral' && <OrganicOverview />}
+            {organic === 'links' && <Organic />}
+            {organic === 'instagram' && <Instagram />}
+          </Suspense>
         </>
       )}
-      {top === 'pago' && <Paid view={sub} />}
+      {top === 'pago' && (
+        <Suspense fallback={<LoadingState items={['os anúncios pagos']} compact />}>
+          <Paid view={sub} />
+        </Suspense>
+      )}
     </Page>
   );
 }

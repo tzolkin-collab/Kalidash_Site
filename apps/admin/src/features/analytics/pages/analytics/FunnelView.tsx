@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { funnel } from '../../lib/analyticsSeries';
 import { MIN_BASE } from '../../lib/acquisitionMetrics';
 import { Section, Segmented } from '../../components/parts';
+import { EmptyState } from '../../../../shared/components/ui';
 import { SMALL, money, share } from '../../components/format';
 import { ChannelLogo } from '../../components/SourceLogo';
 import type { Acquisition } from './useAcquisition';
@@ -26,7 +27,13 @@ export default function FunnelView({ a }: { a: Acquisition }) {
       .sort((x, y) => y.data.total - x.data.total);
   }, [a.channels, a.rows, a.opportunities, pipeline]);
 
-  if (!pipeline || !data) return <p className="an-empty">Nenhum pipeline carregado.</p>;
+  if (!pipeline || !data || data.steps.length === 0) {
+    return (
+      <EmptyState title="Nenhum funil carregado">
+        Crie ou ative um funil em Oportunidades para acompanhar a conversão por etapa.
+      </EmptyState>
+    );
+  }
 
   // A maior queda entre duas etapas seguidas (com base suficiente) é o ponto a atacar.
   let worst = -1;
@@ -45,7 +52,11 @@ export default function FunnelView({ a }: { a: Acquisition }) {
         <Segmented label="Pipeline" options={ordered.map((p) => ({ id: p.id, label: `${p.name} (${counts.get(p.id) ?? 0})` }))} value={pipeline.id} onChange={setChosen} />
       </div>
 
-      {!data.total ? <p className="an-empty">Nenhum lead deste pipeline no período.</p> : (
+      {!data.total ? (
+        <EmptyState title="Nenhum lead deste funil no período">
+          Altere o período ou escolha outro funil acima para ver a conversão entre etapas.
+        </EmptyState>
+      ) : (
         <>
           <section className="an-panel" aria-label={`Funil de ${pipeline.name}`}>
             <p className="an-lead">

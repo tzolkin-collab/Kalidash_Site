@@ -9,7 +9,8 @@ import { NO_OWNER, ownerOptions, taskOwnerRef } from '../lib/assignment';
 import { localUserStore, teamStore } from '../../access/mocks/team';
 import { useShell } from '../../../shared/lib/shell';
 import { useStore } from '../../../shared/lib/store';
-import { CustomSelect, EmptyState, Page, PageHeader, SampleBanner, SearchBox } from '../../../shared/components/ui';
+import { CustomSelect, EmptyState, ErrorBanner, Page, PageHeader, SampleBanner, SearchBox } from '../../../shared/components/ui';
+import { LoadingState } from '../../../shared/components/LoadingState';
 import { TaskStatusPicker } from '../../../shared/components/badges';
 import TagChip from '../../tags/components/TagChip';
 import TaskBoardView from '../components/TaskBoardView';
@@ -23,7 +24,7 @@ import {
   summarizeTasks,
 } from '../lib/taskGrouping';
 import type { TaskScopeFilter } from '../lib/taskGrouping';
-import { useSyncMode } from '../lib/workflowSync';
+import { retryWorkflowSync, useSyncMode, useWorkflowError } from '../lib/workflowSync';
 import { pipelinesStore } from '../mocks/pipelines';
 import { tasksStore } from '../mocks/tasks';
 import './tasks.css';
@@ -44,6 +45,7 @@ export default function Tasks() {
   const auth = useAuth();
   const can = useCan();
   const syncMode = useSyncMode();
+  const workflowError = useWorkflowError();
 
   const [todayKey] = useState(() => toDateKey(new Date()));
   const [view, setView] = useState<TasksViewMode>('list');
@@ -168,7 +170,15 @@ export default function Tasks() {
         }
       />
 
-      {syncMode !== 'api' && <SampleBanner offline />}
+      {syncMode === 'loading' ? (
+        <LoadingState compact items={['as tarefas']} />
+      ) : workflowError ? (
+        <ErrorBanner title="Não foi possível sincronizar as tarefas com o servidor." onRetry={() => void retryWorkflowSync()}>
+          {workflowError}
+        </ErrorBanner>
+      ) : (
+        syncMode !== 'api' && <SampleBanner offline />
+      )}
 
       <section className="tasks-summary" aria-label="Resumo das tarefas">
         <button

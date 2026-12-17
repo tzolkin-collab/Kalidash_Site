@@ -8,7 +8,7 @@ import { pushErro, pushNotificacao } from '../../../shared/lib/notify';
 import { PRIORITY_OPTIONS, updateBody } from '../../crm/lib/opportunityApi';
 import { createStore, useStore } from '../../../shared/lib/store';
 import { allCategoryIds, knownTags, tagKey } from '../lib/tagCatalog';
-import { loadTagCatalog, loadTagCategories, useTagCatalog, useTagCategories } from '../lib/tagSync';
+import { loadTagCatalog, loadTagCategories, useTagCatalog, useTagCategories, useTagSyncError } from '../lib/tagSync';
 import { ENTITY_LABEL, FIELD_KIND_LABEL, buildChanges, finalAction, groupPlan, planMigration } from '../lib/tagMigration';
 import type { Action, Choice, Group, Item, Target } from '../lib/tagMigration';
 import { useOpportunities } from '../../crm/lib/useOpportunities';
@@ -16,7 +16,7 @@ import { leadsStore } from '../../crm/mocks/leads';
 import { companiesStore, contactTagsStore, peopleStore } from '../../crm/mocks/people';
 import { pipelinesStore } from '../../workflow/mocks/pipelines';
 import { tasksStore } from '../../workflow/mocks/tasks';
-import { CustomSelect, PopupDialog, SidePanel } from '../../../shared/components/ui';
+import { CustomSelect, ErrorBanner, PopupDialog, SidePanel } from '../../../shared/components/ui';
 import TagCatalogBoard from './TagCatalogBoard';
 import TagChip from './TagChip';
 
@@ -63,6 +63,7 @@ function TagManagerPanel({ onClose }: { onClose: () => void }) {
   const [people] = useStore(peopleStore);
   const catalog = useTagCatalog();
   const customCats = useTagCategories();
+  const tagError = useTagSyncError();
   const [contactTags] = useStore(contactTagsStore);
   const [tasks] = useStore(tasksStore);
   const [pipelines] = useStore(pipelinesStore);
@@ -161,6 +162,14 @@ function TagManagerPanel({ onClose }: { onClose: () => void }) {
       onClose={onClose}
     >
       <div className="tmg">
+        {tagError && (
+          <ErrorBanner
+            title="Não consegui sincronizar as tags com o servidor."
+            onRetry={() => { void loadTagCatalog(); void loadTagCategories(); }}
+          >
+            {tagError}
+          </ErrorBanner>
+        )}
         {groups.length > 0 && (
           <section className="tmg-review" data-open={reviewing}>
             <button type="button" className="tmg-review-head" aria-expanded={reviewing} onClick={() => setReviewing((v) => !v)}>

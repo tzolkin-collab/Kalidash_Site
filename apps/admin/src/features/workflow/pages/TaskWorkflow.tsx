@@ -35,7 +35,9 @@ import { resolveStage } from '../lib/stages';
 import { isDefaultPipeline } from '../lib/workflowDiff';
 import { formatCurrency } from '../../../shared/lib/format';
 import { pushAviso, pushNotificacao } from '../../../shared/lib/notify';
-import { CustomSelect, DockContext, EmptyState, Field, Page, PageHeader, SidePanel } from '../../../shared/components/ui';
+import { CustomSelect, DockContext, EmptyState, ErrorBanner, Field, Page, PageHeader, SidePanel } from '../../../shared/components/ui';
+import { LoadingState } from '../../../shared/components/LoadingState';
+import { retryWorkflowSync, useSyncMode, useWorkflowError } from '../lib/workflowSync';
 import ColorPicker from '../../../shared/components/ColorPicker';
 import WorkflowInspector from '../components/WorkflowInspector';
 import type { InspectorSelection } from '../components/WorkflowInspector';
@@ -335,10 +337,26 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
     return () => window.clearTimeout(timer);
   }, [rf, pipelineId, nodes.length, dockOpen]);
 
+  const syncMode = useSyncMode();
+  const workflowError = useWorkflowError();
+
   if (!pipeline) {
+    if (syncMode === 'loading') {
+      return (
+        <Page>
+          <PageHeader title="Workflow do funil" back={{ label: 'Automações', to: '/automacoes/workflows' }} />
+          <LoadingState items={['o workflow do funil']} />
+        </Page>
+      );
+    }
     return (
       <Page>
         <PageHeader title="Funil não encontrado" back={{ label: 'Automações', to: '/automacoes/workflows' }} />
+        {workflowError && (
+          <ErrorBanner title="Não foi possível carregar os funis do servidor." onRetry={() => void retryWorkflowSync()}>
+            {workflowError}
+          </ErrorBanner>
+        )}
         <EmptyState title="Não existe um funil com este endereço">Volte para a galeria e escolha um dos funis.</EmptyState>
       </Page>
     );

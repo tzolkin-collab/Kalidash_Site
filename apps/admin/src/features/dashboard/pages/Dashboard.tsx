@@ -97,7 +97,12 @@ export default function Dashboard() {
     })();
     return () => { alive = false; };
   }, [period, wantsSite, canSite, auth.status]);
+  // Recarrega layout/visões sempre que troca a chave do usuário ANTES de aplicar a migração única dos widgets do site.
+  useEffect(() => { setLayout(loadLayout(key, WIDGETS)); }, [key]);
+  useEffect(() => { setViews(loadViews(vkey, WIDGETS)); }, [vkey]);
+
   // Uma vez por pessoa: quem já tinha um layout salvo ganha os widgets do site logo depois do resumo de vendas.
+  // Lê o layout salvo da própria pessoa (loadLayout(key)) em vez de fechar sobre `layout` antes da troca de chave.
   useEffect(() => {
     if (auth.status !== 'in' || !auth.user?.id) return;
     const flag = `kalidash.dashboard.site-added.v1.${auth.user.id}`;
@@ -105,10 +110,12 @@ export default function Dashboard() {
       if (localStorage.getItem(flag)) return;
       localStorage.setItem(flag, '1');
     } catch { return; }
-    if (layout.some((i) => i.id.startsWith('site-'))) return;
-    update(addItemsAfter(layout, 'hero-today', WIDGETS.filter((w) => w.group === 'Site' && w.inDefault).map((w) => w.id), WIDGETS));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auth.status, auth.user?.id]);
+    const current = loadLayout(key, WIDGETS);
+    if (current.some((i) => i.id.startsWith('site-'))) return;
+    const next = addItemsAfter(current, 'hero-today', WIDGETS.filter((w) => w.group === 'Site' && w.inDefault).map((w) => w.id), WIDGETS);
+    setLayout(next);
+    saveLayout(key, next);
+  }, [auth.status, auth.user?.id, key]);
 
   const fkey = funnelPrefKey(auth.user?.id);
   const [funnelPref, setFunnelPref] = useState<string | null>(() => loadFunnelPref(fkey));
@@ -116,8 +123,6 @@ export default function Dashboard() {
   const funnelPipe = pickFunnelPipeline(pipelines, funnelPref);
   const chooseFunnel = (id: string) => { setFunnelPref(id); saveFunnelPref(fkey, id); };
 
-  useEffect(() => { setLayout(loadLayout(key, WIDGETS)); }, [key]);
-  useEffect(() => { setViews(loadViews(vkey, WIDGETS)); }, [vkey]);
   // Os widgets de atividade leem o histórico recente (as 500 últimas ações); só existe com o CRM na API.
   useEffect(() => { if (crmMode === 'api') void loadRecentHistory(); }, [crmMode]);
 

@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react';
 import { X } from 'lucide-react';
 import { useShell } from '../../../shared/lib/shell';
 import { PERIODS } from '../../dashboard/lib/salesMetrics';
@@ -6,13 +7,14 @@ import type { Touch } from '../lib/channels';
 import { PLATFORM_LABEL } from '../lib/spend';
 import type { SpendPlatform } from '../lib/spend';
 import { ErrorBanner, Page, PageHeader, Tabs } from '../../../shared/components/ui';
+import { LoadingState } from '../../../shared/components/LoadingState';
 import { useAcquisition } from './analytics/useAcquisition';
-import Overview from './analytics/Overview';
-import Realtime from './analytics/Realtime';
-import Sessions from './analytics/Sessions';
-import Campaigns from './analytics/Campaigns';
-import FunnelView from './analytics/FunnelView';
-import Tracking from './analytics/Tracking';
+const Overview = lazy(() => import('./analytics/Overview'));
+const Realtime = lazy(() => import('./analytics/Realtime'));
+const Sessions = lazy(() => import('./analytics/Sessions'));
+const Campaigns = lazy(() => import('./analytics/Campaigns'));
+const FunnelView = lazy(() => import('./analytics/FunnelView'));
+const Tracking = lazy(() => import('./analytics/Tracking'));
 import { ChannelLogo } from '../components/SourceLogo';
 import './analytics/analytics.css';
 
@@ -75,12 +77,15 @@ export default function Analytics({ view = '' }: { view?: string }) {
         <div key={p} className="sample-banner" role="note"><span><strong>Investimento do {PLATFORM_LABEL[p]}:</strong> {w}</span></div>
       ))}
 
-      {current.id === '' && <Overview a={a} go={go} />}
-      {current.id === 'sessoes' && <Sessions a={a} />}
-      {live && <Realtime touch={a.touch} go={go} />}
-      {current.id === 'campanhas' && <Campaigns a={a} go={go} />}
-      {current.id === 'funil' && <FunnelView a={a} />}
-      {current.id === 'rastreamento' && <Tracking a={a} />}
+      {/* Cada aba é um pedaço próprio: abrir Analytics não baixa mais os gráficos de Sessões, Campanhas e Funil junto. */}
+      <Suspense fallback={<LoadingState items={['os números do período']} />}>
+        {current.id === '' && <Overview a={a} go={go} />}
+        {current.id === 'sessoes' && <Sessions a={a} />}
+        {live && <Realtime touch={a.touch} go={go} />}
+        {current.id === 'campanhas' && <Campaigns a={a} go={go} />}
+        {current.id === 'funil' && <FunnelView a={a} />}
+        {current.id === 'rastreamento' && <Tracking a={a} />}
+      </Suspense>
     </Page>
   );
 }

@@ -37,6 +37,7 @@ export default function Clients() {
   const crmMode = useCrmMode();
   const [people] = useStore(peopleStore);
   const [companies] = useStore(companiesStore);
+  const [pipelines] = useStore(pipelinesStore);
   // Com o CRM da API ligado, oportunidades de exemplo (criadas no protótipo ao qualificar) não entram nas contas.
   const { all, opportunities: realOpps } = useAllOpportunities();
   const opps = crmMode === 'api' ? realOpps : all;
@@ -50,14 +51,18 @@ export default function Clients() {
   // Cliente é um estado (ciclo de vida), não um cadastro à parte: a empresa que ganhou, ou a pessoa sem empresa.
   const rows = useMemo<Row[]>(() => {
     const byId = new Map(people.map((p) => [p.id, p.name]));
-    const stats = (name: string, kind: 'company' | 'person') => {
-      const mine = opps.filter((o) => (kind === 'company' ? o.companyName === name : o.contactName === name && !o.companyName));
-      return { won: mine.filter((o) => resolveStage(o, pipelinesStore.get()).stage?.kind === 'WON').reduce((a, o) => a + (o.value || 0), 0), opps: mine.length };
+    const stats = (id: string, name: string, kind: 'company' | 'person') => {
+      const mine = opps.filter((o) =>
+        kind === 'company'
+          ? (o.companyId ? o.companyId === id : o.companyName === name)
+          : !o.companyId && !o.companyName && (o.contactId ? o.contactId === id : o.contactName === name),
+      );
+      return { won: mine.filter((o) => resolveStage(o, pipelines).stage?.kind === 'WON').reduce((a, o) => a + (o.value || 0), 0), opps: mine.length };
     };
-    const c: Row[] = companies.filter((x) => x.lifecycle === 'CLIENT' && !x.archivedAt).map((x) => ({ kind: 'company', id: x.id, name: x.name, sub: x.segment, document: x.document, inReview: !x.document, legacy: Boolean(x.legacyClient), contact: byId.get(x.defaultContactId ?? ''), since: x.firstWonAt ?? x.createdAt, ...stats(x.name, 'company') }));
-    const p: Row[] = people.filter((x) => x.lifecycle === 'CLIENT' && !x.archivedAt && companiesOf(companies, x.id).length === 0).map((x) => ({ kind: 'person', id: x.id, name: x.name, sub: x.email, document: x.document, inReview: false, legacy: Boolean(x.legacyClient), since: x.firstWonAt ?? x.createdAt, ...stats(x.name, 'person') }));
+    const c: Row[] = companies.filter((x) => x.lifecycle === 'CLIENT' && !x.archivedAt).map((x) => ({ kind: 'company', id: x.id, name: x.name, sub: x.segment, document: x.document, inReview: !x.document, legacy: Boolean(x.legacyClient), contact: byId.get(x.defaultContactId ?? ''), since: x.firstWonAt ?? x.createdAt, ...stats(x.id, x.name, 'company') }));
+    const p: Row[] = people.filter((x) => x.lifecycle === 'CLIENT' && !x.archivedAt && companiesOf(companies, x.id).length === 0).map((x) => ({ kind: 'person', id: x.id, name: x.name, sub: x.email, document: x.document, inReview: false, legacy: Boolean(x.legacyClient), since: x.firstWonAt ?? x.createdAt, ...stats(x.id, x.name, 'person') }));
     return [...c, ...p].sort((a, b) => b.since.localeCompare(a.since));
-  }, [people, companies, opps]);
+  }, [people, companies, opps, pipelines]);
 
   const counts = { all: rows.length, companies: rows.filter((r) => r.kind === 'company').length, people: rows.filter((r) => r.kind === 'person').length };
 

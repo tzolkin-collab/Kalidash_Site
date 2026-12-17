@@ -133,7 +133,9 @@ export function reloadTasks(): Promise<boolean> {
 }
 
 async function applyServerTasks(): Promise<boolean> {
-  const crm = crmModeStore.get() === 'api';
+  // No boot, initWorkflowSync roda antes de initCrmSync (crmMode ainda é 'loading'): pedir /api/tasks completo
+  // quando não está confirmado como 'local' evita perder tarefas de leads/pessoas na primeira carga.
+  const crm = crmModeStore.get() !== 'local';
   const known = new Set(taskSnap.keys());
   const res = await apiFetch(crm ? '/api/tasks' : '/api/tasks?entity=opportunity');
   if (!res.ok) return false;

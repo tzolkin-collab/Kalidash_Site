@@ -12,6 +12,7 @@ import { useShell } from '../../../shared/lib/shell';
 import { newId, useStore } from '../../../shared/lib/store';
 import { LabelBadge, SampleBadge, StatusBadge } from '../../../shared/components/badges';
 import { CustomSelect, EmptyState, ErrorBanner, Field, Page, PageHeader, PopupDialog, SampleBanner, Switch, Tabs } from '../../../shared/components/ui';
+import { LoadingState } from '../../../shared/components/LoadingState';
 import { teamStore } from '../../access/mocks/team';
 import { companiesStore, contactTagsStore, peopleStore } from '../../crm/mocks/people';
 import { leadsStore } from '../../crm/mocks/leads';
@@ -75,7 +76,9 @@ export default function PipelineSettings({ pipelineId }: { pipelineId?: string }
         subtitle="Ver, editar, arquivar e criar pipelines. Cada pipeline é um funil, ligado a uma oferta."
         actions={<button type="button" className="btn btn-solid" onClick={() => navigate('/oportunidades/pipelines/nova')}><Plus size={14} /> Nova pipeline</button>}
       />
-      {workflowError ? (
+      {syncMode === 'loading' ? (
+        <LoadingState compact items={['os funis']} />
+      ) : workflowError ? (
         <ErrorBanner title="Não foi possível sincronizar os funis com o servidor." onRetry={() => void retryWorkflowSync()}>
           {workflowError}
         </ErrorBanner>
