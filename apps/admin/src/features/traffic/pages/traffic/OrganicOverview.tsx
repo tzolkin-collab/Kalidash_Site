@@ -53,7 +53,7 @@ export default function OrganicOverview() {
   const [attempt, setAttempt] = useState(0);
   const [period, setPeriod] = useState<Period>(() => lastDays(28, todayBR()));
   const key = `${period.from}|${period.to}`;
-  const [stats, setStats] = useState<LinkStats | null>(null);
+  const [statsLoaded, setStatsLoaded] = useState<{ key: string; stats: LinkStats | null } | null>(null);
   const [statsError, setStatsError] = useState(false);
   const [igLoaded, setIgLoaded] = useState<{ key: string; report: IgReport | null } | null>(null);
   const [metric, setMetric] = useState<Metric | null>(null);
@@ -70,10 +70,10 @@ export default function OrganicOverview() {
   useEffect(() => {
     let live = true;
     loadLinkStats(period)
-      .then((r) => { if (live) { setStats(r); setStatsError(false); } })
-      .catch(() => { if (live) { setStats(null); setStatsError(true); } });
+      .then((r) => { if (live) { setStatsLoaded({ key, stats: r }); setStatsError(false); } })
+      .catch(() => { if (live) { setStatsLoaded({ key, stats: null }); setStatsError(true); } });
     return () => { live = false; };
-  }, [period, attempt]);
+  }, [period, key, attempt]);
   useEffect(() => {
     let live = true;
     // O Instagram é complemento: se falhar, o resto da página continua.
@@ -85,11 +85,15 @@ export default function OrganicOverview() {
 
   // Só vale o Instagram lido para o período escolhido; enquanto o novo não chega, os números dele ficam em espera.
   const igReady = igLoaded?.key === key;
+  // A contagem dos links também: antes, ao trocar o período, os cartões e a tabela mostravam o período anterior.
+  const stats = statsLoaded?.key === key ? statsLoaded.stats : null;
+  const statsWaiting = !statsError && !stats;
   const ig = igReady && igLoaded.report?.account ? igLoaded.report : null;
   const s = ig?.summary;
   const ps = ig?.previous;
 
-  const current = useMemo(() => (data && stats ? inPeriod(data.links, stats.current) : data?.links ?? []), [data, stats]);
+  // Enquanto a contagem do período não chega, a tabela fica vazia: os totais desde a criação não são do período.
+  const current = useMemo(() => (data && stats ? inPeriod(data.links, stats.current) : statsWaiting ? [] : data?.links ?? []), [data, stats, statsWaiting]);
   const previous = useMemo(() => (data && stats ? inPeriod(data.links, stats.previous) : null), [data, stats]);
   const networks = useMemo(() => byNetwork(channels, current), [channels, current]); // já na ordem da tabela
   // Peças com link (não todas as peças cadastradas): o "N links de M peças" do resumo.
