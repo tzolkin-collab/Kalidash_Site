@@ -13,7 +13,7 @@ export const BLOG_TEXTS_TAG = "blog-texts";
 /** Lê os textos (cache de 60 s, como as páginas do blog). */
 export async function fetchBlogTexts(): Promise<BlogTexts> {
   try {
-    const res = await fetch(`${API_URL}/api/blog/texts`, { next: { revalidate: 60, tags: [BLOG_TEXTS_TAG] } });
+    const res = await fetch(`${API_URL}/api/blog/texts`, { next: { revalidate: 60, tags: [BLOG_TEXTS_TAG] }, signal: AbortSignal.timeout(8000) });
     if (!res.ok) throw new Error(`API respondeu ${res.status}`);
     const data = (await res.json()) as { texts?: unknown };
     return mergeBlogTexts(data.texts);

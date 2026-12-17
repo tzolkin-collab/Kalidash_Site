@@ -43,7 +43,7 @@ export const NEWSLETTER_CTAS_TAG = "newsletter-ctas";
 /** Lê a configuração (cache de 60 s, como as páginas do blog). Lugar ou campo que faltar fica com o padrão. */
 export async function fetchNewsletterCtas(): Promise<NewsletterCtas> {
   try {
-    const res = await fetch(`${API_URL}/api/public/newsletter/ctas`, { next: { revalidate: 60, tags: [NEWSLETTER_CTAS_TAG] } });
+    const res = await fetch(`${API_URL}/api/public/newsletter/ctas`, { next: { revalidate: 60, tags: [NEWSLETTER_CTAS_TAG] }, signal: AbortSignal.timeout(8000) });
     if (!res.ok) throw new Error(`API respondeu ${res.status}`);
     const data = (await res.json()) as { ctas?: Partial<Record<NewsletterCtaPlacement, Partial<NewsletterCta>>> };
     const out = { ...DEFAULT_NEWSLETTER_CTAS };

@@ -58,6 +58,7 @@ export async function fetchPublishedArticles(): Promise<Article[]> {
   try {
     const res = await fetch(`${API_URL}/api/blog/articles?published=true`, {
       next: { revalidate: 60 },
+      signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) throw new Error(`API respondeu ${res.status}`);
     return await res.json();
@@ -74,7 +75,7 @@ export async function fetchArticleBySlug(slug: string): Promise<Article | null> 
   try {
     const res = await fetch(
       `${API_URL}/api/blog/article?slug=${encodeURIComponent(slug)}`,
-      { next: { revalidate: 60 } },
+      { next: { revalidate: 60 }, signal: AbortSignal.timeout(8000) },
     );
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`API respondeu ${res.status}`);
@@ -100,6 +101,7 @@ export async function fetchBlogSettings(): Promise<BlogSettings | null> {
   try {
     const res = await fetch(`${API_URL}/api/blog/settings`, {
       next: { revalidate: 60 },
+      signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) throw new Error(`API respondeu ${res.status}`);
     return await res.json();
@@ -158,6 +160,7 @@ export async function fetchBlogCategories(onlyVisible = false): Promise<BlogCate
     const qs = onlyVisible ? "?visible=true" : "";
     const res = await fetch(`${API_URL}/api/blog/categories${qs}`, {
       next: { revalidate: 60 },
+      signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) throw new Error(`API respondeu ${res.status}`);
     const list: BlogCategory[] = await res.json();

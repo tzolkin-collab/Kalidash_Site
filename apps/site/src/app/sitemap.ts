@@ -15,7 +15,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   ]);
   return [
     { url: `${SITE_URL}/`, changeFrequency: "monthly", priority: 1 },
-    ...["sobre-nos", "treinamento-corporativo-ia", "advisory", "execucao", "solucoes"].map((slug) => ({
+    ...["sobre-nos", "treinamento-corporativo-ia", "advisory", "execucao", "solucoes", "diagnostico", "spectra", "kognis"].map((slug) => ({
       url: `${SITE_URL}/${slug}`,
       changeFrequency: "monthly" as const,
       priority: 0.9,

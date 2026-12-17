@@ -6,6 +6,7 @@ import HomeHeader from "../home/HomeHeader";
 import SiteFooter from "../home/SiteFooter";
 import { ArrowRight, WhatsApp } from "../home/icons";
 import { config } from "../home/content";
+import { SITE_URL } from "@/lib/siteUrl";
 import { solucoes } from "../institucional/pages";
 import SolucoesStory, { HeroParallax } from "./SolucoesStory";
 import KitFonts from "./KitFonts";
@@ -14,6 +15,7 @@ import styles from "./solucoes.module.css";
 export const metadata: Metadata = {
   title: solucoes.meta.title,
   description: solucoes.meta.description,
+  alternates: { canonical: `${SITE_URL}/solucoes` },
 };
 
 /* **trecho** vira negrito, igual ao SitePage. */

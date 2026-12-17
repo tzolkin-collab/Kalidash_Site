@@ -80,9 +80,7 @@ export default async function BlogPage() {
 		fetchBlogTexts(),
 		fetchSiteForm("newsletter"),
 	]);
-	const items = list.filter(
-		(a) => !isReservedArticleSlug(a.slug) && a.slug !== "artigo-teste-template",
-	);
+	const items = list.filter((a) => !isReservedArticleSlug(a.slug));
 	const categoriesCatalog: GalleryCategory[] = catalog.map((c) => ({
 		name: c.name,
 		slug: categorySlug(c.slug || c.name),

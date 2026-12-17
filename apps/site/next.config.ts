@@ -41,11 +41,13 @@ const nextConfig: NextConfig = {
       },
     ],
   },
-  // "Cases" agora é uma categoria do Blog (/blog?categoria=cases). Links antigos continuam funcionando.
+  // "Cases" agora é uma categoria do Blog (/blog?categoria=cases). Rotas antigas redirecionam para as canônicas.
   async redirects() {
     return [
       { source: "/cases", destination: "/blog/categoria/cases", permanent: false },
       { source: "/cases/:slug", destination: "/blog/:slug", permanent: false },
+      { source: "/consultoria-governanca-ia", destination: "/advisory", permanent: true },
+      { source: "/spectra-ai", destination: "/spectra", permanent: true },
     ];
   },
   async headers() {

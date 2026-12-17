@@ -278,7 +278,7 @@ export default function DiagnosticoClient({ form = DEFAULT_FORMS.diagnostico }: 
         <div className={styles.editorialContent}>
           <div className={styles.editorialTop}>
           <figure className={styles.teamPhoto}>
-            <Image src="/time-kalidash.jpg" alt="Time da Kalidash reunido no escritório" fill priority sizes="(max-width: 1023px) 1px, 100vw" />
+            <Image src="/time-kalidash.jpg" alt="Time da Kalidash reunido no escritório" fill priority quality={75} sizes="(max-width: 1023px) 1px, 46vw" />
           </figure>
           <div className={styles.brandRow}>
             <Link href="/" className={styles.editorialLogoLink} aria-label="Kalidash — Início">

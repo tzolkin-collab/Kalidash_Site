@@ -10,6 +10,7 @@ import { fetchPublicMaterial } from "@/lib/materials";
 import { fetchSiteForm } from "@/lib/siteForms";
 import { sanitizeArticleHtml } from "@/lib/sanitizeHtml";
 import { SITE_URL } from "@/lib/siteUrl";
+import { DEFAULT_OG_IMAGE, absoluteUrl } from "@/lib/blogSeo";
 
 export const revalidate = 60;
 
@@ -30,8 +31,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     robots: m.noindex || m.access === "CODE" ? { index: false, follow: false } : undefined,
     openGraph: {
       title, description, url, siteName: "Kalidash", locale: "pt_BR", type: "article",
-      images: m.coverImageUrl ? [{ url: m.coverImageUrl, alt: m.title }] : undefined,
+      images: [{ url: absoluteUrl(m.coverImageUrl || DEFAULT_OG_IMAGE), alt: m.title }],
     },
+    twitter: { card: "summary_large_image", title, description, images: [absoluteUrl(m.coverImageUrl || DEFAULT_OG_IMAGE)] },
   };
 }
 

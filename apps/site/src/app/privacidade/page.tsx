@@ -3,18 +3,29 @@ import home from "../home/home.module.css";
 import HomeHeader from "../home/HomeHeader";
 import SiteFooter from "../home/SiteFooter";
 import { SITE_URL } from "@/lib/siteUrl";
+import { DEFAULT_OG_IMAGE } from "@/lib/blogSeo";
 import { policy, type PolicyBlock } from "./content";
 import styles from "./privacidade.module.css";
 
 const title = "Política de Privacidade | Kalidash";
 const description =
   "Como a Kalidash coleta, usa, armazena, compartilha e protege dados pessoais, em conformidade com a LGPD.";
+const ogImage = `${SITE_URL}${DEFAULT_OG_IMAGE}`;
 
 export const metadata: Metadata = {
   title: { absolute: title },
   description,
   alternates: { canonical: `${SITE_URL}/privacidade` },
-  openGraph: { type: "website", locale: "pt_BR", siteName: "Kalidash", url: `${SITE_URL}/privacidade`, title, description },
+  openGraph: {
+    type: "website",
+    locale: "pt_BR",
+    siteName: "Kalidash",
+    url: `${SITE_URL}/privacidade`,
+    title,
+    description,
+    images: [{ url: ogImage, width: 1200, height: 630, alt: title }],
+  },
+  twitter: { card: "summary_large_image", title, description, images: [ogImage] },
 };
 
 /* E-mails no texto viram links de mailto. */

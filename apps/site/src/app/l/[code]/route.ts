@@ -13,11 +13,16 @@ type Resolved = { destination: string; utm: Record<string, string> };
 
 async function resolve(code: string, userAgent: string, clientIp: string): Promise<Resolved | null> {
   try {
+    const proxySecret = (process.env.REVALIDATE_SECRET ?? "").trim();
     const res = await fetch(`${API_URL.replace(/\/+$/, "")}/api/public/links/${encodeURIComponent(code.toLowerCase())}`, {
       cache: "no-store",
       // Navegador de quem clicou: a API não conta clique de robô de prévia (WhatsApp, LinkedIn...).
-      // IP de quem clicou: a API conta uma vez o mesmo clique repetido (recarregar a página).
-      headers: { "X-Client-User-Agent": userAgent.slice(0, 400), ...(clientIp ? { "X-Client-IP": clientIp } : {}) },
+      // IP de quem clicou: a API só aceita X-Client-IP quando o segredo compartilhado do proxy bate.
+      headers: {
+        "X-Client-User-Agent": userAgent.slice(0, 400),
+        ...(clientIp ? { "X-Client-IP": clientIp } : {}),
+        ...(proxySecret ? { "X-Internal-Proxy-Secret": proxySecret } : {}),
+      },
       signal: AbortSignal.timeout(4000),
     });
     if (!res.ok) return null;
