@@ -7,7 +7,7 @@ import { MaterialContent, MaterialHead } from "./MaterialView";
 import { MATERIAL_ACCESS_HASH, materialAccessKey, materialGateTexts, materialLeadSource, type PublicMaterial } from "@/lib/materials";
 import { DEFAULT_FORMS, answersList, answersMessage, fieldError, type Answers, type FormField, type SiteForm } from "@/lib/siteForms";
 import { getVisitorPass, saveVisitorPass } from "@/lib/visitor";
-import { getAttribution, newEventId, trackLead } from "@/lib/tracking";
+import { getAttribution, newEventId, trackSignup } from "@/lib/tracking";
 import { trackFormError, trackFormSubmit, trackSessionEvent } from "@/lib/sessionTracker";
 import styles from "./materiais.module.css";
 
@@ -71,10 +71,10 @@ function openWithPass(slug: string, code: string): Promise<PublicMaterial | null
         if (!token) return null;
         try { localStorage.setItem(materialAccessKey(slug), token); } catch {}
         saveVisitorPass(out);
-        // O pedido virou lead no CRM: a visita fica como convertida e liga à ficha do lead (event_id), como no
+        // O pedido virou lead no CRM: a visita fica como convertida (inscrição de material) e liga à ficha (event_id), como no
         // formulário. Antes ia um cta_click inventado, que contava clique em CTA e não marcava a conversão. Sem
         // Pixel nem GA4: a API não manda conversão para o passe (reused), a pessoa já converteu antes.
-        if (typeof out.eventId === "string") trackSessionEvent("lead", { form: "material", event_id: out.eventId }, true);
+        if (typeof out.eventId === "string") trackSessionEvent("signup", { form: materialLeadSource(slug), event_id: out.eventId }, true);
         return await unlockMaterial({ token, slug });
       } catch {
         return null;
@@ -235,7 +235,9 @@ function MaterialLeadForm({ material, code, form, onOpen, preview = false }: {
       trackFormSubmit("material", out);
       eventIdRef.current = null;
       saveVisitorPass(out);
-      trackLead(eventId, "material", out, { lead_source: source, material: slug });
+      // Conversão de material (CompleteRegistration, content_category = material), a mesma da API e do banner do blog:
+      // decisão de 17/12, o Lead fica só para diagnóstico e contato. O pedido continua virando lead no CRM.
+      trackSignup(eventId, "material", source, out, { material: slug });
       const token = typeof out.access === "string" ? out.access : "";
       if (!token) throw new UnlockError(t("error"), 500);
       try { localStorage.setItem(materialAccessKey(slug), token); } catch {}

@@ -135,6 +135,7 @@ Cada envio de formulário tem um `event_id` (UUID gerado no navegador, repetido 
 | Formulário de LP (`connect.js`) | `Lead` | `generate_lead` | `lead_form_submitted` | `lead_submitted` |
 | Newsletter do blog | `CompleteRegistration` (`content_category: newsletter`) | `sign_up` (`method: newsletter`) | `newsletter_signup` | `newsletter_signup` |
 | Material gratuito (banner do artigo) | `CompleteRegistration` (`content_category: material`) | `sign_up` (`method: material`) | `material_signup` | `material_signup` |
+| Formulário da página do material (`/materiais/<slug>`, fonte `site-material-<slug>`) | `CompleteRegistration` (`content_category: material`) | `sign_up` (`method: material`) | `material_signup` | `material_signup` |
 | Clique no WhatsApp (botão flutuante, Home, menu) | `Contact` (só navegador, sem `event_id`; `content_category` = lugar do botão) | `contact` (`method: whatsapp`, `placement`) | `whatsapp_click` | `whatsapp_click` |
 | Lead qualificado no CRM (offline) | `QualifiedLead` (`system_generated`, valor estimado) | `qualify_lead` | — | — |
 | Oportunidade em etapa Ganha (offline) | `Purchase` (`system_generated`, valor, BRL) | `close_convert_lead` | — | — |
