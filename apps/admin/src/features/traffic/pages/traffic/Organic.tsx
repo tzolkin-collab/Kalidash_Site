@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Check, Copy, ExternalLink, ImageUp, Link2, Plus } from 'lucide-react';
 import type { Article } from '../../../../shared/domain';
 import { listArticles, uploadImage } from '../../../blog/lib/blog';
+import { listMaterials } from '../../../materials/lib/materials';
+import type { Material } from '../../../materials/lib/materials';
 import { SITE_PAGES, archiveLink, createLink, fullUrl, linkInputFor, listLinks, shortLabel, shortUrl } from '../../lib/campaignLinks';
 import { campaignForSlug, normalizeUTM } from '../../../../shared/lib/utm';
 import { createPlace, useChannels } from '../../lib/places';
@@ -32,6 +34,45 @@ const DEFAULT_CHANNELS = ['ig-bio', 'ig-stories', 'li-post', 'wa-status'];
 const logoOf = (channels: ChannelPreset[], source: string, name: string, size = 20, image?: string) =>
   <NetworkLogo source={source} name={name} image={image} photo={networkImage(channels, source)} size={size} />;
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Erro desconhecido.');
+
+/**
+ * Destinos de um link: as páginas fixas, os artigos publicados e os materiais publicados. Material entra para a Kalidash
+ * medir quantos vieram de cada post para um material específico (Papo site, 16/12/2026); a API e o /l/ do site já
+ * aceitam /materiais/<slug> e levam as UTMs até lá.
+ */
+function useDestinations() {
+  const [articles, setArticles] = useState<Article[]>([]);
+  const [materials, setMaterials] = useState<Material[]>([]);
+  useEffect(() => {
+    listArticles().then((all) => setArticles(all.filter((a) => a.published))).catch(() => setArticles([]));
+    listMaterials().then((all) => setMaterials(all.filter((m) => m.published))).catch(() => setMaterials([]));
+  }, []);
+  /** Tema sugerido para o destino escolhido ('' quando não há sugestão). */
+  const campaignFor = (value: string) => {
+    const page = SITE_PAGES.find((p) => p.path === value);
+    if (page) return page.campaign;
+    const art = articles.find((a) => `/blog/${a.slug}` === value);
+    if (art) return campaignForSlug(art.slug);
+    const mat = materials.find((m) => `/materiais/${m.slug}` === value);
+    return mat ? campaignForSlug(mat.slug) : '';
+  };
+  const options = (
+    <>
+      {SITE_PAGES.map((p) => <option key={p.path} value={p.path}>{p.label}</option>)}
+      {articles.length > 0 && (
+        <optgroup label="Artigos">
+          {articles.map((a) => <option key={a.id} value={`/blog/${a.slug}`}>Artigo: {a.title}</option>)}
+        </optgroup>
+      )}
+      {materials.length > 0 && (
+        <optgroup label="Materiais">
+          {materials.map((m) => <option key={m.id} value={`/materiais/${m.slug}`}>Material: {m.title}</option>)}
+        </optgroup>
+      )}
+    </>
+  );
+  return { campaignFor, options };
+}
 
 /** Canal (rede + lugar) de um link do criativo. */
 const channelOfLink = (channels: ChannelPreset[], l: CampaignLink, id: string) => channels.find((c) => c.source === l.utm_source && l.utm_content === `${c.content}_${id}`);
@@ -177,7 +218,7 @@ export default function Organic() {
 
 function NewCreative({ channels: all, onPlace, onClose, onCreated }: { channels: ChannelPreset[]; onPlace: (p: OrganicPlace) => void; onClose: () => void; onCreated: (c: Creative, links: CampaignLink[]) => void }) {
   const [newPlace, setNewPlace] = useState(false);
-  const [articles, setArticles] = useState<Article[]>([]);
+  const dest = useDestinations();
   const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
   const [format, setFormat] = useState<CreativeFormat>('post');
@@ -189,14 +230,9 @@ function NewCreative({ channels: all, onPlace, onClose, onCreated }: { channels:
   const [busy, setBusy] = useState<'' | 'upload' | 'save'>('');
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => { listArticles().then((all) => setArticles(all.filter((a) => a.published))).catch(() => setArticles([])); }, []);
-
   const pickDestination = (value: string) => {
     setDestination(value);
-    if (touched) return;
-    const page = SITE_PAGES.find((p) => p.path === value);
-    const art = articles.find((a) => `/blog/${a.slug}` === value);
-    setCampaign(page ? page.campaign : art ? campaignForSlug(art.slug) : '');
+    if (!touched) setCampaign(dest.campaignFor(value));
   };
 
   const upload = async (file: File | undefined) => {
@@ -245,8 +281,7 @@ function NewCreative({ channels: all, onPlace, onClose, onCreated }: { channels:
         <Field label="Legenda" hint={`${caption.length} de 3000 caracteres`}><textarea className="input" rows={6} maxLength={3000} value={caption} onChange={(e) => setCaption(e.target.value)} placeholder="O texto que vai junto com a publicação" /></Field>
         <Field label="Para onde o link leva">
           <CustomSelect className="select" value={destination} onChange={(e) => pickDestination(e.target.value)} aria-label="Página de destino">
-            {SITE_PAGES.map((p) => <option key={p.path} value={p.path}>{p.label}</option>)}
-            {articles.map((a) => <option key={a.id} value={`/blog/${a.slug}`}>Artigo: {a.title}</option>)}
+            {dest.options}
           </CustomSelect>
         </Field>
         <Field label="Tema" hint={campaign && normalizeUTM(campaign) !== campaign ? `Vai como: ${normalizeUTM(campaign)}` : 'Peças do mesmo tema são comparadas juntas.'}>
@@ -536,7 +571,7 @@ function NewLink({ channels: all, links, onPlace, onClose, onCreated }: {
   channels: ChannelPreset[]; links: CampaignLink[]; onPlace: (p: OrganicPlace) => void; onClose: () => void; onCreated: (l: CampaignLink) => void;
 }) {
   const [newPlace, setNewPlace] = useState(false);
-  const [articles, setArticles] = useState<Article[]>([]);
+  const dest = useDestinations();
   const [channel, setChannel] = useState(all[0]?.id ?? '');
   const [destination, setDestination] = useState('/diagnostico');
   const [campaign, setCampaign] = useState('diagnostico');
@@ -545,17 +580,12 @@ function NewLink({ channels: all, links, onPlace, onClose, onCreated }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => { listArticles().then((a) => setArticles(a.filter((x) => x.published))).catch(() => setArticles([])); }, []);
-
   const pickDestination = (value: string) => {
     setDestination(value);
-    if (touched) return;
-    const page = SITE_PAGES.find((p) => p.path === value);
-    const art = articles.find((a) => `/blog/${a.slug}` === value);
-    setCampaign(page ? page.campaign : art ? campaignForSlug(art.slug) : '');
+    if (!touched) setCampaign(dest.campaignFor(value));
   };
 
-  const ch = all.find((c) => c.id === channel);
+  const ch =all.find((c) => c.id === channel);
   // Peça vazia: o utm_content fica só com o lugar, sem o ID de nenhuma peça.
   const input = ch ? linkInputFor(destination, campaign, ch, '') : null;
   // Mesmo lugar, mesmo destino e mesmo tema já viraram um link: criar outro racharia os cliques entre os dois.
@@ -601,8 +631,7 @@ function NewLink({ channels: all, links, onPlace, onClose, onCreated }: {
           : <button type="button" className="link-btn tr-add-place" onClick={() => setNewPlace(true)}><Plus size={13} /> Cadastrar outro lugar</button>}
         <Field label="Para onde o link leva">
           <CustomSelect className="select" value={destination} onChange={(e) => pickDestination(e.target.value)} aria-label="Página de destino">
-            {SITE_PAGES.map((p) => <option key={p.path} value={p.path}>{p.label}</option>)}
-            {articles.map((a) => <option key={a.id} value={`/blog/${a.slug}`}>Artigo: {a.title}</option>)}
+            {dest.options}
           </CustomSelect>
         </Field>
         <Field label="Tema" hint={campaign && normalizeUTM(campaign) !== campaign ? `Vai como: ${normalizeUTM(campaign)}` : 'Links do mesmo tema são comparados juntos.'}>
