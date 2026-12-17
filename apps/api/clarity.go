@@ -76,13 +76,19 @@ var claritySync struct {
 
 // clarityTargetDay é o dia que a foto de agora representa: as últimas 24 horas terminam agora, então é o dia de
 // ontem em Brasília. Nos primeiros 10 minutos depois da meia-noite espera, para a janela não pegar o dia anterior.
+// Depois das 04:00 não lê: a janela de 24 h já cobre boa parte de hoje e seria gravada como ontem, sem nunca ser
+// relida (a primeira subida no meio do dia, ou uma nova tentativa à tarde, gravava 15:00→15:00 como "ontem").
+// O laço de hora em hora tenta de novo às 01, 02 e 03 h se a primeira falhar; o dia perdido fica vazio.
 func clarityTargetDay(now time.Time) (string, bool) {
 	local := now.In(period.BRT)
-	if local.Hour() == 0 && local.Minute() < 10 {
+	if local.Hour() == 0 && local.Minute() < 10 || local.Hour() >= clarityLastHour {
 		return "", false
 	}
 	return local.AddDate(0, 0, -1).Format(period.Layout), true
 }
+
+// clarityLastHour: a partir desta hora (Brasília) a foto de 24 h já não representa o dia de ontem.
+const clarityLastHour = 4
 
 // clarityNextWait devolve quanto esperar até a próxima tentativa. Dentro da janela 00:00–00:10 BRT, dorme exatamente
 // até 00:12 BRT em vez de pular 1 hora inteira.

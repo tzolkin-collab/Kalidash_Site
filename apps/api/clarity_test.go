@@ -21,10 +21,14 @@ func TestClarityTargetDay(t *testing.T) {
 	if _, ok := clarityTargetDay(at("2026-12-01 00:05")); ok {
 		t.Fatal("logo depois da meia-noite espera: a janela de 24 h ainda pega o dia anterior")
 	}
+	// No meio do dia a janela de 24 h já cobre metade de hoje: não grava como ontem.
+	if _, ok := clarityTargetDay(at("2026-12-01 14:00")); ok {
+		t.Fatal("à tarde a foto de 24 h não é mais o dia de ontem")
+	}
 	for _, c := range []struct{ now, want string }{
 		{"2026-12-01 00:10", "2026-11-30"},
-		{"2026-12-01 14:00", "2026-11-30"},
 		{"2026-01-01 03:00", "2025-12-31"},
+		{"2026-01-01 03:59", "2025-12-31"},
 	} {
 		got, ok := clarityTargetDay(at(c.now))
 		if !ok || got != c.want {
