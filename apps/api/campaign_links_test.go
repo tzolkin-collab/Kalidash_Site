@@ -16,7 +16,7 @@ type memLinks struct {
 	links []*CampaignLink
 	gone  map[string]bool
 	days  map[string]map[string]int // linkId → dia → cliques
-	dated []datedLead                // leads com data, para LeadRows
+	dated []datedLead               // leads com data, para LeadRows
 }
 
 type datedLead struct {
@@ -156,6 +156,33 @@ func TestNormalizeDestination(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"https://evil.com/x", "//evil.com", "/\\evil.com", "javascript:alert(1)", "https://kalidash.com.br.evil.com/"} {
+		if got, err := normalizeDestination(bad); err == nil {
+			t.Errorf("normalizeDestination(%q) deveria recusar, deu %q", bad, got)
+		}
+	}
+}
+
+// Projeto conectado (LP de evento): o endereço completo vale como destino e fica inteiro, sem as UTMs velhas.
+func TestNormalizeDestinationProjetoConectado(t *testing.T) {
+	old := connectedProjectHost
+	projects := []Project{{URL: "https://evento.kalidash.events/inscricao", Origins: []string{"https://www.lp-parceira.com.br"}}}
+	connectedProjectHost = func(h string) bool { return hostInProjects(h, projects) }
+	t.Cleanup(func() { connectedProjectHost = old })
+
+	ok := map[string]string{
+		"https://evento.kalidash.events":                           "https://evento.kalidash.events/",
+		"https://Evento.Kalidash.events/ingresso?utm_source=x&a=1": "https://evento.kalidash.events/ingresso?a=1",
+		"https://www.evento.kalidash.events/":                      "https://www.evento.kalidash.events/",
+		"https://lp-parceira.com.br/":                              "https://lp-parceira.com.br/",
+		"https://kalidash.com.br/blog/x":                           "/blog/x",
+	}
+	for in, want := range ok {
+		got, err := normalizeDestination(in)
+		if err != nil || got != want {
+			t.Errorf("normalizeDestination(%q) = %q, %v; queria %q", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"https://evil.com/x", "https://evento.kalidash.events.evil.com/", "https://user@evento.kalidash.events/", "ftp://evento.kalidash.events/"} {
 		if got, err := normalizeDestination(bad); err == nil {
 			t.Errorf("normalizeDestination(%q) deveria recusar, deu %q", bad, got)
 		}

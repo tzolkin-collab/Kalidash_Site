@@ -115,7 +115,10 @@ var campaignLinks linkStore = sqlLinkStore{}
 var linkCodeRe = regexp.MustCompile(`^[a-z0-9]{4,16}$`)
 
 // normalizeDestination aceita um caminho do site ("/blog/x", "blog/x", ou o endereço completo do próprio site) e
-// devolve só caminho + query + âncora, sem UTMs (as do link entram no redirecionamento).
+// devolve só caminho + query + âncora, sem UTMs (as do link entram no redirecionamento). Aceita também o endereço
+// completo de um projeto conectado (LP de evento, outro site da Kalidash com o connect.js): esse fica inteiro, com
+// esquema e domínio, porque o /l/ do site redireciona para fora. Outro domínio qualquer é recusado (redirecionamento
+// aberto).
 func normalizeDestination(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -128,9 +131,16 @@ func normalizeDestination(raw string) (string, error) {
 	if err != nil {
 		return "", errors.New("destino inválido")
 	}
+	external := false
 	if u.Scheme != "" || u.Host != "" {
-		if (u.Scheme != "http" && u.Scheme != "https") || !siteHost(u.Hostname()) {
+		if u.Scheme != "http" && u.Scheme != "https" {
 			return "", errors.New("o destino precisa ser uma página do site (ex.: /blog/artigo)")
+		}
+		if !siteHost(u.Hostname()) {
+			if u.User != nil || !connectedProjectHost(u.Hostname()) {
+				return "", errors.New("o destino precisa ser uma página do site (ex.: /blog/artigo) ou de um projeto conectado")
+			}
+			external = true
 		}
 	}
 	path := u.EscapedPath()
@@ -153,6 +163,9 @@ func normalizeDestination(raw string) (string, error) {
 	if u.Fragment != "" {
 		out += "#" + u.EscapedFragment()
 	}
+	if external {
+		out = u.Scheme + "://" + strings.ToLower(u.Host) + out
+	}
 	if len(out) > 500 {
 		return "", errors.New("destino longo demais")
 	}
@@ -164,6 +177,36 @@ func siteHost(h string) bool {
 	h = strings.ToLower(h)
 	return h == "localhost" || h == "kalidash.com.br" || strings.HasSuffix(h, ".kalidash.com.br") ||
 		h == "kalidash.com" || strings.HasSuffix(h, ".kalidash.com")
+}
+
+// connectedProjectHost diz se o domínio é de um projeto conectado ativo (o domínio do URL dele ou de uma das origens
+// extras), com ou sem "www.". Variável para os testes trocarem a fonte.
+var connectedProjectHost = func(h string) bool {
+	if !connectEnabled() {
+		return false
+	}
+	projects, err := connectDB.ListProjects()
+	if err != nil {
+		log.Println("⚠️ destino de link: projetos conectados:", err)
+		return false
+	}
+	return hostInProjects(h, projects)
+}
+
+func hostInProjects(h string, projects []Project) bool {
+	bare := func(x string) string { return strings.TrimPrefix(strings.ToLower(strings.TrimSpace(x)), "www.") }
+	h = bare(h)
+	if h == "" {
+		return false
+	}
+	for _, p := range projects {
+		for _, raw := range append([]string{p.URL}, p.Origins...) {
+			if pu, err := url.Parse(strings.TrimSpace(raw)); err == nil && pu.Hostname() != "" && bare(pu.Hostname()) == h {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func linkFingerprint(l CampaignLink) string {
