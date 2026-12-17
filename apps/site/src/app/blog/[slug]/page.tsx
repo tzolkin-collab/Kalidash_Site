@@ -10,6 +10,7 @@ import { fetchSiteForm } from "@/lib/siteForms";
 import { SITE_URL } from "@/lib/siteUrl";
 import { DEFAULT_OG_IMAGE, absoluteUrl, articleJsonLd, jsonLd } from "@/lib/blogSeo";
 import { sanitizeArticleHtml } from "@/lib/sanitizeHtml";
+import { withAuthorSignature } from "@/lib/authorSignature";
 
 export const revalidate = 60;
 
@@ -121,7 +122,7 @@ export default async function ArticlePage({ params }: PageProps) {
         dangerouslySetInnerHTML={{ __html: jsonLd(articleJsonLd(article)) }}
       />
       <ArticleView
-        article={{ ...article, body: sanitizeArticleHtml(article.body), bannerMaterial }}
+        article={{ ...article, body: withAuthorSignature(sanitizeArticleHtml(article.body)), bannerMaterial }}
         relatedArticles={relatedArticles}
         shareUrl={`${SITE_URL}/blog/${article.slug}`}
         ctas={ctas}

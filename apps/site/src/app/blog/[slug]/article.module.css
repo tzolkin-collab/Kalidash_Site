@@ -1506,6 +1506,15 @@
 .page .body :global(.author) :global(.avatar) { display: none; }
 .page .body :global(.author) strong { display: block; font-family: var(--font-title); font-weight: 400; font-size: 21px; color: var(--ink); }
 .page .body :global(.author) p { margin: 4px 0 0; font-size: 16px; line-height: 1.6; }
+/* Assinatura com foto: o editor manda a foto como <figure><img></figure> (ou <img> solta) antes do nome e da bio.
+   Ela fica pequena e redonda ao lado do texto, e não como imagem de artigo (largura cheia, flutuando). */
+.page .body :global(.author):has(> :is(figure, img)),
+.page .body :global(.author) > div:has(> :is(figure, img)) { display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: 18px; align-items: center; }
+.page .body :global(.author) :is(figure, img) { grid-row: 1 / span 2; float: none; width: 64px; max-width: none; margin: 0; }
+.page .body :global(.author) img { height: 64px; object-fit: cover; border-radius: 50%; border: 1px solid var(--border); }
+.page .body :global(.author) :is(figure, img) ~ strong { align-self: end; }
+.page .body :global(.author) :is(figure, img) ~ p { align-self: start; }
+.page .body :global(.author):not(:last-child) { margin-bottom: 1.8em; }
 
 /* FAQ: perguntas entre réguas, sem caixas */
 .page .body :global(.faq) { margin: 1.4em 0 2em; border-bottom: 1px solid var(--rule); }
