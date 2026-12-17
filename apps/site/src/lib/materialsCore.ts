@@ -27,3 +27,14 @@ export function materialGateTexts(
  */
 export const coverFit = (material: { coverTransparent?: boolean }): "contain" | "cover" =>
   material.coverTransparent ? "contain" : "cover";
+
+/**
+ * Linha curta de metadados de cada card na galeria de /materiais: deixa claro que o conteúdo é liberado mediante
+ * preenchimento do formulário e quantos arquivos o material entrega, sem expor nenhum arquivo ou link.
+ */
+export function materialCardMeta(card: { requireForm?: boolean; fileCount?: number }): string {
+  const access = card.requireForm === false ? "Acesso direto" : "Acesso mediante cadastro";
+  const count = typeof card.fileCount === "number" && card.fileCount > 0 ? Math.floor(card.fileCount) : 0;
+  if (count === 0) return access;
+  return `${access} · ${count} ${count === 1 ? "arquivo" : "arquivos"}`;
+}

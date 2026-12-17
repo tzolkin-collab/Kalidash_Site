@@ -48,23 +48,135 @@ export const MATERIAL_ACCESS_HASH = "acesso";
 // O material que o banner de um artigo entrega (o que o artigo precisa saber dele).
 export type BannerMaterial = { slug: string; title: string; excerpt?: string };
 
+// Card público da galeria /materiais (GET /api/public/materials): só vitrine, sem corpo, arquivos, links nem códigos.
+export type PublicMaterialCard = {
+  title: string;
+  slug: string;
+  excerpt: string;
+  coverImageUrl?: string | null;
+  coverImagePos: number;
+  coverTransparent?: boolean;
+  requireForm: boolean;
+  fileCount: number;
+  publishedAt?: string | null;
+};
+
 // Mesmo cuidado do blog (lib/blog.ts): queda da API não pode virar "não existe" (o Next manteria um 404 no cache).
 const apiMayBeOff = () => process.env.NEXT_PHASE === "phase-production-build" || process.env.NODE_ENV === "development";
+
+export async function fetchPublicMaterials(): Promise<PublicMaterialCard[]> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/api/public/materials`, { next: { revalidate: 60 }, signal: AbortSignal.timeout(8000) });
+  } catch (error) {
+    if (apiMayBeOff()) return [];
+    throw new Error(`Não consegui buscar a galeria de materiais na API (${API_URL}). ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!res.ok) {
+    // Enquanto a API em produção ainda não recebeu a rota GET /api/public/materials (401/404), devolve lista vazia sem derrubar /materiais.
+    if (res.status === 404 || res.status === 401 || apiMayBeOff()) return [];
+    throw new Error(`A API respondeu ${res.status} ao buscar a galeria de materiais.`);
+  }
+  const data = await res.json();
+  return Array.isArray(data) ? (data as PublicMaterialCard[]) : [];
+}
 
 export async function fetchPublicMaterial(slug: string): Promise<PublicMaterial | null> {
   let res: Response;
   try {
-    res = await fetch(`${API_URL}/api/public/materials/${encodeURIComponent(slug)}`, { next: { revalidate: 60 } });
+    res = await fetch(`${API_URL}/api/public/materials/${encodeURIComponent(slug)}`, { next: { revalidate: 60 }, signal: AbortSignal.timeout(8000) });
   } catch (error) {
-    if (apiMayBeOff()) return null;
+    if (apiMayBeOff()) return getDevDemoMaterial(slug);
     throw new Error(`Não consegui buscar o material na API (${API_URL}). ${error instanceof Error ? error.message : String(error)}`);
   }
-  if (res.status === 404) return null;
+  if (res.status === 404) return process.env.NODE_ENV === "development" ? getDevDemoMaterial(slug) : null;
   if (!res.ok) {
-    if (apiMayBeOff()) return null;
+    if (apiMayBeOff()) return getDevDemoMaterial(slug);
     throw new Error(`A API respondeu ${res.status} ao buscar o material.`);
   }
   return res.json();
+}
+
+// Exemplos exclusivos de desenvolvimento local (?demo=1 com API Go desligada). Nunca entram em produção.
+const DEV_DEMO_MATERIALS: PublicMaterial[] = [
+  {
+    id: "demo-1",
+    title: "Playbook de Governança e Comitê de IA para Operações",
+    slug: "demo-playbook-governanca-ia",
+    excerpt: "Roteiro prático com matriz de priorização de casos de uso, política interna de uso seguro e rituais mensais de acompanhamento.",
+    coverImageUrl: "/advisory/comite-fdc.webp",
+    coverImagePos: 45,
+    coverTransparent: false,
+    access: "FREE",
+    gateTitle: "Receba o Playbook de Governança de IA",
+    gateText: "Preencha seus dados corporativos para liberar a leitura completa e os 3 modelos editáveis.",
+    buttonLabel: "Liberar playbook agora",
+    files: [],
+    links: [],
+    noindex: true,
+    publishedAt: "2026-12-15T14:00:00Z",
+    updatedAt: "2026-12-15T14:00:00Z",
+    requireForm: true,
+    needsForm: true,
+  },
+  {
+    id: "demo-2",
+    title: "Calculadora de ROI para Agentes e Automações",
+    slug: "demo-calculadora-roi-agentes",
+    excerpt: "Planilha executiva e guia de medição para estimar horas poupadas, payback e ganho operacional antes de escalar um agente.",
+    coverImageUrl: "/brand/icon-512.png",
+    coverImagePos: 50,
+    coverTransparent: true,
+    access: "CODE",
+    gateTitle: "Acesse a Calculadora de ROI de IA",
+    gateText: "Informe seu nome, e-mail e WhatsApp para destravar a planilha e o guia passo a passo.",
+    buttonLabel: "Destravar planilha",
+    files: [],
+    links: [],
+    noindex: true,
+    publishedAt: "2026-12-12T10:00:00Z",
+    updatedAt: "2026-12-12T10:00:00Z",
+    requireForm: true,
+    needsForm: true,
+    locked: true,
+  },
+  {
+    id: "demo-3",
+    title: "Guia AI Culture: Rituais de Adoção em Times Reais",
+    slug: "demo-guia-ai-culture",
+    excerpt: "Como sair de licenças paradas para uso diário com trilhas por área, campeões internos e métricas reais de adoção.",
+    coverImageUrl: null,
+    coverImagePos: 50,
+    coverTransparent: false,
+    access: "FREE",
+    files: [],
+    links: [],
+    noindex: true,
+    publishedAt: "2026-12-10T09:00:00Z",
+    updatedAt: "2026-12-10T09:00:00Z",
+    requireForm: true,
+    needsForm: true,
+  },
+];
+
+export function getDevDemoCards(): PublicMaterialCard[] {
+  if (process.env.NODE_ENV !== "development") return [];
+  return DEV_DEMO_MATERIALS.map((m, idx) => ({
+    title: m.title,
+    slug: m.slug,
+    excerpt: m.excerpt,
+    coverImageUrl: m.coverImageUrl,
+    coverImagePos: m.coverImagePos,
+    coverTransparent: m.coverTransparent,
+    requireForm: true,
+    fileCount: idx === 0 ? 3 : idx === 1 ? 2 : 1,
+    publishedAt: m.publishedAt,
+  }));
+}
+
+function getDevDemoMaterial(slug: string): PublicMaterial | null {
+  if (process.env.NODE_ENV !== "development") return null;
+  return DEV_DEMO_MATERIALS.find((m) => m.slug === slug) ?? null;
 }
 
 // Textos da antiga tela de código. Desde 04/12/2026 ninguém digita código e /materiais não os usa mais; cada material
@@ -79,7 +191,7 @@ export const DEFAULT_MATERIAL_SETTINGS: MaterialSettings = {
 
 export async function fetchMaterialSettings(): Promise<MaterialSettings> {
   try {
-    const res = await fetch(`${API_URL}/api/public/materials/settings`, { next: { revalidate: 60 } });
+    const res = await fetch(`${API_URL}/api/public/materials/settings`, { next: { revalidate: 60 }, signal: AbortSignal.timeout(8000) });
     if (!res.ok) return DEFAULT_MATERIAL_SETTINGS;
     const s = (await res.json()) as Partial<MaterialSettings>;
     return {

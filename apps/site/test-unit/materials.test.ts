@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { coverFit, materialGateTexts } from "../src/lib/materialsCore.ts";
+import { coverFit, materialCardMeta, materialGateTexts } from "../src/lib/materialsCore.ts";
 import { DEFAULT_FORMS } from "../src/lib/siteFormsCore.ts";
 
 const fromForm = {
@@ -30,4 +30,11 @@ test("capa sem fundo aparece inteira; a normal continua recortada", () => {
   assert.equal(coverFit({ coverTransparent: true }), "contain");
   assert.equal(coverFit({ coverTransparent: false }), "cover");
   assert.equal(coverFit({}), "cover");
+});
+
+test("metadados do card da galeria indicam bloqueio por cadastro e contagem de arquivos", () => {
+  assert.equal(materialCardMeta({ requireForm: true, fileCount: 3 }), "Acesso mediante cadastro · 3 arquivos");
+  assert.equal(materialCardMeta({ requireForm: true, fileCount: 1 }), "Acesso mediante cadastro · 1 arquivo");
+  assert.equal(materialCardMeta({ requireForm: true, fileCount: 0 }), "Acesso mediante cadastro");
+  assert.equal(materialCardMeta({ requireForm: false, fileCount: 2 }), "Acesso direto · 2 arquivos");
 });
