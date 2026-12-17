@@ -82,7 +82,7 @@ function useDestinations() {
       )}
       {projects.length > 0 && (
         <optgroup label="Projetos conectados">
-          {projects.map((p) => <option key={p.id} value={p.value}>{p.name} ({p.host})</option>)}
+          {projects.map((p) => <option key={p.id} value={p.value}>{p.name} ({p.host}){p.noFunnel ? ' · sem funil, lead não entra' : ''}</option>)}
         </optgroup>
       )}
     </>

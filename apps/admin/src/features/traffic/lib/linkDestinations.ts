@@ -5,8 +5,9 @@
 
 import { normalizeUTM } from '../../../shared/lib/utm.ts';
 
-export type ProjectLike = { id: string; name: string; url: string };
-export type ProjectDestination = { id: string; name: string; value: string; host: string; campaign: string };
+export type ProjectLike = { id: string; name: string; url: string; pipelineId?: string | null };
+/** noFunnel: a fonte do projeto está desconectada do funil; o clique conta, mas o lead da LP é recusado. */
+export type ProjectDestination = { id: string; name: string; value: string; host: string; campaign: string; noFunnel: boolean };
 
 /** Endereço do projeto como a API vai gravar: com esquema, domínio em minúsculas e sem UTMs antigas. '' se inválido. */
 export function projectDestination(raw: string): string {
@@ -14,6 +15,7 @@ export function projectDestination(raw: string): string {
     const u = new URL(raw.trim());
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
     for (const k of [...u.searchParams.keys()]) if (k.toLowerCase().startsWith('utm_')) u.searchParams.delete(k);
+    u.searchParams.sort(); // a API grava a query em ordem alfabética: assim o aviso de link repetido compara igual
     return u.toString();
   } catch {
     return '';
@@ -28,7 +30,7 @@ export function projectDestinations(projects: ProjectLike[]): ProjectDestination
     const value = projectDestination(p.url);
     if (!value || seen.has(value)) continue;
     seen.add(value);
-    out.push({ id: p.id, name: p.name, value, host: new URL(value).host, campaign: normalizeUTM(p.name) });
+    out.push({ id: p.id, name: p.name, value, host: new URL(value).host, campaign: normalizeUTM(p.name), noFunnel: p.pipelineId === null });
   }
   return out;
 }
