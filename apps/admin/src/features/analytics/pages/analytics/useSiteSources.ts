@@ -18,7 +18,7 @@ export type Source<T> =
   | { status: 'loading' }
   | { status: 'off'; reason?: string }
   | { status: 'error'; error: string }
-  | { status: 'ok'; data: T; demo?: boolean };
+  | { status: 'ok'; data: T; demo?: boolean; truncated?: boolean };
 
 export type SiteSources = {
   ga4: Source<SiteMetrics>;
@@ -67,7 +67,7 @@ export function useSiteSources(period: Period): SiteSources {
         else setClarity({ status: 'error', error: message(e) });
       });
     loadSessions(range.from, range.to)
-      .then((r) => { if (live) setSessions({ status: 'ok', data: r.sessions ?? [] }); })
+      .then((r) => { if (live) setSessions({ status: 'ok', data: r.sessions ?? [], truncated: r.truncated }); })
       .catch((e: unknown) => {
         if (!live) return;
         if (SEED_DEMO) setSessions({ status: 'ok', data: demoSessions(), demo: true });

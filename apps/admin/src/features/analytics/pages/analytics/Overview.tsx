@@ -180,6 +180,7 @@ export default function Overview({ a, go }: { a: Acquisition; go: (path: string)
           <p className="an-sub">
             {stats.partial ? `${stats.partial} ${stats.partial === 1 ? 'pessoa começou' : 'pessoas começaram'} um formulário e não enviou. ` : ''}
             Rastreador de sessões do site{src.sessions.status === 'ok' && src.sessions.demo ? ' (exemplo, sem a API)' : ', no ar desde 01/12/2026'}.
+            {src.sessions.status === 'ok' && src.sessions.truncated && ' O período tem mais de 3.000 visitas: os números contam as 3.000 mais recentes. Escolha um período menor para ver tudo.'}
           </p>
         </section>
       )}
@@ -346,7 +347,8 @@ function Results({ a, go }: { a: Acquisition; go: (path: string) => void }) {
       <header className="an-block-head">
         <div>
           <h2>O que cada canal gerou</h2>
-          <p>{readout(a.s, a.channels, a.q, money)}</p>
+          {/* A leitura usa o mesmo recorte do resumo: com um canal escolhido, só ele (antes saía "Infinity%"). */}
+          <p>{readout(a.s, a.channel ? a.channels.filter((c) => c.key === a.channel) : a.channels, a.q, money)}</p>
         </div>
         <button type="button" className="an-link" onClick={() => go('campanhas')}>Comparar campanhas <ArrowRight size={14} /></button>
       </header>

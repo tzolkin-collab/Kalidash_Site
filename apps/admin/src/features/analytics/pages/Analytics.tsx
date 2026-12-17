@@ -42,7 +42,8 @@ export default function Analytics({ view = '' }: { view?: string }) {
 
   const filters = (
     <div className="an-filters">
-      {a.channel && !live && (
+      {/* Sessões tem o próprio filtro de canal (das visitas): o chip daqui não vale lá e dava a entender que filtrava. */}
+      {a.channel && !live && current.id !== 'sessoes' && (
         <button type="button" className="chip active an-filter" onClick={() => a.setChannel('')} aria-label="Limpar filtro de canal"><ChannelLogo channel={a.channel} name={a.pickedLabel ?? ''} domain={a.projectDomain.get(a.channel)} size={16} />{a.pickedLabel} <X size={12} /></button>
       )}
       {current.id !== 'sessoes' && <label>

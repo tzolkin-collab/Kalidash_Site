@@ -61,7 +61,12 @@ export function currencyNote(r: SpendReport | null): string {
 /** Gasto do recorte da página: tudo, ou só o canal escolhido. Sem total quando as moedas não batem. */
 export function totalSpend(r: SpendReport | null, channelKey = ''): number | undefined {
   if (!anyConfigured(r)) return undefined;
-  if (channelKey) return channelSpend(r, channelKey) ?? 0;
+  if (channelKey) {
+    // Canal de uma plataforma que não está ligada: o gasto é desconhecido ("—"), não R$ 0. Orgânico não custa: 0.
+    const p = platformOfChannel(channelKey);
+    if (p && !r!.configured[p]) return undefined;
+    return channelSpend(r, channelKey) ?? 0;
+  }
   if (mixedCurrency(r)) return undefined;
   const p = byPlatform(r);
   return p.meta + p.google;

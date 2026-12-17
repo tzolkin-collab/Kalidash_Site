@@ -221,7 +221,8 @@ export function readout(s: Summary, channels: GroupRow[], q: Quality, fmt: (cent
   if (!s.leads) return 'Nenhum lead criado neste período.';
   const parts: string[] = [];
   const [top, second] = channels;
-  if (top && top.pipelineCents > 0) {
+  // `channels` precisa ser do mesmo recorte de `s`: com um canal escolhido, outro canal daria "Infinity%" ou mais de 100%.
+  if (top && top.pipelineCents > 0 && s.pipelineCents >= top.pipelineCents) {
     const share = Math.round((top.pipelineCents / s.pipelineCents) * 100);
     parts.push(`${top.label} gerou ${share}% do pipeline (${fmt(top.pipelineCents)}), com ${plural(top.leads, 'lead', 'leads')}.`);
     if (second && second.pipelineCents > 0) parts.push(`Em seguida vem ${second.label} (${fmt(second.pipelineCents)}).`);

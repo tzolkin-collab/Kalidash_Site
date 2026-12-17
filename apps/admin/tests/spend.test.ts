@@ -31,6 +31,8 @@ test('gasto por canal e total do recorte', () => {
   assert.equal(channelSpend(report, 'org_instagram'), undefined);
   assert.equal(totalSpend(report), 280000);
   assert.equal(totalSpend(report, 'org_instagram'), 0);
+  // Só o Google ligado e o canal Meta Ads escolhido: o gasto é desconhecido, não zero.
+  assert.equal(totalSpend({ ...report, configured: { google: true } }, 'meta_ads'), undefined);
   assert.equal(totalSpend({ ...report, configured: {} }), undefined);
   assert.equal(channelSpend({ ...report, configured: { meta: true } }, 'google_ads'), undefined);
 });

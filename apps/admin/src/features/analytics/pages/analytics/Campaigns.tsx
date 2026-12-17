@@ -53,7 +53,8 @@ export default function Campaigns({ a, go }: { a: Acquisition; go: (path: string
       const only = byCampaign(base, a.touch);
       return kind === 'pago' && a.spendOn && !a.channel ? mergeCampaigns(only, a.spend, a.campaignsOther) : only;
     }
-    if (dim === 'channel') return a.channelRows.filter((r) => isKind(r.group, kind));
+    // Com um canal escolhido, só ele: o total (base) já é desse canal, e os outros davam fatias acima de 100%.
+    if (dim === 'channel') return a.channelRows.filter((r) => isKind(r.group, kind) && (!a.channel || r.key === a.channel));
     if (dim === 'piece') return byOrganicPiece(base, a.touch);
     return byLanding(base);
   }, [dim, kind, a.campaigns, a.channelRows, a.touch, a.spend, a.spendOn, a.channel, a.campaignsOther, base]);
