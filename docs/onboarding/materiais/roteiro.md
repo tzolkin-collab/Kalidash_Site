@@ -7,7 +7,7 @@ código, ver o que o visitante vê e acompanhar os leads. Escrito em 18/12/2026 
 | | |
 |---|---|
 | **Para quem** | Quem publica conteúdo (permissão de publicar no blog) e quem acompanha os leads e a divulgação |
-| **Ao final, a pessoa sabe** | criar e publicar um material, gerar um link por código de post, medir cada rede pelo link da peça em Tráfego, conferir as duas telas do site, achar os leads por código, ligar o material ao formulário, ao e-mail automático e ao banner do blog |
+| **Ao final, a pessoa sabe** | criar e publicar um material, usar o código como senha do material e mandar sempre o link com ele, medir cada rede pelo link da peça em Tráfego, conferir as duas telas do site, achar os leads por código, ligar o material ao formulário, ao e-mail automático e ao banner do blog |
 | **Formato** | 11 vídeos (M0 a M10), 16:9, 1920×1080, um assunto por vídeo, de 1 a 2 minutos cada |
 | **Duração total** | 52 cenas, cerca de 13 minutos de narração e uns 17 de vídeo com as pausas (`gerar-audio.mjs --seco` recalcula) |
 | **Custo de voz** | cerca de 10.700 caracteres no ElevenLabs para a série inteira, mais as cenas refeitas |
@@ -46,12 +46,12 @@ O caminho é sempre o mesmo. Você cria o material no admin e copia o link com o
 Enquanto isso, três coisas acontecem sozinhas. O contato entra em Leads com a etiqueta Material e a etiqueta do código. Se a automação estiver ligada, a pessoa recebe um e-mail com o link do material. E a conversão é registrada no Google Analytics e na Meta. Você só acompanha.
 ```
 
-### m0-04 · Ninguém digita código
-- **Tela:** barra de endereço do navegador com `.../materiais/o-dia-que-o-claude-dominou-o-mercado?codigo=agente7`, com o trecho do código destacado.
-- **Na tela:** "O código vai no link. Ele diz de onde a pessoa veio."
+### m0-04 · O código é a senha
+- **Tela:** barra de endereço do navegador com `.../materiais/o-dia-que-o-claude-dominou-o-mercado?codigo=mercado26`, com o trecho do código destacado.
+- **Na tela:** "Material por código só abre com o código."
 
 ```narracao id=m0-04
-Uma regra que vale para tudo o que vem a seguir: ninguém digita código. O código vai no final do link e serve para uma coisa só: dizer de qual vídeo, post ou e-mail cada pessoa veio.
+Uma regra que vale para tudo o que vem a seguir: no material por código, o código é a senha. Sem ele, o material não abre. Por isso o link que você divulga já leva o código no final, e quem tiver só o código pode digitá-lo no site.
 ```
 
 ---
@@ -106,7 +106,7 @@ Cuidado com o excluir. O material sai do site na hora, os links com código para
 - **Ação:** clicar em **Novo material**; abrir a aba **Entrega** na lateral e mostrar o código já gerado.
 
 ```narracao id=m2-01
-Clique em Novo material. O editor já abre com um código gerado e com o formulário ligado. Ou seja: por padrão, todo material novo é rastreado e pede os dados antes de abrir.
+Clique em Novo material. O editor já abre como material por código, com um código gerado. Ou seja: por padrão, todo material novo só abre com o código e, como todos, pede os dados antes de abrir.
 ```
 
 ### m2-02 · Título e endereço
@@ -220,29 +220,29 @@ Quando o material pede dados, arquivos e links só chegam ao navegador depois qu
 - **Ação:** aba **Entrega**; passar o mouse em **Por código** e em **Livre**.
 
 ```narracao id=m5-01
-A aba Entrega define quem abre o material e como. Por código é o padrão: o link é rastreado e o material fica fora do Google. Livre é para um material aberto a quem tiver o link.
+A aba Entrega define quem abre o material. Por código é o padrão: o material só abre com o código, não aparece na galeria e fica fora do Google. Livre abre sem código e aparece na galeria. Nos dois, a pessoa preenche os dados antes de abrir.
 ```
 
-### m5-02 · Um código por post
-- **Ação:** em **Códigos de rastreio**, digitar `agente7` e apertar Enter; digitar `claude30` e apertar vírgula.
-- **Na tela:** "Código = a palavra que a pessoa comenta no post"
+### m5-02 · Códigos de acesso
+- **Ação:** em **Códigos de acesso**, digitar `rh2027` e apertar Enter.
+- **Na tela:** "Código = a senha do material"
 
 ```narracao id=m5-02
-O código é a palavra que a pessoa comenta no post, como agente7. Crie um código para cada post em Códigos de rastreio: digite e aperte Enter. O admin tira espaços e acentos sozinho. Use de quatro a quarenta letras ou números, e lembre que cada código pertence a um material só. A rede de onde a pessoa veio não vai no código: ela é medida pelo link da peça, em Tráfego.
+Os códigos de acesso são a senha do material. Para criar um, digite em Códigos de acesso e aperte Enter. O admin tira espaços e acentos sozinho. Use de quatro a quarenta letras ou números, e lembre que cada código pertence a um material só. A rede de onde a pessoa veio não vai no código: ela é medida pelo link da peça, em Tráfego.
 ```
 
 ### m5-03 · Links prontos
 - **Ação:** mostrar **Links prontos**, um por código, com a contagem de leads; clicar em copiar no segundo.
 
 ```narracao id=m5-03
-Embaixo aparecem os links prontos, um por código, com quantos leads já vieram por cada um. É esse link, com o código no final, que você manda para quem vai divulgar. Clique no ícone para copiar.
+Embaixo aparecem os links prontos, um por código, com quantos leads já entraram por cada um. É esse link, com o código no final, que você divulga: sem o código, a pessoa cai na tela que pede o código. Clique no ícone para copiar.
 ```
 
-### m5-04 · Livre, com ou sem formulário
-- **Ação:** escolher **Livre**; ligar e desligar **Pedir dados antes de abrir**; voltar para **Por código**.
+### m5-04 · Livre
+- **Ação:** escolher **Livre** e mostrar que o campo de códigos some; voltar para **Por código**.
 
 ```narracao id=m5-04
-Se escolher Livre, aparece a chave Pedir dados antes de abrir. Ligada, a pessoa preenche o formulário e vira lead. Desligada, o material abre direto, sem captar ninguém. Material por código sempre pede os dados.
+Se escolher Livre, o campo de códigos some: o material abre sem código e aparece na galeria. Mesmo assim, a pessoa preenche o formulário antes e vira lead. Não existe material que abra sem pedir os dados.
 ```
 
 ### m5-05 · Qual formulário
@@ -275,7 +275,7 @@ Na aba SEO, você vê o endereço e uma prévia de como o material aparece no Go
 - **Ação:** mostrar **Esconder do Google** ligado e o aviso "automático em Por código".
 
 ```narracao id=m6-02
-A chave Esconder do Google fica ligada sozinha em material por código, porque o link dele é o rastreado. Em material livre, ligue se ele não deve aparecer nas buscas.
+A chave Esconder do Google fica ligada sozinha em material por código, porque ele só abre com o código. Em material livre, ligue se ele não deve aparecer nas buscas.
 ```
 
 ### m6-03 · Publicar
@@ -332,14 +332,14 @@ Se ela voltar pelo mesmo navegador, o material abre direto, sem formulário. E, 
 - **Tela:** `/materiais`, com os cartões "Preencher e liberar".
 
 ```narracao id=m7-04
-Existe também a galeria, no endereço barra materiais. Ela não tem link no menu do site e não aparece no Google, mas mostra todos os materiais publicados, os por código também. Quem entra por ela preenche o formulário normalmente, só que chega sem código.
+Existe também a galeria, no endereço barra materiais. Ela não tem link no menu do site e não aparece no Google, e mostra só os materiais livres. Os por código ficam de fora, mas quem tem o código digita no campo Abrir com código e cai direto no formulário do material.
 ```
 
 ### m7-05 · Links antigos
-- **Ação:** abrir `/materiais?codigo=<código existente>` e ver o redirecionamento; depois um código inexistente e o aviso "Esse link não vale mais".
+- **Ação:** abrir `/materiais?codigo=<código existente>` e ver o redirecionamento; depois um código inexistente e o aviso "Esse código não abre nenhum material".
 
 ```narracao id=m7-05
-Links antigos, com o código depois de barra materiais, continuam funcionando: o site descobre de qual material é o código e leva até ele. Se o código foi apagado, a pessoa vê um aviso de que o link não vale mais.
+Links antigos, com o código depois de barra materiais, continuam funcionando: o site descobre de qual material é o código e leva até ele. Se o código não existe mais, a pessoa vê um aviso e o campo para tentar outro código.
 ```
 
 ---
@@ -360,7 +360,7 @@ Para ver quem pediu o material, clique no número da coluna Leads, na lista, ou 
 - **Na tela:** "Qual post trouxe mais gente?"
 
 ```narracao id=m8-02
-Os botões no topo filtram por código: todos, cada código com a sua contagem, e Sem código, para quem veio pela galeria ou por um link sem código. É assim que você descobre qual vídeo ou post trouxe mais gente.
+Os botões no topo filtram por código: todos, cada código com a sua contagem, e Sem código, para quem abriu um material livre ou entrou pelo banner do blog. É assim que você vê quantas pessoas entraram com cada código.
 ```
 
 ### m8-03 · Copiar e-mails
@@ -433,14 +433,14 @@ Em resumo: Materiais guarda o conteúdo e os códigos, Formulários decide as pe
 - **Na tela:** a checklist, um item por vez.
 
 ```narracao id=m10-01
-Antes de divulgar qualquer material, confira cinco coisas. Título e resumo claros. Capa enquadrada. Arquivos com nomes legíveis. Um código para cada post. E a chave de publicar ligada, com o salvar confirmado.
+Antes de divulgar qualquer material, confira cinco coisas. Título e resumo claros. Capa enquadrada. Arquivos com nomes legíveis. O link com o código, no material por código. E a chave de publicar ligada, com o salvar confirmado.
 ```
 
 ### m10-02 · Erros comuns
 - **Na tela:** os cinco erros, um por vez.
 
 ```narracao id=m10-02
-Agora, os erros mais comuns. Mandar o link sem código e perder a origem. Usar o mesmo código em dois posts. Usar o código para marcar a rede, que é papel do link da peça em Tráfego. Mudar o título achando que o endereço muda junto. Excluir quando era para despublicar. E esquecer que todo material publicado aparece na galeria.
+Agora, os erros mais comuns. Mandar o link de um material por código sem o código: a pessoa fica presa na tela que pede o código. Usar o código para marcar a rede, que é papel do link da peça em Tráfego. Mudar o título achando que o endereço muda junto. Excluir quando era para despublicar. E esquecer que todo material livre publicado aparece na galeria.
 ```
 
 ### m10-03 · Fechamento
