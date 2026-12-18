@@ -60,6 +60,16 @@
 .codeButton:active:not(:disabled) { transform: scale(0.98); }
 .codeButton:disabled { opacity: 0.5; cursor: default; }
 .codeError { margin: 14px 0 0; font-size: 15px; color: #f2b8a6; }
+/* Campo "Abrir com código": na tela de código (escura) e na faixa de abertura da galeria. */
+.codeForm { display: grid; margin: 0 0 28px; text-align: left; }
+.codeRow { display: flex; gap: 10px; }
+.codeRow .codeInput { flex: 1; min-width: 0; font-size: 17px; text-align: left; }
+.codeRow .codeButton { margin-top: 0; padding: 0 28px; }
+.galleryCodeWrap { max-width: 1232px; margin: 28px auto 0; }
+.galleryCodeForm { display: grid; gap: 10px; max-width: 460px; }
+.galleryCodeLabel { font-size: 12px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold-light, #c4a673); }
+.galleryCodeForm .codeInput { min-height: 52px; }
+.galleryCodeForm .codeButton { min-height: 52px; }
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Página 404 (app/not-found.tsx): mesma tela escura, com dois caminhos de saída. */
@@ -359,6 +369,10 @@ textarea.leadInput { min-height: 112px; resize: vertical; line-height: 1.5; }
 
   .galleryIntro {
     padding-bottom: 6px;
+  }
+  .galleryCodeWrap {
+    grid-column: 1 / -1;
+    margin: 36px 0 0;
   }
 }
 

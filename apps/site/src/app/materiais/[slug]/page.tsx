@@ -27,7 +27,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     title: /kalidash/i.test(title) ? { absolute: title } : title,
     description,
     alternates: { canonical: url },
-    // Material por código não entra na busca: o link dele é o que a automação manda, com o código de rastreio.
+    // Material por código não entra na busca: só abre com o código, que vai no link enviado.
     robots: m.noindex || m.access === "CODE" ? { index: false, follow: false } : undefined,
     openGraph: {
       title, description, url, siteName: "Kalidash", locale: "pt_BR", type: "article",
@@ -37,10 +37,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-// Página do material: só o material. Pedindo os dados antes (sempre, no material por código), mostra o formulário
-// "Material" (admin > Formulários) até a pessoa enviar; quem já enviou abre direto. O código vem no link (?codigo=)
-// e só rastreia; ninguém digita. O conteúdo vem do navegador, depois
-// de liberado: a página publicada não leva corpo, arquivos nem links.
+// Página do material: só o material. Todo material pede os dados antes: mostra o formulário "Material" (admin >
+// Formulários) até a pessoa enviar; quem já enviou abre direto. No material por código, o código é a senha: vem no
+// link (?codigo=) ou é digitado aqui antes do formulário. O conteúdo vem do navegador, depois de liberado: a página
+// publicada não leva corpo, arquivos nem links.
 export default async function MaterialPage({ params }: PageProps) {
   const { slug } = await params;
   const material = await fetchPublicMaterial(slug);

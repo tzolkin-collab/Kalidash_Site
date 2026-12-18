@@ -11,11 +11,14 @@ import { getAttribution, newEventId, trackSignup } from "@/lib/tracking";
 import { trackFormError, trackFormSubmit, trackSessionEvent } from "@/lib/sessionTracker";
 import styles from "./materiais.module.css";
 
-// Código do link (?codigo=agente7). Desde 04/12/2026 ninguém digita código: ele vai no link que a automação manda
-// e só diz à equipe por qual vídeo ou post a pessoa veio (fica no lead como "Código agente7"). Fica salvo no
-// navegador, por material, para o lead não perder a origem se a pessoa voltar sem ele.
+// Código do material (?codigo=X). No material "por código" ele é a senha: sem um código válido o material não abre.
+// Vai no link que a Kalidash manda ou é digitado na página do material ou na galeria; fica no lead como "Código X".
+// Fica salvo no navegador, por material, para a pessoa não precisar dele de novo ao voltar.
 export const codeKey = (slug: string) => `kalidash-material:${slug}`;
 export const CODE_PARAM = "codigo";
+function saveCode(slug: string, code: string) {
+  try { localStorage.setItem(codeKey(slug), code); } catch {}
+}
 function linkCode(slug: string): string {
   const fromUrl = (new URLSearchParams(window.location.search).get(CODE_PARAM) || "").trim().slice(0, 60);
   try {
@@ -91,33 +94,49 @@ class UnlockError extends Error {
 
 // Página de um material que ainda não abriu: pede os dados antes (formulário "Material").
 //   1. Com comprovante (do formulário desta página ou do banner do blog, salvo no navegador ou no #acesso=): abre.
-//   2. Sem ele: mostra o formulário direto. O código do link (?codigo=) vai junto no envio, só para rastrear.
-//   3. O envio vira lead e devolve o comprovante, que abre o material na hora.
+//   2. Material por código: precisa de um código válido (do link, salvo no navegador ou digitado aqui) antes do
+//      formulário. Código que não é deste material volta para a tela de código.
+//   3. Mostra o formulário; o código vai junto no envio. O envio vira lead e devolve o comprovante, que abre o material.
 export function GatedMaterial({ material: initial, form = DEFAULT_FORMS.material }: { material: PublicMaterial; form?: SiteForm }) {
   const slug = initial.slug;
   const [material, setMaterial] = useState<PublicMaterial | null>(null);
   // Código do link: vai junto no envio do formulário, só para rastrear de onde a pessoa veio.
   const [code, setCode] = useState("");
   const [asking, setAsking] = useState(false);
+  // Material por código sem código válido: mostra a tela que pede o código (com o erro, se o do link não vale).
+  const [needCode, setNeedCode] = useState<{ error: string } | null>(null);
+  const askRef = useRef<(code: string) => void>(() => {});
+  const byCode = initial.access === "CODE";
 
   useEffect(() => {
     let live = true;
-    const usedCode = linkCode(slug);
     // Falta o formulário: quem já deixou os dados em outro formulário abre direto, se a regra do formulário deixar.
-    const ask = () => {
-      const showForm = () => { if (live) { setCode(usedCode); setAsking(true); } };
+    const ask = (usedCode: string) => {
+      const showForm = () => { if (live) { setCode(usedCode); setNeedCode(null); setAsking(true); } };
       if (!form.skip) { showForm(); return; }
       openWithPass(slug, usedCode).then((m) => { if (m && live) setMaterial(m); else showForm(); });
     };
+    askRef.current = ask;
+    // No material por código, confere o código antes de pedir os dados; no livre, pede os dados direto.
+    const start = () => {
+      const usedCode = linkCode(slug);
+      if (!byCode) { ask(usedCode); return; }
+      if (!usedCode) { if (live) setNeedCode({ error: "" }); return; }
+      unlockMaterial({ code: usedCode, slug })
+        .then(() => ask(usedCode))
+        .catch(() => {
+          try { localStorage.removeItem(codeKey(slug)); } catch {}
+          if (live) setNeedCode({ error: "Esse código não abre este material. Confira e digite de novo." });
+        });
+    };
     const show = (m: PublicMaterial) => {
       if (!live) return;
-      if (m.needsForm) { ask(); return; }
+      if (m.needsForm) { start(); return; }
       setMaterial(m);
     };
     const withoutToken = () => {
       if (!live) return;
-      // Material livre sem formulário já chega aberto do servidor (MaterialPage); aqui é sempre "pede os dados".
-      ask();
+      start();
     };
     const token = accessToken(slug);
     if (!token) { withoutToken(); return () => { live = false; }; }
@@ -132,13 +151,31 @@ export function GatedMaterial({ material: initial, form = DEFAULT_FORMS.material
         withoutToken();
       });
     return () => { live = false; };
-  }, [slug, form.skip]);
+  }, [slug, form.skip, byCode]);
 
   if (material) {
     return (
       <>
         <MaterialHead material={material} />
         <MaterialContent material={material} html={material.body ?? ""} />
+      </>
+    );
+  }
+  if (needCode) {
+    return (
+      <>
+        <MaterialHead material={initial} cover={false} />
+        <MaterialCodeForm
+          slug={slug}
+          error={needCode.error}
+          onValid={(valid) => {
+            saveCode(slug, valid);
+            const url = new URL(window.location.href);
+            url.searchParams.set(CODE_PARAM, valid);
+            window.history.replaceState(null, "", url.pathname + url.search);
+            askRef.current(valid);
+          }}
+        />
       </>
     );
   }
@@ -158,6 +195,91 @@ export function GatedMaterial({ material: initial, form = DEFAULT_FORMS.material
         }}
       />
     </>
+  );
+}
+
+// Tela do material por código sem código válido: a pessoa digita o código que recebeu. Confere na API (que só aceita
+// um código deste material) e devolve o código para o formulário.
+function MaterialCodeForm({ slug, error: initialError, onValid }: { slug: string; error: string; onValid: (code: string) => void }) {
+  const [value, setValue] = useState("");
+  const [error, setError] = useState(initialError);
+  const [busy, setBusy] = useState(false);
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const code = value.trim();
+    if (!code || busy) { if (!code) setError("Digite o código do material."); return; }
+    setBusy(true);
+    setError("");
+    try {
+      await unlockMaterial({ code, slug });
+      onValid(code);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Código não encontrado. Confira e tente de novo.");
+      setBusy(false);
+    }
+  }
+  return (
+    <form className={styles.leadCard} onSubmit={submit} noValidate data-track-form="material-codigo">
+      <p className={styles.leadEyebrow}>Material com código</p>
+      <h2 className={styles.leadTitle}>Digite o código para abrir</h2>
+      <p className={styles.leadText}>Este material abre com o código que você recebeu no link, no post ou no e-mail da Kalidash.</p>
+      <div className={styles.leadField}>
+        <label htmlFor="material-code" className={styles.leadLabel}>Código</label>
+        <input
+          id="material-code"
+          className={styles.leadInput}
+          value={value}
+          onChange={(e) => { setValue(e.target.value); if (error) setError(""); }}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          maxLength={60}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "material-code-error" : undefined}
+        />
+        {error && <p id="material-code-error" className={styles.leadError} role="alert">{error}</p>}
+      </div>
+      <button className={styles.leadButton} type="submit" disabled={busy}>{busy ? "Conferindo…" : "Abrir material"}</button>
+    </form>
+  );
+}
+
+// Campo "Abrir com código" da galeria (e da tela de código que não vale): leva a /materiais?codigo=X, que descobre de
+// qual material é o código e abre a página dele já com o código.
+export function OpenWithCode({ error = "", tone = "dark" }: { error?: string; tone?: "dark" | "gallery" }) {
+  const router = useRouter();
+  const [value, setValue] = useState("");
+  const [msg, setMsg] = useState(error);
+  return (
+    <form
+      className={tone === "gallery" ? styles.galleryCodeForm : styles.codeForm}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const code = value.trim().slice(0, 60);
+        if (!code) { setMsg("Digite o código do material."); return; }
+        router.push(`/materiais?${CODE_PARAM}=${encodeURIComponent(code)}`);
+      }}
+      noValidate
+      data-track-form="materiais-codigo"
+    >
+      <label htmlFor={`abrir-codigo-${tone}`} className={tone === "gallery" ? styles.galleryCodeLabel : styles.srOnly}>Abrir com código</label>
+      <div className={styles.codeRow}>
+        <input
+          id={`abrir-codigo-${tone}`}
+          className={styles.codeInput}
+          value={value}
+          onChange={(e) => { setValue(e.target.value); if (msg) setMsg(""); }}
+          placeholder="Digite o código"
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          maxLength={60}
+          aria-invalid={msg ? true : undefined}
+        />
+        <button className={styles.codeButton} type="submit">Abrir</button>
+      </div>
+      {msg && <p className={styles.codeError} role="alert">{msg}</p>}
+    </form>
   );
 }
 
@@ -356,10 +478,9 @@ function MaterialLeadForm({ material, code, form, onOpen, preview = false }: {
   );
 }
 
-// Tela de /materiais. Desde 04/12/2026 ninguém digita código: o acesso é pelo link do material, que já abre no
-// formulário, e o código serve só para a equipe saber de onde a pessoa veio. Esta tela sobra para os links e vídeos
-// antigos que apontam para /materiais?codigo=X: ela descobre de qual material é o código e leva para lá. Sem código,
-// explica onde achar o link, em vez de pedir um código que ninguém mais tem para digitar.
+// Tela de /materiais?codigo=X: descobre de qual material é o código (o campo "Abrir com código" da galeria e os links
+// antigos caem aqui) e leva para a página dele, já com o código. Código que não existe volta com o campo para tentar de
+// novo.
 export function MaterialsEntry({ code = "", wanted }: { code?: string; wanted?: string }) {
   const router = useRouter();
   const [error, setError] = useState("");
@@ -380,15 +501,15 @@ export function MaterialsEntry({ code = "", wanted }: { code?: string; wanted?: 
   return (
     <section className={styles.codeCard}>
       <p className={styles.codeEyebrow}>Materiais Kalidash</p>
-      <h1 className={styles.codeTitle}>{error ? "Esse link não vale mais" : "O material abre pelo link que você recebeu"}</h1>
+      <h1 className={styles.codeTitle}>{error ? "Esse código não abre nenhum material" : "Abrir material com código"}</h1>
       <p className={styles.codeText}>
         {error
-          ? "O código desse link não existe mais. Peça o link do material no post, no vídeo ou no e-mail em que ele foi divulgado."
-          : "Não tem código para digitar: o link do material chega por e-mail, no post ou na descrição do vídeo. É nele que você preenche os dados e o material abre na hora."}
+          ? "Confira o código que veio no link, no post ou no e-mail e digite de novo."
+          : "Digite o código que você recebeu da Kalidash para abrir o material."}
       </p>
+      <OpenWithCode />
       <div className={styles.notFoundActions}>
-        <Link className={styles.notFoundPrimary} href="/blog">Ver o blog</Link>
-        <Link className={styles.notFoundLink} href="/">Ir para o início</Link>
+        <Link className={styles.notFoundLink} href="/materiais">Ver todos os materiais</Link>
       </div>
     </section>
   );

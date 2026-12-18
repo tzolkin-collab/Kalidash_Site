@@ -3,6 +3,7 @@ import HomeHeader from "../home/HomeHeader";
 import SiteFooter from "../home/SiteFooter";
 import { fraunces } from "../solucoes/kit-font";
 import { coverFit, materialCardMeta, type PublicMaterialCard } from "@/lib/materials";
+import { OpenWithCode } from "./MaterialGate";
 import styles from "./materiais.module.css";
 
 function LockIcon() {
@@ -60,6 +61,10 @@ export function MaterialsGallery({
           <p className={styles.galleryIntro}>
             Guias, diagnósticos, planilhas e modelos aplicados nas nossas frentes de cultura, governança e agentes de IA. Escolha um material e preencha seus dados para liberar o acesso imediato.
           </p>
+          {/* Materiais por código não aparecem aqui: abrem com o código, digitado neste campo ou no link recebido. */}
+          <div className={styles.galleryCodeWrap}>
+            <OpenWithCode tone="gallery" />
+          </div>
         </section>
 
         {total > 0 ? (

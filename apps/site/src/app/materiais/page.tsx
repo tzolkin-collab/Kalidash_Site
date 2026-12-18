@@ -19,8 +19,9 @@ export const metadata: Metadata = {
 type PageProps = { searchParams: Promise<{ material?: string; codigo?: string; demo?: string }> };
 
 // /materiais:
-// - Com ?codigo= (links e vídeos antigos) ou ?material=, redireciona para a página do material correspondente.
-// - Sem parâmetros, exibe a galeria com os cards de todos os materiais publicados, cada um levando ao seu formulário bloqueado.
+// - Com ?codigo= (campo "Abrir com código" da galeria e links antigos) ou ?material=, leva à página do material dono.
+// - Sem parâmetros, exibe a galeria com os materiais livres publicados e o campo "Abrir com código" (os por código ficam
+//   fora da galeria e abrem só com o código). Todos pedem os dados antes de abrir.
 export default async function MateriaisPage({ searchParams }: PageProps) {
   const { material, codigo, demo } = await searchParams;
   const cleanCode = typeof codigo === "string" ? codigo.trim().slice(0, 60) : "";
