@@ -48,6 +48,7 @@ import { emailStore, useEmailBoot } from '../../email/lib/emailApi';
 import { automationStore, classifyStepExecution, useAutomationServerBoot, type AutomationStatus } from '../../email/lib/automationsApi';
 import { CustomSelect, EmptyState, Field, SidePanel, Switch } from '../../../shared/components/ui';
 import { SampleBadge, StatusBadge } from '../../../shared/components/badges';
+import { SOM_OPCOES, buildNotifyDetail, parseNotifyDetail, type SomAcao } from '../../../shared/lib/notifySound';
 import '../../email/pages/automations.css';
 
 // Editor e linhas tabulares de regras automáticas do funil (padrão Stripe Radar + Linear).
@@ -932,10 +933,9 @@ export function ActionDetail({
         </Field>
       );
     case 'notificar.equipe': {
-      const [target = '', message = ''] = action.detail.split('|');
-      const emit = (nextTarget: string, nextMsg: string) => {
-        const cleanMsg = nextMsg.replace(/\|/g, '');
-        onChange(cleanMsg.trim() ? `${nextTarget}|${cleanMsg}` : nextTarget);
+      const { target, message, sound } = parseNotifyDetail(action.detail);
+      const emit = (nextTarget: string, nextMsg: string, nextSound: SomAcao = sound) => {
+        onChange(buildNotifyDetail(nextTarget, nextMsg, nextSound));
       };
       return (
         <>
@@ -964,6 +964,18 @@ export function ActionDetail({
               />
             </Field>
           </div>
+          <Field label="Som da notificação">
+            <CustomSelect
+              className="select"
+              value={sound}
+              onChange={(e) => emit(target || 'Responsável do registro', message, e.target.value as SomAcao)}
+              aria-label="Som da notificação"
+            >
+              {SOM_OPCOES.map((o) => (
+                <option key={o.id} value={o.id}>{o.id === 'padrao' ? 'Padrão (preferência das Configurações)' : o.label}</option>
+              ))}
+            </CustomSelect>
+          </Field>
           <VariableChips onInsert={(token) => emit(target || 'Responsável do registro', message ? `${message} ${token}` : token)} customFields={customFields} />
         </>
       );

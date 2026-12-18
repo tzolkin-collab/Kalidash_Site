@@ -1,6 +1,7 @@
 import type { StepAction } from '../../../shared/domain';
 import { actionLabel } from '../../email/mocks/automations';
 import { formatDelayShort } from '../../email/lib/stepExecution';
+import { SOM_OPCOES, parseNotifyDetail } from '../../../shared/lib/notifySound';
 
 export { formatDelayShort };
 
@@ -33,8 +34,9 @@ export function actionText(a: StepAction): string {
     detail = tag ? `${t} (${tag})` : t;
   }
   if (a.actionId === 'notificar.equipe') {
-    const [target, msg] = a.detail.split('|');
-    detail = msg?.trim() ? `${target || 'Equipe'} — ${msg.trim()}` : target || 'Toda a equipe';
+    const { target, message: msg, sound } = parseNotifyDetail(a.detail);
+    detail = msg.trim() ? `${target || 'Equipe'} — ${msg.trim()}` : target || 'Toda a equipe';
+    if (sound !== 'padrao') detail += ` (${SOM_OPCOES.find((o) => o.id === sound)?.label.toLowerCase()})`;
   }
   if (a.actionId === 'ciclo.definir') detail = LIFECYCLE_LABEL[a.detail] ?? a.detail;
   const delay = formatDelayLong(a);

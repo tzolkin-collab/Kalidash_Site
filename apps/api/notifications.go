@@ -171,6 +171,10 @@ func handleNotificationsReadAll(w http.ResponseWriter, r *http.Request) {
 // parseNotifyDetail aceita "<destinatário>|<mensagem>" ou só "<destinatário>".
 func parseNotifyDetail(detail string) (target, message string) {
 	raw := strings.TrimSpace(detail)
+	// Sufixo opcional "|som:<id>" é só do navegador (som da notificação): não faz parte da mensagem.
+	if i := strings.LastIndex(raw, "|som:"); i >= 0 && !strings.ContainsAny(raw[i+5:], "| ") {
+		raw = strings.TrimSpace(raw[:i])
+	}
 	if strings.Contains(raw, "|") {
 		a, b, _ := strings.Cut(raw, "|")
 		return strings.TrimSpace(a), strings.TrimSpace(b)

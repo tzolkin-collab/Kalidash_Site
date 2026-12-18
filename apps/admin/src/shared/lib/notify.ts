@@ -1,5 +1,6 @@
 import type { Blocker } from '../../features/workflow/lib/gate';
 import { createStore, newId, useStore } from './store.ts';
+import type { SomAcao } from './notifySound.ts';
 
 // Caixa de notificações (notificacoes.md §1): três categorias num sino só.
 //  - erro: falha de infraestrutura/acesso. Urgente, nunca silenciável (hoje só a UI sabe gerar; o
@@ -64,16 +65,19 @@ soundPrefStore.subscribe(() => save(SOUND_KEY, soundPrefStore.get()));
 const TOAST_MS = 6000;
 
 /** Som curto via Web Audio API; seguro em Node/testes e quando o navegador bloqueia autoplay. */
-export function playNotificationSound(category: Categoria, force = false): void {
+export function playNotificationSound(category: Categoria, force = false, sound: SomAcao = 'padrao'): void {
   try {
+    if (sound === 'mudo') return;
     if ((!force && !soundPrefStore.get()) || typeof window === 'undefined') return;
     const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) return;
     const ctx = new Ctx();
     const now = ctx.currentTime;
-    const freqs: [number, number] =
+    let freqs: [number, number] =
       category === 'erro' ? [440, 330] : category === 'aviso' ? [587.33, 440] : [587.33, 880];
-    const type: OscillatorType = category === 'erro' ? 'triangle' : 'sine';
+    let type: OscillatorType = category === 'erro' ? 'triangle' : 'sine';
+    if (sound === 'suave') { freqs = [523.25, 659.25]; type = 'sine'; }
+    else if (sound === 'alerta') { freqs = [880, 660]; type = 'square'; }
 
     freqs.forEach((freq, i) => {
       const osc = ctx.createOscillator();
@@ -112,7 +116,7 @@ function browserPush(a: Aviso) {
 /** Repetição idêntica (mesmo tipo, título e detalhe) dentro desta janela não vira outra notificação: um laço de erro não pode afogar a caixa. */
 export const REPEAT_WINDOW_MS = 30_000;
 
-function add(category: Categoria, title: string, detail: string, entityRef: Aviso['entityRef'], toast: boolean) {
+function add(category: Categoria, title: string, detail: string, entityRef: Aviso['entityRef'], toast: boolean, sound: SomAcao = 'padrao') {
   const last = avisosStore.get()[0];
   if (last && last.category === category && last.title === title && last.detail === detail && Date.now() - Date.parse(last.at) < REPEAT_WINDOW_MS) return last;
   const aviso: Aviso = { id: newId('aviso'), at: new Date().toISOString(), category, read: false, title, detail, entityRef };
@@ -122,7 +126,7 @@ function add(category: Categoria, title: string, detail: string, entityRef: Avis
     const timer = setTimeout(() => dismissToast(aviso.id), TOAST_MS);
     (timer as { unref?: () => void }).unref?.();
   }
-  playNotificationSound(category);
+  playNotificationSound(category, false, sound);
   browserPush(aviso);
   return aviso;
 }
@@ -132,7 +136,7 @@ export const pushAviso = (title: string, detail: string, entityRef?: Aviso['enti
 /** Erro: falha de infraestrutura ou acesso. Toast + caixa, sempre. */
 export const pushErro = (title: string, detail: string) => add('erro', title, detail, undefined, true);
 /** Notificação de negócio: só na caixa (e no navegador, se ligado). */
-export const pushNotificacao = (title: string, detail: string, entityRef?: Aviso['entityRef']) => add('notificacao', title, detail, entityRef, false);
+export const pushNotificacao = (title: string, detail: string, entityRef?: Aviso['entityRef'], sound: SomAcao = 'padrao') => add('notificacao', title, detail, entityRef, false, sound);
 
 export function dismissToast(id: string) {
   activeToastsStore.set((prev) => prev.filter((x) => x !== id));

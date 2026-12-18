@@ -6,6 +6,7 @@ import { pipelinesStore } from '../../features/workflow/mocks/pipelines';
 import { addTask, tasksStore } from '../../features/workflow/mocks/tasks';
 import { logChange } from '../../features/crm/lib/history';
 import { pushNotificacao } from './notify';
+import { parseNotifyDetail } from './notifySound';
 import { canAdvance } from '../../features/crm/lib/lifecycle';
 import { newId } from './store';
 import { automationStore } from '../../features/email/lib/automationsApi';
@@ -135,8 +136,9 @@ function runAction(a: StepAction, ctx: EventContext, why: string): string {
       if (ctx.leadId) leadsStore.set((prev) => prev.map((l) => (l.id === ctx.leadId ? { ...l, owner: a.detail.trim() } : l)));
       return `Responsável: ${a.detail}`;
     case 'notificar.equipe': {
-      const dest = a.detail.trim() || 'a equipe';
-      pushNotificacao(`Aviso da automação para ${dest}`, ctx.entityName, ctx.entity === 'lead' || ctx.entity === 'opportunity' || ctx.entity === 'person' || ctx.entity === 'company' ? { kind: ctx.entity, id: ctx.entityId } : undefined);
+      const parsed = parseNotifyDetail(a.detail);
+      const dest = parsed.target.trim() || 'a equipe';
+      pushNotificacao(`Aviso da automação para ${dest}`, ctx.entityName, ctx.entity === 'lead' || ctx.entity === 'opportunity' || ctx.entity === 'person' || ctx.entity === 'company' ? { kind: ctx.entity, id: ctx.entityId } : undefined, parsed.sound);
       return `Notificação para ${dest} criada na caixa`;
     }
     case 'email.enviar':
