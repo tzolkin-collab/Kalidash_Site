@@ -63,6 +63,7 @@ Painel interno e CRM, em Vite (PWA), para agilidade e interatividade.
 * [CRM (Pipeline, Leads e Clientes)](./pagesAdmin/crm.md)
 * [Projetos Conectados, Integrações e Chaves](./pagesAdmin/projects.md)
 * [Conteúdo: Blog, Materiais, Formulários e Newsletter](./pagesAdmin/conteudo.md)
+* [Onboarding de Materiais: roteiro dos vídeos](./onboarding/materiais/roteiro.md) *(cenas, narração e o gerador de áudio no ElevenLabs)*
 * [Configurações (Webhooks, Auditoria, Equipe)](./pagesAdmin/settings.md)
 
 ---
