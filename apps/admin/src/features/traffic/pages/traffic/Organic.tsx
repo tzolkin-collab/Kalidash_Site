@@ -37,6 +37,11 @@ const logoOf = (channels: ChannelPreset[], source: string, name: string, size = 
   <NetworkLogo source={source} name={name} image={image} photo={networkImage(channels, source)} size={size} />;
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Erro desconhecido.');
 
+/** Caminho do material como destino: o endereço normal, mais o primeiro código quando o material é por código (o código
+ * é a senha; sem ele o material não abre). O /l/ do site junta as UTMs a esse endereço sem tirar o código. */
+const materialPath = (m: Material) =>
+  m.access === 'CODE' && (m.codes ?? []).length > 0 ? `/materiais/${m.slug}?codigo=${encodeURIComponent(m.codes![0])}` : `/materiais/${m.slug}`;
+
 /**
  * Destinos de um link: o site (padrão: páginas fixas, artigos e materiais publicados) e os projetos conectados. Material
  * entra para a Kalidash medir quantos vieram de cada post para um material específico (Papo site, 16/12/2026). Projeto
@@ -61,7 +66,7 @@ function useDestinations() {
     if (page) return page.campaign;
     const art = articles.find((a) => `/blog/${a.slug}` === value);
     if (art) return campaignForSlug(art.slug);
-    const mat = materials.find((m) => `/materiais/${m.slug}` === value);
+    const mat = materials.find((m) => materialPath(m) === value || `/materiais/${m.slug}` === value);
     if (mat) return campaignForSlug(mat.slug);
     return projects.find((p) => p.value === value)?.campaign ?? '';
   };
@@ -77,7 +82,7 @@ function useDestinations() {
       )}
       {materials.length > 0 && (
         <optgroup label="Materiais">
-          {materials.map((m) => <option key={m.id} value={`/materiais/${m.slug}`}>Material: {m.title}</option>)}
+          {materials.map((m) => <option key={m.id} value={materialPath(m)}>Material: {m.title}</option>)}
         </optgroup>
       )}
       {projects.length > 0 && (
