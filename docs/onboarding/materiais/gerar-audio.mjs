@@ -6,6 +6,7 @@
 //   node --env-file=.env docs/onboarding/materiais/gerar-audio.mjs        gera o que falta em audio/
 //   ... --so m3          só as cenas que começam por "m3" (o módulo 3); --so m3-02 só uma
 //   ... --refazer        gera de novo mesmo que o MP3 já exista
+//   ... --texto          só grava audio/narracao.txt com o texto falado de cada cena, para gerar à mão (sem API)
 //
 // Variáveis: ELEVENLABS_API_KEY e ELEVENLABS_VOICE_ID (obrigatórias para gerar), ELEVENLABS_MODEL (padrão
 // eleven_multilingual_v2). Ficam no .env da raiz, nunca no git.
@@ -31,6 +32,7 @@ const PALAVRAS_POR_SEGUNDO = 2.5;
 
 const args = process.argv.slice(2);
 const seco = args.includes('--seco');
+const texto = args.includes('--texto');
 const refazer = args.includes('--refazer');
 const soIdx = args.indexOf('--so');
 const so = soIdx >= 0 ? (args[soIdx + 1] || '').trim() : '';
@@ -83,6 +85,15 @@ async function main() {
   const todas = lerCenas();
   const escolhidas = todas.filter((c) => !so || c.id === so || c.modulo === so);
   if (!escolhidas.length) throw new Error(`nenhuma cena com "${so}"`);
+
+  if (texto) {
+    // Para gerar à mão no site do ElevenLabs: o texto falado (já com a PRONUNCIA) de cada cena, um bloco por id.
+    mkdirSync(SAIDA, { recursive: true });
+    const arquivo = join(SAIDA, 'narracao.txt');
+    writeFileSync(arquivo, escolhidas.map((c) => `${c.id}\n${falado(c.texto)}\n`).join('\n'), 'utf8');
+    console.log(`${escolhidas.length} cenas → audio/narracao.txt`);
+    return;
+  }
 
   if (seco) {
     let totalChars = 0;
