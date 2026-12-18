@@ -71,7 +71,7 @@ O objetivo é entregar páginas com ritmo editorial de alto nível — nunca "pa
 
 ## 3. Boas práticas para Materiais Ricos (fluxo LeadShark + Substack)
 
-- **Sem tela de código digitado:** desde 04/12 o visitante **não digita código**. Use ` + "`access: \"CODE\"`" + ` + ` + "`codes: [\"palavra\"]`" + ` + ` + "`requireForm: true`" + ` para manter o material fora do Google (` + "`noindex`" + ` automático) e rastrear a origem pelo link ` + "`/materiais/<slug>?codigo=<palavra>`" + `.
+- **O código é a senha:** material ` + "`access: \"CODE\"`" + ` só abre com um dos ` + "`codes`" + `, que vai no link ` + "`/materiais/<slug>?codigo=<código>`" + ` (ou é digitado na página do material ou no campo \"Abrir com código\" da galeria). Fica fora da galeria e do Google. ` + "`FREE`" + ` abre sem código e aparece na galeria. Todo material pede os dados antes de abrir. Ao passar o link de um material por código, mande sempre com o código.
 - **Capa obrigatória sempre que possível:** a imagem de ` + "`coverImageUrl`" + ` aparece dentro do formulário antes do desbloqueio (efeito checkout visual, lembrando o visitante do que ele vai receber).
 - **Sumário lateral automático:** nos materiais, o site gera um sumário lateral a partir dos ` + "`<h2>`" + ` — escreva títulos curtos e escaneáveis.
 - **Downloads e links:** suba planilhas/PDFs com ` + "`enviar_arquivo_de_material`" + ` e passe em ` + "`files`" + ` (aparecem no topo do material liberado).
@@ -203,11 +203,11 @@ Siga exatamente este passo a passo:
 	{
 		Name:        "criar_material_rico",
 		Title:       "Criar material rico (fluxo LeadShark)",
-		Description: "Cria um material rico em rascunho já configurado com noindex automático, código de rastreio no link (?codigo=), sumário lateral e peças visuais.",
+		Description: "Cria um material rico em rascunho já configurado com noindex automático, código de acesso no link (?codigo=), sumário lateral e peças visuais.",
 		Scope:       "blog:write",
 		Args: []mcpPromptArg{
 			{Name: "titulo", Description: "Título do material rico.", Required: true},
-			{Name: "codigo_rastreio", Description: "Código curto para usar no link ?codigo= (ex.: roi-ia, agente7).", Required: true},
+			{Name: "codigo_rastreio", Description: "Código de acesso (a senha do material), que vai no link ?codigo= (ex.: roi-ia).", Required: true},
 			{Name: "objetivo", Description: "O que o material entrega e qual a próxima ação desejada.", Required: false},
 		},
 		Build: func(a map[string]string) string {

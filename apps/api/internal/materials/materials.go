@@ -25,22 +25,25 @@ import (
 // Materiais Kalidash (nível 1): páginas de entrega de materiais (guias, planilhas, templates) no site, em
 // /materiais/<slug>. Parecido com o blog, mas feito para entregar: cada material tem conteúdo no mesmo editor do
 // blog, arquivos para baixar (no R2), links e um modo de acesso:
-//   FREE  qualquer pessoa com o link vê tudo
-//   CODE  a pessoa digita um código (o que aparece no vídeo ou no post) para liberar; sem o código a API só
-//         devolve título, resumo, capa e os textos da tela de código
+//   FREE  qualquer pessoa com o link abre (depois do formulário); aparece na galeria de /materiais
+//   CODE  o código é a senha: o material só abre com um dos códigos dele, que vai no link (?codigo=) ou é digitado
+//         na página do material ou no campo "Abrir com código" da galeria. Não aparece na galeria. Sem o código a
+//         API só devolve título, resumo, capa e os textos da tela (locked)
 //
-// Pedir dados antes de abrir (requireForm, ligado por padrão): vale para os dois acessos. O site mostra o formulário
+// Pedir dados antes de abrir: todo material pede, livre ou por código (call de 16/12/2026; o campo requireForm ficou
+// no banco, mas não desliga mais o formulário). O site mostra o formulário
 // "Material" (internal/siteforms) antes do conteúdo; o envio vira lead no CRM (POST /api/public/leads com a origem
 // site-material-<slug>, como o Diagnóstico) e a API devolve um comprovante (MaterialGrant) que abre o material. Sem
 // o comprovante, a API devolve o material sem corpo, arquivos e links (needsForm), como faz com o código. No material
-// por código, a pessoa digita o código primeiro; o envio do formulário leva o código e só ganha comprovante com ele.
+// por código, o envio do formulário leva o código e só ganha comprovante com um código válido do material (CanGrant).
 //
 // O blog também entrega materiais: o banner "Material gratuito" de um artigo escolhe um material (internal/blog,
 // GateMaterial). Quem se cadastra no banner recebe um link que abre o material direto, mesmo o de código: os dados
 // já foram coletados (unlock com token, conferido na lista da newsletter).
 //
 // Os códigos são únicos entre todos os materiais e comparados sem diferença de maiúsculas, acentos e espaços:
-// "138 DR" e "138dr" são o mesmo código. /materiais (sem slug) é a tela de código geral: o código leva ao material.
+// "138 DR" e "138dr" são o mesmo código. /materiais (sem slug) é a galeria dos livres, com o campo "Abrir com código":
+// o código leva ao material dono dele.
 //
 // Rotas do admin (escopos do blog: ler = blog:read, gravar = blog:write):
 //   GET/POST /api/materials · GET/PUT/DELETE /api/materials/{id} · POST /api/materials/upload
@@ -278,16 +281,15 @@ func (mod *Module) getMaterial(cond string, arg any) (Material, error) {
 	return scanMaterial(mod.db.QueryRow(`SELECT `+materialCols+` FROM Material WHERE `+cond, arg))
 }
 
-// publicView: o que o site pode ver. formOK = mandou os dados (comprovante do formulário ou do banner do blog).
-// Desde 04/12/2026 ninguém digita código: o código vai no link (?codigo=) e só serve para a equipe saber de onde a
-// pessoa veio. Material "por código" sempre pede os dados antes; sem eles o material perde corpo, arquivos e links.
-// Os códigos nunca saem na rota pública. codeOK fica na assinatura só para os chamadores antigos.
+// publicView: o que o site pode ver. codeOK = a pessoa mostrou um código válido do material; formOK = mandou os dados
+// (comprovante do formulário, que no material por código só sai com o código certo, ou do banner do blog).
+// Material "por código" sem código válido vem trancado (locked); todo material pede os dados antes (needsForm). Sem
+// os dois, o material perde corpo, arquivos e links. Os códigos nunca saem na rota pública.
 func publicView(m Material, codeOK, formOK bool) Material {
-	_ = codeOK
 	m.Codes = nil
 	m.BodyJSON = nil
 	m.UpdatedBy = ""
-	m.Locked = false
+	m.Locked = m.Access == "CODE" && !codeOK && !formOK
 	m.NeedsForm = asksForm(m) && !formOK
 	if m.Locked || m.NeedsForm {
 		m.Body = ""
@@ -723,16 +725,16 @@ type MaterialCard struct {
 // para a rota pública não virar uma cópia da tabela inteira se um dia publicarem em massa.
 const materialCardsLimit = 200
 
-// mod.handlePublicMaterials lista os materiais publicados para a galeria de /materiais (decidido com a Carol na call
-// de 16/12/2026: a galeria mostra todos os materiais e cada card leva ao formulário do seu material). A página não
-// tem link no site: só chega nela quem recebeu o endereço da Kalidash. Os mais novos primeiro.
+// mod.handlePublicMaterials lista os materiais livres publicados para a galeria de /materiais. Os por código ficam de
+// fora: abrem só com a senha, pelo link ou pelo campo "Abrir com código" da galeria. Todos pedem os dados antes. A
+// página não tem link no site: só chega nela quem recebeu o endereço da Kalidash. Os mais novos primeiro.
 func (mod *Module) handlePublicMaterials(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		httpx.MethodNotAllowed(w)
 		return
 	}
-	rows, err := mod.db.Query(`SELECT title, slug, COALESCE(excerpt, ''), coverImageUrl, coverImagePos, coverTransparent, (requireForm = 1 OR access = 'CODE'), files, publishedAt
-		FROM Material WHERE published = 1 ORDER BY COALESCE(publishedAt, updatedAt) DESC LIMIT ?`, materialCardsLimit)
+	rows, err := mod.db.Query(`SELECT title, slug, COALESCE(excerpt, ''), coverImageUrl, coverImagePos, coverTransparent, files, publishedAt
+		FROM Material WHERE published = 1 AND access <> 'CODE' ORDER BY COALESCE(publishedAt, updatedAt) DESC LIMIT ?`, materialCardsLimit)
 	if err != nil {
 		httpx.Err(w, err)
 		return
@@ -744,7 +746,7 @@ func (mod *Module) handlePublicMaterials(w http.ResponseWriter, r *http.Request)
 		var cover sql.NullString
 		var files []byte
 		var pub sql.NullTime
-		if err := rows.Scan(&c.Title, &c.Slug, &c.Excerpt, &cover, &c.CoverImagePos, &c.CoverTransparent, &c.RequireForm, &files, &pub); err != nil {
+		if err := rows.Scan(&c.Title, &c.Slug, &c.Excerpt, &cover, &c.CoverImagePos, &c.CoverTransparent, &files, &pub); err != nil {
 			httpx.Err(w, err)
 			return
 		}
@@ -754,6 +756,7 @@ func (mod *Module) handlePublicMaterials(w http.ResponseWriter, r *http.Request)
 		if pub.Valid {
 			c.PublishedAt = &pub.Time
 		}
+		c.RequireForm = true // todo material pede os dados antes de abrir
 		c.FileCount = len(dbx.DecodeJSON(files, []MaterialFile{}))
 		out = append(out, c)
 	}
@@ -901,12 +904,12 @@ type GrantInfo struct {
 	FormID string
 }
 
-// asksForm: o material pede os dados antes de abrir. "Por código" sempre pede (o código foi para o link).
-func asksForm(m Material) bool { return m.RequireForm || m.Access == "CODE" }
+// asksForm: o material pede os dados antes de abrir. Todos pedem, livre ou por código (call de 16/12/2026).
+func asksForm(Material) bool { return true }
 
-// CanGrant confere, antes de gravar o lead, se o envio pode abrir o material: ele existe e está publicado. O código
-// do link não tranca nada: se é um dos códigos do material, volta em GrantInfo.Code para ficar no lead; código
-// estranho (link editado, código trocado no admin) é só ignorado e o material abre do mesmo jeito.
+// CanGrant confere, antes de gravar o lead, se o envio pode abrir o material: ele existe, está publicado e, no material
+// por código, o código enviado é um dos dele (é a senha). O código válido volta em GrantInfo.Code para ficar no lead.
+// No material livre, código estranho é só ignorado.
 func (mod *Module) CanGrant(slug, code string) (GrantInfo, error) {
 	m, err := mod.getMaterial("slug = ? AND published = 1", slug)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -923,6 +926,9 @@ func (mod *Module) CanGrant(slug, code string) (GrantInfo, error) {
 				break
 			}
 		}
+	}
+	if m.Access == "CODE" && info.Code == "" {
+		return GrantInfo{}, &GrantError{http.StatusForbidden, "Este material abre com um código. Confira o código que veio no link e tente de novo."}
 	}
 	return info, nil
 }

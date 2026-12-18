@@ -55,11 +55,11 @@ func TestPublicViewEscondeConteudoSemCodigo(t *testing.T) {
 	j := `{"x":1}`
 	m := Material{Access: "CODE", Body: "<p>segredo</p>", BodyJSON: &j, Codes: []string{"138dr"},
 		Files: []MaterialFile{{URL: "https://x/a.pdf"}}, Links: []MaterialLink{{URL: "https://x"}}, UpdatedBy: "Ana"}
-	// Ninguém digita código: material por código sempre pede os dados, com ou sem o código do link.
+	// O código é a senha: sem ele vem trancado; com ele ainda falta o formulário. Nos dois casos, nada do conteúdo.
 	for _, codeOK := range []bool{false, true} {
 		locked := publicView(m, codeOK, false)
-		if locked.Locked || !locked.NeedsForm || locked.Body != "" || len(locked.Files) != 0 || len(locked.Links) != 0 || locked.Codes != nil || locked.BodyJSON != nil || locked.UpdatedBy != "" {
-			t.Fatalf("vazou conteúdo (codeOK=%v): %+v", codeOK, locked)
+		if locked.Locked == codeOK || !locked.NeedsForm || locked.Body != "" || len(locked.Files) != 0 || len(locked.Links) != 0 || locked.Codes != nil || locked.BodyJSON != nil || locked.UpdatedBy != "" {
+			t.Fatalf("vazou conteúdo ou trava errada (codeOK=%v): %+v", codeOK, locked)
 		}
 	}
 	open := publicView(m, true, true)
@@ -67,8 +67,8 @@ func TestPublicViewEscondeConteudoSemCodigo(t *testing.T) {
 		t.Fatalf("liberado: %+v", open)
 	}
 	free := publicView(Material{Access: "FREE", Body: "<p>oi</p>"}, false, false)
-	if free.Locked || free.Body == "" {
-		t.Fatal("material livre não pode vir trancado")
+	if free.Locked || !free.NeedsForm || free.Body != "" {
+		t.Fatal("material livre não vem trancado, mas pede os dados antes")
 	}
 }
 
@@ -86,10 +86,10 @@ func TestPublicViewPedeOsDadosAntes(t *testing.T) {
 	if v := publicView(m, true, false); v.Locked || !v.NeedsForm || v.Body != "" {
 		t.Fatalf("código certo, formulário pendente: %+v", v)
 	}
-	// Desligado: abre como antes.
+	// Todo material pede os dados (call de 16/12/2026): o requireForm desligado não abre mais direto.
 	m.Access, m.RequireForm = "FREE", false
-	if v := publicView(m, false, false); v.NeedsForm || v.Body == "" {
-		t.Fatalf("sem pedir dados, abre direto: %+v", v)
+	if v := publicView(m, false, false); !v.NeedsForm || v.Body != "" {
+		t.Fatalf("todo material pede os dados: %+v", v)
 	}
 }
 
