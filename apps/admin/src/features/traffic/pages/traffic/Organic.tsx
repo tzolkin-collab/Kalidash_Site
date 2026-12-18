@@ -9,6 +9,7 @@ import { projectDestinations } from '../../lib/linkDestinations';
 import { SITE_PAGES, archiveLink, createLink, fullUrl, linkInputFor, listLinks, shortLabel, shortUrl } from '../../lib/campaignLinks';
 import { campaignForSlug, normalizeUTM } from '../../../../shared/lib/utm';
 import { createPlace, useChannels } from '../../lib/places';
+import { PAID_PRESETS } from '../../lib/paidPresets';
 import { PLACE_MEDIUMS, networkImage, networksOf, placeInput, placeSlug, placeToChannel } from '../../lib/placeRules';
 import type { ChannelPreset, OrganicPlace } from '../../lib/placeRules';
 import type { CampaignLink } from '../../lib/campaignLinks';
@@ -588,10 +589,11 @@ function LooseLinks({ links, channels, onUnlink }: { links: CampaignLink[]; chan
  * Novo link avulso: o lugar fixo onde ele vai ficar (link da bio, assinatura de e-mail…), para onde leva e o tema.
  * Sem ID de peça no utm_content — é isso que o mantém fora das peças (`looseLinks`) e faz o clique contar para ele.
  */
-function NewLink({ channels: all, links, onPlace, onClose, onCreated }: {
+function NewLink({ channels: places, links, onPlace, onClose, onCreated }: {
   channels: ChannelPreset[]; links: CampaignLink[]; onPlace: (p: OrganicPlace) => void; onClose: () => void; onCreated: (l: CampaignLink) => void;
 }) {
   const [newPlace, setNewPlace] = useState(false);
+  const all = useMemo(() => [...places, ...PAID_PRESETS], [places]);
   const dest = useDestinations();
   const [channel, setChannel] = useState(all[0]?.id ?? '');
   const [destination, setDestination] = useState('/diagnostico');
