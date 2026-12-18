@@ -7,7 +7,7 @@ código, ver o que o visitante vê e acompanhar os leads. Escrito em 18/12/2026 
 | | |
 |---|---|
 | **Para quem** | Quem publica conteúdo (permissão de publicar no blog) e quem acompanha os leads e a divulgação |
-| **Ao final, a pessoa sabe** | criar e publicar um material, gerar um link por canal, conferir as duas telas do site, achar os leads por código, ligar o material ao formulário, ao e-mail automático e ao banner do blog |
+| **Ao final, a pessoa sabe** | criar e publicar um material, gerar um link por código de post, medir cada rede pelo link da peça em Tráfego, conferir as duas telas do site, achar os leads por código, ligar o material ao formulário, ao e-mail automático e ao banner do blog |
 | **Formato** | 11 vídeos (M0 a M10), 16:9, 1920×1080, um assunto por vídeo, de 1 a 2 minutos cada |
 | **Duração total** | 52 cenas, cerca de 13 minutos de narração e uns 17 de vídeo com as pausas (`gerar-audio.mjs --seco` recalcula) |
 | **Custo de voz** | cerca de 10.700 caracteres no ElevenLabs para a série inteira, mais as cenas refeitas |
@@ -223,12 +223,12 @@ Quando o material pede dados, arquivos e links só chegam ao navegador depois qu
 A aba Entrega define quem abre o material e como. Por código é o padrão: o link é rastreado e o material fica fora do Google. Livre é para um material aberto a quem tiver o link.
 ```
 
-### m5-02 · Um código por canal
-- **Ação:** em **Códigos de rastreio**, digitar `reels-dez` e apertar Enter; digitar `newsletter-jan` e apertar vírgula.
-- **Na tela:** "1 código = 1 vídeo, post ou e-mail"
+### m5-02 · Um código por post
+- **Ação:** em **Códigos de rastreio**, digitar `agente7` e apertar Enter; digitar `claude30` e apertar vírgula.
+- **Na tela:** "Código = a palavra que a pessoa comenta no post"
 
 ```narracao id=m5-02
-Em Códigos de rastreio, crie um código para cada canal: um por vídeo, um por post, um por e-mail. Digite e aperte Enter. O admin tira espaços e acentos sozinho. Use de quatro a quarenta letras ou números, e lembre que cada código pertence a um material só.
+O código é a palavra que a pessoa comenta no post, como agente7. Crie um código para cada post em Códigos de rastreio: digite e aperte Enter. O admin tira espaços e acentos sozinho. Use de quatro a quarenta letras ou números, e lembre que cada código pertence a um material só. A rede de onde a pessoa veio não vai no código: ela é medida pelo link da peça, em Tráfego.
 ```
 
 ### m5-03 · Links prontos
@@ -357,7 +357,7 @@ Para ver quem pediu o material, clique no número da coluna Leads, na lista, ou 
 
 ### m8-02 · Filtrar por código
 - **Ação:** clicar em **Todos**, depois em cada código, depois em **Sem código**.
-- **Na tela:** "Qual canal trouxe mais gente?"
+- **Na tela:** "Qual post trouxe mais gente?"
 
 ```narracao id=m8-02
 Os botões no topo filtram por código: todos, cada código com a sua contagem, e Sem código, para quem veio pela galeria ou por um link sem código. É assim que você descobre qual vídeo ou post trouxe mais gente.
@@ -433,14 +433,14 @@ Em resumo: Materiais guarda o conteúdo e os códigos, Formulários decide as pe
 - **Na tela:** a checklist, um item por vez.
 
 ```narracao id=m10-01
-Antes de divulgar qualquer material, confira cinco coisas. Título e resumo claros. Capa enquadrada. Arquivos com nomes legíveis. Um código para cada canal. E a chave de publicar ligada, com o salvar confirmado.
+Antes de divulgar qualquer material, confira cinco coisas. Título e resumo claros. Capa enquadrada. Arquivos com nomes legíveis. Um código para cada post. E a chave de publicar ligada, com o salvar confirmado.
 ```
 
 ### m10-02 · Erros comuns
 - **Na tela:** os cinco erros, um por vez.
 
 ```narracao id=m10-02
-Agora, os erros mais comuns. Mandar o link sem código e perder a origem. Usar o mesmo código em dois canais. Mudar o título achando que o endereço muda junto. Excluir quando era para despublicar. E esquecer que todo material publicado aparece na galeria.
+Agora, os erros mais comuns. Mandar o link sem código e perder a origem. Usar o mesmo código em dois posts. Usar o código para marcar a rede, que é papel do link da peça em Tráfego. Mudar o título achando que o endereço muda junto. Excluir quando era para despublicar. E esquecer que todo material publicado aparece na galeria.
 ```
 
 ### m10-03 · Fechamento
