@@ -43,7 +43,7 @@ export default function Forms({ formId }: { formId?: string }) {
 function usageOf(materials: Material[]): Record<string, Material[]> {
   const out: Record<string, Material[]> = {};
   for (const m of materials) {
-    if (m.requireForm === false) continue;
+    // Todo material pede os dados antes de abrir (call de 16/12/2026).
     (out[m.formId || 'material'] ??= []).push(m);
   }
   return out;

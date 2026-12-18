@@ -6,7 +6,7 @@ import type { PartialBlock } from '@blocknote/core';
 import { pt as blockNoteLocalePt } from '@blocknote/core/locales';
 import '@blocknote/mantine/style.css';
 import '@blocknote/core/fonts/inter.css';
-import { ArrowDown, ArrowLeft, ArrowUp, Check, ClipboardList, Copy, Columns, Crop, Divide, ExternalLink, FileText, ImagePlus, KeyRound, Layout, Link2, MousePointerClick, Plus, Trash2, Unlock, Upload, Users, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Check, Copy, Columns, Crop, Divide, ExternalLink, FileText, ImagePlus, KeyRound, Layout, Link2, MousePointerClick, Plus, Trash2, Unlock, Upload, Users, X } from 'lucide-react';
 import { blogSchema, CTA_TYPE, RICH_HTML_RE, SPLIT_MEDIA_TYPE, TWO_COLUMNS_TYPE } from '../../blog/pages/articleCardBlock';
 import { guideSlashItems } from '../../blog/pages/guideBlocks';
 import { FormattingToolbarWithCrop } from '../../blog/pages/ImageCropToolbar';
@@ -36,8 +36,12 @@ import { LabelBadge, LeadStatusBadge, StatusBadge } from '../../../shared/compon
 // conteúdo no editor do blog, arquivos para baixar, links e o modo de acesso (livre ou por código).
 
 const siteLink = (slug: string) => `${SITE_URL}/materiais/${slug}`;
-// Link com o código de rastreio: abre direto no formulário (site, MaterialGate) e o código vai para o lead.
+// Link com o código de acesso: no material por código o código é a senha, e sem ele o material não abre. O link vai
+// direto ao formulário (site, MaterialGate) e o código fica no lead.
 const codeLink = (slug: string, code: string) => `${siteLink(slug)}?codigo=${encodeURIComponent(code)}`;
+// Link do material: o endereço normal, mais o primeiro código quando o material tem código. É o padrão em todo lugar.
+const materialLink = (m: Pick<Material, 'slug' | 'access' | 'codes'>) =>
+  m.access === 'CODE' && (m.codes ?? []).length > 0 ? codeLink(m.slug, m.codes![0]) : siteLink(m.slug);
 
 function CodeLink({ code, url, count }: { code: string; url: string; count?: number }) {
   const [copied, setCopied] = useState(false);
@@ -198,7 +202,7 @@ function MaterialList() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const copyRowLink = async (m: Material) => {
-    const url = m.access === 'CODE' && (m.codes ?? []).length > 0 ? codeLink(m.slug, m.codes![0]) : siteLink(m.slug);
+    const url = materialLink(m);
     try {
       await navigator.clipboard.writeText(url);
       setCopiedId(m.id);
@@ -281,7 +285,6 @@ function MaterialList() {
                       ) : (
                         <div className="tag-row">
                           <LabelBadge tone="neutral" icon={<Unlock size={11} aria-hidden="true" className="tagc-icon" />}>Livre</LabelBadge>
-                          {m.requireForm && <LabelBadge tone="neutral" icon={<ClipboardList size={11} aria-hidden="true" className="tagc-icon" />} title="Pede dados antes de abrir">Pede dados</LabelBadge>}
                         </div>
                       )}
                     </td>
@@ -311,7 +314,7 @@ function MaterialList() {
                             {copiedId === m.id ? <Check size={14} /> : <Copy size={14} />}
                           </button>
                         )}
-                        {m.published && <a className="icon-btn" href={siteLink(m.slug)} target="_blank" rel="noreferrer" title="Abrir no site" aria-label={`Abrir ${m.title} no site`}><ExternalLink size={14} /></a>}
+                        {m.published && <a className="icon-btn" href={materialLink(m)} target="_blank" rel="noreferrer" title="Abrir no site" aria-label={`Abrir ${m.title} no site`}><ExternalLink size={14} /></a>}
                         <button type="button" className="icon-btn" title="Excluir" aria-label={`Excluir ${m.title}`} onClick={() => setRemoving(m)}><Trash2 size={14} /></button>
                       </div>
                     </td>
@@ -429,8 +432,8 @@ function MaterialEditor({ initial }: { initial: Material }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [editor]);
   useEffect(() => setTick((t) => t + 1), [m, previewGate, gateForm]);
-  // Material que pede os dados antes de abrir (por código, ou livre com "pedir dados").
-  const asksForm = m.access === 'CODE' || m.requireForm !== false;
+  // Todo material pede os dados antes de abrir, livre ou por código (call de 16/12/2026).
+  const asksForm = true;
   const buildPayload = () => ({
     id: m.id, slug: m.slug, title: m.title || 'Título do material', excerpt: m.excerpt, coverImageUrl: m.coverImageUrl || null,
     coverImagePos: m.coverImagePos, coverTransparent: m.coverTransparent, access: m.access, files: m.files,
@@ -536,7 +539,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
         title: m.title, slug: m.slug, excerpt: m.excerpt, body: bodyHtml(), bodyJson: keepBody ? undefined : JSON.stringify(editor.document),
         coverImageUrl: m.coverImageUrl ?? '', coverImagePos: m.coverImagePos, coverTransparent: m.coverTransparent, published: m.published, access: m.access, codes: pendingCodes,
         files: m.files, links: m.links.filter((l) => l.url.trim()), gateTitle: m.gateTitle, gateText: m.gateText, buttonLabel: m.buttonLabel,
-        seoTitle: m.seoTitle ?? '', seoDescription: m.seoDescription ?? '', noindex: m.noindex, requireForm: m.requireForm !== false, formId: m.formId ?? '',
+        seoTitle: m.seoTitle ?? '', seoDescription: m.seoDescription ?? '', noindex: m.noindex, requireForm: true, formId: m.formId ?? '',
       });
       setDirty(false);
       setNotice(saved.published ? 'Salvo e publicado no site.' : 'Rascunho salvo. Ele só aparece no site quando publicado.');
@@ -572,7 +575,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
               <Switch checked={m.published} onChange={(v) => set('published', v)} label={m.published ? 'Despublicar' : 'Publicar'} />
               <span>{m.published ? 'Publicado' : 'Rascunho'}</span>
             </label>
-            {!isNew && initial.published && <a className="btn" href={siteLink(initial.slug)} target="_blank" rel="noreferrer">Ver no site <ExternalLink size={13} /></a>}
+            {!isNew && initial.published && <a className="btn" href={materialLink(initial)} target="_blank" rel="noreferrer">Ver no site <ExternalLink size={13} /></a>}
             <button type="button" className="btn btn-solid" disabled={saving} onClick={() => void save()}>{saving ? 'Salvando…' : dirty || isNew ? 'Salvar' : 'Salvo'}</button>
           </>
         }
@@ -721,7 +724,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
             {sideTab === 'delivery' && (
               <div className="material-side-body">
                 <div className="material-access" role="radiogroup" aria-label="Acesso ao material">
-                  {([['CODE', 'Por código', 'Link rastreado (?codigo=), fora do Google'], ['FREE', 'Livre', 'Aberto para quem tem o link']] as [MaterialAccess, string, string][]).map(([v, label, hint]) => (
+                  {([['CODE', 'Por código', 'Só abre com o código. Fora da galeria e do Google'], ['FREE', 'Livre', 'Abre sem código e aparece na galeria']] as [MaterialAccess, string, string][]).map(([v, label, hint]) => (
                     <button key={v} type="button" role="radio" aria-checked={m.access === v} className={`material-access-opt ${m.access === v ? 'on' : ''}`} onClick={() => chooseAccess(v)}>
                       {v === 'CODE' ? <KeyRound size={14} /> : <Unlock size={14} />}<span><strong>{label}</strong><small>{hint}</small></span>
                     </button>
@@ -729,12 +732,12 @@ function MaterialEditor({ initial }: { initial: Material }) {
                 </div>
                 {m.access === 'CODE' && (
                   <>
-                    <Field label="Códigos de rastreio" hint="Um por vídeo ou post (ex.: agente7).">
+                    <Field label="Códigos de acesso" hint="A senha do material. Vai no link (?codigo=) e pode ser digitada no site.">
                       <div className="material-code-chips">
                         {(m.codes ?? []).map((c) => (
                           <span key={c} className="material-chip">{c}<button type="button" aria-label={`Tirar o código ${c}`} onClick={() => set('codes', (m.codes ?? []).filter((x) => x !== c))}><X size={11} /></button></span>
                         ))}
-                        <input className="material-chip-input" value={codeDraft} placeholder={(m.codes ?? []).length ? 'Outro código…' : 'ex.: agente7'}
+                        <input className="material-chip-input" value={codeDraft} placeholder={(m.codes ?? []).length ? 'Outro código…' : 'Novo código…'}
                           onChange={(e) => setCodeDraft(e.target.value)}
                           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addCodes(codeDraft); } }}
                           onBlur={() => addCodes(codeDraft)} aria-label="Novo código" />
@@ -757,15 +760,6 @@ function MaterialEditor({ initial }: { initial: Material }) {
                       <Users size={12} /> Ver leads ({materialLeads.length})
                     </button>
                   </div>
-                )}
-                {m.access !== 'CODE' && (
-                  <label className="material-check material-require-form">
-                    <Switch checked={m.requireForm !== false} onChange={(v) => set('requireForm', v)} label="Pedir dados antes de abrir" />
-                    <span>
-                      Pedir dados antes de abrir
-                      <small>{m.requireForm !== false ? 'Captura lead antes de liberar.' : 'Abre direto, sem formulário.'}</small>
-                    </span>
-                  </label>
                 )}
                 {asksForm && (
                   <>
