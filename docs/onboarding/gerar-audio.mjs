@@ -101,11 +101,15 @@ async function main() {
   if (!escolhidas.length) throw new Error(`nenhuma cena com "${so}"`);
 
   if (texto) {
-    // Para gerar à mão no site do ElevenLabs: o texto falado (já com a PRONUNCIA) de cada cena, um bloco por id.
+    // Para gerar à mão no site do ElevenLabs: o texto falado (já com a PRONUNCIA) de cada cena. Sai tudo junto, para
+    // ler de uma vez, e também um arquivo por cena em texto/, para colar uma cena de cada vez sem precisar recortar.
     mkdirSync(SAIDA, { recursive: true });
     const arquivo = join(SAIDA, 'narracao.txt');
     writeFileSync(arquivo, escolhidas.map((c) => `${c.id}\n${falado(c.texto)}\n`).join('\n'), 'utf8');
-    console.log(`${escolhidas.length} cenas → ${serie}/audio/narracao.txt`);
+    const porCena = join(SAIDA, 'texto');
+    mkdirSync(porCena, { recursive: true });
+    for (const c of escolhidas) writeFileSync(join(porCena, `${c.id}.txt`), `${falado(c.texto)}\n`, 'utf8');
+    console.log(`${escolhidas.length} cenas → ${serie}/audio/narracao.txt e ${serie}/audio/texto/<id>.txt (um por cena)`);
     return;
   }
 
