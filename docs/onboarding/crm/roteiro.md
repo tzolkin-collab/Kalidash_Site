@@ -12,7 +12,7 @@ ou perdido. Escrito em 21/12/2026 a partir do código de `apps/admin/src/feature
 | **Formato** | 10 vídeos (C0 a C9), 16:9, 1920×1080, um assunto por vídeo, de 1 a 3 minutos cada |
 | **Duração total** | 51 cenas, cerca de 15 minutos de narração e uns 20 de vídeo com as pausas |
 | **Custo de voz** | cerca de 12.000 caracteres no ElevenLabs para a série inteira, mais as cenas refeitas |
-| **Ferramentas** | OBS (captura de tela), ElevenLabs (voz, pelo `gerar-audio.mjs` de Materiais apontado para este roteiro), OpenCut (montagem) |
+| **Ferramentas** | OBS (captura de tela), ElevenLabs (voz, pelo `gerar-audio.mjs` da raiz do onboarding), OpenCut (montagem) |
 
 Como ler as cenas: cada uma tem um id (`c3-02`). O mesmo id nomeia o arquivo de captura (`c3-02.mp4`) e o de áudio
 (`audio/c3-02.mp3`), para a montagem casar os dois sem esforço. **Tela** é onde a captura começa, **Ação** é o que o
@@ -463,10 +463,10 @@ Se gravar alguma cena em produção, borre nome, e-mail, telefone e valor na edi
 
 ### 3. Voz (ElevenLabs)
 A narração sai dos blocos `narracao` deste arquivo, com o mesmo gerador de Materiais
-(`docs/onboarding/materiais/gerar-audio.mjs`). Para conferir cenas, caracteres e duração sem gastar crédito:
+(`docs/onboarding/gerar-audio.mjs crm`). Para conferir cenas, caracteres e duração sem gastar crédito:
 
 ```powershell
-node docs/onboarding/transcricao.mjs --seco
+node docs/onboarding/gerar-audio.mjs crm --seco
 ```
 
 Depois gere uma cena só, ouça, e então o resto. Use a mesma voz de Materiais, para a série inteira soar igual.
