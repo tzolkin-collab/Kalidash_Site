@@ -22,6 +22,13 @@ A arquitetura é dividida em site + admin + API em Go + banco MySQL em VPS. O st
 
 ---
 
+## 🎬 Onboarding da equipe
+
+As séries de vídeo que ensinam o admin para o time da Kalidash, com roteiro e transcrição de cada uma:
+[onboarding/index.md](./onboarding/index.md) (Materiais, CRM, Métricas, Conteúdo e Conexões).
+
+---
+
 ## 📐 Arquitetura e Decisões
 
 * [Arquitetura e Transparência (v2.0)](./ARCHITECTURE.md)
