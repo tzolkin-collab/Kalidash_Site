@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// resolveCheckedFieldKey devolve a chave canônica do campo ("cnpj", "cpf", "email", "phone")
+// resolveCheckedFieldKey devolve a chave canônica do campo ("cnpj", "cpf", "cpf_or_cnpj", "email", "phone")
 // quando o requisito é do tipo FIELD e o servidor sabe conferir o preenchimento.
 // Requisitos ACTION ou campos personalizados sem conferência no servidor devolvem "".
 func resolveCheckedFieldKey(kind, label, fieldKey string) string {
@@ -19,8 +19,10 @@ func resolveCheckedFieldKey(kind, label, fieldKey string) string {
 		k = fieldKeyFromTitle(label)
 	}
 	switch k {
-	case "cnpj", "cpf", "email", "phone":
+	case "cnpj", "cpf", "cpf_or_cnpj", "email", "phone":
 		return k
+	case "document":
+		return "cpf_or_cnpj"
 	default:
 		return ""
 	}
@@ -29,7 +31,7 @@ func resolveCheckedFieldKey(kind, label, fieldKey string) string {
 // entitySupportsFieldKey indica se o tipo de registro possui o campo exigido pelo requisito.
 func entitySupportsFieldKey(entityKind, key string) bool {
 	switch key {
-	case "cnpj":
+	case "cnpj", "cpf_or_cnpj":
 		return entityKind == "company" || entityKind == "opportunity" || entityKind == "lead" || entityKind == "person"
 	case "cpf", "email", "phone":
 		return entityKind == "person" || entityKind == "opportunity" || entityKind == "lead"
@@ -43,6 +45,11 @@ func fieldSatisfiedForEntity(key, entityKind, entityID string) (bool, error) {
 		return false, nil
 	}
 	switch key {
+	case "cpf_or_cnpj":
+		if ok, err := fieldSatisfiedForEntity("cnpj", entityKind, entityID); err != nil || ok {
+			return ok, err
+		}
+		return fieldSatisfiedForEntity("cpf", entityKind, entityID)
 	case "cnpj":
 		company, err := companyOf(entityKind, entityID)
 		if err != nil || company == "" {
@@ -163,9 +170,12 @@ func autoCompleteFieldTasksForCompany(companyID string) int {
 		   (t.entityKind = 'company' AND t.entityId = ?)
 		   OR (t.entityKind = 'opportunity' AND t.entityId IN (SELECT id FROM Opportunity WHERE companyId = ?))
 		   OR (t.entityKind = 'lead' AND t.entityId IN (SELECT id FROM `+leadTbl+` WHERE companyId = ?))
-		   OR (t.entityKind = 'person' AND t.entityId IN (SELECT id FROM Contact WHERE companyId = ?))
+		   OR (t.entityKind = 'person' AND (
+		     t.entityId IN (SELECT contactId FROM CompanyStakeholder WHERE companyId = ?)
+		     OR t.entityId IN (SELECT id FROM Contact WHERE companyId = ?)
+		   ))
 		 )`,
-		companyID, companyID, companyID, companyID,
+		companyID, companyID, companyID, companyID, companyID,
 	)
 	if err != nil {
 		return 0
@@ -178,7 +188,8 @@ func autoCompleteFieldTasksForCompany(companyID string) int {
 			rows.Close()
 			return 0
 		}
-		if resolveCheckedFieldKey(kind, label, fkey.String) == "cnpj" && entitySupportsFieldKey(entityKind, "cnpj") {
+		k := resolveCheckedFieldKey(kind, label, fkey.String)
+		if (k == "cnpj" || k == "cpf_or_cnpj") && entitySupportsFieldKey(entityKind, k) {
 			toComplete = append(toComplete, taskID)
 		}
 	}

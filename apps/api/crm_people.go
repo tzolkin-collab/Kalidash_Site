@@ -335,6 +335,17 @@ func handlePersonByID(w http.ResponseWriter, r *http.Request) {
 		if !canWriteDocument(w, r, p.Document) {
 			return
 		}
+		// Apagar um CPF que já existe no cadastro também exige people:document (evita que Vendedor limpe CPF via PUT).
+		if strings.TrimSpace(p.Document) == "" && authEnabled() {
+			if m, ok := principalOf(r); ok && !hasScope(m.Scopes, "people:document") {
+				var existingHash sql.NullString
+				if db.QueryRow(`SELECT documentHash FROM Contact WHERE id = ?`, id).Scan(&existingHash) == nil && strings.TrimSpace(existingHash.String) != "" {
+					if !requireScopeFor(w, r, "people:document", "apagar o CPF") {
+						return
+					}
+				}
+			}
+		}
 		if err := validatePerson(&p); err != nil {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
 			return

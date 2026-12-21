@@ -888,13 +888,21 @@ func handleOutboundWebhookTest(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	var urlStr, secret string
-	var headersEnc, bodyTpl sql.NullString
-	if err := db.QueryRow(`SELECT url, secret, headersEnc, bodyTemplate FROM OutboundWebhook WHERE id = ?`, id).Scan(&urlStr, &secret, &headersEnc, &bodyTpl); errors.Is(err, sql.ErrNoRows) {
+	var secretEnc, headersEnc, bodyTpl sql.NullString
+	if err := db.QueryRow(`SELECT url, secret, secretEnc, headersEnc, bodyTemplate FROM OutboundWebhook WHERE id = ?`, id).Scan(&urlStr, &secret, &secretEnc, &headersEnc, &bodyTpl); errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "webhook não encontrado"})
 		return
 	} else if err != nil {
 		httpx.Err(w, err)
 		return
+	}
+	if secretEnc.Valid && strings.TrimSpace(secretEnc.String) != "" {
+		plain, decErr := decryptDoc(secretEnc.String)
+		if decErr != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "não foi possível decifrar o segredo do webhook (verifique DATA_KEY)"})
+			return
+		}
+		secret = plain
 	}
 	var customHeaders map[string]string
 	if headersEnc.Valid && strings.TrimSpace(headersEnc.String) != "" {

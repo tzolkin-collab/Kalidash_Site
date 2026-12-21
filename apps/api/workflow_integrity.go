@@ -11,7 +11,9 @@ import (
 
 // Valores antigos da coluna Opportunity.stage (anteriores aos funis). Continuam válidos: o admin os traduz
 // para a etapa equivalente do funil (apps/admin/src/lib/stages.ts) e o servidor faz o mesmo (legacyStageFrom).
-var legacyOppStages = map[string]bool{"INBOUND": true, "QUALIFICATION": true, "WON": true, "LOST": true}
+var legacyOppStages = map[string]bool{
+	"INBOUND": true, "QUALIFICATION": true, "PROPOSAL": true, "NEGOTIATION": true, "WON": true, "LOST": true,
+}
 
 // legacyStageFrom é o espelho de legacyStage() do admin: o valor antigo vira a etapa equivalente do funil.
 // Devolve "" quando o funil não tem etapa que corresponda.
@@ -24,18 +26,25 @@ func legacyStageFrom(stages []PStage, value string) string {
 		}
 		return ""
 	}
+	byName := func(name string) string {
+		for _, s := range stages {
+			if s.Kind == "OPEN" && s.Name == name {
+				return s.ID
+			}
+		}
+		return firstOf("OPEN")
+	}
 	switch value {
 	case "WON":
 		return firstOf("WON")
 	case "LOST":
 		return firstOf("LOST")
 	case "QUALIFICATION":
-		for _, s := range stages {
-			if s.Kind == "OPEN" && s.Name == "Qualificação" {
-				return s.ID
-			}
-		}
-		return firstOf("OPEN")
+		return byName("Qualificação")
+	case "PROPOSAL":
+		return byName("Proposta")
+	case "NEGOTIATION":
+		return byName("Negociação")
 	case "INBOUND":
 		return firstOf("OPEN")
 	}

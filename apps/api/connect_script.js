@@ -349,6 +349,25 @@
   var CFG_KEY = 'kld_cfg_' + key.slice(-12), loaded = false, pending = [];
   try { var saved = JSON.parse(localStorage.getItem(CFG_KEY) || 'null'); if (saved && saved.forms) applyConfig(saved); } catch (e) { /* sem armazenamento */ }
 
+  function cloneFormWithValues(form) {
+    var copy = form.cloneNode(true), origSel, copySel, origTa, copyTa, i, j;
+    // cloneNode(true) não copia a opção selecionada de <select> nem o texto digitado em <textarea>.
+    origSel = form.querySelectorAll('select');
+    copySel = copy.querySelectorAll('select');
+    for (i = 0; i < origSel.length && i < copySel.length; i++) {
+      copySel[i].selectedIndex = origSel[i].selectedIndex;
+      for (j = 0; j < origSel[i].options.length && j < copySel[i].options.length; j++) {
+        copySel[i].options[j].selected = origSel[i].options[j].selected;
+      }
+    }
+    origTa = form.querySelectorAll('textarea');
+    copyTa = copy.querySelectorAll('textarea');
+    for (i = 0; i < origTa.length && i < copyTa.length; i++) {
+      copyTa[i].value = origTa[i].value;
+    }
+    return copy;
+  }
+
   // Ouve no documento (fase de captura): vale também para formulários criados depois, como modais.
   document.addEventListener('submit', function (ev) {
     var form = ev.target, cfg;
@@ -356,7 +375,7 @@
     if (!loaded && !forms.length) {
       // Nenhuma configuração ainda (primeira visita com a API lenta): guarda uma cópia com os valores digitados (o
       // formulário costuma ser limpo depois do envio) e manda quando a configuração chegar. Antes o lead se perdia.
-      if (pending.length < 5) pending.push({ form: form, copy: form.cloneNode(true) });
+      if (pending.length < 5) pending.push({ form: form, copy: cloneFormWithValues(form) });
       return;
     }
     cfg = matchForm(form);

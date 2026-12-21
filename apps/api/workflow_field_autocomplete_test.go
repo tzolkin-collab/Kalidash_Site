@@ -18,6 +18,8 @@ func TestResolveCheckedFieldKey(t *testing.T) {
 		{"FIELD", "Contato principal", " email ", "email"},
 		{"FIELD", "Telefone comercial", "phone", "phone"},
 		{"FIELD", "Informar CNPJ", "", "cnpj"},
+		{"FIELD", "Informar CPF ou CNPJ", "", "cpf_or_cnpj"},
+		{"FIELD", "Documento", "cpf_or_cnpj", "cpf_or_cnpj"},
 		{"FIELD", "Informar WhatsApp", "", "phone"},
 		{"FIELD", "E-mail do decisor", "", "email"},
 		{"FIELD", "Informar orçamento", "orcamento", ""},

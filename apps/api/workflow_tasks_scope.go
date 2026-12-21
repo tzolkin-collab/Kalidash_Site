@@ -86,6 +86,31 @@ func fieldGap(requirementID, entityKind, entityID string) (string, error) {
 		key = fieldKeyFromTitle(label)
 	}
 	switch key {
+	case "cpf_or_cnpj", "document":
+		hasDoc := false
+		if company, err := companyOf(entityKind, entityID); err != nil {
+			return "", err
+		} else if company != "" {
+			var doc sql.NullString
+			if err := db.QueryRow(`SELECT document FROM Company WHERE id = ?`, company).Scan(&doc); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return "", err
+			}
+			hasDoc = strings.TrimSpace(doc.String) != ""
+		}
+		if !hasDoc {
+			if person, err := personOf(entityKind, entityID); err != nil {
+				return "", err
+			} else if person != "" {
+				var doc sql.NullString
+				if err := db.QueryRow(`SELECT documentHash FROM Contact WHERE id = ?`, person).Scan(&doc); err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return "", err
+				}
+				hasDoc = strings.TrimSpace(doc.String) != ""
+			}
+		}
+		if !hasDoc {
+			return "Informe o CPF da pessoa ou o CNPJ da empresa antes de concluir esta tarefa.", nil
+		}
 	case "cnpj":
 		company, err := companyOf(entityKind, entityID)
 		if err != nil {
@@ -126,10 +151,14 @@ func fieldGap(requirementID, entityKind, entityID string) (string, error) {
 // fieldKeyFromTitle é o reconhecimento antigo, só para requisito sem `fieldKey`. "" = campo que o servidor não confere.
 func fieldKeyFromTitle(label string) string {
 	l := strings.ToLower(label)
+	hasCnpj := strings.Contains(l, "cnpj")
+	hasCpf := strings.Contains(l, "cpf")
 	switch {
-	case strings.Contains(l, "cnpj"):
+	case hasCnpj && hasCpf:
+		return "cpf_or_cnpj"
+	case hasCnpj:
 		return "cnpj"
-	case strings.Contains(l, "cpf"):
+	case hasCpf:
 		return "cpf"
 	case strings.Contains(l, "e-mail") || strings.Contains(l, "email"):
 		return "email"
@@ -141,11 +170,19 @@ func fieldKeyFromTitle(label string) string {
 
 // companyOf: a empresa ligada ao registro ("" se não houver ou o tipo não tem empresa).
 func companyOf(kind, id string) (string, error) {
+	if kind == "person" {
+		// CRM v2 grava o vínculo pessoa↔empresa em CompanyStakeholder; Contact.companyId fica como fallback legado.
+		if cid, err := oneID(`SELECT companyId FROM CompanyStakeholder WHERE contactId = ? ORDER BY isPrimary DESC, createdAt ASC LIMIT 1`, id); err != nil {
+			return "", err
+		} else if cid != "" {
+			return cid, nil
+		}
+		return oneID(`SELECT companyId FROM Contact WHERE id = ?`, id)
+	}
 	q := map[string]string{
 		"company":     `SELECT id FROM Company WHERE id = ?`,
 		"opportunity": `SELECT companyId FROM Opportunity WHERE id = ?`,
 		"lead":        `SELECT companyId FROM ` + leadTbl + ` WHERE id = ?`,
-		"person":      `SELECT companyId FROM Contact WHERE id = ?`,
 	}[kind]
 	return oneID(q, id)
 }

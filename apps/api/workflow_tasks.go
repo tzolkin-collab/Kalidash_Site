@@ -653,8 +653,17 @@ func checkGate(in gateInput, attempt bool) ([]Blocker, error) {
 				due = time.Now().Add(time.Duration(f.dueDays.Int64) * 24 * time.Hour)
 			}
 			assigneeMember := resolveGateAssigneeMember(f.assignee, in.EntityKind, in.EntityID)
+			assigneeName := f.assignee
+			if (!assigneeName.Valid || strings.TrimSpace(assigneeName.String) == "") && assigneeMember != nil {
+				if memberID, ok := assigneeMember.(string); ok && memberID != "" {
+					var name string
+					if db.QueryRow(`SELECT COALESCE(name, '') FROM TeamMember WHERE id = ?`, memberID).Scan(&name) == nil && strings.TrimSpace(name) != "" {
+						assigneeName = sql.NullString{String: strings.TrimSpace(name), Valid: true}
+					}
+				}
+			}
 			if _, err := db.Exec(`INSERT IGNORE INTO Task (id, title, tag, source, entityKind, entityId, entityName, pipelineId, requirementId, assignee, assigneeMemberId, dueAt, done, createdAt) VALUES (?, ?, ?, 'requisito', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
-				wfID("task"), f.Label, f.Tag, in.EntityKind, in.EntityID, in.EntityName, f.pipelineID, f.ID, f.assignee, assigneeMember, due, time.Now()); err != nil {
+				wfID("task"), f.Label, f.Tag, in.EntityKind, in.EntityID, in.EntityName, f.pipelineID, f.ID, assigneeName, assigneeMember, due, time.Now()); err != nil {
 				return nil, err
 			}
 		}

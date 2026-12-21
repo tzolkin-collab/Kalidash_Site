@@ -18,6 +18,7 @@ package main
 
 import (
 	"database/sql"
+	"strings"
 	"log"
 	"time"
 
@@ -140,10 +141,14 @@ func overdueFirstContact(now time.Time) ([]slaOverdueLead, error) {
 // alertFirstContact cria o aviso de um lead atrasado. Devolve true quando o aviso é novo (INSERT IGNORE que gravou),
 // para o worker só escrever no histórico uma vez.
 func alertFirstContact(l slaOverdueLead, now time.Time) (bool, error) {
-	res, err := db.Exec(`INSERT IGNORE INTO Task (id, title, tag, source, entityKind, entityId, entityName, pipelineId, requirementId, assigneeMemberId, dueAt, done, createdAt)
-		VALUES (?, ?, 'SLA', 'passo', 'lead', ?, ?, ?, ?, ?, ?, 0, ?)`,
+	var ownerName string
+	if l.OwnerID != "" {
+		_ = db.QueryRow(`SELECT COALESCE(name, '') FROM TeamMember WHERE id = ?`, l.OwnerID).Scan(&ownerName)
+	}
+	res, err := db.Exec(`INSERT IGNORE INTO Task (id, title, tag, source, entityKind, entityId, entityName, pipelineId, requirementId, assignee, assigneeMemberId, dueAt, done, createdAt)
+		VALUES (?, ?, 'SLA', 'passo', 'lead', ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
 		wfID("t"), "Primeiro contato atrasado", l.ID, clip(l.Name, 255), nullStr(l.PipelineID), taskReqFirstContact,
-		nullStr(l.OwnerID), l.CreatedAt.Add(time.Duration(l.Minutes)*time.Minute), now)
+		nullStr(strings.TrimSpace(ownerName)), nullStr(l.OwnerID), l.CreatedAt.Add(time.Duration(l.Minutes)*time.Minute), now)
 	if err != nil {
 		return false, err
 	}
