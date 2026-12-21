@@ -109,7 +109,11 @@ async function main() {
     const porCena = join(SAIDA, 'texto');
     mkdirSync(porCena, { recursive: true });
     for (const c of escolhidas) writeFileSync(join(porCena, `${c.id}.txt`), `${falado(c.texto)}\n`, 'utf8');
-    console.log(`${escolhidas.length} cenas → ${serie}/audio/narracao.txt e ${serie}/audio/texto/<id>.txt (um por cena)`);
+    // Para colar de uma vez no ElevenLabs: só os parágrafos, um por cena, sem id nem título. O ElevenLabs separa
+    // sozinho por parágrafo, então cada bloco vira um áudio, na ordem das cenas.
+    const colar = join(SAIDA, 'colar.txt');
+    writeFileSync(colar, `${escolhidas.map((c) => falado(c.texto)).join('\n\n')}\n`, 'utf8');
+    console.log(`${escolhidas.length} cenas → ${serie}/audio/colar.txt (colar tudo), narracao.txt (com os ids) e texto/<id>.txt`);
     return;
   }
 
