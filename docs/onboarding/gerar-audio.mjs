@@ -24,6 +24,11 @@ const PRONUNCIA = {
   CRM: 'cê-érre-ême',
   PDF: 'pê-dê-éfe',
   PNG: 'pê-ene-gê',
+  CPF: 'cê-pê-éfe',
+  CNPJ: 'cê-ene-pê-jota',
+  LGPD: 'éle-gê-pê-dê',
+  GA4: 'gê-a quatro',
+  UTM: 'u-tê-ême',
 };
 
 // Narração em português, num ritmo calmo de tutorial: cerca de 2,5 palavras por segundo.
