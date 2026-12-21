@@ -484,17 +484,17 @@ function MaterialLeadForm({ material, code, form, onOpen, preview = false }: {
 export function MaterialsEntry({ code = "", wanted }: { code?: string; wanted?: string }) {
   const router = useRouter();
   const [error, setError] = useState("");
-  const sent = useRef(false);
 
   useEffect(() => {
-    if (sent.current) return;
-    sent.current = true;
+    let active = true;
+    setError("");
     // ?material=slug: veio da página do próprio material, que agora se resolve sozinha.
     if (!code && wanted) { router.replace(`/materiais/${encodeURIComponent(wanted)}`); return; }
     if (!code) return;
     unlockMaterial({ code })
-      .then((m) => router.replace(`/materiais/${encodeURIComponent(m.slug)}?${CODE_PARAM}=${encodeURIComponent(code)}`))
-      .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+      .then((m) => { if (active) router.replace(`/materiais/${encodeURIComponent(m.slug)}?${CODE_PARAM}=${encodeURIComponent(code)}`); })
+      .catch((err) => { if (active) setError(err instanceof Error ? err.message : String(err)); });
+    return () => { active = false; };
   }, [code, wanted, router]);
 
   if ((code || wanted) && !error) return <p className={styles.codeText} role="status">Abrindo o material…</p>;

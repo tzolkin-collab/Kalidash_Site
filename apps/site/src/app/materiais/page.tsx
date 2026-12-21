@@ -32,7 +32,7 @@ export default async function MateriaisPage({ searchParams }: PageProps) {
       <div className={`${articleStyles.page} ${fraunces.variable} ${styles.codePage}`}>
         <HomeHeader />
         <main className={styles.codeScreen}>
-          <MaterialsEntry code={cleanCode} wanted={cleanMaterial || undefined} />
+          <MaterialsEntry key={`${cleanCode}:${cleanMaterial}`} code={cleanCode} wanted={cleanMaterial || undefined} />
         </main>
       </div>
     );
