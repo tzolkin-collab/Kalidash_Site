@@ -1,23 +1,22 @@
 #!/usr/bin/env node
-// Gera a narração do onboarding de Materiais no ElevenLabs: um MP3 por cena, a partir dos blocos ```narracao id=...```
-// do roteiro.md ao lado. O roteiro é a única fonte do texto; este script só lê, ajusta a pronúncia e chama a API.
+// Gera a narração de uma série do onboarding no ElevenLabs: um MP3 por cena, a partir dos blocos ```narracao id=...```
+// do roteiro.md da série. O roteiro é a única fonte do texto; este script só lê, ajusta a pronúncia e chama a API.
+// A série é a pasta ao lado deste arquivo (materiais, crm, metricas, conteudo, conexoes) e o áudio sai em <série>/audio/.
 //
-//   node docs/onboarding/materiais/gerar-audio.mjs --seco                 lista cenas, caracteres e duração (sem API)
-//   node --env-file=.env docs/onboarding/materiais/gerar-audio.mjs        gera o que falta em audio/
-//   ... --so m3          só as cenas que começam por "m3" (o módulo 3); --so m3-02 só uma
+//   node docs/onboarding/gerar-audio.mjs crm --seco                 lista cenas, caracteres e duração (sem API)
+//   node --env-file=.env docs/onboarding/gerar-audio.mjs crm         gera o que falta em crm/audio/
+//   ... --so c3          só as cenas que começam por "c3" (o módulo 3); --so c3-02 só uma
 //   ... --refazer        gera de novo mesmo que o MP3 já exista
 //   ... --texto          só grava audio/narracao.txt com o texto falado de cada cena, para gerar à mão (sem API)
 //
 // Variáveis: ELEVENLABS_API_KEY e ELEVENLABS_VOICE_ID (obrigatórias para gerar), ELEVENLABS_MODEL (padrão
 // eleven_multilingual_v2). Ficam no .env da raiz, nunca no git.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const ROTEIRO = join(here, 'roteiro.md');
-const SAIDA = join(here, 'audio');
 
 // Palavras que a voz lê errado: a chave é como está no roteiro, o valor é como deve soar. Teste com --so <cena>.
 const PRONUNCIA = {
@@ -36,6 +35,16 @@ const texto = args.includes('--texto');
 const refazer = args.includes('--refazer');
 const soIdx = args.indexOf('--so');
 const so = soIdx >= 0 ? (args[soIdx + 1] || '').trim() : '';
+
+// A série é o único argumento solto (o valor depois de --so não conta).
+const serie = args.filter((a, i) => !a.startsWith('--') && i !== (soIdx >= 0 ? soIdx + 1 : -1))[0] ?? '';
+if (!serie) {
+  const pastas = readdirSync(here).filter((n) => existsSync(join(here, n, 'roteiro.md'))).sort();
+  throw new Error(`diga a série: ${pastas.join(', ')} (ex.: node docs/onboarding/gerar-audio.mjs ${pastas[0] ?? 'crm'} --seco)`);
+}
+const ROTEIRO = join(here, serie, 'roteiro.md');
+const SAIDA = join(here, serie, 'audio');
+if (!existsSync(ROTEIRO)) throw new Error(`não achei ${serie}/roteiro.md`);
 
 function lerCenas() {
   const md = readFileSync(ROTEIRO, 'utf8').replace(/\r\n/g, '\n');
@@ -91,7 +100,7 @@ async function main() {
     mkdirSync(SAIDA, { recursive: true });
     const arquivo = join(SAIDA, 'narracao.txt');
     writeFileSync(arquivo, escolhidas.map((c) => `${c.id}\n${falado(c.texto)}\n`).join('\n'), 'utf8');
-    console.log(`${escolhidas.length} cenas → audio/narracao.txt`);
+    console.log(`${escolhidas.length} cenas → ${serie}/audio/narracao.txt`);
     return;
   }
 

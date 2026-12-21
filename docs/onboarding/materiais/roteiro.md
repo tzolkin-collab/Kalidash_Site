@@ -476,14 +476,14 @@ plano B para M7 se o ambiente local não estiver de pé.
 O `gerar-audio.mjs` lê os blocos `narracao` deste arquivo e grava um MP3 por cena em `audio/` (fora do git).
 
 ```powershell
-node docs/onboarding/materiais/gerar-audio.mjs --seco
+node docs/onboarding/gerar-audio.mjs materiais --seco
 ```
 
 O `--seco` só lista as cenas, os caracteres e a duração estimada, sem gastar crédito. Para gerar, as variáveis
 `ELEVENLABS_API_KEY` e `ELEVENLABS_VOICE_ID` precisam estar no `.env` da raiz (nunca no chat nem no git):
 
 ```powershell
-node --env-file=.env docs/onboarding/materiais/gerar-audio.mjs --so m0-01
+node --env-file=.env docs/onboarding/gerar-audio.mjs materiais --so m0-01
 ```
 
 Gere primeiro uma cena só, ouça e ajuste voz e pronúncia; depois rode sem `--so` para o resto. Cenas que já têm MP3
