@@ -262,9 +262,9 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
       }
     });
 
-    // Leads desta pipeline
+    // Leads ativos desta pipeline
     leads.forEach((ld) => {
-      if (ld.pipelineId === pipelineId) {
+      if (ld.pipelineId === pipelineId && ld.status === 'ACTIVE' && !ld.archivedAt) {
         const stage = pipeline.stages.find((s) => s.id === ld.stageId);
         list.push({
           id: ld.id,

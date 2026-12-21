@@ -231,7 +231,7 @@ function OutboundPanel({ hook, events, onClose, onSaved }: { hook: OutboundWebho
       <div className="form-stack">
         {error && <ErrorBanner title="Não foi possível salvar">{error}</ErrorBanner>}
         {created ? (
-          <p className="text-sm">Copie a chave de assinatura e guarde no sistema de destino para conferir que o aviso veio do Kalidash. Ela também aparece ao editar este webhook.</p>
+          <p className="text-sm">Copie a chave de assinatura agora e guarde no sistema de destino para conferir que o aviso veio do Kalidash. Por segurança, ela aparece inteira apenas na criação.</p>
         ) : (
           <>
             <Field label="Nome"><input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoFocus placeholder="Ex.: WhatsApp Evolution, Slack Comercial, n8n" /></Field>

@@ -116,6 +116,7 @@ export default function Blog({ postId }: { postId?: string }) {
           onBack={() => shell.navigate('/blog')}
           onSaved={(saved) => {
             setArticles((prev) => (prev ?? []).map((a) => (a.id === saved.id ? saved : a)));
+            reload();
           }}
         />
       );
@@ -319,6 +320,7 @@ function BlogCategoriesManager({
   const [isNewModal, setIsNewModal] = useState(false);
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
+  const [slugTouched, setSlugTouched] = useState(false);
   const [description, setDescription] = useState('');
   const [seoTitle, setSeoTitle] = useState('');
   const [seoDescription, setSeoDescription] = useState('');
@@ -331,6 +333,7 @@ function BlogCategoriesManager({
     setEditing(null);
     setName('');
     setSlug('');
+    setSlugTouched(false);
     setDescription('');
     setSeoTitle('');
     setSeoDescription('');
@@ -343,6 +346,7 @@ function BlogCategoriesManager({
     setEditing(cat);
     setName(cat.name);
     setSlug(cat.slug);
+    setSlugTouched(true);
     setDescription(cat.description || '');
     setSeoTitle(cat.seoTitle || '');
     setSeoDescription(cat.seoDescription || '');
@@ -397,9 +401,9 @@ function BlogCategoriesManager({
     const [item] = next.splice(index, 1);
     next.splice(target, 0, item);
     const withOrder = next.map((c, idx) => ({ ...c, sortOrder: idx }));
-    onChange(withOrder);
     try {
       await reorderBlogCategories(withOrder.map((c) => c.id));
+      onChange(withOrder);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível salvar a ordem.');
     }
@@ -604,8 +608,9 @@ function BlogCategoriesManager({
                 className="input"
                 value={name}
                 onChange={(e) => {
-                  setName(e.target.value);
-                  if (!editing && !slug) setSlug(clientSlugify(e.target.value));
+                  const val = e.target.value;
+                  setName(val);
+                  if (!editing && !slugTouched) setSlug(clientSlugify(val));
                 }}
                 placeholder="Ex.: Cases"
                 required
@@ -615,7 +620,11 @@ function BlogCategoriesManager({
               <input
                 className="input mono"
                 value={slug}
-                onChange={(e) => setSlug(clientSlugify(e.target.value))}
+                onChange={(e) => {
+                  const cleaned = clientSlugify(e.target.value);
+                  setSlugTouched(cleaned !== '');
+                  setSlug(cleaned);
+                }}
                 placeholder={clientSlugify(name) || 'cases'}
               />
             </Field>

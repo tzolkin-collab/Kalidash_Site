@@ -159,7 +159,7 @@ export default function Organic() {
               Use um link avulso para o que fica parado num lugar: o link da bio, a assinatura de e-mail, o status do WhatsApp.
             </EmptyState>
           ) : (
-            <LooseLinks links={loose} channels={channels} onUnlink={(id) => setLinks((cur) => cur.filter((x) => x.id !== id))} />
+            <LooseLinks links={loose} channels={[...channels, ...PAID_PRESETS]} onUnlink={(id) => setLinks((cur) => cur.filter((x) => x.id !== id))} />
           )}
         </Section>
       )}
@@ -611,8 +611,8 @@ function NewLink({ channels: places, links, onPlace, onClose, onCreated }: {
   const ch =all.find((c) => c.id === channel);
   // Peça vazia: o utm_content fica só com o lugar, sem o ID de nenhuma peça.
   const input = ch ? linkInputFor(destination, campaign, ch, '') : null;
-  // Mesmo lugar, mesmo destino e mesmo tema já viraram um link: criar outro racharia os cliques entre os dois.
-  const twin = input && links.find((l) => l.utm_source === input.utm_source && l.utm_content === input.utm_content
+  // Mesmo lugar, mesmo meio, mesmo destino e mesmo tema já viraram um link: criar outro racharia os cliques entre os dois.
+  const twin = input && links.find((l) => l.utm_source === input.utm_source && l.utm_medium === input.utm_medium && l.utm_content === input.utm_content
     && l.utm_campaign === input.utm_campaign && l.destination === input.destination);
   const ready = !!input && !!normalizeUTM(campaign) && !twin && !busy;
 
@@ -650,7 +650,7 @@ function NewLink({ channels: places, links, onPlace, onClose, onCreated }: {
           {ch && <span className="tr-hint tr-net-logo">{logoOf(all, ch.source, ch.network, 18, ch.imageUrl)} {ch.network} · {ch.place}</span>}
         </Field>
         {newPlace
-          ? <NewPlaceForm channels={all} onCancel={() => setNewPlace(false)} onCreated={(p) => { onPlace(p); setChannel(`pl-${p.id}`); setNewPlace(false); }} />
+          ? <NewPlaceForm channels={places} onCancel={() => setNewPlace(false)} onCreated={(p) => { onPlace(p); setChannel(`pl-${p.id}`); setNewPlace(false); }} />
           : <button type="button" className="link-btn tr-add-place" onClick={() => setNewPlace(true)}><Plus size={13} /> Cadastrar outro lugar</button>}
         <Field label="Para onde o link leva">
           <CustomSelect className="select" value={destination} onChange={(e) => pickDestination(e.target.value)} aria-label="Página de destino">

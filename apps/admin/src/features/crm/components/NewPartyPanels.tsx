@@ -89,7 +89,12 @@ export function NewPersonPanel({ onClose, onCreated, asLegacy = false }: Props) 
       }
       logChange({ entity: 'person', entityId: personId, entityName: base.name, kind: 'create', note: target ? `Vinculada a ${target.name}` : 'Cadastro manual' });
       emit('pessoa.criada', { entity: 'person', entityId: personId, entityName: base.name, personId, companyId: target?.id });
-      if (legacy) manualLifecycle('person', personId, 'CLIENT', { reason: LEGACY_REASON, legacy: true });
+      if (legacy) {
+        manualLifecycle('person', personId, 'CLIENT', { reason: LEGACY_REASON, legacy: true });
+        if (target && target.lifecycle !== 'CLIENT') {
+          manualLifecycle('company', target.id, 'CLIENT', { reason: LEGACY_REASON, legacy: true });
+        }
+      }
       onCreated({ kind: 'person', id: personId }, target ? `${base.name} foi cadastrada e vinculada a ${target.name}.` : `${base.name} foi cadastrada.`);
       return;
     }

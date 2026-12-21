@@ -24,7 +24,7 @@ export const DEV_DOCS: DocSection[] = [
         columns: ['Diretório', 'Stack', 'Hospedagem', 'Responsabilidade'],
         rows: [
           ['apps/site', 'Next.js (App Router)', 'Vercel', 'Site público, blog, páginas de materiais, links curtos (/l/*) e formulário principal (/api/public/leads).'],
-          ['apps/admin', 'Vite + React 19 + TypeScript (PWA)', 'Vercel', 'Painel operacional interno (CRM, Kanban, Tarefas, Blog, Analytics, Projetos, Docs).'],
+          ['apps/admin', 'Vite + React 18 + TypeScript (PWA)', 'Vercel', 'Painel operacional interno (CRM, Kanban, Tarefas, Blog, Analytics, Projetos, Docs).'],
           ['apps/api', 'Go (net/http + database/sql)', 'Easypanel / VPS', 'API única em Go conectada ao MySQL via SQL direto, workers de e-mail/HubSpot e servidor MCP.'],
           ['apps/studio', 'Prisma Schema & Studio', 'Local', 'Visualização do banco; todas as alterações de schema/SQL passam pelo fluxo oficial de migração sem reset.'],
         ],
@@ -64,6 +64,9 @@ export const DEV_DOCS: DocSection[] = [
   "rewrites": [
     { "source": "/api/:path*", "destination": "https://systembots-apika.rzkso2.easypanel.host/api/:path*" },
     { "source": "/auth/:path*", "destination": "https://systembots-apika.rzkso2.easypanel.host/auth/:path*" },
+    { "source": "/.well-known/:path*", "destination": "https://systembots-apika.rzkso2.easypanel.host/.well-known/:path*" },
+    { "source": "/oauth/:path*", "destination": "https://systembots-apika.rzkso2.easypanel.host/oauth/:path*" },
+    { "source": "/connect.js", "destination": "https://systembots-apika.rzkso2.easypanel.host/connect.js" },
     { "source": "/autorizar-agente", "destination": "/index.html" },
     { "source": "/docs", "destination": "/index.html" },
     { "source": "/docs/:path*", "destination": "/index.html" }
@@ -134,9 +137,8 @@ cd apps/api && go test . ./internal/...`,
           ['AUTH_ROOT_ADMIN', 'API Go', 'E-mail raiz que sempre retém todos os 26 escopos de ADMIN.'],
           ['AUTH_COOKIE_INSECURE', 'API Go', '1 permite cookie sem HTTPS em desenvolvimento HTTP local.'],
           ['WORKFLOW_API', 'API Go', '1 habilita rotas /api/pipelines, /api/tasks e /api/gate/check.'],
-          ['CRM_API', 'API Go', '1 habilita rotas /api/crm/*, /api/tags e /api/tag-categories.'],
-          ['CONNECT_API', 'API Go', '1 habilita /connect.js, /api/connect/config e /api/connect/leads.'],
-          ['EMAIL_AUTOMATIONS / HUBSPOT_API', 'API Go', '1 inicia workers assíncronos de automações de e-mail e sincronização HubSpot.'],
+          ['CRM_API', 'API Go', '1 habilita rotas /api/crm/*, /api/tags, /api/tag-categories e (junto de AUTH_API=1) o Connect (/connect.js, /api/connect/*).'],
+          ['EMAIL_AUTOMATIONS / HUBSPOT_TOKEN', 'API Go', 'EMAIL_AUTOMATIONS=1 inicia o worker de e-mails; HUBSPOT_TOKEN habilita o worker de sincronização com o HubSpot.'],
           ['ALLOWED_ORIGINS / SITE_URL', 'API Go', 'Origens permitidas por CORS e URL canônica do site para links e OAuth.'],
           ['VITE_API_URL', 'Admin', `Base URL usada por apiFetch (padrão local: http://localhost:8080; atual nesta instância: ${API_URL}).`],
         ],
@@ -358,8 +360,8 @@ curl -i -X DELETE "${API_URL}/api/pipelines/minha-pipeline?hard=1" \\
         language: 'html',
         code: `<script
   src="${API_URL}/connect.js"
-  data-token="kld_live_SUA_CHAVE_PUBLICAVEL_FORMS_WRITE"
-  async
+  data-key="kld_live_SUA_CHAVE_PUBLICAVEL_FORMS_WRITE"
+  defer
 ></script>`,
       },
       {
@@ -465,7 +467,7 @@ curl -i -X DELETE "${API_URL}/api/pipelines/minha-pipeline?hard=1" \\
         columns: ['Variável', 'Worker', 'Função'],
         rows: [
           ['EMAIL_AUTOMATIONS=1', 'Automação de E-mails + Resend', 'Processa sequências configuradas na aba Automações ao detectar eventos de entrada/etapa no funil.'],
-          ['HUBSPOT_API=1', 'Sync HubSpot', 'Executa sincronização periódica/reativa de contatos e deals quando habilitado no ambiente.'],
+          ['HUBSPOT_TOKEN', 'Sync HubSpot', 'Executa sincronização periódica/reativa de contatos e deals quando o token do HubSpot está configurado no ambiente.'],
         ],
       },
       {

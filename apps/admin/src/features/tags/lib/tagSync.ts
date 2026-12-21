@@ -89,9 +89,9 @@ export async function loadTagCatalog(): Promise<void> {
     tagSyncErrorStore.set(null);
     loaded = true;
   } catch (err) {
-    // 404 (rota ausente/desligada) fica silencioso; erro real (5xx/rede) aparece no painel de tags.
+    // 403/404 (sem escopo leads:read como Vendedor ou rota desligada) fica silencioso; erro real (5xx/rede) aparece no painel.
     const status = typeof err === 'object' && err && 'status' in err ? (err as { status?: number }).status : undefined;
-    if (status !== 404) {
+    if (status !== 404 && status !== 403) {
       tagSyncErrorStore.set(err instanceof Error ? err.message : 'Não consegui carregar o catálogo de tags.');
     }
   }
@@ -100,7 +100,7 @@ export async function loadTagCatalog(): Promise<void> {
 export async function loadTagCategories(): Promise<void> {
   try {
     const res = await apiFetch('/api/tag-categories');
-    if (res.status === 404) return;
+    if (res.status === 404 || res.status === 403) return;
     if (!res.ok) {
       tagSyncErrorStore.set(await errorOf(res, 'Não consegui carregar as categorias de tags.'));
       return;
@@ -290,10 +290,26 @@ export async function saveTagCategory(name: string, category: TagCategory, api: 
 
 /** Tira a tag do catálogo (os registros que usam o texto continuam como estão). */
 export async function removeCatalogTag(id: string, api: boolean): Promise<string | null> {
-  if (!api) { tagCatalogStore.set((prev) => prev.filter((c) => c.id !== id)); return null; }
+  const target = tagCatalogStore.get().find((c) => c.id === id);
+  const dropOverride = () => {
+    if (!target) return;
+    const key = tagKey(target.name);
+    catOverridesStore.set((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+  if (!api) {
+    dropOverride();
+    tagCatalogStore.set((prev) => prev.filter((c) => c.id !== id));
+    return null;
+  }
   try {
     const res = await apiFetch(`/api/tags/${encodeURIComponent(id)}`, { method: 'DELETE' });
     if (!res.ok && res.status !== 404) return await errorOf(res);
+    dropOverride();
     await loadTagCatalog();
     return null;
   } catch {

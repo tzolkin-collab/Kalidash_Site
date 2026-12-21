@@ -9,9 +9,31 @@ test('resolveCheckedFieldKey reconhece apenas FIELD conhecidos', () => {
   assert.equal(resolveCheckedFieldKey({ kind: 'FIELD', label: 'Qualquer', fieldKey: 'CNPJ' }), 'cnpj');
   assert.equal(resolveCheckedFieldKey({ kind: 'FIELD', label: 'Informar CNPJ' }), 'cnpj');
   assert.equal(resolveCheckedFieldKey({ kind: 'FIELD', label: 'Informar CPF' }), 'cpf');
+  assert.equal(resolveCheckedFieldKey({ kind: 'FIELD', label: 'Informar CPF ou CNPJ' }), 'cpf_or_cnpj');
+  assert.equal(resolveCheckedFieldKey({ kind: 'FIELD', label: 'Documento', fieldKey: 'cpf_or_cnpj' }), 'cpf_or_cnpj');
   assert.equal(resolveCheckedFieldKey({ kind: 'FIELD', label: 'E-mail principal' }), 'email');
   assert.equal(resolveCheckedFieldKey({ kind: 'FIELD', label: 'WhatsApp' }), 'phone');
   assert.equal(resolveCheckedFieldKey({ kind: 'FIELD', label: 'Informar orçamento', fieldKey: 'orcamento' }), null);
+});
+
+test('Informar CPF ou CNPJ aceita CPF da pessoa (PF) ou CNPJ da empresa (PJ)', () => {
+  const req = { kind: 'FIELD', label: 'Informar CPF ou CNPJ' };
+  const people: Person[] = [
+    { id: 'p-pf', name: 'Ana PF', email: 'ana@pf.com', phone: '', extraEmails: [], extraPhones: [], document: '529.982.247-25', tags: [], lifecycle: 'LEAD', createdAt: '2026-12-01T00:00:00Z' },
+    { id: 'p-vazio', name: 'Sem Doc', email: 'sem@doc.com', phone: '', extraEmails: [], extraPhones: [], tags: [], lifecycle: 'LEAD', createdAt: '2026-12-01T00:00:00Z' },
+  ];
+  const companies: Company[] = [
+    { id: 'c-pj', name: 'Acme', document: '11.222.333/0001-81', status: 'ACTIVE', stakeholders: [], lifecycle: 'LEAD', segment: 'Tech', createdAt: '2026-12-01T00:00:00Z' },
+  ];
+  const leads: Lead[] = [
+    { id: 'l-pf', name: 'Ana PF', email: 'ana@pf.com', personId: 'p-pf', pipelineId: 'g', stageId: 'g:n', origin: 'INBOUND', sourceName: 'Site', tags: [], status: 'ACTIVE', wasSeen: false, createdAt: '2026-12-01T00:00:00Z' },
+    { id: 'l-pj', name: 'Acme Lead', email: 'sem@doc.com', personId: 'p-vazio', companyId: 'c-pj', pipelineId: 'g', stageId: 'g:n', origin: 'INBOUND', sourceName: 'Site', tags: [], status: 'ACTIVE', wasSeen: false, createdAt: '2026-12-01T00:00:00Z' },
+    { id: 'l-sem', name: 'Sem Nada', email: 'sem@doc.com', personId: 'p-vazio', pipelineId: 'g', stageId: 'g:n', origin: 'INBOUND', sourceName: 'Site', tags: [], status: 'ACTIVE', wasSeen: false, createdAt: '2026-12-01T00:00:00Z' },
+  ];
+  const ctx = { companies, people, leads, opportunities: [] as Opportunity[] };
+  assert.equal(isFieldRequirementSatisfied(req, 'lead', 'l-pf', ctx), true, 'PF com CPF deve satisfazer');
+  assert.equal(isFieldRequirementSatisfied(req, 'lead', 'l-pj', ctx), true, 'PJ com CNPJ deve satisfazer');
+  assert.equal(isFieldRequirementSatisfied(req, 'lead', 'l-sem', ctx), false, 'sem CPF nem CNPJ continua travando');
 });
 
 const basePipeline: Pipeline = {

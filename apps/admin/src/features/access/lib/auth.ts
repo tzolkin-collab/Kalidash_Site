@@ -90,7 +90,12 @@ export async function initAuth(): Promise<void> {
   const decision = decideAuth(outcome, readConfigured(), ALLOW_NO_LOGIN);
   if (decision === 'in' && res) {
     installSessionFetch();
-    authStore.set({ status: 'in', user: (await res.json()) as SessionUser, google: false, dev: false });
+    const user = (await res.json()) as SessionUser;
+    try {
+      const savedAvatar = localStorage.getItem('kalidash_user_avatar_' + user.id);
+      if (savedAvatar) user.avatarUrl = savedAvatar;
+    } catch { /* ignore */ }
+    authStore.set({ status: 'in', user, google: false, dev: false });
   } else if (decision === 'anon' && res) {
     installSessionFetch();
     const body = (await res.json().catch(() => ({}))) as { google?: boolean; dev?: boolean };

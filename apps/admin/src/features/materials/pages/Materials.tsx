@@ -29,6 +29,7 @@ import { SITE_URL } from '../../../shared/lib/site';
 import { PreviewFrame } from '../../../shared/components/PreviewFrame';
 import type { PreviewFocus } from '../../../shared/components/PreviewFrame';
 import { useShell } from '../../../shared/lib/shell';
+import { leaveTo, useLeaveGuard } from '../../../shared/lib/router';
 import { EmptyState, ErrorBanner, Field, Page, PageHeader, PopupDialog, SearchBox, SidePanel, Switch } from '../../../shared/components/ui';
 import { LabelBadge, LeadStatusBadge, StatusBadge } from '../../../shared/components/badges';
 
@@ -371,6 +372,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
   const [leads] = useStore(leadsStore);
   const isNew = !initial.id;
   const [m, setM] = useState<Material>(initial);
+  const [savedSnapshot, setSavedSnapshot] = useState<Material>(initial);
   const [leadsOpen, setLeadsOpen] = useState(false);
   const materialLeads = useMemo(() => (m.slug ? leadsForMaterial(leads, m.slug) : []), [leads, m.slug]);
   const codeLeadCounts = useMemo(() => {
@@ -381,10 +383,13 @@ function MaterialEditor({ initial }: { initial: Material }) {
   const [codeDraft, setCodeDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(false);
+  const [leaveTarget, setLeaveTarget] = useState<string | null>(null);
+  useLayoutEffect(() => { dirtyRef.current = dirty; }, [dirty]);
+  useLeaveGuard(() => dirtyRef.current, setLeaveTarget);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [uploading, setUploading] = useState<string[]>([]);
-  const [leaving, setLeaving] = useState(false);
   const [removing, setRemoving] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [coverEdit, setCoverEdit] = useState<{ source: File | string; mode: 'new' | 'edit' } | null>(null);
@@ -541,7 +546,9 @@ function MaterialEditor({ initial }: { initial: Material }) {
         files: m.files, links: m.links.filter((l) => l.url.trim()), gateTitle: m.gateTitle, gateText: m.gateText, buttonLabel: m.buttonLabel,
         seoTitle: m.seoTitle ?? '', seoDescription: m.seoDescription ?? '', noindex: m.noindex, requireForm: true, formId: m.formId ?? '',
       });
+      dirtyRef.current = false;
       setDirty(false);
+      setSavedSnapshot(saved);
       setNotice(saved.published ? 'Salvo e publicado no site.' : 'Rascunho salvo. Ele só aparece no site quando publicado.');
       if (isNew) navigate(`/materiais/${saved.id}`);
       else setM((p) => ({ ...p, ...saved }));
@@ -555,6 +562,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
   const remove = async () => {
     try {
       await deleteMaterial(m.id);
+      dirtyRef.current = false;
       navigate('/materiais');
     } catch (e) {
       setError((e as Error).message);
@@ -562,7 +570,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
     }
   };
 
-  const leave = () => (dirty ? setLeaving(true) : navigate('/materiais'));
+  const leave = () => (dirty ? setLeaveTarget('/materiais') : navigate('/materiais'));
 
   return (
     <Page>
@@ -575,7 +583,7 @@ function MaterialEditor({ initial }: { initial: Material }) {
               <Switch checked={m.published} onChange={(v) => set('published', v)} label={m.published ? 'Despublicar' : 'Publicar'} />
               <span>{m.published ? 'Publicado' : 'Rascunho'}</span>
             </label>
-            {!isNew && initial.published && <a className="btn" href={materialLink(initial)} target="_blank" rel="noreferrer">Ver no site <ExternalLink size={13} /></a>}
+            {!isNew && savedSnapshot.published && <a className="btn" href={materialLink(savedSnapshot)} target="_blank" rel="noreferrer">Ver no site <ExternalLink size={13} /></a>}
             <button type="button" className="btn btn-solid" disabled={saving} onClick={() => void save()}>{saving ? 'Salvando…' : dirty || isNew ? 'Salvar' : 'Salvo'}</button>
           </>
         }
@@ -898,9 +906,9 @@ function MaterialEditor({ initial }: { initial: Material }) {
       </div>
 
       {leadsOpen && <MaterialLeadsPanel material={m} allLeads={leads} onClose={() => setLeadsOpen(false)} />}
-      {leaving && (
-        <PopupDialog title="Sair sem salvar?" tone="warning" description="As mudanças deste material ainda não foram salvas." onClose={() => setLeaving(false)}
-          footer={<><button type="button" className="btn" onClick={() => setLeaving(false)}>Continuar editando</button><button type="button" className="btn btn-solid material-danger-btn" onClick={() => navigate('/materiais')}>Sair sem salvar</button></>} />
+      {leaveTarget && (
+        <PopupDialog title="Sair sem salvar?" tone="warning" description="As mudanças deste material ainda não foram salvas." onClose={() => setLeaveTarget(null)}
+          footer={<><button type="button" className="btn" onClick={() => setLeaveTarget(null)}>Continuar editando</button><button type="button" className="btn btn-solid material-danger-btn" onClick={() => { dirtyRef.current = false; const to = leaveTarget; setLeaveTarget(null); leaveTo(to); }}>Sair sem salvar</button></>} />
       )}
       {removing && (
         <PopupDialog title="Excluir material?" tone="danger" description={<>"{m.title}" sai do site na hora e os códigos dele param de funcionar. Não dá para desfazer.</>} onClose={() => setRemoving(false)}

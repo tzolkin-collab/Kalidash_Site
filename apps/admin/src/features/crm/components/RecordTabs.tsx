@@ -60,9 +60,16 @@ export function TasksTab({ entity, id, name, ctx }: { entity: EntityKind; id: st
   const [todayKey] = useState(() => toDateKey(new Date()));
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  const memberIdOf = (assigneeName?: string) => {
+    const clean = assigneeName?.trim();
+    if (!clean) return undefined;
+    return team.find((m) => m.name === clean)?.id;
+  };
+
   const add = () => {
     if (!title.trim()) return;
-    addTask({ entity, entityId: id, entityName: name, title: title.trim(), tag, assignee: assignee || undefined, dueAt: dateToDueAt(due), source: 'manual' });
+    const cleanAssignee = assignee || undefined;
+    addTask({ entity, entityId: id, entityName: name, title: title.trim(), tag, assignee: cleanAssignee, assigneeMemberId: memberIdOf(cleanAssignee), dueAt: dateToDueAt(due), source: 'manual' });
     logChange({ entity, entityId: id, entityName: name, kind: 'event', note: `Tarefa criada: ${title.trim()}` });
     emit('tarefa.criada', ctx);
     setTitle('');
@@ -78,11 +85,13 @@ export function TasksTab({ entity, id, name, ctx }: { entity: EntityKind; id: st
   const [draft, setDraft] = useState({ title: '', assignee: '', due: '' });
   const startEdit = (t: TaskItem) => {
     setEditing(t.id);
-    setDraft({ title: t.title, assignee: t.assignee ?? '', due: t.dueAt ? t.dueAt.slice(0, 10) : '' });
+    const resolvedName = t.assignee || (t.assigneeMemberId ? team.find((m) => m.id === t.assigneeMemberId)?.name : '') || '';
+    setDraft({ title: t.title, assignee: resolvedName, due: t.dueAt ? t.dueAt.slice(0, 10) : '' });
   };
   const saveEdit = (task: TaskItem) => {
     if (!draft.title.trim()) return;
-    editTask(task, { title: draft.title, assignee: draft.assignee || undefined, dueAt: dateToDueAt(draft.due) });
+    const cleanAssignee = draft.assignee || undefined;
+    editTask(task, { title: draft.title, assignee: cleanAssignee, assigneeMemberId: memberIdOf(cleanAssignee), dueAt: dateToDueAt(draft.due) });
     setEditing(null);
   };
 

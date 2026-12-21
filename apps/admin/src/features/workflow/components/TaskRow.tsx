@@ -4,6 +4,8 @@ import type { EntityKind, TaskItem } from '../../../shared/domain';
 import { isoToDateKey } from '../../../shared/components/calendar/calendarDates';
 import { formatDate } from '../../../shared/lib/format';
 import { useShell } from '../../../shared/lib/shell';
+import { useStore } from '../../../shared/lib/store';
+import { teamStore } from '../../access/mocks/team';
 import { EmptyBadge, LabelBadge, StatusBadge, TaskStatusPicker } from '../../../shared/components/badges';
 import TagChip from '../../tags/components/TagChip';
 import { canDeleteTask, deleteTask, setTaskStatus, toggleTask } from '../lib/taskActions';
@@ -40,7 +42,9 @@ type TaskRowProps = {
 
 export default function TaskRow({ task, todayKey, blocking, onEdit }: TaskRowProps) {
   const { navigate } = useShell();
+  const [team] = useStore(teamStore);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const assigneeLabel = task.assignee || (task.assigneeMemberId ? team.find((m) => m.id === task.assigneeMemberId)?.name : undefined);
 
   const dueKey = isoToDateKey(task.dueAt);
   const overdue = !task.done && dueKey !== null && dueKey < todayKey;
@@ -80,7 +84,7 @@ export default function TaskRow({ task, todayKey, blocking, onEdit }: TaskRowPro
           </button>
 
           <span aria-hidden="true">·</span>
-          {task.assignee ? <span>{task.assignee}</span> : <EmptyBadge>Sem responsável</EmptyBadge>}
+          {assigneeLabel ? <span>{assigneeLabel}</span> : <EmptyBadge>Sem responsável</EmptyBadge>}
 
           {dueText && (
             <>

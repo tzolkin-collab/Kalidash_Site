@@ -160,14 +160,14 @@ export default function App() {
       page = <Dashboard />;
       break;
     case 'analytics':
-      page = <Analytics view={second} />;
+      page = can.has('analytics:read') ? <Analytics view={second} /> : <NotFound path={`${path} (sem permissão)`} />;
       break;
     case 'leads':
       page = <Leads />;
       break;
     case 'oportunidades':
-      if (second === 'pipelines' && third === 'nova') page = <PipelineBuilder onBack={() => navigate('/oportunidades/pipelines')} />;
-      else if (second === 'pipelines') page = <PipelineSettings pipelineId={third} />;
+      if (second === 'pipelines' && third === 'nova') page = can.managePipelines ? <PipelineBuilder onBack={() => navigate('/oportunidades/pipelines')} /> : <NotFound path={`${path} (sem permissão)`} />;
+      else if (second === 'pipelines') page = can.managePipelines ? <PipelineSettings pipelineId={third} /> : <NotFound path={`${path} (sem permissão)`} />;
       else page = <Opportunities />;
       break;
     case 'tarefas':
@@ -180,7 +180,7 @@ export default function App() {
       page = <Clients />;
       break;
     case 'automacoes':
-      if (second === 'workflow' && third) page = <TaskWorkflow key={third} pipelineId={third} />;
+      if (second === 'workflow' && third) page = can.managePipelines ? <TaskWorkflow key={third} pipelineId={third} /> : <NotFound path={`${path} (sem permissão)`} />;
       else if (second === 'regras') {
         page = (
           <AutomationRuleEditor
@@ -260,7 +260,7 @@ export default function App() {
               {NAV_GROUPS.map((group, i) => (
                 <div key={group.title ?? i}>
                   {group.title && <div className="nav-group-title">{group.title}</div>}
-                  {group.items.filter((it) => (it.path !== '/blog' && it.path !== '/trafego' && it.path !== '/materiais' && it.path !== '/formularios') || can.manageBlog).map(({ path: to, label, Icon, beta }) => {
+                  {group.items.filter((it) => (it.path !== '/analytics' || can.has('analytics:read')) && ((it.path !== '/blog' && it.path !== '/trafego' && it.path !== '/materiais' && it.path !== '/formularios') || can.manageBlog)).map(({ path: to, label, Icon, beta }) => {
                     const active = isActive(path === '/' ? '/dashboard' : path, to);
                     return (
                       <a key={to} href={`#${to}`} className={`nav-link ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined} onClick={() => setIsMobileMenuOpen(false)}>

@@ -38,6 +38,8 @@ export type Requirement = {
   label: string;
   tag: string;
   kind: RequirementKind;
+  /** Chave canônica do campo conferido pelo servidor (ex.: cnpj, cpf, cpf_or_cnpj, email, phone). */
+  fieldKey?: string;
   gate: RequirementGate;
   assignee?: string;
   dueDays?: number;

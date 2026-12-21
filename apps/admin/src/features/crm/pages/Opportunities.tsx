@@ -502,8 +502,12 @@ export default function Opportunities() {
     const targetTag = tagFilter.toLowerCase();
     return contextLeads
       .filter((l) => (!targetTag || l.tags.some((t) => t.trim().toLowerCase() === targetTag)) && (!q || [l.name, l.sourceName, ...l.tags].some((v) => v.toLowerCase().includes(q))))
-      .map((l) => leadAsRow(l, l.stageId.endsWith(':contato') ? 'Em contato' : 'Novos', crmMode !== 'api'));
-  }, [showLeads, contextLeads, search, stageFilter, tagFilter, crmMode]);
+      .map((l) => {
+        const pipe = pipelines.find((p) => p.id === l.pipelineId);
+        const stageName = pipe?.stages.find((s) => s.id === l.stageId)?.name ?? (l.stageId.endsWith(':contato') ? 'Em contato' : 'Novos');
+        return leadAsRow(l, stageName, crmMode !== 'api');
+      });
+  }, [showLeads, contextLeads, pipelines, search, stageFilter, tagFilter, crmMode]);
 
   const tableRows = useMemo(() => [...leadRows, ...visibleOpportunities], [leadRows, visibleOpportunities]);
   const paged = usePaged(tableRows, 20);
@@ -680,9 +684,7 @@ export default function Opportunities() {
       })}
       {columns.filter((c) => !stageFilter || c.id === stageFilter).map((col) => {
         const items = visibleOpportunities.filter((o) => stageOf(o).stage?.id === col.id && stageOf(o).pipeline?.id === pipelineId);
-        const colValue = contextOpportunities
-          .filter((o) => stageOf(o).stage?.id === col.id && stageOf(o).pipeline?.id === pipelineId)
-          .reduce((acc, curr) => acc + (curr.value || 0), 0);
+        const colValue = items.reduce((acc, curr) => acc + (curr.value || 0), 0);
         return (
           <div key={col.id} className="column" onDragOver={handleDragOver} onDrop={(e) => handleDrop(e, col.id)}>
             <div className="column-header">
@@ -804,9 +806,11 @@ export default function Opportunities() {
             <ChevronDown size={16} className="text-muted" />
           </button>
 
-          <button type="button" className="icon-btn bare" onClick={() => navigate('/oportunidades/pipelines')} title="Configurações das pipelines" aria-label="Configurações das pipelines">
-            <Settings size={16} />
-          </button>
+          {can.managePipelines && (
+            <button type="button" className="icon-btn bare" onClick={() => navigate('/oportunidades/pipelines')} title="Configurações das pipelines" aria-label="Configurações das pipelines">
+              <Settings size={16} />
+            </button>
+          )}
 
           <span className="text-xs text-muted hide-on-mobile">
             {openCount} em andamento
@@ -819,7 +823,7 @@ export default function Opportunities() {
               <div style={{ position: 'fixed', inset: 0, zIndex: 100 }} onClick={() => setIsContextOpen(false)} />
               <div className="context-menu">
                 <div className="context-menu-heading">Exibir oportunidades de</div>
-                <button className="ctx-item" onClick={() => { setSelectedContext(ALL); setIsContextOpen(false); }}>
+                <button className="ctx-item" onClick={() => { setSelectedContext(ALL); setStageFilter(''); setIsContextOpen(false); }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <Globe size={16} className="text-muted" />
                     <span className="font-medium text-sm">Visão Geral (Todas)</span>
@@ -828,8 +832,8 @@ export default function Opportunities() {
                 </button>
                 <div className="context-menu-divider" />
                 <div className="context-menu-group">Suas pipelines</div>
-                {pipelines.map((p) => (
-                  <button key={p.id} className="ctx-item" onClick={() => { setSelectedContext(p.name); setIsContextOpen(false); }}>
+                {activePipelines(pipelines).map((p) => (
+                  <button key={p.id} className="ctx-item" onClick={() => { setSelectedContext(p.name); setStageFilter(''); setIsContextOpen(false); }}>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
                       <span className="font-medium text-sm">{p.name}</span>
                       <span className="text-xs text-muted">{p.offer}</span>
@@ -837,19 +841,23 @@ export default function Opportunities() {
                     {selectedContext === p.name && <Check size={14} />}
                   </button>
                 ))}
-                <div className="context-menu-divider" />
-                <button className="ctx-item" onClick={() => navigate('/oportunidades/pipelines')}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <Settings size={16} className="text-muted" />
-                    <span className="font-medium text-sm">Configurações das pipelines</span>
-                  </div>
-                </button>
-                <button className="ctx-item" onClick={() => navigate('/oportunidades/pipelines/nova')}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <Plus size={16} className="text-muted" />
-                    <span className="font-medium text-sm">Criar nova Pipeline</span>
-                  </div>
-                </button>
+                {can.managePipelines && (
+                  <>
+                    <div className="context-menu-divider" />
+                    <button className="ctx-item" onClick={() => navigate('/oportunidades/pipelines')}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <Settings size={16} className="text-muted" />
+                        <span className="font-medium text-sm">Configurações das pipelines</span>
+                      </div>
+                    </button>
+                    <button className="ctx-item" onClick={() => navigate('/oportunidades/pipelines/nova')}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <Plus size={16} className="text-muted" />
+                        <span className="font-medium text-sm">Criar nova Pipeline</span>
+                      </div>
+                    </button>
+                  </>
+                )}
               </div>
             </>
           )}

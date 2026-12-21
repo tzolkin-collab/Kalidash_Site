@@ -7,7 +7,7 @@ import type { CampaignLink, LinkStats } from '../../lib/campaignLinks';
 import { belongsTo, listCreatives } from '../../lib/creatives';
 import type { Creative } from '../../lib/creatives';
 import { ChannelCreatives } from './ChannelCreatives';
-import { byCreative, byNetwork, conversion, inPeriod, totals } from '../../lib/organicCompare';
+import { byCreative, byNetwork, conversion, inPeriod, isPaidLink, totals } from '../../lib/organicCompare';
 import { FORMAT_LABEL, engagementRate, interactions } from '../../lib/instagram';
 import type { IgReport } from '../../lib/instagram';
 import { loadInstagram, savedIgAccount } from '../../lib/instagramApi';
@@ -92,12 +92,14 @@ export default function OrganicOverview() {
   const s = ig?.summary;
   const ps = ig?.previous;
 
+  // Links de anúncio pago (presets Meta/Google/TikTok/YouTube Ads) ficam fora de Orgânico > Geral.
+  const organicLinks = useMemo(() => (data ? data.links.filter((l) => !isPaidLink(l)) : []), [data]);
   // Enquanto a contagem do período não chega, a tabela fica vazia: os totais desde a criação não são do período.
-  const current = useMemo(() => (data && stats ? inPeriod(data.links, stats.current) : statsWaiting ? [] : data?.links ?? []), [data, stats, statsWaiting]);
-  const previous = useMemo(() => (data && stats ? inPeriod(data.links, stats.previous) : null), [data, stats]);
+  const current = useMemo(() => (data && stats ? inPeriod(organicLinks, stats.current) : statsWaiting ? [] : organicLinks), [data, organicLinks, stats, statsWaiting]);
+  const previous = useMemo(() => (data && stats ? inPeriod(organicLinks, stats.previous) : null), [data, organicLinks, stats]);
   const networks = useMemo(() => byNetwork(channels, current), [channels, current]); // já na ordem da tabela
   // Peças com link (não todas as peças cadastradas): o "N links de M peças" do resumo.
-  const pieces = useMemo(() => (data ? data.creatives.filter((c) => data.links.some((l) => belongsTo(l.utm_content, c.id))).length : 0), [data]);
+  const pieces = useMemo(() => (data ? data.creatives.filter((c) => organicLinks.some((l) => belongsTo(l.utm_content, c.id))).length : 0), [data, organicLinks]);
   const prevNetworks = useMemo(() => (previous ? byNetwork(channels, previous) : null), [channels, previous]);
   const t = totals(networks);
   const pt = prevNetworks ? totals(prevNetworks) : null;

@@ -201,7 +201,7 @@ async function flushPipelines() {
       pushAviso(`Não consegui salvar o funil "${pipeline.name}"`, body?.message || 'Conflito ao salvar o funil.');
       await reloadPipelines(); // volta ao que o servidor tem
       return;
-    } else if (res.status === 422) {
+    } else if (res.status === 403 || res.status === 422) {
       pushAviso(`Não consegui salvar o funil "${pipeline.name}"`, await serverError(res));
       await reloadPipelines(); // volta ao que o servidor tem
       return;
@@ -226,7 +226,11 @@ async function flushTasks() {
   for (const t of update) {
     const res = await apiFetch(`/api/tasks/${encodeURIComponent(t.id)}`, { method: 'PUT', json: taskUpdateBody(t) });
     if (res.ok) taskSnap.set(t.id, taskProjection(t));
-    else pushErro('Não consegui atualizar a tarefa', await serverError(res));
+    else if (res.status === 403 || res.status === 409 || res.status === 422) {
+      pushAviso('Não consegui atualizar a tarefa', await serverError(res));
+      await applyServerTasks(); // desfaz o estado otimista para não travar a fila nem mostrar concluída sem estar
+      return;
+    } else pushErro('Não consegui atualizar a tarefa', await serverError(res));
   }
   for (const id of remove) {
     const res = await apiFetch(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' });

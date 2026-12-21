@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import {
   AlignLeft, ArrowDown, ArrowLeft, ArrowUp, AtSign, Check, ChevronsUpDown, CircleDot, Copy, ExternalLink, EyeOff, GripVertical, Hash, ListChecks, Lock, Menu,
@@ -10,6 +10,7 @@ import { LabelBadge, LeadStatusBadge } from '../../../shared/components/badges';
 import { LoadingState } from '../../../shared/components/LoadingState';
 import { TextDefsEditor } from '../../../shared/components/TextDefsEditor';
 import { useShell } from '../../../shared/lib/shell';
+import { leaveTo, useLeaveGuard } from '../../../shared/lib/router';
 import { SITE_URL } from '../../../shared/lib/site';
 import { formatDate, formatDateTime } from '../../../shared/lib/format';
 import { changedFrom, type TextValues } from '../../../shared/lib/textDefs';
@@ -405,6 +406,9 @@ function FormEditor({ id }: { id: string }) {
   const [open, setOpen] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>("field");
   const [confirm, setConfirm] = useState<'reset' | 'delete' | null>(null);
+  const [leaveTarget, setLeaveTarget] = useState<string | null>(null);
+  const dirtyRef = useRef(false);
+  useLeaveGuard(() => dirtyRef.current, setLeaveTarget);
   const [usedBy, setUsedBy] = useState<Material[]>([]);
   const [dragging, setDragging] = useState<string | null>(null);
   const drag = useRef<{ id: string; y: number; active: boolean } | null>(null);
@@ -436,6 +440,7 @@ function FormEditor({ id }: { id: string }) {
     () => !!loaded && (JSON.stringify(fields) !== JSON.stringify(loaded.fields) || JSON.stringify(texts) !== JSON.stringify(loaded.texts) || name.trim() !== loaded.name || skip !== loaded.skip || stepCount !== loaded.steps),
     [loaded, fields, texts, name, skip, stepCount],
   );
+  useLayoutEffect(() => { dirtyRef.current = dirty; }, [dirty]);
 
   if (error) {
     return (
@@ -536,6 +541,7 @@ function FormEditor({ id }: { id: string }) {
     setSaving(true);
     try {
       await deleteForm(form.id);
+      dirtyRef.current = false;
       navigate('/formularios');
     } catch (e) {
       setMessage({ tone: 'error', text: e instanceof Error ? e.message : 'Não consegui excluir.' });
@@ -561,12 +567,14 @@ function FormEditor({ id }: { id: string }) {
     { id: 'form', label: 'Configurações' },
   ];
 
+  const leave = () => (dirty ? setLeaveTarget('/formularios') : navigate('/formularios'));
+
   return (
     <Page>
       <div className="fxb">
         <header className="fxb-top">
           <button type="button" className="mobile-menu-btn" onClick={openMenu} aria-label="Abrir menu"><Menu size={22} /></button>
-          <button type="button" className="icon-btn" aria-label="Voltar para Formulários" title="Voltar para Formulários" onClick={() => navigate('/formularios')}><ArrowLeft size={16} /></button>
+          <button type="button" className="icon-btn" aria-label="Voltar para Formulários" title="Voltar para Formulários" onClick={leave}><ArrowLeft size={16} /></button>
           <div className="fxb-name">
             {form.removable
               ? <input className="fxb-name-input" maxLength={80} value={name} aria-label="Nome do formulário" title="Nome do formulário (só aparece aqui no admin)" onChange={(e) => { setMessage(null); setName(e.target.value); }} />
@@ -731,6 +739,20 @@ function FormEditor({ id }: { id: string }) {
         </div>
       </div>
 
+      {leaveTarget && (
+        <PopupDialog
+          title="Sair sem salvar?"
+          description="As mudanças deste formulário ainda não foram salvas."
+          tone="warning"
+          onClose={() => setLeaveTarget(null)}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setLeaveTarget(null)}>Continuar editando</button>
+              <button type="button" className="btn btn-solid" onClick={() => { dirtyRef.current = false; const to = leaveTarget; setLeaveTarget(null); leaveTo(to); }}>Sair sem salvar</button>
+            </>
+          }
+        />
+      )}
       {confirm === 'reset' && (
         <PopupDialog
           title="Voltar este formulário ao original?"

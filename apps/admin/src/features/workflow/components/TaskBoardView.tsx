@@ -3,6 +3,8 @@ import type { Pipeline, TaskItem } from '../../../shared/domain';
 import { isoToDateKey } from '../../../shared/components/calendar/calendarDates';
 import { formatDate } from '../../../shared/lib/format';
 import { useShell } from '../../../shared/lib/shell';
+import { useStore } from '../../../shared/lib/store';
+import { teamStore } from '../../access/mocks/team';
 import { EmptyBadge, StatusBadge, TaskStatusBadge, TaskStatusPicker } from '../../../shared/components/badges';
 import TagChip from '../../tags/components/TagChip';
 import { setTaskStatus } from '../lib/taskActions';
@@ -26,7 +28,9 @@ type TaskBoardViewProps = {
 
 export default function TaskBoardView({ tasks, pipelines, todayKey, onEdit, onCreate }: TaskBoardViewProps) {
   const { navigate } = useShell();
+  const [team] = useStore(teamStore);
   const columns = groupTasksByStatus(tasks);
+  const nameOf = (t: TaskItem) => t.assignee || (t.assigneeMemberId ? team.find((m) => m.id === t.assigneeMemberId)?.name : undefined);
 
   return (
     <div className="tasks-board">
@@ -87,7 +91,7 @@ export default function TaskBoardView({ tasks, pipelines, todayKey, onEdit, onCr
                         {t.tag && <TagChip name={t.tag} category="TASK" />}
                       </div>
                       <span className="text-xs text-muted">
-                        {t.assignee ? t.assignee : <EmptyBadge>Sem dono</EmptyBadge>}
+                        {nameOf(t) ? nameOf(t) : <EmptyBadge>Sem dono</EmptyBadge>}
                       </span>
                     </div>
                   </article>

@@ -2,8 +2,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
-  Eye,
-  EyeOff,
   Layers,
   Sparkles,
   Star,
@@ -208,13 +206,6 @@ export default function GalleryEditor({
     const [moved] = next.splice(index, 1);
     next.unshift(moved);
     setItems(next);
-    notifyChange();
-  };
-
-  const toggleVisibility = (id: string) => {
-    setItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, visible: !item.visible } : item)),
-    );
     notifyChange();
   };
 
@@ -843,15 +834,6 @@ export default function GalleryEditor({
                               onClick={() => moveItem(actualIndex, 'down')}
                             >
                               <ArrowDown size={12} />
-                            </button>
-
-                            <button
-                              type="button"
-                              className={`btn btn-xs ${item.visible ? '' : 'btn-danger'}`}
-                              title={item.visible ? 'Ocultar da galeria pública' : 'Exibir na galeria pública'}
-                              onClick={() => toggleVisibility(item.id)}
-                            >
-                              {item.visible ? <Eye size={12} /> : <EyeOff size={12} />}
                             </button>
                           </div>
                         </div>

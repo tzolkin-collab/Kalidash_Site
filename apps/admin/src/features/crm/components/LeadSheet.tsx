@@ -133,7 +133,11 @@ export default function LeadSheet({ leadId, onClose, onOpenParty, onNotice }: Pr
     if (!next || next.id === lead.pipelineId) return;
     const currentStage = pipe?.stages.find((s) => s.id === lead.stageId);
     const target = next.stages.find((s) => s.kind === 'LEAD' && s.name === currentStage?.name) ?? next.stages.find((s) => s.kind === 'LEAD');
-    save({ pipelineId: next.id, stageId: target?.id ?? lead.stageId }, 'Pipeline', pipe?.name, next.name);
+    if (!target) {
+      pushAviso('Este funil não tem etapa de Lead', `Adicione uma etapa do tipo Lead em "${next.name}" antes de mover o lead para lá.`);
+      return;
+    }
+    save({ pipelineId: next.id, stageId: target.id }, 'Pipeline', pipe?.name, next.name);
   };
 
   const changeOrigin = (origin: LeadOrigin) => {
@@ -246,7 +250,15 @@ export default function LeadSheet({ leadId, onClose, onOpenParty, onNotice }: Pr
 
             <div className="sheet-section">
               <h3 className="sheet-section-title">Funil</h3>
-              <SelectField label="Pipeline" value={lead.pipelineId} options={pipelines.filter((p) => !p.archivedAt || p.id === lead.pipelineId).map((p) => ({ value: p.id, label: p.name }))} onCommit={changePipeline} />
+              <SelectField
+                label="Pipeline"
+                value={lead.pipelineId}
+                readOnly={!active}
+                options={pipelines
+                  .filter((p) => p.id === lead.pipelineId || (!p.archivedAt && p.stages.some((s) => s.kind === 'LEAD')))
+                  .map((p) => ({ value: p.id, label: p.name }))}
+                onCommit={changePipeline}
+              />
               <div className={stageDenied ? 'deny-shake' : undefined} onAnimationEnd={() => setStageDenied(false)}>
                 <SelectField
                   label="Etapa"
@@ -294,7 +306,15 @@ export default function LeadSheet({ leadId, onClose, onOpenParty, onNotice }: Pr
                 onCommit={(v) => { const n = v === '' ? undefined : parseMoney(v) ?? undefined; save({ estimatedValue: n }, 'Valor estimado', lead.estimatedValue, n); }}
               />
               <TextField label="Previsão de fechamento" type="date" value={lead.expectedCloseAt ?? ''} display={lead.expectedCloseAt ? formatDateTime(lead.expectedCloseAt) : undefined} onCommit={(v) => save({ expectedCloseAt: v || undefined }, 'Previsão', lead.expectedCloseAt, v)} />
-              <TextField label="Primeiro contato" type="date" value={lead.firstContactAt ?? ''} display={lead.firstContactAt ? formatDateTime(lead.firstContactAt) : undefined} onCommit={(v) => { const iso = v ? (/T\d{2}:\d{2}/.test(v) ? new Date(v).toISOString() : new Date(`${v}T12:00:00`).toISOString()) : undefined; save({ firstContactAt: iso }, 'Primeiro contato', lead.firstContactAt, v); }} hint="Alimenta o tempo até o primeiro contato no dashboard." />
+              <TextField
+                label="Primeiro contato"
+                type="date"
+                readOnly={Boolean(lead.firstContactAt)}
+                value={lead.firstContactAt ?? ''}
+                display={lead.firstContactAt ? formatDateTime(lead.firstContactAt) : undefined}
+                onCommit={(v) => { const iso = v ? (/T\d{2}:\d{2}/.test(v) ? new Date(v).toISOString() : new Date(`${v}T12:00:00`).toISOString()) : undefined; save({ firstContactAt: iso }, 'Primeiro contato', lead.firstContactAt, v); }}
+                hint={lead.firstContactAt ? 'O primeiro contato fica registrado para o cálculo do SLA.' : 'Alimenta o tempo até o primeiro contato no dashboard.'}
+              />
               <TagsField label="Tags" value={lead.tags} options={allTags} allowCreate onCommit={(v) => save({ tags: v }, 'Tags', lead.tags, v)} />
             </div>
 

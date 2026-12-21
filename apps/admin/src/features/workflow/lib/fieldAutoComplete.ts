@@ -1,12 +1,15 @@
 import type { Company, EntityKind, Lead, Person, Pipeline, TaskItem } from '../../../shared/domain.ts';
 import type { Opportunity } from '../../../shared/types.ts';
 
-export type CheckedFieldKey = 'cnpj' | 'cpf' | 'email' | 'phone';
+export type CheckedFieldKey = 'cnpj' | 'cpf' | 'cpf_or_cnpj' | 'email' | 'phone';
 
 function fieldKeyFromTitle(label: string): CheckedFieldKey | null {
   const l = label.toLowerCase();
-  if (l.includes('cnpj')) return 'cnpj';
-  if (l.includes('cpf')) return 'cpf';
+  const hasCnpj = l.includes('cnpj');
+  const hasCpf = l.includes('cpf');
+  if (hasCnpj && hasCpf) return 'cpf_or_cnpj';
+  if (hasCnpj) return 'cnpj';
+  if (hasCpf) return 'cpf';
   if (l.includes('e-mail') || l.includes('email')) return 'email';
   if (l.includes('telefone') || l.includes('celular') || l.includes('whatsapp')) return 'phone';
   return null;
@@ -17,7 +20,8 @@ export function resolveCheckedFieldKey(req: { kind: string; label: string; field
   if (req.kind !== 'FIELD') return null;
   const raw = (req.fieldKey ?? '').trim().toLowerCase();
   const key = raw || fieldKeyFromTitle(req.label) || '';
-  if (key === 'cnpj' || key === 'cpf' || key === 'email' || key === 'phone') return key;
+  if (key === 'cnpj' || key === 'cpf' || key === 'cpf_or_cnpj' || key === 'email' || key === 'phone') return key;
+  if (key === 'document') return 'cpf_or_cnpj';
   return null;
 }
 
@@ -47,6 +51,9 @@ function findCompanyId(entity: EntityKind, entityId: string, ctx: EntityLookup):
 }
 
 function isFieldSatisfied(key: CheckedFieldKey, entity: EntityKind, entityId: string, ctx: EntityLookup): boolean {
+  if (key === 'cpf_or_cnpj') {
+    return isFieldSatisfied('cnpj', entity, entityId, ctx) || isFieldSatisfied('cpf', entity, entityId, ctx);
+  }
   if (key === 'cnpj') {
     const companyId = findCompanyId(entity, entityId, ctx);
     if (!companyId) return false;

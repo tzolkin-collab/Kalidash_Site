@@ -488,7 +488,7 @@ export const TEAM_DOCS: DocSection[] = [
         kind: 'prose',
         paragraphs: [
           'Os menus Blog e Materiais controlam diretamente o conteúdo publicado no site institucional. O editor tem prévia em tempo real na mesma tipografia e largura do site, com blocos visuais de guia (chamada com botão, FAQ recolhido por padrão, alerta, passo a passo, comparação, checklist, prompt) e upload de imagens direto para o storage.',
-          'Em Materiais, ninguém precisa digitar código: cada código gera um link pronto (?codigo=...) que cai direto no formulário do material (com capa e título, no estilo checkout) e marca o lead com a tag "Material" e "Código ...". Na lista de Materiais você vê a contagem de leads de cada material, filtra por código e copia os e-mails da lista em um clique.',
+          'Em Materiais, existem dois modos: Livre (aparece na galeria /materiais e abre sem código) e Por código (fica fora da galeria e só abre com o código — que funciona como senha no link ?codigo=... ou digitado em "Abrir com código"). Em ambos, o visitante preenche os dados antes de abrir e entra em Leads com a tag "Material" (e a tag do código, quando houver). Na lista de Materiais você vê a contagem de leads, filtra por código e copia os e-mails em um clique.',
           'Em E-mails e Newsletter você gerencia modelos, envios de teste (antes de mandar para a lista real) e cadências disparadas automaticamente em Automações.',
         ],
       },
@@ -520,7 +520,7 @@ export const TEAM_DOCS: DocSection[] = [
         title: 'Material com perguntas próprias',
         items: [
           { title: 'Crie uma cópia do formulário "Material"', description: 'Em Formulários, na parte de Materiais, crie um formulário novo a partir do "Material" e monte as perguntas.' },
-          { title: 'Escolha o formulário no material', description: 'Abra o material em Materiais, ligue "Pedir dados antes de abrir" e escolha o formulário.' },
+          { title: 'Escolha o formulário no material', description: 'Abra o material em Materiais e escolha o formulário na aba Entrega (todo material pede os dados antes de abrir).' },
           { title: 'Decida se quem já deixou os dados preenche de novo', description: 'No formulário: sempre pedir, pular para quem já deixou nome, e-mail e WhatsApp, ou pular também para quem só se inscreveu no blog.' },
         ],
       },
@@ -558,7 +558,7 @@ export const TEAM_DOCS: DocSection[] = [
         kind: 'callout',
         tone: 'info',
         title: 'Precisa integrar código, formulários externos ou agentes IA?',
-        body: 'Alterne para a aba "Guia para Devs" no topo desta página para consultar os endpoints da API, instalação do connect.js, regras de campos personalizados, escopos de tokens e configuração do servidor MCP.',
+        body: 'Alterne para a aba "API & Devs" no topo desta página para consultar os endpoints da API, instalação do connect.js, regras de campos personalizados, escopos de tokens e configuração do servidor MCP.',
       },
     ],
   },

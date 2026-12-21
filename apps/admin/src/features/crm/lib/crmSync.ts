@@ -140,9 +140,9 @@ async function flushSpec(spec: Spec<{ id: string }>) {
         if (merged !== c && projection(merged) !== projection(c) && projection(c) === projection(x)) snap[spec.key].set(x.id, projection(merged)); // nada novo do usuário: o snapshot acompanha
         return merged;
       })));
-    } else if (res.status === 409 || res.status === 422) {
+    } else if (res.status === 403 || res.status === 409 || res.status === 422) {
       pushAviso(`Não consegui salvar ${spec.label} "${spec.name(x)}"`, await serverError(res));
-      await hydrate(spec); // volta ao que o servidor tem
+      await hydrate(spec); // volta ao que o servidor tem para não travar as próximas gravações
       return;
     } else {
       pushErro(`Não consegui salvar ${spec.label} "${spec.name(x)}"`, await serverError(res));

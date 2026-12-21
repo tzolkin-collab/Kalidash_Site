@@ -432,7 +432,7 @@ export function DocumentField({ label, value, kind, onCommit, validate, format, 
   const sensitive = kind === 'cpf';
   const hidden = sensitive && value !== '' && !revealed;
   const masked = value.replace(/\d(?=.*\d{2}$)/g, '•');
-  const lockedByPermission = sensitive && value !== '' && !canReveal;
+  const lockedByPermission = sensitive && !canReveal;
 
   return (
     <div className="doc-field">

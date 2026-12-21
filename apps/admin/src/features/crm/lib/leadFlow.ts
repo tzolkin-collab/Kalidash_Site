@@ -46,6 +46,8 @@ export type NewLeadInput = {
   /** Documento explícito (domínio §5): CPF, CNPJ ou nada. */
   docKind: 'NONE' | 'CPF' | 'CNPJ';
   document?: string;
+  /** CPF da pessoa quando o formulário também cadastra uma empresa nova com CNPJ. */
+  personDocument?: string;
   /** Empresa já existente escolhida no cadastro do lead. */
   companyId?: string;
   /** Nome da empresa, quando há CNPJ ou o contato diz que tem. */
@@ -59,7 +61,8 @@ function resolveParties(input: NewLeadInput): { person: Person; company?: Compan
   const notes: string[] = [];
   const now = new Date().toISOString();
   const people = peopleStore.get().filter((p) => !p.archivedAt);
-  const cpf = input.docKind === 'CPF' && input.document && isValidCpf(input.document) ? input.document : undefined;
+  const rawCpf = input.personDocument || (input.docKind === 'CPF' ? input.document : undefined);
+  const cpf = rawCpf && isValidCpf(rawCpf) ? rawCpf : undefined;
 
   let person = people.find((p) => [p.email, ...p.extraEmails.map((e) => e.value)].some((e) => sameEmail(e, input.email)) || (cpf && p.document && stripDoc(p.document) === stripDoc(cpf)));
   if (person) notes.push(`Vinculado à pessoa ${person.name}, que já estava cadastrada.`);
@@ -139,7 +142,8 @@ export function moveLeadStage(lead: Lead, stageId: string): MoveResult {
 
   if (pipe) {
     const entity = { kind: 'lead' as const, id: lead.id, name: lead.name };
-    const blockers = gateBlockers(pipe, entity, lead.stageId, to.id);
+    const ctx = { companies: companiesStore.get(), people: peopleStore.get(), leads: leadsStore.get() };
+    const blockers = gateBlockers(pipe, entity, lead.stageId, to.id, ctx);
     if (blockers.length > 0) return { ok: false, blockers };
   }
 

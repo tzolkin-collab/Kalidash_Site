@@ -210,7 +210,7 @@ Recuse se t estiver a mais de 5 minutos do seu relógio.`,
       rows: [
         ['GET /api/automations/status', 'O que está ligado e quais ações e eventos o servidor roda.'],
         ['GET /api/automations/runs?status=&pipelineId=&entityId=', 'Execuções dos passos (até 500).'],
-        ['GET|POST /api/webhooks/outbound, GET|PUT|DELETE /outbound/{id}, POST /outbound/{id}/test', 'Webhooks de saída (POST e GET por id devolvem o segredo).'],
+        ['GET|POST /api/webhooks/outbound, GET|PUT|DELETE /outbound/{id}, POST /outbound/{id}/test', 'Webhooks de saída (o segredo de assinatura aparece só na resposta do POST de criação).'],
         ['GET /api/webhooks/deliveries?webhookId=&status=, POST /deliveries/{id}/retry', 'Envios de saída.'],
         ['GET|POST /api/webhooks/inbound, PUT|DELETE /inbound/{id}, GET /inbound/{id}/events, POST /inbound/{id}/rotate, POST /inbound/{id}/test', 'Webhooks de entrada, registro dos últimos 200 recebidos e teste com um corpo de exemplo.'],
       ],

@@ -39,13 +39,18 @@ export function useAcquisition() {
   const win = useMemo<Window>(() => (windows ? { from: windows.from, to: windows.to } : null), [windows]);
   const prevWin = useMemo<Window>(() => (windows ? { from: windows.prevFrom, to: windows.prevTo } : null), [windows]);
 
-  // Janela do investimento em dias locais; em "Tudo", desde o lead mais antigo (a API limita a 37 meses).
+  // Janela do investimento em dias locais; em "Tudo", cobre pelo menos os últimos 365 dias ou desde o lead mais antigo.
   const [today] = useState(() => Date.now());
-  const spendFrom = useMemo(() => {
-    if (win) return dayBR(win.from); // a rota de investimento recebe o dia do Brasil, o mesmo da conta de anúncios
-    return dayBR(leads.reduce((m, l) => Math.min(m, Date.parse(l.createdAt) || m), today));
+  const spendFromMs = useMemo(() => {
+    if (win) return win.from;
+    const yearAgo = today - 365 * 86_400_000;
+    return leads.reduce((m, l) => Math.min(m, Date.parse(l.createdAt) || m), yearAgo);
   }, [win, leads, today]);
-  const spendTo = dayBR(win ? Math.min(win.to, today) : today);
+  const spendFrom = dayBR(spendFromMs);
+  const spendToMs = win ? Math.min(win.to, today) : today;
+  const spendTo = dayBR(spendToMs);
+  // /api/analytics/signups limita a janela a 732 dias: clampa para não devolver 400 em bases antigas.
+  const signupsFrom = dayBR(Math.max(spendFromMs, spendToMs - 730 * 86_400_000));
   useEffect(() => {
     let live = true;
     loadSpend(spendFrom, spendTo)
@@ -60,11 +65,11 @@ export function useAcquisition() {
   const [signupsError, setSignupsError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    loadSignups(spendFrom, spendTo)
+    loadSignups(signupsFrom, spendTo)
       .then((r) => { if (live) { setSignupFacts(r); setSignupsError(null); } })
       .catch((e: unknown) => { if (live) setSignupsError(e instanceof Error ? e.message : 'erro'); });
     return () => { live = false; };
-  }, [spendFrom, spendTo]);
+  }, [signupsFrom, spendTo]);
 
   const all = useMemo(() => outcomes(cohort(leads, win), opportunities, pipelines, touch), [leads, win, opportunities, pipelines, touch]);
   const channels = useMemo(() => byChannel(all), [all]);

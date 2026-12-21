@@ -35,9 +35,9 @@ const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('pt-BR', { da
 
 // Quem vê e faz o quê. Ver docs/system-core.md.
 const ROLE_MATRIX: { role: Role; sees: string; does: string }[] = [
-  { role: 'ADMIN', sees: 'Todo o funil, o dashboard e todas as configurações.', does: 'Gerencia equipe, integrações, chaves, webhooks e blog. Redistribui leads. Não pode remover o último Admin.' },
-  { role: 'MANAGER', sees: 'Todo o funil e o dashboard.', does: 'Opera o CRM, o blog e os projetos conectados, redistribui leads. Não acessa equipe nem webhooks.' },
-  { role: 'SELLER', sees: 'Só os leads e as oportunidades em que é o responsável (escopos leads:own e opportunities:own).', does: 'Opera os próprios leads e oportunidades. Quem cria fica sempre como responsável; trocar o responsável é do Gerente. Não vê Configurações.' },
+  { role: 'ADMIN', sees: 'Todo o funil, o dashboard, analytics e todas as configurações.', does: 'Gerencia equipe, permissões, integrações, chaves, webhooks, blog e materiais. Redistribui leads. Não pode remover o último Admin.' },
+  { role: 'MANAGER', sees: 'Todo o funil, o dashboard, analytics e a lista da equipe.', does: 'Opera CRM, funis, blog, materiais, projetos conectados, chaves, automações e webhooks. Redistribui leads. Não convida nem altera papéis da equipe.' },
+  { role: 'SELLER', sees: 'Só os leads e as oportunidades em que é o responsável (escopos leads:own e opportunities:own), além do próprio perfil.', does: 'Opera os próprios leads, oportunidades e tarefas. Quem cria fica sempre como responsável; trocar o responsável é do Gerente ou Admin.' },
 ];
 
 export default function Settings({ initialTab }: { initialTab?: string }) {
@@ -358,15 +358,26 @@ function InvitePanel({ onClose, onInvite, existing }: { onClose: () => void; onI
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('SELLER');
+  const [busy, setBusy] = useState(false);
   const emailOk = /^\S+@\S+\.\S+$/.test(email);
   const duplicate = existing.includes(email.trim().toLowerCase());
+
+  const submit = async () => {
+    if (busy || !name.trim() || !emailOk || duplicate) return;
+    setBusy(true);
+    try {
+      await onInvite({ id: newId('u'), name: name.trim(), email: email.trim(), role, status: 'INVITED' });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <SidePanel
       title="Convidar pessoa"
       subtitle="Ela entra com a conta Google do mesmo e-mail."
       onClose={onClose}
-      footer={<><button type="button" className="btn" onClick={onClose}>Cancelar</button><button type="button" className="btn btn-solid" disabled={!name.trim() || !emailOk || duplicate} onClick={() => onInvite({ id: newId('u'), name: name.trim(), email: email.trim(), role, status: 'INVITED' })}><Mail size={14} /> Enviar convite</button></>}
+      footer={<><button type="button" className="btn" disabled={busy} onClick={onClose}>Cancelar</button><button type="button" className="btn btn-solid" disabled={busy || !name.trim() || !emailOk || duplicate} onClick={() => void submit()}><Mail size={14} /> {busy ? 'Enviando…' : 'Enviar convite'}</button></>}
     >
       <div className="form-stack">
         <Field label="Nome"><input className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
@@ -439,7 +450,7 @@ function NotificationsTab() {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
           <p className="text-sm text-muted" style={{ margin: 0, flex: '1 1 280px' }}>
-            Mostra erros, avisos e notificações como aviso do navegador quando o painel está em segundo plano. Vale só para este navegador: o envio pelo servidor (Web Push, com o painel fechado) entra com o PWA.
+            Mostra erros, avisos e notificações como aviso do navegador quando o painel está em segundo plano. A preferência vale só para este navegador.
           </p>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <button type="button" className="btn btn-sm" onClick={() => { void handleTestPush(); }} disabled={!supported}>
@@ -476,7 +487,7 @@ function AuditTab() {
 
   return (
     <div className="settings-pane">
-      <p className="section-sub">Quem fez o quê e quando. O registro é só de leitura e cada linha guarda o IP de origem quando a API existir.</p>
+      <p className="section-sub">Quem fez o quê e quando. O registro é só de leitura.</p>
       <div className="toolbar"><SearchBox value={search} onChange={setSearch} placeholder="Buscar por pessoa, ação ou alvo…" /></div>
       <div className="table-card">
         <div className="table-scroll">

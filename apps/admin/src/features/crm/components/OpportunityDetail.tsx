@@ -131,13 +131,18 @@ export default function OpportunityDetail({
 
   // O pai renderiza esta ficha com key={opp.id}, então o estado reinicia a cada oportunidade.
   useEffect(() => {
+    if (opp.isSample) { setNotes([]); return; }
     let cancelled = false;
     apiFetch(`/api/leads/notes?opportunityId=${encodeURIComponent(opp.id)}`)
-      .then((res) => res.json())
-      .then((data) => { if (!cancelled) setNotes(data || []); })
+      .then(async (res) => {
+        if (!res.ok) return [];
+        const data: unknown = await res.json().catch(() => []);
+        return Array.isArray(data) ? (data as Note[]) : [];
+      })
+      .then((data) => { if (!cancelled) setNotes(data); })
       .catch(console.error);
     return () => { cancelled = true; };
-  }, [opp.id]);
+  }, [opp.id, opp.isSample]);
 
   const startEdit = (field: Field) => {
     finished.current = false;
@@ -153,13 +158,17 @@ export default function OpportunityDetail({
   };
 
   const addSystemNote = (content: string) => {
+    if (opp.isSample) return;
     apiFetch(`/api/leads/notes`, {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ content, type: 'NOTE', opportunityId: opp.id }),
     })
-      .then((res) => res.json())
-      .then((saved: Note) => setNotes((prev) => [saved, ...prev]))
+      .then(async (res) => {
+        if (!res.ok) return;
+        const saved = (await res.json().catch(() => null)) as Note | null;
+        if (saved && typeof saved.id === 'string') setNotes((prev) => [saved, ...prev]);
+      })
       .catch(console.error);
   };
 
@@ -271,9 +280,18 @@ export default function OpportunityDetail({
       headers: JSON_HEADERS,
       body: JSON.stringify({ content: newNote, type: noteType, opportunityId: opp.id }),
     })
-      .then((res) => res.json())
-      .then((saved: Note) => { setNotes((prev) => [saved, ...prev]); setNewNote(''); })
-      .catch(console.error);
+      .then(async (res) => {
+        if (!res.ok) {
+          pushErro('Não foi possível salvar a nota', await apiErrorText(res));
+          return;
+        }
+        const saved = (await res.json().catch(() => null)) as Note | null;
+        if (saved && typeof saved.id === 'string') {
+          setNotes((prev) => [saved, ...prev]);
+          setNewNote('');
+        }
+      })
+      .catch(() => pushErro('Não foi possível salvar a nota', 'Verifique a conexão e tente de novo.'));
   };
 
   const uploadProposal = async (file: File | undefined) => {

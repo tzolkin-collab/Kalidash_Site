@@ -235,12 +235,24 @@ export function RequirementPanel({ pipeline, requirement, stageId: presetStage, 
   const fieldOptions = [...SYSTEM_FIELDS, ...pipeline.customFields.map((f) => f.label)];
   const valid = label !== '' && stageId !== '';
 
-  const build = (): Requirement => ({
-    id: requirement?.id ?? newId('req'), stageId, label, tag, kind, gate,
-    assignee: assignee.trim() || undefined, dueDays: dueDays === '' ? undefined : Math.max(0, Number(dueDays)),
-    notifyAssignee: notifyAssignee && assignee.trim() !== '',
-    blocked: requirement?.blocked ?? 0, overdue: requirement?.overdue ?? 0, linkedAutomationId: requirement?.linkedAutomationId,
-  });
+  const SYSTEM_FIELD_KEY: Record<string, string> = {
+    'E-mail': 'email',
+    Telefone: 'phone',
+    'CPF ou CNPJ': 'cpf_or_cnpj',
+  };
+
+  const build = (): Requirement => {
+    const resolvedFieldKey = kind === 'FIELD'
+      ? (field === parsedField && requirement?.fieldKey ? requirement.fieldKey : SYSTEM_FIELD_KEY[field])
+      : undefined;
+    return {
+      id: requirement?.id ?? newId('req'), stageId, label, tag, kind, gate,
+      ...(resolvedFieldKey ? { fieldKey: resolvedFieldKey } : {}),
+      assignee: assignee.trim() || undefined, dueDays: dueDays === '' ? undefined : Math.max(0, Number(dueDays)),
+      notifyAssignee: notifyAssignee && assignee.trim() !== '',
+      blocked: requirement?.blocked ?? 0, overdue: requirement?.overdue ?? 0, linkedAutomationId: requirement?.linkedAutomationId,
+    };
+  };
 
   const save = () => {
     const req = build();

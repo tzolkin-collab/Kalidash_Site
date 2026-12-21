@@ -24,10 +24,14 @@ const TOP_HINT = 'O que passar disso é somado em "Outros".';
 
 export default function ChartBuilder({ initial, ctx, onSave, onClose }: { initial?: ChartConfig; ctx: ChartCtx; onSave: (cfg: ChartConfig) => void; onClose: () => void }) {
   const [cfg, setCfg] = useState<ChartConfig>(initial ?? DEFAULT);
+  const [goalDraft, setGoalDraft] = useState<string | null>(null);
   const visual = VISUAL_BY_ID.get(cfg.visual)!;
   const measure = MEASURE_BY_ID.get(cfg.measure)!;
   const has = (slot: (typeof visual.slots)[number]) => visual.slots.includes(slot);
-  const patch = (p: Partial<ChartConfig>) => setCfg((c) => normalizeChart({ ...c, ...p }) ?? c);
+  const patch = (p: Partial<ChartConfig>) => {
+    if ('measure' in p || 'visual' in p) setGoalDraft(null);
+    setCfg((c) => normalizeChart({ ...c, ...p }) ?? c);
+  };
   const measures = compatibleMeasures(cfg.visual);
   // Prévia sem o título digitado, para o título automático acompanhar as escolhas.
   const auto = chartTitle({ ...cfg, title: undefined });
@@ -129,7 +133,21 @@ export default function ChartBuilder({ initial, ctx, onSave, onClose }: { initia
 
         {has('goal') && (
           <Field label={`Meta (${measure.unit === 'money' ? 'R$' : 'unidades'})`} hint="O gráfico mostra quanto da meta já foi atingido no período escolhido no topo da Dashboard.">
-            <input className="input" type="number" min={1} step={measure.unit === 'money' ? 100 : 1} value={cfg.goal ?? ''} onChange={(e) => patch({ goal: Number(e.target.value) })} aria-label="Meta" />
+            <input
+              className="input"
+              type="number"
+              min={1}
+              step={measure.unit === 'money' ? 100 : 1}
+              value={goalDraft !== null ? goalDraft : (cfg.goal ?? '')}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setGoalDraft(raw);
+                const n = Number(raw);
+                if (raw.trim() !== '' && Number.isFinite(n) && n > 0) patch({ goal: n });
+              }}
+              onBlur={() => setGoalDraft(null)}
+              aria-label="Meta"
+            />
           </Field>
         )}
 

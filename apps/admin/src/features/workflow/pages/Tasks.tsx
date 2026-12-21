@@ -56,6 +56,7 @@ export default function Tasks() {
   const [source, setSource] = useState<'' | TaskItem['source']>('');
   const [composer, setComposer] = useState<ComposerState>(null);
 
+  const currentUserId = auth.status === 'in' && auth.user ? auth.user.id : localUser.id !== 'local' ? localUser.id : '';
   const currentUserName = auth.status === 'in' && auth.user ? auth.user.name : localUser.id !== 'local' ? localUser.name : '';
 
   const summary = useMemo(() => summarizeTasks(tasks, pipelines, todayKey), [tasks, pipelines, todayKey]);
@@ -78,12 +79,12 @@ export default function Tasks() {
   const filtered = useMemo(
     () => filterTasks(
       tasks,
-      { scope, search, assignee: canFilterByOwner ? assignee : '', tag, source, currentUserName, nameOfMember: memberName },
+      { scope, search, assignee: canFilterByOwner ? assignee : '', tag, source, currentUserId, currentUserName, nameOfMember: memberName },
       pipelines,
       todayKey,
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tasks, scope, search, assignee, canFilterByOwner, team, tag, source, currentUserName, pipelines, todayKey],
+    [tasks, scope, search, assignee, canFilterByOwner, team, tag, source, currentUserId, currentUserName, pipelines, todayKey],
   );
 
   const groups = useMemo(() => groupTasksBySchedule(filtered, todayKey), [filtered, todayKey]);

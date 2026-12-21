@@ -255,6 +255,7 @@ function AddLeadPanel({ onClose, onCreated }: { onClose: () => void; onCreated: 
       name: name.trim(), email: email.trim(), phone: phone.trim() || undefined, pipelineId, origin, sourceName: effectiveSource,
       owner: ownerLive ? undefined : owner || undefined, ownerId: ownerLive ? owner || undefined : undefined, estimatedValue: parsedValue ?? undefined, tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
       message: message.trim() || undefined, docKind, document: docVal,
+      personDocument: cpf && isValidCpf(cpf) ? cpf : undefined,
       companyId: companyMode === 'existing' ? selectedCompanyId : undefined,
       companyName: companyMode === 'new' ? companyName.trim() || undefined : undefined,
     });

@@ -17,6 +17,7 @@ export type TaskFilterState = {
   assignee: string;
   tag: string;
   source: '' | TaskItem['source'];
+  currentUserId?: string;
   currentUserName?: string;
   /** Nome de uma pessoa da equipe pelo id, para casar o filtro com a tarefa antiga que só tem texto. */
   nameOfMember?: (id: string) => string | undefined;
@@ -121,9 +122,14 @@ export function filterTasks(
       case 'open':
         if (t.done) return false;
         break;
-      case 'mine':
-        if (t.done || !me || norm(t.assignee) !== me) return false;
+      case 'mine': {
+        if (t.done) return false;
+        const byId = Boolean(filters.currentUserId && t.assigneeMemberId && t.assigneeMemberId === filters.currentUserId);
+        const resolvedName = t.assignee || (t.assigneeMemberId ? filters.nameOfMember?.(t.assigneeMemberId) : undefined);
+        const byName = Boolean(me && norm(resolvedName) === me);
+        if (!byId && !byName) return false;
         break;
+      }
       case 'overdue':
         if (bucket !== 'overdue') return false;
         break;

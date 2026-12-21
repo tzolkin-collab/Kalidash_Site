@@ -11,7 +11,7 @@ import { loadTokens, useTokens } from '../../access/lib/accessSync';
 import { ago } from '../../access/lib/scopes';
 import { CustomSelect, EmptyState, Field, PopupDialog, SidePanel, Tabs } from '../../../shared/components/ui';
 import { TokensTab } from '../../access/components/Access';
-import { StatusBadge, LabelBadge } from '../../../shared/components/badges';
+import { StatusBadge } from '../../../shared/components/badges';
 
 // Projetos conectados com a API ligada (CRM_API=1 e AUTH_API=1): o que aparece aqui está gravado no servidor.
 // Projeto = uma LP/site da Kalidash; formulários rastreados = quais formulários o connect.js observa; as chaves
@@ -20,6 +20,7 @@ import { StatusBadge, LabelBadge } from '../../../shared/components/badges';
 type Tab = 'projects' | 'integrations' | 'keys';
 
 const number = (n: number) => n.toLocaleString('pt-BR');
+const safeOrigin = (raw: string) => { try { return new URL(raw).origin; } catch { return raw; } };
 const FIELD_LABEL: Record<LeadField, string> = { nome: 'Nome', email: 'E-mail', telefone: 'Telefone', empresa: 'Empresa', cargo: 'Cargo', interesse: 'Interesse', mensagem: 'Mensagem' };
 
 function Panel({ children }: { children: React.ReactNode }) {
@@ -157,7 +158,7 @@ function ProjectsPane({ goKeys }: { goKeys: () => void }) {
 
                     <dl className="detail-list">
                       <dt>Site</dt><dd><a className="link-inline" href={p.url} target="_blank" rel="noreferrer noopener">{p.url} <ExternalLink size={11} /></a></dd>
-                      <dt>Origens aceitas</dt><dd>{[new URL(p.url).origin, ...p.origins].join(', ')}</dd>
+                      <dt>Origens aceitas</dt><dd>{[safeOrigin(p.url), ...p.origins].filter(Boolean).join(', ')}</dd>
                       {p.stack && <><dt>Stack</dt><dd>{p.stack}</dd></>}
                       {p.description && <><dt>Descrição (SEO)</dt><dd>{p.description}</dd></>}
                       <dt>Chaves</dt><dd>{k.length ? k.map((t) => `${t.name}${t.env === 'test' ? ' (teste)' : ''}`).join(', ') : 'Nenhuma ativa.'} <button type="button" className="acc-link" onClick={goKeys}>Emitir ou revogar</button></dd>
@@ -317,7 +318,7 @@ function IntegrationsPane() {
       <section className="panel-card">
         <h2 className="section-title">API direta (servidor para servidor)</h2>
         <p className="section-sub">O servidor da página faz o mesmo POST, sem o navegador:</p>
-        <pre className="acc-code-block">{`curl -X POST ${location.protocol}//SUA-API/api/connect/leads \\
+        <pre className="acc-code-block">{`curl -X POST ${location.origin}/api/connect/leads \\
   -H "Authorization: Bearer kld_live_…" -H "Content-Type: application/json" \\
   -d '{"form":"#form-contato","lead":{"nome":"Maria Souza","email":"maria@exemplo.com","telefone":"11999998888","mensagem":"Quero saber mais"}}'`}</pre>
       </section>
@@ -332,8 +333,8 @@ function IntegrationsPane() {
       <section className="panel-card">
         <h2 className="section-title">Outras conexões</h2>
         <ul className="row-list" style={{ margin: 0 }}>
-          <li className="row-item"><div className="cell-stack"><span className="cell-primary">Formulário do site público</span><span className="text-xs text-muted">O formulário do diagnóstico da Home ainda usa POST /api/public/leads (cria oportunidade INBOUND) até a migração do WP3.</span></div><LabelBadge>Fora deste pacote</LabelBadge></li>
-          <li className="row-item"><div className="cell-stack"><span className="cell-primary">Webhooks de entrada e de saída</span><span className="text-xs text-muted">Configurados em Configurações.</span></div><a className="btn btn-sm" href="#/configuracoes">Abrir</a></li>
+          <li className="row-item"><div className="cell-stack"><span className="cell-primary">Formulário do site público</span><span className="text-xs text-muted">Os formulários do site (Diagnóstico e Materiais) enviam leads direto para o funil Q4 pela fonte Site Kalidash.</span></div><a className="btn btn-sm" href="#/formularios">Abrir formulários</a></li>
+          <li className="row-item"><div className="cell-stack"><span className="cell-primary">Webhooks de entrada e de saída</span><span className="text-xs text-muted">Configurados em Configurações.</span></div><a className="btn btn-sm" href="#/configuracoes/webhooks">Abrir</a></li>
         </ul>
       </section>
     </Panel>

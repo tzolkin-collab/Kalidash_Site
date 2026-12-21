@@ -341,7 +341,7 @@ export default function Docs({ sectionId }: { sectionId?: string }) {
   };
 
   const copySectionLink = () => {
-    const url = `${window.location.origin}/docs/${activeDoc.id}`;
+    const url = `${window.location.origin}/#/docs/${activeDoc.id}`;
     navigator.clipboard?.writeText(url).then(() => {
       setLinkCopied(true);
       window.setTimeout(() => setLinkCopied(false), 1800);

@@ -9,21 +9,41 @@ import { belongsTo } from './creativeRules.ts';
 
 export type CompareRow = { key: string; network: string; source: string; links: number; clicks: number; leads: number; signups: number };
 
-type Channels = Pick<ChannelPreset, 'source' | 'network' | 'content' | 'place'>[];
+type Channels = Pick<ChannelPreset, 'source' | 'network' | 'content' | 'place' | 'medium'>[];
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : 'Sem origem');
+const PAID_MEDIUMS = new Set(['cpc', 'ppc', 'paid', 'paid_social', 'paidsocial', 'cpm', 'display', 'sponsored']);
+
+/** Link criado com preset de anúncio pago (paid_social, cpc…): não entra nas somas de Orgânico > Geral. */
+export const isPaidLink = (l: Pick<CampaignLink, 'utm_medium'>): boolean =>
+  PAID_MEDIUMS.has((l.utm_medium ?? '').trim().toLowerCase());
+
+function findChannel(channels: Channels, l: Pick<CampaignLink, 'utm_source' | 'utm_content'> & { utm_medium?: string }) {
+  const matchContent = (c: Channels[number]) => c.source === l.utm_source && (l.utm_content === c.content || l.utm_content.startsWith(`${c.content}_`));
+  if (l.utm_medium) {
+    const exact = channels.find((c) => matchContent(c) && c.medium === l.utm_medium);
+    if (exact) return exact;
+  }
+  return channels.find(matchContent);
+}
 
 /** Lugar de publicação do link pela convenção: utm_content é o lugar ("stories") ou o lugar + ID da peça ("stories_cr7k"). */
-export function placeOf(channels: Channels, l: Pick<CampaignLink, 'utm_source' | 'utm_content'>): string {
-  const ch = channels.find((c) => c.source === l.utm_source && (l.utm_content === c.content || l.utm_content.startsWith(`${c.content}_`)));
-  return ch?.place ?? 'Outro lugar';
+export function placeOf(channels: Channels, l: Pick<CampaignLink, 'utm_source' | 'utm_content'> & { utm_medium?: string }): string {
+  return findChannel(channels, l)?.place ?? 'Outro lugar';
 }
 
 /** Nome da rede de um utm_source pelos canais cadastrados ("instagram" → "Instagram"; desconhecido vira capitalizado). */
-export const networkName = (channels: Channels, source: string): string => channels.find((c) => c.source === source)?.network ?? cap(source);
+export const networkName = (channels: Channels, source: string, medium?: string): string => {
+  if (medium) {
+    const exact = channels.find((c) => c.source === source && c.medium === medium);
+    if (exact) return exact.network;
+  }
+  return channels.find((c) => c.source === source)?.network ?? cap(source);
+};
 
 /** Rede e lugar de um link, para mostrar de onde ele é ("Instagram · Link da bio"). */
-export function channelOf(channels: Channels, l: Pick<CampaignLink, 'utm_source' | 'utm_content'>): { network: string; place: string } {
-  return { network: networkName(channels, l.utm_source), place: placeOf(channels, l) };
+export function channelOf(channels: Channels, l: Pick<CampaignLink, 'utm_source' | 'utm_content'> & { utm_medium?: string }): { network: string; place: string } {
+  const ch = findChannel(channels, l);
+  return { network: ch?.network ?? networkName(channels, l.utm_source, l.utm_medium), place: ch?.place ?? 'Outro lugar' };
 }
 
 /**
