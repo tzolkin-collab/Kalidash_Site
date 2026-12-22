@@ -1,9 +1,10 @@
 import { DEV_DOCS as BASE_DEV_DOCS } from './devDocs.ts';
 import { TEAM_DOCS as BASE_TEAM_DOCS } from './teamDocs.ts';
 import { AUTOMATION_DEV_DOC, AUTOMATION_TEAM_DOC } from './automationDocs.ts';
+import { ONBOARDING_TEAM_DOCS } from './onboardingDocs.ts';
 import type { DocArea, DocAudience, DocBlock, DocSection } from './types.ts';
 
-export const TEAM_DOCS: DocSection[] = [...BASE_TEAM_DOCS, AUTOMATION_TEAM_DOC];
+export const TEAM_DOCS: DocSection[] = [...BASE_TEAM_DOCS, ...ONBOARDING_TEAM_DOCS, AUTOMATION_TEAM_DOC];
 export const DEV_DOCS: DocSection[] = [...BASE_DEV_DOCS, AUTOMATION_DEV_DOC];
 export const ALL_DOCS: DocSection[] = [...TEAM_DOCS, ...DEV_DOCS];
 export const DOC_AREAS: readonly DocArea[] = ['CRM & Vendas', 'Marketing & Métricas', 'Conteúdo & Conexões'] as const;
