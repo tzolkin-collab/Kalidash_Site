@@ -9,11 +9,11 @@ O que a equipe da Kalidash precisa assistir para usar o admin. Cada série é um
 
 | Série | Pasta | Vídeos | Cenas | Narração | Para quem |
 |---|---|---|---|---|---|
-| Materiais | `materiais/` | 11 (M0–M10) | 52 | ~13 min | quem publica material e acompanha os leads dele |
-| CRM | `crm/` | 10 (C0–C9) | 51 | ~16 min | quem atende e negocia |
-| Métricas | `metricas/` | — | 59 | ~25 min | quem acompanha Dashboard, Analytics e Tráfego |
-| Conteúdo | `conteudo/` | — | 67 | ~24 min | quem escreve no Blog e mexe nos Formulários |
-| Conexões e conta | `conexoes/` | — | 62 | ~23 min | quem conecta LPs e administra a equipe |
+| Materiais | `materiais/` | 11 (M0–M10) | 44 | ~9 min | quem publica material e acompanha os leads dele |
+| CRM | `crm/` | 10 (C0–C9) | 45 | ~9 min | quem atende e negocia |
+| Métricas | `metricas/` | 11 (M0–M10) | 37 | ~9 min | quem acompanha Dashboard, Analytics e Tráfego |
+| Conteúdo | `conteudo/` | 16 (M0–M15) | 40 | ~9 min | quem escreve no Blog e mexe nos Formulários |
+| Conexões e conta | `conexoes/` | 14 (M0–M13) | 36 | ~9 min | quem conecta LPs e administra a equipe |
 
 Fora do onboarding por decisão do dono (21/12/2026): **e-mails, automações e newsletter**.
 
