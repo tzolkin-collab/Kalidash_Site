@@ -899,25 +899,188 @@
   }
 }
 
-/* ---- Vídeo do onboarding (bloco video) ---- */
-.sdocs-video {
-  margin: 0;
+/* ---- Aulas em vídeo do onboarding (bloco videos) ---- */
+.sdocs-videos {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
-.sdocs-video video {
+/* A aula recolhida: capa à esquerda, título e uma linha do que cobre. */
+.sdocs-vrow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
   width: 100%;
+  padding: 8px;
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
-  background: #000;
+  background: var(--bg-surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
 }
-.sdocs-video-title {
+.sdocs-vrow:hover {
+  background: var(--bg-surface-hover);
+  border-color: var(--accent);
+}
+.sdocs-vrow:focus-visible,
+.sdocs-playlist-list button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.sdocs-vthumb {
+  position: relative;
+  flex: none;
+  width: 168px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-hover);
+}
+.sdocs-vthumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sdocs-vthumb-play {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding-left: 2px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.sdocs-vthumb-time {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(10, 12, 20, 0.78);
+  color: #fff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.sdocs-vrow-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
   font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.sdocs-vrow-text strong {
+  font-size: 14.5px;
   font-weight: 650;
   color: var(--text-primary);
 }
-.sdocs-video-caption {
-  font-size: 12.5px;
+.sdocs-vrow-kicker {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+/* A aula aberta, e o player da página da série. */
+.sdocs-vplayer {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sdocs-vplayer video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: #0a0c14;
+}
+.sdocs-vplayer figcaption {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 1.5;
   color: var(--text-muted);
+}
+.sdocs-vplayer figcaption strong {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+.sdocs-playlist {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.sdocs-playlist-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border-subtle);
+}
+.sdocs-playlist-list button {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.sdocs-playlist-list button:hover {
+  background: var(--bg-surface-hover);
+}
+.sdocs-playlist-list button.is-active {
+  color: var(--accent);
+  font-weight: 650;
+}
+.sdocs-playlist-num {
+  flex: none;
+  width: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+.sdocs-playlist-list button.is-active .sdocs-playlist-num {
+  color: var(--accent);
+}
+.sdocs-playlist-title {
+  flex: 1;
+  min-width: 0;
+}
+.sdocs-playlist-time {
+  flex: none;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+@media (max-width: 520px) {
+  .sdocs-vrow {
+    gap: 10px;
+  }
+  .sdocs-vthumb {
+    width: 112px;
+  }
+  .sdocs-vthumb-play {
+    width: 28px;
+    height: 28px;
+  }
+  .sdocs-vrow-kicker {
+    display: none;
+  }
 }

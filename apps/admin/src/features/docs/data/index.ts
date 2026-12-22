@@ -2,11 +2,13 @@ import { DEV_DOCS as BASE_DEV_DOCS } from './devDocs.ts';
 import { TEAM_DOCS as BASE_TEAM_DOCS } from './teamDocs.ts';
 import { AUTOMATION_DEV_DOC, AUTOMATION_TEAM_DOC } from './automationDocs.ts';
 import { ONBOARDING_TEAM_DOCS } from './onboardingDocs.ts';
-import { CRM_VIDEO_DOC } from './crmVideoDocs.ts';
+import { CRM_VIDEO_DOC, withCrmVideos } from './crmVideoDocs.ts';
 import type { DocArea, DocAudience, DocBlock, DocSection } from './types.ts';
 
-// Os vídeos vêm logo depois do "Comece por aqui": é a primeira coisa que quem chega procura.
-export const TEAM_DOCS: DocSection[] = [BASE_TEAM_DOCS[0], CRM_VIDEO_DOC, ...BASE_TEAM_DOCS.slice(1), ...ONBOARDING_TEAM_DOCS, AUTOMATION_TEAM_DOC];
+// Os vídeos vêm logo depois do "Comece por aqui": é a primeira coisa que quem chega procura. Cada aula também
+// entra na página escrita do assunto dela.
+const [START_HERE, ...OTHER_TEAM_DOCS] = withCrmVideos(BASE_TEAM_DOCS);
+export const TEAM_DOCS: DocSection[] = [START_HERE, CRM_VIDEO_DOC, ...OTHER_TEAM_DOCS, ...ONBOARDING_TEAM_DOCS, AUTOMATION_TEAM_DOC];
 export const DEV_DOCS: DocSection[] = [...BASE_DEV_DOCS, AUTOMATION_DEV_DOC];
 export const ALL_DOCS: DocSection[] = [...TEAM_DOCS, ...DEV_DOCS];
 export const DOC_AREAS: readonly DocArea[] = ['CRM & Vendas', 'Marketing & Métricas', 'Conteúdo & Conexões'] as const;
@@ -38,8 +40,8 @@ function extractBlockText(block: DocBlock): string {
       return `${block.title ?? ''} ${block.items.map((i) => `${i.label} ${i.detail}`).join(' ')}`;
     case 'faq':
       return block.items.map((q) => `${q.question} ${q.answer}`).join(' ');
-    case 'video':
-      return `${block.title ?? ''} ${block.caption ?? ''}`;
+    case 'videos':
+      return block.items.map((v) => `${v.title} ${v.caption}`).join(' ');
   }
 }
 

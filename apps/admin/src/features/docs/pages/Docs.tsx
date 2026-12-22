@@ -13,6 +13,7 @@ import {
   Info,
   Lightbulb,
   Link2,
+  Play,
   Search,
   ShieldAlert,
   Users,
@@ -20,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useShell } from '../../../shared/lib/shell';
 import { ALL_DOCS, DOC_AREAS, getAdjacentDocs, getDocById, searchDocs } from '../data';
-import type { DocArea, DocAudience, DocBlock, DocCalloutTone, DocSection } from '../data/types';
+import type { DocArea, DocAudience, DocBlock, DocCalloutTone, DocSection, DocVideo } from '../data/types';
 import './docs.css';
 
 /* Documentação estilo Stripe Docs: barra fixa com troca de audiência e atalho Ctrl+K,
@@ -125,6 +126,83 @@ function TableCell({ text }: { text: string }) {
         <span key={method} className={`sdocs-http is-${method.toLowerCase()}`}>{method}</span>
       ))}
       <code className="sdocs-route-code">{m[2]}</code>
+    </div>
+  );
+}
+
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
+function VideoThumb({ video }: { video: DocVideo }) {
+  return (
+    <span className="sdocs-vthumb">
+      <img src={video.poster} alt="" loading="lazy" />
+      <span className="sdocs-vthumb-play" aria-hidden="true"><Play size={14} fill="currentColor" /></span>
+      <span className="sdocs-vthumb-time">{clock(video.seconds)}</span>
+    </span>
+  );
+}
+
+/** Aulas ao lado do texto: uma linha com a capa; ao clicar, o vídeo abre ali mesmo e começa a tocar. */
+function VideoRows({ items }: { items: DocVideo[] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <div className="sdocs-videos">
+      {items.map((video) =>
+        open === video.src ? (
+          <figure key={video.src} className="sdocs-vplayer">
+            <video src={video.src} poster={video.poster} controls autoPlay playsInline />
+            <figcaption><strong>{video.title}</strong><span>{video.caption}</span></figcaption>
+          </figure>
+        ) : (
+          <button key={video.src} type="button" className="sdocs-vrow" onClick={() => setOpen(video.src)}>
+            <VideoThumb video={video} />
+            <span className="sdocs-vrow-text">
+              <span className="sdocs-vrow-kicker">Aula em vídeo</span>
+              <strong>{video.title}</strong>
+              <span>{video.caption}</span>
+            </span>
+          </button>
+        ),
+      )}
+    </div>
+  );
+}
+
+/** A série inteira: um player só e a lista das aulas; ao acabar uma, segue para a próxima. */
+function VideoPlaylist({ items }: { items: DocVideo[] }) {
+  const [index, setIndex] = useState(0);
+  const [started, setStarted] = useState(false);
+  const video = items[index];
+  const play = (next: number) => {
+    setIndex(next);
+    setStarted(true);
+  };
+  return (
+    <div className="sdocs-playlist">
+      <figure className="sdocs-vplayer">
+        <video
+          key={video.src}
+          src={video.src}
+          poster={video.poster}
+          controls
+          autoPlay={started}
+          preload="none"
+          playsInline
+          onEnded={() => index < items.length - 1 && play(index + 1)}
+        />
+        <figcaption><strong>{index + 1}. {video.title}</strong><span>{video.caption}</span></figcaption>
+      </figure>
+      <ol className="sdocs-playlist-list">
+        {items.map((item, i) => (
+          <li key={item.src}>
+            <button type="button" className={i === index ? 'is-active' : ''} aria-current={i === index} onClick={() => play(i)}>
+              <span className="sdocs-playlist-num">{i + 1}</span>
+              <span className="sdocs-playlist-title">{item.title}</span>
+              <span className="sdocs-playlist-time">{clock(item.seconds)}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }
@@ -242,15 +320,9 @@ function BlockRenderer({ block, onNavigateRoute }: { block: DocBlock; onNavigate
           ))}
         </div>
       );
-    case 'video':
-      // Vídeo do onboarding hospedado no R2: só carrega os metadados até a pessoa dar play.
-      return (
-        <figure className="sdocs-video">
-          {block.title && <figcaption className="sdocs-video-title">{block.title}</figcaption>}
-          <video src={block.src} poster={block.poster} controls preload="metadata" playsInline />
-          {block.caption && <figcaption className="sdocs-video-caption">{block.caption}</figcaption>}
-        </figure>
-      );
+    case 'videos':
+      // Vídeos do onboarding hospedados no R2: nada do vídeo é baixado até a pessoa dar play.
+      return block.layout === 'playlist' ? <VideoPlaylist items={block.items} /> : <VideoRows items={block.items} />;
   }
 }
 
@@ -469,7 +541,7 @@ export default function Docs({ sectionId }: { sectionId?: string }) {
               <p className="sdocs-subtitle">{activeDoc.subtitle}</p>
               <div className="sdocs-meta-row">
                 <span className="sdocs-meta-chip">
-                  <Clock size={12} aria-hidden="true" /> {activeDoc.readingTime} de leitura
+                  <Clock size={12} aria-hidden="true" /> {activeDoc.readingTime}{activeDoc.readingTime.includes('vídeo') ? '' : ' de leitura'}
                 </span>
                 {activeDoc.areas?.map((a) => (
                   <span key={a} className="sdocs-meta-chip">{a}</span>

@@ -1,33 +1,52 @@
-import type { DocBlock, DocSection } from './types.ts';
+import type { DocBlock, DocSection, DocVideo } from './types.ts';
 
 // Os dez vídeos do onboarding de CRM (roteiro em docs/onboarding/crm/roteiro.md), hospedados no R2 do projeto em
 // onboarding/. Sobem com `go run ./scripts/subirvideo` em apps/api; o nome do arquivo é o que liga vídeo e roteiro.
+// A capa de cada um é um quadro do próprio vídeo, em apps/admin/public/onboarding/.
 const R2 = 'https://pub-9acd41de25ee4f00a8926c6c29f8a223.r2.dev/onboarding';
 
-const VIDEOS: { file: string; id: string; title: string; caption: string }[] = [
-  { file: 'c0', id: 'video-caminho-do-contato', title: 'O caminho do contato', caption: '45 s · As três paradas (Lead, Oportunidade, Cliente), de onde vem cada lead e a regra de ouro.' },
-  { file: 'c1', id: 'video-fila-de-leads', title: 'A fila de Leads', caption: '35 s · Onde fica, as três abas e como qualificar ou descartar direto na linha.' },
-  { file: 'c2', id: 'video-ficha-do-lead', title: 'A ficha do lead', caption: '52 s · Campos, mensagem e respostas do formulário, anotações, histórico e as ações do rodapé.' },
-  { file: 'c3', id: 'video-adicionar-lead', title: 'Adicionar um lead à mão', caption: '52 s · Quando usar, o essencial, a origem obrigatória e empresa, CNPJ e CPF.' },
-  { file: 'c4', id: 'video-quadro-de-oportunidades', title: 'Oportunidades: o quadro', caption: '45 s · Escolher o funil, ler o card, arrastar, fechar e o que fazer quando a etapa trava.' },
-  { file: 'c5', id: 'video-ficha-da-oportunidade', title: 'A ficha da oportunidade', caption: '56 s · Editar, registrar o que aconteceu, a proposta, ganho ou perdido e por que descartar não é perder.' },
-  { file: 'c6', id: 'video-tarefas', title: 'Tarefas', caption: '1 min 06 s · As três visões, os recortes rápidos, de onde vem cada tarefa e a que bloqueia etapa.' },
-  { file: 'c7', id: 'video-pessoas-empresas-clientes', title: 'Pessoas, Empresas e Clientes', caption: '1 min 21 s · Duas abas e um cadastro só, e como um contato vira cliente.' },
-  { file: 'c8', id: 'video-configuracoes-das-pipelines', title: 'Configurações das pipelines', caption: '1 min 20 s · Funil, etapas, campos personalizados, tags, responsáveis e fontes de entrada.' },
-  { file: 'c9', id: 'video-rotina-e-erros', title: 'A rotina e os erros comuns', caption: '46 s · O que olhar todo dia e os deslizes que mais custam.' },
+// `at` é o título da documentação escrita em que a aula também aparece, ao lado do texto do mesmo assunto.
+const VIDEOS: { file: string; at: string; title: string; caption: string; seconds: number }[] = [
+  { file: 'c0', at: 'lead-vs-oportunidade', title: 'O caminho do contato', caption: 'As três paradas (Lead, Oportunidade, Cliente), de onde vem cada lead e a regra de ouro.', seconds: 45 },
+  { file: 'c1', at: 'fluxo-qualificacao', title: 'A fila de Leads', caption: 'Onde fica, as três abas e como qualificar ou descartar direto na linha.', seconds: 35 },
+  { file: 'c2', at: 'fluxo-qualificacao', title: 'A ficha do lead', caption: 'Campos, mensagem e respostas do formulário, anotações, histórico e as ações do rodapé.', seconds: 52 },
+  { file: 'c3', at: 'fluxo-qualificacao', title: 'Adicionar um lead à mão', caption: 'Quando usar, o essencial, a origem obrigatória e empresa, CNPJ e CPF.', seconds: 52 },
+  { file: 'c4', at: 'editando-oportunidade', title: 'Oportunidades: o quadro', caption: 'Escolher o funil, ler o card, arrastar, fechar e o que fazer quando a etapa trava.', seconds: 45 },
+  { file: 'c5', at: 'editando-oportunidade', title: 'A ficha da oportunidade', caption: 'Editar, registrar o que aconteceu, a proposta, ganho ou perdido e por que descartar não é perder.', seconds: 56 },
+  { file: 'c6', at: 'tarefas-e-google-calendar', title: 'Tarefas', caption: 'As três visões, os recortes rápidos, de onde vem cada tarefa e a que bloqueia etapa.', seconds: 66 },
+  { file: 'c7', at: 'modelo-pessoa-empresa', title: 'Pessoas, Empresas e Clientes', caption: 'Duas abas e um cadastro só, e como um contato vira cliente.', seconds: 81 },
+  { file: 'c8', at: 'pipeline-q4-default', title: 'Configurações das pipelines', caption: 'Funil, etapas, campos personalizados, tags, responsáveis e fontes de entrada.', seconds: 80 },
+  { file: 'c9', at: 'rotina-diaria', title: 'A rotina e os erros comuns', caption: 'O que olhar todo dia e os deslizes que mais custam.', seconds: 46 },
 ];
+
+const asVideo = (v: (typeof VIDEOS)[number]): DocVideo => ({
+  src: `${R2}/onboarding-crm-${v.file}.mp4`,
+  poster: `/onboarding/crm-${v.file}.jpg`,
+  title: v.title,
+  caption: v.caption,
+  seconds: v.seconds,
+});
+
+/** Põe cada aula logo abaixo do título do assunto dela nas páginas escritas. */
+export function withCrmVideos(docs: DocSection[]): DocSection[] {
+  return docs.map((doc) => {
+    const blocks = doc.blocks.flatMap((block): DocBlock[] => {
+      if (block.kind !== 'heading') return [block];
+      const items = VIDEOS.filter((v) => v.at === block.id).map(asVideo);
+      return items.length ? [block, { kind: 'videos', items }] : [block];
+    });
+    return blocks.length === doc.blocks.length ? doc : { ...doc, blocks };
+  });
+}
 
 const blocks: DocBlock[] = [
   {
     kind: 'prose',
     paragraphs: [
-      'Dez vídeos curtos, na ordem em que o contato anda pelo CRM. Somados dão pouco mais de nove minutos; cada um tem narração e mostra a tela de verdade, com dados de exemplo.',
+      'Dez aulas curtas, na ordem em que o contato anda pelo CRM. Cada uma tem narração e mostra a tela de verdade, com dados de exemplo. As mesmas aulas aparecem nas páginas escritas, ao lado do texto do assunto.',
     ],
   },
-  ...VIDEOS.flatMap((v, i): DocBlock[] => [
-    { kind: 'heading', id: v.id, text: `${i + 1}. ${v.title}` },
-    { kind: 'video', src: `${R2}/onboarding-crm-${v.file}.mp4`, caption: v.caption },
-  ]),
+  { kind: 'videos', layout: 'playlist', items: VIDEOS.map(asVideo) },
 ];
 
 export const CRM_VIDEO_DOC: DocSection = {

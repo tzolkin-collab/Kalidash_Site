@@ -22,7 +22,10 @@ export type DocBlock =
   | { kind: 'code'; title?: string; language: string; code: string }
   | { kind: 'checklist'; title?: string; items: { label: string; detail: string }[] }
   | { kind: 'faq'; items: { question: string; answer: string }[] }
-  | { kind: 'video'; src: string; title?: string; caption?: string; poster?: string };
+  | { kind: 'videos'; layout?: 'playlist'; items: DocVideo[] };
+
+/** Uma aula em vídeo: `poster` é um quadro do próprio vídeo, `seconds` a duração. */
+export type DocVideo = { src: string; poster: string; title: string; caption: string; seconds: number };
 
 export type DocSection = {
   id: string;
