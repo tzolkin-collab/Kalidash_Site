@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
-  BookOpen,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -358,10 +357,7 @@ export default function Docs({ sectionId }: { sectionId?: string }) {
     <div className="sdocs">
       <header className="sdocs-top">
         <div className="sdocs-top-left">
-          <div className="sdocs-brand">
-            <span className="sdocs-brand-mark" aria-hidden="true"><BookOpen size={14} /></span>
-            <span>Kalidash Docs</span>
-          </div>
+          {/* O cabeçalho do admin já diz "Documentação": aqui só a troca de público, para a barra não repetir marca. */}
           <div className="sdocs-seg" role="tablist" aria-label="Público da documentação">
             <button
               type="button"
