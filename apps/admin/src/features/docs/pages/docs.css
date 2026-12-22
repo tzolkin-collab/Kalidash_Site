@@ -872,17 +872,20 @@
     min-width: 0;
     flex: 1 1 180px;
   }
+  /* Em uma coluna só, índice e artigo ficam empilhados: quem rola é a moldura inteira, não cada coluna. */
   .sdocs-layout {
+    display: block;
     grid-template-columns: minmax(0, 1fr);
+    overflow-y: auto;
   }
   .sdocs-sidebar {
-    position: static;
-    max-height: none;
+    overflow: visible;
     border-right: 0;
     border-bottom: 1px solid var(--border-subtle);
     padding: 16px;
   }
   .sdocs-main {
+    overflow: visible;
     padding: 24px 18px 48px;
   }
   .sdocs-card-grid,
