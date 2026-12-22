@@ -36,6 +36,8 @@ function extractBlockText(block: DocBlock): string {
       return `${block.title ?? ''} ${block.items.map((i) => `${i.label} ${i.detail}`).join(' ')}`;
     case 'faq':
       return block.items.map((q) => `${q.question} ${q.answer}`).join(' ');
+    case 'video':
+      return `${block.title ?? ''} ${block.caption ?? ''}`;
   }
 }
 

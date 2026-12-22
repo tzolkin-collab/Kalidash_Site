@@ -242,6 +242,15 @@ function BlockRenderer({ block, onNavigateRoute }: { block: DocBlock; onNavigate
           ))}
         </div>
       );
+    case 'video':
+      // Vídeo do onboarding hospedado no R2: só carrega os metadados até a pessoa dar play.
+      return (
+        <figure className="sdocs-video">
+          {block.title && <figcaption className="sdocs-video-title">{block.title}</figcaption>}
+          <video src={block.src} poster={block.poster} controls preload="metadata" playsInline />
+          {block.caption && <figcaption className="sdocs-video-caption">{block.caption}</figcaption>}
+        </figure>
+      );
   }
 }
 
