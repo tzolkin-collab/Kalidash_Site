@@ -30,7 +30,7 @@ mouse faz, **Na tela** é o texto sobreposto na edição. O bloco `narracao` é 
 - **Na tela:** "Onboarding · CRM"
 
 ```narracao id=c0-01
-Este é o CRM da Kalidash: onde fica todo o comercial, de quem chegou até quem virou cliente. Em dez vídeos curtos, você aprende o fluxo inteiro sem planilha paralela.
+Este é o CRM da Kalidash. É aqui que fica todo o comercial, desde a pessoa que acabou de chegar até quem já virou cliente. São dez vídeos curtos, e no fim você toca o fluxo inteiro sem precisar de planilha por fora.
 ```
 
 ### c0-02 · As três paradas
@@ -38,7 +38,7 @@ Este é o CRM da Kalidash: onde fica todo o comercial, de quem chegou até quem 
 - **Na tela:** as três caixas acendendo uma a uma.
 
 ```narracao id=c0-02
-O contato passa por três paradas: lead, ainda em triagem; oportunidade, já em negociação com valor e etapa; e cliente, quando fecha, mantendo todo o histórico.
+Todo contato passa por três paradas. Primeiro ele é um lead, alguém que chegou e ainda está em triagem. Quando faz sentido conversar, vira oportunidade, com valor e etapa de negociação. E quando fecha, vira cliente, levando o histórico inteiro junto.
 ```
 
 ### c0-03 · De onde vem o lead
@@ -46,7 +46,7 @@ O contato passa por três paradas: lead, ainda em triagem; oportunidade, já em 
 - **Na tela:** "Inbound: fonte" · "Outbound: equipe"
 
 ```narracao id=c0-03
-Todo lead nasce de dois jeitos. Inbound, quando chega por um formulário do site ou landing page. Ou outbound, quando alguém da equipe cadastra em prospecção.
+Um lead chega de dois jeitos. Ou a pessoa preencheu um formulário do site ou de uma landing page, e a gente chama isso de inbound. Ou alguém da equipe cadastrou o contato em prospecção, e isso é outbound.
 ```
 
 ### c0-04 · A regra de ouro
@@ -54,7 +54,7 @@ Todo lead nasce de dois jeitos. Inbound, quando chega por um formulário do site
 - **Na tela:** "Se não está no Kalidash, não existe."
 
 ```narracao id=c0-04
-Regra de ouro: se o contato aconteceu, entra aqui. Conversa que fica só no WhatsApp não conta nos números, não dispara tarefas e some para o resto do time.
+Uma regra vale para todos os vídeos: se o contato aconteceu, ele entra aqui. A conversa que fica só no WhatsApp não conta nos números, não gera tarefa, e o resto do time nem fica sabendo dela.
 ```
 
 ---
@@ -66,14 +66,14 @@ Regra de ouro: se o contato aconteceu, entra aqui. Conversa que fica só no What
 - **Ação:** clicar em **Leads**.
 
 ```narracao id=c1-01
-No menu lateral, em CRM, abra Leads. Aqui fica a fila de quem ainda não virou oportunidade. Clicando em qualquer linha, você abre a ficha do contato.
+No menu lateral, dentro de CRM, abra Leads. Esta é a fila de quem ainda não virou oportunidade. Clique em qualquer linha para abrir a ficha do contato.
 ```
 
 ### c1-02 · As três abas
 - **Ação:** passar por **Ativos**, **Qualificados** e **Descartados**, mostrando o número de cada aba.
 
 ```narracao id=c1-02
-No topo ficam três abas: Ativos, sua fila diária de triagem; Qualificados, que já viraram oportunidade; e Descartados, que não entram em negociação.
+No topo você vê três abas. Ativos é a sua fila de triagem do dia. Qualificados mostra quem já virou oportunidade. E Descartados guarda quem não vai entrar em negociação.
 ```
 
 ### c1-05 · Qualificar e descartar na linha
@@ -81,7 +81,7 @@ No topo ficam três abas: Ativos, sua fila diária de triagem; Qualificados, que
 - **Na tela:** "Qualificar = vira oportunidade"
 
 ```narracao id=c1-05
-No fim da linha ficam as duas decisões da triagem. Qualificar leva o lead para a primeira etapa aberta do funil, já como oportunidade e com todo o histórico. O xis descarta e exige motivo.
+No fim de cada linha ficam as duas decisões da triagem. Qualificar leva o lead para a primeira etapa aberta do funil, já como oportunidade e com o histórico todo. O xis descarta o lead, e o sistema pede o motivo.
 ```
 
 ---
@@ -92,21 +92,21 @@ No fim da linha ficam as duas decisões da triagem. Qualificar leva o lead para 
 - **Ação:** percorrer os campos do topo: funil e etapa, contato, empresa, origem, dono, valor estimado e tags.
 
 ```narracao id=c2-02
-Na ficha do lead, você edita tudo direto no campo: funil, etapa, contato, empresa, origem, dono, valor estimado e tags. No seletor de empresa, dá para criar e vincular uma nova na hora.
+Na ficha do lead você edita tudo clicando no próprio campo: funil, etapa, contato, empresa, origem, dono, valor estimado e tags. Se a empresa ainda não existe, dá para criar e vincular ali mesmo, no seletor.
 ```
 
 ### c2-03 · Mensagem e respostas do formulário
 - **Ação:** rolar a ficha de um lead vindo do site até **Mensagem** e **Respostas do formulário**.
 
 ```narracao id=c2-03
-Mais abaixo ficam a Mensagem e o bloco Respostas do formulário, com tudo o que a pessoa preencheu no site. Quando o lead vira oportunidade, ela herda tudo isso.
+Mais abaixo ficam a Mensagem e as Respostas do formulário, com tudo o que a pessoa escreveu no site. Quando o lead vira oportunidade, essas informações vão junto.
 ```
 
 ### c2-04 · Anotações e histórico
 - **Ação:** escrever uma anotação curta e salvar; rolar até o histórico e abrir um grupo.
 
 ```narracao id=c2-04
-Use as anotações para resumir cada conversa, assim o time entende o caso sem perguntar. Logo abaixo, o histórico reúne mudanças e notas de todos os funis, agrupados por funil.
+Depois de cada conversa, escreva uma anotação curta. Assim qualquer pessoa do time entende o caso sem precisar te perguntar. Logo abaixo, o histórico mostra as mudanças e as notas de todos os funis por onde o contato passou, separadas por funil.
 ```
 
 ### c2-05 · As ações do rodapé
@@ -114,7 +114,7 @@ Use as anotações para resumir cada conversa, assim o time entende o caso sem p
 - **Na tela:** "Arquivar tira da fila · Restaurar traz de volta"
 
 ```narracao id=c2-05
-No rodapé ficam Qualificar, Descartar e Arquivar, que tira o lead da fila sem descartar. Em leads qualificados, a faixa leva direto à oportunidade; em descartados, Restaurar devolve o contato para a fila.
+No rodapé ficam três botões: Qualificar, Descartar e Arquivar. Arquivar tira o lead da fila sem descartar. Num lead já qualificado, a faixa leva direto para a oportunidade. E num descartado, Restaurar devolve o contato para a fila.
 ```
 
 ---
@@ -125,14 +125,14 @@ No rodapé ficam Qualificar, Descartar e Arquivar, que tira o lead da fila sem d
 - **Ação:** clicar em **Adicionar lead** e mostrar o painel abrindo.
 
 ```narracao id=c3-01
-Use Adicionar lead para prospecção, indicações ou contatos vindos do WhatsApp. É um cadastro rápido: o sistema encontra ou cria a pessoa e a empresa automaticamente, sem duplicar.
+Use Adicionar lead quando o contato veio de prospecção, de uma indicação ou do WhatsApp. O cadastro é rápido. O sistema procura a pessoa e a empresa e só cria o que ainda não existe, então nada fica duplicado.
 ```
 
 ### c3-02 · O essencial
 - **Ação:** preencher nome, e-mail e telefone; abrir o seletor de funil e o de responsável.
 
 ```narracao id=c3-02
-Preencha nome, e-mail, telefone e escolha o funil. O responsável é opcional: se ficar vazio, o lead vai para a fila livre ou segue a regra de distribuição do funil.
+Preencha nome, e-mail e telefone, e escolha o funil. O responsável é opcional. Se você deixar vazio, o lead vai para a fila livre ou segue a regra de distribuição daquele funil.
 ```
 
 ### c3-03 · A origem é obrigatória
@@ -140,7 +140,7 @@ Preencha nome, e-mail, telefone e escolha o funil. O responsável é opcional: s
 - **Na tela:** "Sem origem o lead não pode ser criado."
 
 ```narracao id=c3-03
-A origem é obrigatória: sem ela o lead não é criado, pois alimenta a atribuição. Se o funil não tiver fonte ligada, o painel pede para conectar uma em Configurações das pipelines.
+A origem é obrigatória, porque é ela que diz de onde veio cada negócio. Sem origem, o lead não é criado. Se o funil ainda não tiver nenhuma fonte ligada, o painel pede para você conectar uma em Configurações das pipelines.
 ```
 
 ### c3-04 · Empresa, CNPJ e CPF
@@ -148,7 +148,7 @@ A origem é obrigatória: sem ela o lead não é criado, pois alimenta a atribui
 - **Na tela:** "Sem CNPJ a empresa fica em análise"
 
 ```narracao id=c3-04
-A empresa é opcional, mas sem CNPJ ela fica em análise até completar o cadastro. Se o CNPJ já existir, o sistema avisa e vincula em vez de duplicar. CPF ou CNPJ inválido é recusado na hora.
+A empresa é opcional. Se você informar uma empresa sem CNPJ, ela fica em análise até o cadastro ser completado. Se o CNPJ já existir, o sistema avisa e vincula à empresa que já está lá. E CPF ou CNPJ inválido é recusado na hora.
 ```
 
 ---
@@ -159,14 +159,14 @@ A empresa é opcional, mas sem CNPJ ela fica em análise até completar o cadast
 - **Ação:** clicar em **Oportunidades** no menu; mostrar o quadro carregando.
 
 ```narracao id=c4-01
-Lead qualificado vira oportunidade e aparece aqui. No topo você alterna entre Kanban, com uma coluna por etapa, e Lista, em formato de tabela.
+Todo lead qualificado vira oportunidade e aparece nesta tela. No topo você escolhe como quer ver: em Kanban, com uma coluna para cada etapa, ou em Lista, como uma tabela.
 ```
 
 ### c4-02 · Escolher o funil
 - **Ação:** abrir o seletor de funil; mostrar **Visão Geral (Todas)**, a lista em **Suas pipelines** e o item **Criar nova Pipeline**.
 
 ```narracao id=c4-02
-No seletor do topo você escolhe o funil. Visão Geral junta todas as oportunidades, Suas pipelines separa cada frente, e ali mesmo dá para Criar nova Pipeline.
+O seletor do topo escolhe o funil. Visão Geral junta as oportunidades de todos eles. Em Suas pipelines você abre um funil de cada vez. E é ali também que fica o botão Criar nova Pipeline.
 ```
 
 ### c4-03 · O card
@@ -174,7 +174,7 @@ No seletor do topo você escolhe o funil. Visão Geral junta todas as oportunida
 - **Na tela:** "O clipe = proposta em PDF anexada"
 
 ```narracao id=c4-03
-O card resume título, valor, prioridade, tags e responsável. O clipe indica proposta em PDF anexada, e cards parados além do limite da etapa ganham destaque.
+Cada card mostra o título, o valor, a prioridade, as tags e o responsável. O clipe avisa que tem uma proposta em PDF anexada. E o card que ficou parado mais tempo do que a etapa permite aparece em destaque.
 ```
 
 ### c4-04 · Arrastar e fechar
@@ -182,7 +182,7 @@ O card resume título, valor, prioridade, tags e responsável. O clipe indica pr
 - **Na tela:** "Arraste o card para encerrar. Fechado sai do quadro."
 
 ```narracao id=c4-04
-Arraste o card para avançar de etapa. Para encerrar, arraste até a faixa Fechar negócio e marque como ganho ou perdido. O card sai do quadro, mas segue acessível em Fechadas.
+Para avançar uma oportunidade, arraste o card para a próxima etapa. Para encerrar, arraste até a faixa Fechar negócio e marque como ganho ou perdido. O card sai do quadro, mas continua disponível em Fechadas.
 ```
 
 ### c4-05 · Quando a etapa trava
@@ -190,7 +190,7 @@ Arraste o card para avançar de etapa. Para encerrar, arraste até a faixa Fecha
 - **Na tela:** "Trava de etapa = requisito pendente"
 
 ```narracao id=c4-05
-Se o card voltar com o aviso de etapa bloqueada, não é erro: existe uma trava exigindo uma tarefa concluída antes. A janela mostra o que falta; conclua o requisito e o card passa.
+Às vezes o card volta sozinho, com o aviso de etapa bloqueada. Não é erro. Essa etapa exige uma tarefa concluída antes. A janela mostra o que está faltando. Conclua a tarefa e o card passa.
 ```
 
 ---
@@ -201,21 +201,21 @@ Se o card voltar com o aviso de etapa bloqueada, não é erro: existe uma trava 
 - **Ação:** clicar num card; mostrar a ficha; clicar no campo **Valor**, digitar e confirmar.
 
 ```narracao id=c5-01
-Clique no card para abrir a ficha. Etapa, valor, prioridade, origem, previsão, responsável, contato, empresa e tags ficam no topo e editam no próprio campo. É esse Valor que o Dashboard soma.
+Clique no card para abrir a ficha da oportunidade. No topo ficam etapa, valor, prioridade, origem, previsão, responsável, contato, empresa e tags, e você edita cada um no próprio campo. Mantenha o Valor certo, porque é ele que o Dashboard soma.
 ```
 
 ### c5-03 · Registrar o que aconteceu
 - **Ação:** usar os botões **Anotação**, **Ligação** e **E-mail**; escrever uma anotação e salvar.
 
 ```narracao id=c5-03
-Abaixo das propriedades você registra o andamento em Anotação, Ligação ou E-mail. Tudo fica salvo no histórico da negociação para o time acompanhar.
+Abaixo das propriedades você registra o que aconteceu, como Anotação, Ligação ou E-mail. Tudo fica guardado no histórico da negociação, e o time acompanha por ali.
 ```
 
 ### c5-04 · A proposta
 - **Ação:** abrir o bloco **Proposta**, anexar um PDF de exemplo e mostrar o clipe aparecendo no card; depois **Remover**.
 
 ```narracao id=c5-04
-No bloco Proposta você anexa o PDF enviado ao cliente. O arquivo fica preso à negociação e acende o clipe no card. Remover tira só o PDF.
+No bloco Proposta você anexa o PDF que mandou para o cliente. O arquivo fica guardado nessa negociação e acende o clipe no card. Se você clicar em Remover, sai só o PDF.
 ```
 
 ### c5-05 · Ganho ou perdido
@@ -223,7 +223,7 @@ No bloco Proposta você anexa o PDF enviado ao cliente. O arquivo fica preso à 
 - **Na tela:** "Perdido pede motivo"
 
 ```narracao id=c5-05
-Fechou? Marcar como ganho registra a data real e soma no valor ganho do Dashboard. Não fechou? Marcar como perdido exige o motivo, mostrando onde perdemos negócio.
+Quando o negócio fecha, marque como ganho. O sistema registra a data e soma o valor no ganho do Dashboard. Quando não fecha, marque como perdido e informe o motivo. É esse motivo que mostra onde a gente está perdendo negócio.
 ```
 
 ### c5-06 · Descartar não é perder
@@ -231,7 +231,7 @@ Fechou? Marcar como ganho registra a data real e soma no valor ganho do Dashboar
 - **Na tela:** "Descartar: nem devia negociar · Perder: negociou e não fechou"
 
 ```narracao id=c5-06
-Não misture os dois. Descartar é para lead que nem deveria negociar, como teste ou fora do perfil. Perder é oportunidade negociada que não fechou, e só ela entra na análise comercial.
+Cuidado para não misturar descartar com perder. Descartar é para o lead que nem deveria ter entrado em negociação, como um teste ou alguém fora do perfil. Perder é para a oportunidade que foi negociada e não fechou. Só a perda entra na análise comercial.
 ```
 
 ---
@@ -242,7 +242,7 @@ Não misture os dois. Descartar é para lead que nem deveria negociar, como test
 - **Ação:** abrir **Tarefas** no menu; alternar **Lista**, **Calendário** e **Por status**.
 
 ```narracao id=c6-01
-Tarefas é a lista do dia do time. Alterne entre Lista para priorizar prazos, Calendário para ver a semana, e Por status para acompanhar em colunas.
+Tarefas é a lista do dia do time, e você pode ver de três jeitos. Lista ajuda a priorizar pelos prazos. Calendário mostra a semana. E Por status organiza tudo em colunas.
 ```
 
 ### c6-02 · Os recortes rápidos
@@ -250,21 +250,21 @@ Tarefas é a lista do dia do time. Alterne entre Lista para priorizar prazos, Ca
 - **Na tela:** "Comece por Atrasadas e Para hoje"
 
 ```narracao id=c6-02
-Os recortes no topo aceleram o dia: Em aberto, Para hoje, Atrasadas, Bloqueando etapa e Exigidas para avançar funil. Comece pelas atrasadas e de hoje, e cheque se está travando alguém.
+Os recortes do topo filtram com um clique: Em aberto, Para hoje, Atrasadas, Bloqueando etapa e Exigidas para avançar funil. Comece pelas atrasadas e pelas de hoje. Depois veja se alguma tarefa sua está travando o negócio de outra pessoa.
 ```
 
 ### c6-03 · De onde vem cada tarefa
 - **Ação:** abrir o filtro de origem e mostrar **Manual**, **Requisito de etapa** e **Passo do ciclo**.
 
 ```narracao id=c6-03
-As tarefas têm três origens: Manual, criada pela equipe; Requisito de etapa, exigida pelas travas do funil; e Passo do ciclo, gerada automaticamente pelo fluxo.
+Uma tarefa pode nascer de três lugares. Manual é a que alguém da equipe criou. Requisito de etapa é a que o funil exige para o negócio andar. E Passo do ciclo é a que o fluxo cria sozinho.
 ```
 
 ### c6-04 · Criar uma tarefa
 - **Ação:** criar uma tarefa; usar os atalhos de prazo **Hoje**, **Amanhã**, **+3 dias** e **+7 dias**; escolher o registro ligado e o responsável.
 
 ```narracao id=c6-04
-Ao criar, defina título, responsável e prazo pelos atalhos Hoje, Amanhã, mais três ou mais sete dias. Vincule sempre ao lead ou à oportunidade para aparecer na ficha e no histórico.
+Ao criar uma tarefa, dê um título, escolha o responsável e defina o prazo. Os atalhos ajudam: Hoje, Amanhã, mais três dias ou mais sete dias. E vincule sempre ao lead ou à oportunidade, para a tarefa aparecer na ficha e no histórico.
 ```
 
 ### c6-05 · Bloqueia etapa
@@ -272,7 +272,7 @@ Ao criar, defina título, responsável e prazo pelos atalhos Hoje, Amanhã, mais
 - **Na tela:** "Impede entrar · Impede sair"
 
 ```narracao id=c6-05
-Marcar Bloqueia etapa trava o funil até a tarefa ser concluída: Impede entrar barra a chegada à etapa, e Impede sair trava o avanço. Conclua a tarefa e o negócio libera na hora.
+A caixa Bloqueia etapa faz a tarefa travar o funil enquanto não for concluída. Com Impede entrar, o negócio não chega naquela etapa. Com Impede sair, ele não avança dela. Quando a tarefa é concluída, o negócio é liberado na hora.
 ```
 
 ---
@@ -283,21 +283,21 @@ Marcar Bloqueia etapa trava o funil até a tarefa ser concluída: Impede entrar 
 - **Ação:** abrir **Pessoas & Empresas**; alternar as abas **Pessoas** e **Empresas**.
 
 ```narracao id=c7-01
-Pessoas e Empresas centraliza o cadastro em duas abas. O vínculo é de mão dupla, com cargo e contato padrão: atualizou de um lado, atualizou nos dois.
+Pessoas e Empresas é o cadastro, dividido em duas abas. A pessoa fica ligada à empresa, com cargo e contato padrão. Esse vínculo vale para os dois lados: o que você atualiza em uma ficha aparece na outra.
 ```
 
 ### c7-02 · O que a ficha mostra
 - **Ação:** abrir uma pessoa; percorrer dados cadastrais, vínculos, oportunidades e a aba **Histórico**.
 
 ```narracao id=c7-02
-A ficha reúne dados cadastrais, vínculos, oportunidades e a aba Histórico de todos os funis. Tarefas não moram aqui: ficam na negociação e na tela Tarefas.
+A ficha reúne os dados cadastrais, os vínculos, as oportunidades e a aba Histórico, que junta todos os funis. As tarefas não ficam aqui. Elas ficam na negociação e na tela Tarefas.
 ```
 
 ### c7-03 · Ciclo de vida
 - **Ação:** abrir o filtro **Ciclo de vida** e passar por Lead, Em negociação, Cliente e Inativo.
 
 ```narracao id=c7-03
-O ciclo de vida anda quase sempre sozinho: Lead para quem chegou, Em negociação com oportunidade aberta e Cliente após o primeiro ganho. Só Inativo você marca à mão.
+O ciclo de vida quase sempre anda sozinho. Quem chegou é Lead. Quem tem oportunidade aberta está Em negociação. E depois do primeiro ganho, vira Cliente. O único que você marca à mão é Inativo.
 ```
 
 ### c7-04 · Empresa em análise
@@ -305,7 +305,7 @@ O ciclo de vida anda quase sempre sozinho: Lead para quem chegou, Em negociaçã
 - **Na tela:** "CNPJ preenchido = sai de análise"
 
 ```narracao id=c7-04
-Empresa sem CNPJ fica Em análise. Use o filtro Empresas sem CNPJ para limpar o cadastro: assim que o CNPJ entra, ela sai de análise e conclui sozinha as tarefas de informar CNPJ.
+A empresa cadastrada sem CNPJ fica Em análise. Para limpar o cadastro, use o filtro Empresas sem CNPJ. Assim que você preenche o CNPJ, a empresa sai de análise e as tarefas de informar CNPJ são concluídas sozinhas.
 ```
 
 ### c7-05 · CPF e LGPD
@@ -313,14 +313,14 @@ Empresa sem CNPJ fica Em análise. Use o filtro Empresas sem CNPJ para limpar o 
 - **Na tela:** "Revelar fica no log de auditoria"
 
 ```narracao id=c7-05
-CPF é dado sensível: fica criptografado e mascarado. Só gerente e administrador podem revelar, e cada acesso vai para o log de auditoria. Nunca copie CPF para fora do sistema.
+O CPF é um dado sensível, por isso fica criptografado e aparece mascarado. Só gerente e administrador podem revelar, e cada vez que alguém revela fica registrado no log de auditoria. Nunca copie um CPF para fora do sistema.
 ```
 
 ### c7-06 · A tela Clientes
 - **Ação:** abrir **Clientes**; mostrar as colunas Cliente, Tipo, Documento, Contato padrão, Oportunidades, Valor ganho e Cliente desde; clicar em **Adicionar cliente existente** e mostrar a opção de cliente de antes do sistema.
 
 ```narracao id=c7-06
-Clientes lista quem já fechou, com tipo, documento, contato padrão, oportunidades, valor ganho e data. Quem já comprava antes do sistema entra em Adicionar cliente existente, com marca de legado.
+A tela Clientes lista quem já fechou negócio, com tipo, documento, contato padrão, oportunidades, valor ganho e data. Para quem já era cliente antes do sistema, use Adicionar cliente existente. Ele entra com a marca de legado.
 ```
 
 ---
@@ -333,7 +333,7 @@ Clientes lista quem já fechou, com tipo, documento, contato padrão, oportunida
 - **Ação:** em Oportunidades, clicar na engrenagem **Configurações das pipelines**; mostrar as abas **Geral**, **Etapas**, **Campos personalizados** e **Tags**.
 
 ```narracao id=c8-01
-A engrenagem em Oportunidades abre Configurações das pipelines, com quatro abas: Geral, Etapas, Campos personalizados e Tags. Como vale para todo o time, só gerente ou administrador edita.
+Em Oportunidades, a engrenagem abre as Configurações das pipelines. São quatro abas: Geral, Etapas, Campos personalizados e Tags. O que muda aqui muda para o time inteiro, por isso só gerente ou administrador edita.
 ```
 
 ### c8-02 · A pipeline padrão
@@ -341,14 +341,14 @@ A engrenagem em Oportunidades abre Configurações das pipelines, com quatro aba
 - **Na tela:** "Default: é nela que o site entrega"
 
 ```narracao id=c8-02
-A pipeline marcada como Default recebe os leads do site. Por isso não pode ser arquivada nem excluída e precisa manter sempre uma etapa do tipo lead. As demais podem ser arquivadas.
+A pipeline marcada como Default é a que recebe os leads do site. Por isso ela não pode ser arquivada nem excluída, e precisa ter sempre uma etapa do tipo lead. As outras pipelines podem ser arquivadas.
 ```
 
 ### c8-03 · As etapas
 - **Ação:** na aba **Etapas**, clicar numa etapa; mostrar nome, cor, tipo, probabilidade e limite de estagnação.
 
 ```narracao id=c8-03
-Em Etapas você configura nome, cor e tipo: lead, aberta, ganha ou perdida. A probabilidade alimenta a previsão ponderada do Dashboard, e o limite de dias destaca cards parados.
+Na aba Etapas você define o nome, a cor e o tipo de cada etapa: lead, aberta, ganha ou perdida. A probabilidade entra na previsão ponderada do Dashboard. E o limite de dias é o que faz o card parado aparecer em destaque.
 ```
 
 ### c8-04 · Requisitos e travas
@@ -356,21 +356,21 @@ Em Etapas você configura nome, cor e tipo: lead, aberta, ganha ou perdida. A pr
 - **Na tela:** "Só pendência · Impede entrar · Impede sair"
 
 ```narracao id=c8-04
-Os requisitos têm três efeitos: Só pendência avisa sem travar; Impede entrar barra a chegada; e Impede sair barra o avanço. Impedir entrada na primeira etapa não trava, porque o lead já nasce nela.
+Um requisito de etapa pode funcionar de três jeitos. Só pendência avisa, mas não trava. Impede entrar não deixa o negócio chegar na etapa. Impede sair não deixa ele avançar. Um detalhe: impedir a entrada na primeira etapa não trava nada, porque o lead já nasce nela.
 ```
 
 ### c8-05 · Fontes de entrada
 - **Ação:** abrir **Fontes de entrada**; mostrar a fonte ligada, a chave e o exemplo de envio; clicar em **Copiar**.
 
 ```narracao id=c8-05
-Em Fontes de entrada você liga formulários e landing pages ao funil. Sem fonte ligada, não dá para cadastrar lead à mão. Ali também ficam a chave e o exemplo de envio para integrações.
+Em Fontes de entrada você liga os formulários e as landing pages ao funil. Enquanto o funil não tiver uma fonte ligada, ninguém consegue cadastrar lead à mão nele. É ali também que ficam a chave e o exemplo de envio para as integrações.
 ```
 
 ### c8-06 · Campos personalizados e tags
 - **Ação:** abrir **Campos personalizados** e mostrar o inspetor de fontes; depois a aba **Tags** com o catálogo.
 
 ```narracao id=c8-06
-Campos personalizados mapeia dados extras das páginas externas pelo inspetor de fontes. Já a aba Tags mantém o catálogo único da equipe, evitando etiquetas repetidas para a mesma coisa.
+Campos personalizados serve para guardar os dados extras que chegam das páginas externas, e o inspetor de fontes mostra quais são. Já a aba Tags tem o catálogo único da equipe, para ninguém criar duas etiquetas para a mesma coisa.
 ```
 
 ---
@@ -381,21 +381,21 @@ Campos personalizados mapeia dados extras das páginas externas pelo inspetor de
 - **Na tela:** a rotina, um item por vez.
 
 ```narracao id=c9-01
-A rotina é simples. De manhã, limpe a fila de leads, qualificando ou descartando com motivo. Olhe as tarefas atrasadas e de hoje, mantenha valor, etapa e notas em dia, e revise cards parados no fim do dia.
+A rotina do dia é simples. De manhã, limpe a fila de leads: qualifique ou descarte com motivo. Depois veja as tarefas atrasadas e as de hoje. Ao longo do dia, mantenha valor, etapa e anotações atualizados. E antes de sair, dê uma olhada nos cards parados.
 ```
 
 ### c9-02 · Os erros mais comuns
 - **Na tela:** os cinco erros, um por vez.
 
 ```narracao id=c9-02
-Evite cinco erros comuns: deixar oportunidade sem valor, confundir descartar lead com perder negócio, criar tag para o que já é campo, duplicar empresa em vez de vincular pelo CNPJ e marcar teste como ganho, sujando o Dashboard.
+Cinco erros aparecem bastante. Deixar oportunidade sem valor. Confundir descartar lead com perder negócio. Criar tag para o que já é um campo. Cadastrar a empresa de novo, em vez de vincular pelo CNPJ. E marcar teste como ganho, o que suja os números do Dashboard.
 ```
 
 ### c9-03 · Fechamento
 - **Tela:** admin, menu **Documentação**.
 
 ```narracao id=c9-03
-Se bater dúvida, consulte a Documentação no fim do menu, com tudo em texto e busca. E antes de mudar regras do funil, fale com quem cuida das pipelines. Boas vendas.
+Se bater dúvida, abra a Documentação, no fim do menu. Está tudo lá em texto, com busca. E antes de mudar qualquer regra do funil, fale com quem cuida das pipelines. Boas vendas.
 ```
 
 ---
