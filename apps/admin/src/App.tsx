@@ -21,6 +21,7 @@ import { EmptyState, Page, PageHeader } from './shared/components/ui';
 import ToastHost from './shared/components/Toasts';
 import GlobalScrollLight from './shared/components/GlobalScrollLight';
 import { TagManagerHost } from './features/tags/components/TagsAdmin';
+import MobileDock from './shared/components/MobileDock';
 import NotificationBell from './shared/components/NotificationBell';
 import { initWorkflowSync } from './features/workflow/lib/workflowSync';
 import { initCrmSync } from './features/crm/lib/crmSync';
@@ -32,7 +33,7 @@ import { useCan } from './features/access/lib/permissions';
 import { initials } from './shared/lib/format';
 import { localUserStore } from './features/access/mocks/team';
 import { useStore } from './shared/lib/store';
-import { loadDarkTheme, saveDarkTheme } from './shared/lib/theme';
+import { loadDarkTheme, saveDarkTheme, themeColor } from './shared/lib/theme';
 import { LoadingState } from './shared/components/LoadingState';
 import { loadAutomationServer } from './features/email/lib/automationsApi';
 
@@ -118,6 +119,7 @@ export default function App() {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDarkMode);
     saveDarkTheme(isDarkMode);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', themeColor(isDarkMode));
     return () => { document.documentElement.classList.remove('dark'); };
   }, [isDarkMode]);
 
@@ -347,6 +349,7 @@ export default function App() {
               <Suspense fallback={<Loading />}>{page}</Suspense>
             </ErrorBoundary>
           </main>
+          <MobileDock path={path} menuOpen={isMobileMenuOpen} onMenu={() => setIsMobileMenuOpen((v) => !v)} onNavigate={() => setIsMobileMenuOpen(false)} />
         </div>
         <ToastHost />
         <GlobalScrollLight />

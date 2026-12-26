@@ -13,6 +13,7 @@ import {
   Info,
   Lightbulb,
   Link2,
+  Menu,
   Play,
   Search,
   ShieldAlert,
@@ -337,7 +338,7 @@ function groupSections(sections: DocSection[]): { group: string; items: DocSecti
 }
 
 export default function Docs({ sectionId }: { sectionId?: string }) {
-  const { navigate } = useShell();
+  const { navigate, openMenu } = useShell();
   const resolvedDoc = useMemo(() => getDocById(sectionId), [sectionId]);
 
   const [manualAudience, setManualAudience] = useState<{ forSection?: string; value: DocAudience } | null>(null);
@@ -346,6 +347,8 @@ export default function Docs({ sectionId }: { sectionId?: string }) {
     : resolvedDoc.audience;
   const [area, setArea] = useState<DocArea | 'all'>('all');
   const [cmdOpen, setCmdOpen] = useState(false);
+  // Só no celular: lá o índice abre e fecha, para a tela começar pelo texto.
+  const [indexOpen, setIndexOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [activeHeading, setActiveHeading] = useState<string>('');
@@ -405,6 +408,7 @@ export default function Docs({ sectionId }: { sectionId?: string }) {
     setManualAudience({ forSection: doc.id, value: doc.audience });
     navigate(`/docs/${doc.id}`);
     setCmdOpen(false);
+    setIndexOpen(false);
     articleRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
@@ -438,6 +442,7 @@ export default function Docs({ sectionId }: { sectionId?: string }) {
     <div className="sdocs">
       <header className="sdocs-top">
         <div className="sdocs-top-left">
+          <button type="button" className="mobile-menu-btn" onClick={openMenu} aria-label="Abrir menu"><Menu size={24} /></button>
           {/* O cabeçalho do admin já diz "Documentação": aqui só a troca de público, para a barra não repetir marca. */}
           <div className="sdocs-seg" role="tablist" aria-label="Público da documentação">
             <button
@@ -479,7 +484,17 @@ export default function Docs({ sectionId }: { sectionId?: string }) {
       </header>
 
       <div className="sdocs-layout">
-        <aside className="sdocs-sidebar" aria-label="Índice de capítulos">
+        <button
+          type="button"
+          className="sdocs-index-toggle"
+          aria-expanded={indexOpen}
+          aria-controls="sdocs-index"
+          onClick={() => setIndexOpen((v) => !v)}
+        >
+          <span>Capítulos</span>
+          <ChevronRight size={16} aria-hidden="true" />
+        </button>
+        <aside id="sdocs-index" className="sdocs-sidebar" data-open={indexOpen || undefined} aria-label="Índice de capítulos">
           {audience === 'team' && (
             <div className="sdocs-persona-box">
               <span className="sdocs-persona-label">Filtrar por área</span>

@@ -217,7 +217,12 @@ button.an-bar[aria-pressed="true"] .an-bar-label { font-weight: 700; color: var(
 .an-sheet-visits .an-sub { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
 @media (max-width: 760px) {
   .an-sheet-facts > div { grid-template-columns: 1fr; gap: 2px; }
-  .an-visitor { flex-wrap: wrap; }
+  .an-filters select { min-height: 40px; font-size: 16px; }
+  /* Nome na primeira linha; etapa e tempo embaixo, alinhados ao nome (logo de 28px + 12px de vão). */
+  .an-visitor { flex-wrap: wrap; row-gap: 6px; }
+  .an-visitor .an-feed-name { flex: 1 1 calc(100% - 40px); }
+  .an-visitor .an-feed-name + * { margin-left: 40px; }
+  .an-visitor time { margin-left: auto; }
 }
 
 /* Visão geral (Overview.tsx): o painel de visitas é a única caixa; o resto se separa por fio e tipografia. */

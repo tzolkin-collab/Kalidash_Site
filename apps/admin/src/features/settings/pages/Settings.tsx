@@ -201,13 +201,13 @@ function ProfileTab() {
         </p>
 
         <ul className="row-list" style={{ margin: 0 }}>
-          <li className="row-item" style={{ display: 'flex', alignItems: 'center', gap: '14px', padding: '12px 16px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '38px', height: '38px', borderRadius: '10px', background: 'var(--bg-hover, rgba(125,125,125,0.06))', border: '1px solid var(--border-subtle)' }}>
+          <li className="row-item" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px 14px', padding: '12px 16px' }}>
+            <div style={{ display: 'flex', flex: 'none', alignItems: 'center', justifyContent: 'center', width: '38px', height: '38px', borderRadius: '10px', background: 'var(--bg-hover, rgba(125,125,125,0.06))', border: '1px solid var(--border-subtle)' }}>
               <GoogleIcon />
             </div>
 
             <div className="cell-stack" style={{ flex: 1, minWidth: '180px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px' }}>
                 <span className="cell-primary" style={{ fontWeight: 600 }}>Google Workspace</span>
                 <StatusBadge tone={isGoogleConnected ? 'success' : 'neutral'}>
                   {isGoogleConnected ? 'Conectada' : 'Não conectada'}
@@ -227,8 +227,8 @@ function ProfileTab() {
       <section className="panel-card">
         <h2 className="section-title">Sessão & Segurança</h2>
         {auth.status === 'in' ? (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px' }}>
-            <p className="text-sm text-muted" style={{ margin: 0 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px 16px' }}>
+            <p className="text-sm text-muted" style={{ flex: '1 1 260px', margin: 0 }}>
               Você entrou com a conta Google {me.email}. A sessão dura 7 dias a partir do último uso e termina ao sair; se um Admin mudar o seu perfil ou desativar o seu acesso, vale na hora.
             </p>
             <button type="button" className="btn" onClick={() => void logout()}><LogOut size={14} /> Sair</button>

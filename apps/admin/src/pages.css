@@ -1942,7 +1942,7 @@ textarea.inline-input { resize: vertical; }
 .info-pop-card[data-align="end"] { left: auto; right: 0; }
 .info-pop-card strong { display: block; margin-bottom: 4px; font-size: 13px; }
 .info-pop-card a { text-decoration: underline; }
-@media (max-width: 640px) { .info-pop-label { display: none; } .info-pop-btn { padding: 0 9px; } .info-pop { position: static; } .info-pop-card { left: 16px; right: 16px; width: auto; } }
+@media (max-width: 640px) { .info-pop-btn { height: 36px; } .info-pop { position: static; } .info-pop-card { left: 16px; right: 16px; width: auto; } }
 
 /* Dashboard por widgets: grade de 12 colunas; o modo Personalizar mostra a barra de edição em cada bloco. */
 .dash-wrap { container-type: inline-size; container-name: dash; }
@@ -2070,11 +2070,14 @@ body[data-metric-dragging] { cursor: grabbing; user-select: none; }
   .page-actions { width: 100%; justify-content: flex-start; }
   .dash-wrap, .dash-grid, .dash-item, .dash-body, .panel-card { min-width: 0; max-width: 100%; }
   .panel-card { padding: 14px; }
+  /* Dois por linha: um número por linha fazia a Dashboard começar com quatro telas de espaço vazio. */
   .dash-hero, .dash-attn,
-  .dash-item .dash-hero, .dash-item .dash-attn { grid-template-columns: minmax(0, 1fr); }
-  .dash-hero-item { padding: 14px 0; border-left: 0 !important; }
-  .dash-hero-item + .dash-hero-item { border-top: 1px solid var(--border-subtle); }
-  .dash-attn-tile { padding: 14px; }
+  .dash-item .dash-hero, .dash-item .dash-attn { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash-attn { gap: 8px; }
+  .dash-hero-item { padding: 14px 0 14px 14px; }
+  .dash-hero-item:nth-child(odd) { padding: 14px 14px 14px 0; }
+  .dash-hero-value { font-size: 22px; }
+  .dash-attn-tile { padding: 12px; }
   .dash-attn-value { font-size: 28px; }
   .toolbar, .table-toolbar { gap: 8px; max-width: 100%; }
   .toolbar > *, .table-toolbar > * { max-width: 100%; min-width: 0; }
@@ -3632,3 +3635,115 @@ body[data-metric-dragging] { cursor: grabbing; user-select: none; }
 .gp-f.is-coltitle { font-family: var(--g-title); font-size: 21px; font-weight: 600; line-height: 1.28; letter-spacing: -0.02em; color: var(--g-ink); }
 @media (max-width: 720px) { .gp--cta, .gp--form, .gp--cols.ratio-50, .gp--cols.ratio-60-40, .gp--cols.ratio-40-60 { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 720px) { .gp--cards .gp-items, .gp--compare { grid-template-columns: minmax(0, 1fr); } .gp--compare .gp-side + .gp-side { padding-left: 0; border-left: 0; border-top: 1px solid var(--g-rule); } }
+
+/* ---------- Toque (celular) ----------
+   Fica no fim para vencer os tamanhos de cada componente.
+   Campo com letra menor que 16px faz o Safari do iPhone dar zoom ao tocar e não voltar. */
+@media (max-width: 768px) {
+  .input, .textarea, .app-wrapper select, .search-box input, .inline-input, .cp-hex-input, .slug-input,
+  .tp-search input, .tmg-search input, .material-chip-input, .material-input-sm, .sdocs-cmdk-head input,
+  .date-editor-fields input, .date-time-inputs input, .canvas-tags .canvas-category-input { font-size: 16px; }
+  .btn { min-height: 40px; }
+  .btn-sm { min-height: 36px; padding: 6px 10px; font-size: 13px; }
+  .search-box { min-height: 40px; }
+  .custom-select-wrapper.select-sm .custom-select-trigger { min-height: 40px; font-size: 13px; }
+  .chip { min-height: 36px; }
+  .icon-btn { min-width: 36px; height: 36px; }
+  .view-toggle-btn { min-height: 34px; }
+  .mobile-menu-btn { padding: 8px; margin: -4px 0 0 -8px; }
+  .page-back { min-height: 32px; margin-bottom: 2px; }
+  .an-link { min-height: 32px; }
+  .auto-var-chip { min-height: 32px; }
+  /* Etapa do funil: nome na primeira linha, tipo e botões na segunda. */
+  .stage-row { flex-wrap: wrap; }
+  .stage-row > .input { flex: 1 1 calc(100% - 40px); width: auto; }
+  .stage-row > .icon-btn { flex: none; }
+  .toast-close { padding: 9px; margin: -7px; }
+  .opp-card-trash { width: 36px; height: 36px; margin: -10px -12px -10px 0; }
+  /* A chave continua do mesmo tamanho; o que cresce é a área que responde ao dedo. */
+  .switch::after { content: ""; position: absolute; inset: -10px -5px; }
+}
+
+/* Link no meio do texto; como botão, sem a caixa cinza padrão do navegador. */
+button.link-inline { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.sheet-actions-row button.link-inline { font-size: 14px; }
+button.link-inline:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- App no celular ----------
+   Casca parada com a página rolando por dentro, barra de baixo com as telas do dia a dia e o menu com o resto. */
+.dock { display: none; }
+@media (max-width: 768px) {
+  :root { --dock-h: 56px; --dock-space: calc(var(--dock-h) + max(env(safe-area-inset-bottom), 6px)); }
+  html, body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+  button, a, summary, label { touch-action: manipulation; }
+
+  /* Os seletores abaixo levam #root ou .app-wrapper na frente porque index.css vem depois deste arquivo. */
+  #root .app-wrapper { box-sizing: border-box; height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+  /* Instalado não há barra de navegador que apareça e suma: vale a altura medida (viewport.ts). */
+  @media (display-mode: standalone), (display-mode: fullscreen) { #root .app-wrapper { height: var(--apph, 100dvh); } }
+  .kb-open #root .app-wrapper { height: var(--vvh, 100dvh); }
+  .app-wrapper .layout { flex-direction: column; }
+  .app-wrapper .main-content { min-height: 0; overflow: hidden; }
+  .page { overscroll-behavior: contain; }
+
+  /* O menu agora abre pela barra de baixo; o botão do topo só gastava a primeira linha. */
+  .app-wrapper .mobile-menu-btn { display: none; }
+
+  /* Cabeçalho: título e ações na mesma linha quando cabem; a frase de apoio fica para telas maiores. */
+  .page-header { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 12px; padding: 18px 0 14px; }
+  .page-header-main { width: auto; flex: 1 1 auto; }
+  .page-title { font-size: 25px; letter-spacing: -0.02em; }
+  .page-subtitle:not([data-keep]) { display: none; }
+  .page-actions { width: auto; }
+
+  /* Abaixo do conteúdo (z 20), para fichas e popups abertos cobrirem a barra. */
+  .dock { position: relative; z-index: 10; flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); box-sizing: border-box; height: var(--dock-space); padding: 4px 8px max(env(safe-area-inset-bottom), 6px); border-top: 1px solid var(--border-subtle); background: var(--bg-app); user-select: none; -webkit-user-select: none; }
+  .dock-item { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; padding: 0; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: 10.5px; font-weight: 500; letter-spacing: -0.02em; text-decoration: none; cursor: pointer; transition: color 160ms; }
+  .dock-item[data-on] { color: var(--accent); font-weight: 600; }
+  .dock-item svg { transition: scale 160ms cubic-bezier(0.32, 0.72, 0, 1); }
+  .dock-item:active svg { scale: 0.86; }
+  .dock-sel { position: absolute; top: 4px; left: 8px; width: calc((100% - 16px) / 5); height: calc(var(--dock-h) - 5px); background: color-mix(in srgb, var(--accent) 10%, transparent); clip-path: inset(0 round 14px); transition: translate 320ms cubic-bezier(0.32, 0.72, 0, 1); pointer-events: none; }
+  .kb-open .dock { display: none; }
+  .kb-open { --dock-space: 0px; }
+
+  /* Menu: gaveta larga, itens do tamanho do dedo, rolando por dentro. */
+  .app-wrapper .sidebar { box-sizing: border-box; width: min(84vw, 330px); padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); border-right: 0; border-radius: 0 20px 20px 0; transition: transform 260ms cubic-bezier(0.32, 0.72, 0, 1); }
+  .sidebar > nav { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .app-wrapper .sidebar .nav-link { box-sizing: border-box; min-height: 44px; font-size: 16px; }
+  .sidebar-user { flex: none; }
+
+  /* Fichas em tela cheia respeitam o relógio e a barra de gestos do aparelho. */
+  .peek-side { box-sizing: border-box; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  .peek-composer-bar { flex-wrap: wrap; gap: 8px; }
+  .peek-composer-bar .btn-primary { margin-left: auto; }
+
+  /* Notificações: folha na largura da tela (presa à barra lateral, sobravam 95px). */
+  .bell-panel { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); width: auto; max-height: 75dvh; }
+  .toast-host { left: 12px; right: 12px; bottom: calc(var(--dock-space) + 12px); width: auto; }
+
+  /* Registro em duas colunas, com o rótulo em cima do valor: cabem o dobro de registros por tela. */
+  .page .data-table-cards tbody tr, .opp-page .data-table-cards tbody tr { box-sizing: border-box; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; padding: 14px; border-radius: 14px; }
+  .page .data-table-cards td, .opp-page .data-table-cards td { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 3px; min-width: 0; padding: 0; border: 0; text-align: left; overflow-wrap: anywhere; }
+  .page .data-table-cards td > *, .opp-page .data-table-cards td > * { max-width: 100%; }
+  .page .data-table-cards td[data-label]::before, .opp-page .data-table-cards td[data-label]::before { margin: 0; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+  .page .data-table-cards td:first-child, .page .data-table-cards td:not([data-label]), .page .auto-rules-table td, .opp-page .data-table-cards td:first-child, .opp-page .data-table-cards td:not([data-label]) { grid-column: 1 / -1; }
+  .page .data-table-cards td:not([data-label]):not(:first-child), .opp-page .data-table-cards td:not([data-label]):not(:first-child) { flex-direction: row; justify-content: flex-end; }
+
+  /* Oportunidades: contexto e ações na mesma linha; filtros numa linha que rola. */
+  .opp-page { overflow-y: auto; overscroll-behavior: contain; }
+  .opp-page .header { flex-wrap: nowrap; min-height: 0; }
+  .opp-page .header > div { flex: none; flex-wrap: nowrap; }
+  .opp-page .header > div:first-child { flex: 1 1 0; min-width: 0; gap: 4px !important; }
+  .opp-page .header > div:first-child > button { min-width: 0; }
+  /* As configurações das pipelines continuam no menu do contexto ("Visão Geral"). */
+  .opp-page .header > div:first-child > .icon-btn { display: none; }
+  .opp-page .header .text-base { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; }
+  .opp-page .header .view-toggle { margin-right: 8px; }
+  .opp-page .header .view-toggle-btn { padding: 6px 9px; }
+
+  /* Recortes rápidos numa linha que rola, como as abas. */
+  .chip-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .chip-row::-webkit-scrollbar { display: none; }
+  .chip-row > * { flex: none; }
+}
+@media (max-width: 768px) and (prefers-reduced-motion: reduce) { .dock-sel, .dock-item, .dock-item svg, .sidebar { transition: none; } }

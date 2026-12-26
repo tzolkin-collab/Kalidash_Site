@@ -147,6 +147,9 @@
 .trend { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .trend .draw { stroke: var(--limestone); }
 .spark { width: 100%; }
+/* Sem non-scaling-stroke: junto com pathLength ele mede o tracejado em pixels da tela e deixava a linha partida quando o
+ * gráfico passa da escala do viewBox. O viewBox do celular mantém a proporção, então o traço normal não deforma. */
+.spark .draw { vector-effect: none; stroke-width: 1; }
 .wave { display: flex; align-items: center; justify-content: center; gap: 0.4em; height: 7em; }
 .bar { width: 0.5em; border-radius: 99px; background: var(--gold); }
 .capture { display: grid; grid-template-columns: 1fr 1fr; gap: 1.6em; }
