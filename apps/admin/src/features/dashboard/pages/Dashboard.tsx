@@ -12,7 +12,7 @@ import { tasksStore } from '../../workflow/mocks/tasks';
 import { useCrmMode } from '../../../shared/lib/crmMode';
 import { useSyncMode } from '../../workflow/lib/workflowSync';
 import { leadMetrics, leadOrigins, overdueTasks, taskMetrics } from '../lib/dashboardMetrics';
-import { activityByDay, activityByPerson, activityKinds, cpfReveals, discardReasons, firstContact, leadCampaigns, leadsBetween, lostCents, lostReasons, openByPipeline, openTasksByAssignee, periodWindows, salesCycle, weeklyTrend, winRate, wonBetween, wonByOwner } from '../lib/commercialMetrics';
+import { activityByDay, activityByPerson, activityKinds, cpfReveals, discardReasons, firstContact, firstMeasuredDay, leadCampaigns, leadsBetween, lostCents, lostReasons, openByPipeline, openTasksByAssignee, periodWindows, salesCycle, weeklyTrend, winRate, wonBetween, wonByOwner } from '../lib/commercialMetrics';
 import { changeRatio } from '../../../shared/lib/format';
 import { isSiteLead } from '../../analytics/lib/channels';
 import { historyStore } from '../../crm/lib/history';
@@ -154,6 +154,9 @@ export default function Dashboard() {
     };
   }, [opportunities, pipelines, period, leads, funnelPipe]);
 
+  // "Tudo" não tem janela: os leads do site contam só desde que o Analytics começou a medir as sessões.
+  const siteSince = site.status === 'ok' ? firstMeasuredDay(site.data.daily) : null;
+
   const data: DashData = {
     period, loading, stats, navigate, site,
     funnel: { pipelineId: funnelPipe?.id, name: funnelPipe?.name ?? '', options: activePipelines(pipelines).map((p) => ({ id: p.id, name: p.name })), choose: chooseFunnel },
@@ -175,7 +178,7 @@ export default function Dashboard() {
       const sparks = { wonSpark: weekly('won-value'), leadsSpark: weekly('leads-created') };
       if (!w) {
         const live = leads.filter((l) => !l.archivedAt);
-        return { wonCents: stats.wonCents, wonCount: stats.wonCount, wonDelta: null, newLeads: live.length, siteLeads: live.filter(isSiteLead).length, leadsDelta: null, hasPrevious: false, ...sparks };
+        return { wonCents: stats.wonCents, wonCount: stats.wonCount, wonDelta: null, newLeads: live.length, siteLeads: leadsBetween(leads.filter(isSiteLead), siteSince ?? 0, Date.now()), leadsDelta: null, hasPrevious: false, ...sparks };
       }
       const cur = wonBetween(opportunities, pipelines, w.from, w.to);
       const prev = wonBetween(opportunities, pipelines, w.prevFrom, w.prevTo);
@@ -183,7 +186,7 @@ export default function Dashboard() {
       // "Visita → lead" divide só os leads do site pelas sessões: outbound e projetos conectados não passam pelo site.
       const siteLeads = leadsBetween(leads.filter(isSiteLead), w.from, w.to);
       return { wonCents: cur.cents, wonCount: cur.count, wonDelta: changeRatio(cur.cents, prev.cents), newLeads: nl, siteLeads, leadsDelta: changeRatio(nl, leadsBetween(leads, w.prevFrom, w.prevTo)), hasPrevious: true, ...sparks };
-    }, [opportunities, pipelines, period, leads, tasks, history, stats.wonCents, stats.wonCount]),
+    }, [opportunities, pipelines, period, leads, tasks, history, siteSince, stats.wonCents, stats.wonCount]),
     c: useMemo(() => ({
       owners: wonByOwner(opportunities, pipelines, period),
       lost: lostReasons(opportunities, pipelines),

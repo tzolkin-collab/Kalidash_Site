@@ -264,6 +264,13 @@ export function periodWindows(period: Period, now = new Date()): Windows | null 
   return { from, to, prevFrom, prevTo };
 }
 
+/** Primeiro dia com sessão medida pelo Analytics (início em Brasília). No período "Tudo" a conta visita → lead começa
+ *  nele: lead de antes da medição não tem sessão do outro lado. null = nenhuma sessão medida. */
+export function firstMeasuredDay(daily: { date: string; sessions: number }[]): number | null {
+  const days = daily.filter((d) => d.sessions > 0).map((d) => d.date).sort();
+  return days.length ? startBR(days[0]) : null;
+}
+
 /** Valor e quantidade de oportunidades ganhas com `wonAt` entre `from` e `to`. */
 export function wonBetween(opps: Opportunity[], pipelines: Pipeline[], from: number, to: number): { cents: number; count: number } {
   let cents = 0;
