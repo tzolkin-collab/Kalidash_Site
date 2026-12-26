@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Copy, ExternalLink, Pencil, Plus, RotateCcw, Trash2, TriangleAlert, Unplug } from 'lucide-react';
+import { ChevronDown, Copy, ExternalLink, Pencil, Plus, RotateCcw, Trash2, TriangleAlert, Unplug } from 'lucide-react';
 import { pushErro } from '../../../shared/lib/notify';
 import { useCan } from '../../access/lib/permissions';
 import { activePipelines } from '../../workflow/lib/stages';
@@ -12,6 +12,11 @@ import { ago } from '../../access/lib/scopes';
 import { CustomSelect, EmptyState, Field, PopupDialog, SidePanel, Tabs } from '../../../shared/components/ui';
 import { TokensTab } from '../../access/components/Access';
 import { StatusBadge } from '../../../shared/components/badges';
+import { ProviderLogo } from '../../../shared/components/ProviderLogo';
+import { SiteLogo } from '../../analytics/components/SourceLogo';
+import { accountDomain } from '../../analytics/lib/brandLogos';
+import { SITE_PROJECT_ID, projectStatus, shortUrl } from '../lib/projectStatus';
+import type { ProjectStep } from '../lib/projectStatus';
 
 // Projetos conectados com a API ligada (CRM_API=1 e AUTH_API=1): o que aparece aqui está gravado no servidor.
 // Projeto = uma LP/site da Kalidash; formulários rastreados = quais formulários o connect.js observa; as chaves
@@ -23,9 +28,7 @@ const number = (n: number) => n.toLocaleString('pt-BR');
 const safeOrigin = (raw: string) => { try { return new URL(raw).origin; } catch { return raw; } };
 const FIELD_LABEL: Record<LeadField, string> = { nome: 'Nome', email: 'E-mail', telefone: 'Telefone', empresa: 'Empresa', cargo: 'Cargo', interesse: 'Interesse', mensagem: 'Mensagem' };
 
-function Panel({ children }: { children: React.ReactNode }) {
-  return <div className="settings-pane form-stack">{children}</div>;
-}
+const STEP_LABEL: Record<ProjectStep, string> = { pipeline: 'Escolher funil', key: 'Emitir chave', form: 'Adicionar formulário' };
 
 export default function ProjectsLive() {
   const can = useCan();
@@ -60,9 +63,11 @@ function ProjectsPane({ goKeys }: { goKeys: () => void }) {
   const [editing, setEditing] = useState<ApiProject | 'new' | null>(null);
   const [formOf, setFormOf] = useState<{ project: ApiProject; form: TrackedForm | null } | null>(null);
   const [unplug, setUnplug] = useState<ApiProject | null>(null);
+  const [removing, setRemoving] = useState<{ project: ApiProject; form: TrackedForm } | null>(null);
 
   const list = projects.data;
-  const current = open ?? list?.[0]?.id ?? ''; // null: ainda não mexeu, abre o primeiro; '': fechou tudo
+  // null: ainda não mexeu; com um projeto só, ele já abre. '': fechou tudo.
+  const current = open ?? (list?.length === 1 ? list[0].id : '');
 
   if (projects.status === 'error' && !list) {
     return (
@@ -75,9 +80,9 @@ function ProjectsPane({ goKeys }: { goKeys: () => void }) {
   }
   if (!list) return <div className="acc-skeleton" aria-busy="true" aria-label="Carregando">{[92, 81, 70].map((w) => <span key={w} style={{ width: `${w}%` }} />)}</div>;
 
-  const pipeName = (p: ApiProject) => pipelines.find((x) => x.id === p.pipelineId)?.name ?? p.pipelineId ?? 'Sem funil';
-  const stageName = (p: ApiProject) => pipelines.find((x) => x.id === p.pipelineId)?.stages.find((s) => s.id === p.stageId)?.name ?? p.stageId ?? '—';
-  const keysOf = (p: ApiProject) => tokens.data?.filter((t) => t.projectId === p.id && t.status === 'ACTIVE') ?? [];
+  const pipeOf = (p: ApiProject) => pipelines.find((x) => x.id === p.pipelineId);
+  const stageName = (p: ApiProject) => pipeOf(p)?.stages.find((s) => s.id === p.stageId)?.name ?? p.stageId ?? '';
+  const keysOf = (p: ApiProject) => tokens.data?.filter((t) => t.projectId === p.id && t.status === 'ACTIVE');
 
   const confirmUnplug = async () => {
     if (!unplug) return;
@@ -85,11 +90,22 @@ function ProjectsPane({ goKeys }: { goKeys: () => void }) {
     if ('error' in res) pushErro('Não foi possível desconectar o projeto', res.error);
     setUnplug(null);
   };
+  const confirmRemove = async () => {
+    if (!removing) return;
+    const res = await deleteForm(removing.project.id, removing.form.id);
+    if ('error' in res) pushErro('Não foi possível remover o formulário', res.error);
+    setRemoving(null);
+  };
+  const doStep = (p: ApiProject, step: ProjectStep) => {
+    if (step === 'key') goKeys();
+    else if (step === 'form') setFormOf({ project: p, form: null });
+    else setEditing(p);
+  };
 
   return (
     <>
       <div className="pane-head">
-        <p className="section-sub" style={{ margin: 0 }}>Cada projeto é uma LP ou site da Kalidash. O envio dos formulários vira um <strong>lead</strong> no funil escolhido, com a fonte do projeto. O que padroniza é o snippet, não a tecnologia.</p>
+        <p className="section-sub" style={{ margin: 0 }}>Cada envio de formulário vira um lead no funil do projeto.</p>
         <button type="button" className="btn btn-solid" onClick={() => setEditing('new')}><Plus size={14} /> Conectar projeto</button>
       </div>
 
@@ -98,74 +114,81 @@ function ProjectsPane({ goKeys }: { goKeys: () => void }) {
           Conecte a LP ou o site, cadastre o formulário e emita uma chave do snippet. Os envios aparecem em Leads.
         </EmptyState>
       ) : (
-        <div className="project-list">
+        <div className="cp-list">
+          <div className="cp-cols" aria-hidden="true"><span>Projeto</span><span>Leads entram em</span><span className="cp-num">Envios</span><span>Último envio</span><span>Situação</span><span /></div>
           {list.map((p) => {
             const expanded = current === p.id;
-            const k = keysOf(p);
+            const keys = keysOf(p);
+            const status = projectStatus(p, keys);
+            const isSite = p.id === SITE_PROJECT_ID;
+            const pipe = pipeOf(p);
             return (
-              <article key={p.id} className="project-card">
-                <button type="button" className="project-head" onClick={() => setOpen(expanded ? '' : p.id)} aria-expanded={expanded}>
-                  {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                  <div className="cell-stack" style={{ flex: 1, textAlign: 'left' }}>
-                    <span className="cell-primary">{p.name}</span>
-                    <span className="text-xs text-muted">{p.url}</span>
-                  </div>
-                  <div className="tag-row">
-                    <StatusBadge tone={k.length ? 'success' : 'warning'}>{k.length ? `${k.length} chave${k.length > 1 ? 's' : ''} ativa${k.length > 1 ? 's' : ''}` : 'Sem chave'}</StatusBadge>
-                    <StatusBadge tone={p.forms.length ? 'neutral' : 'warning'}>{p.forms.length} formulário{p.forms.length === 1 ? '' : 's'}</StatusBadge>
-                  </div>
+              <article key={p.id} className="cp-item" data-open={expanded || undefined}>
+                <button type="button" className="cp-row" onClick={() => setOpen(expanded ? '' : p.id)} aria-expanded={expanded}>
+                  <span className="cp-name">
+                    {isSite ? <SiteLogo size={32} /> : <ProviderLogo name={p.name} domain={accountDomain(p.url)} size={32} />}
+                    <span className="cell-stack"><span className="cell-primary">{p.name}</span><span className="cp-url">{shortUrl(p.url)}</span></span>
+                  </span>
+                  <span className="cp-dest">{p.pipelineId ? <>{pipe?.name ?? p.pipelineId}{stageName(p) && <span className="text-muted"> › {stageName(p)}</span>}</> : <span className="text-muted">Nenhum funil</span>}</span>
+                  <span className="cp-num"><span className="cp-cap">Envios </span>{number(p.submissions)}</span>
+                  <span className="cp-last">{p.lastSubmissionAt ? ago(p.lastSubmissionAt) : 'Nenhum ainda'}</span>
+                  <span className="cp-status"><StatusBadge tone={status.tone}>{status.label}</StatusBadge></span>
+                  <ChevronDown size={16} className="cp-chevron" aria-hidden="true" />
                 </button>
                 {expanded && (
-                  <div className="project-body">
-                    <div className="stat-grid" style={{ marginBottom: '16px' }}>
-                      <div className="stat-card"><div className="stat-label">Envios</div><div className="stat-value">{number(p.submissions)}</div></div>
-                      <div className="stat-card"><div className="stat-label">Último envio</div><div className="stat-value" style={{ fontSize: '18px' }}>{p.lastSubmissionAt ? ago(p.lastSubmissionAt) : '—'}</div></div>
-                      <div className="stat-card"><div className="stat-label">Fonte do lead</div><div className="stat-value" style={{ fontSize: '18px' }}>{p.sourceName}</div></div>
-                      <div className="stat-card"><div className="stat-label">Entra em</div><div className="stat-value" style={{ fontSize: '18px' }}>{pipeName(p)} › {stageName(p)}</div></div>
-                    </div>
-
-                    <div className="pane-head" style={{ marginBottom: 8 }}>
-                      <h3 className="section-title" style={{ margin: 0 }}>Formulários rastreados</h3>
-                      <button type="button" className="btn btn-sm" onClick={() => setFormOf({ project: p, form: null })}><Plus size={12} /> Adicionar formulário</button>
-                    </div>
-                    {p.forms.length === 0 ? (
-                      <p className="text-sm text-muted" style={{ margin: '0 0 16px' }}>Nenhum formulário cadastrado: o connect.js não observa nada neste projeto. Cadastre o seletor CSS do formulário da página.</p>
-                    ) : (
-                      <div className="table-card" style={{ marginBottom: 16 }}>
-                        <div className="table-scroll">
-                          <table className="data-table">
-                            <thead><tr><th>Formulário</th><th>Seletor CSS</th><th>Campos mapeados</th><th>Envios</th><th style={{ width: 84 }}></th></tr></thead>
-                            <tbody>
-                              {p.forms.map((f) => (
-                                <tr key={f.id}>
-                                  <td className="cell-primary">{f.name}</td>
-                                  <td><code className="mono">{f.selector}</code></td>
-                                  <td className="text-muted">{Object.keys(f.fields).length ? Object.keys(f.fields).map((x) => FIELD_LABEL[x as LeadField] ?? x).join(', ') : 'Automático (por name/id)'}</td>
-                                  <td>{number(f.submissions)}</td>
-                                  <td>
-                                    <div className="row-actions">
-                                      <button type="button" className="icon-btn bare" onClick={() => setFormOf({ project: p, form: f })} aria-label={`Editar ${f.name}`}><Pencil size={14} /></button>
-                                      <button type="button" className="icon-btn bare" onClick={async () => { const r = await deleteForm(p.id, f.id); if ('error' in r) pushErro('Não foi possível remover o formulário', r.error); }} aria-label={`Remover ${f.name}`}><Trash2 size={14} /></button>
-                                    </div>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
+                  <div className="cp-body">
+                    {status.hint && (
+                      <div className="cp-next" data-tone={status.tone}>
+                        <span>{status.hint}</span>
+                        {status.step && <button type="button" className="btn btn-sm" onClick={() => doStep(p, status.step!)}>{STEP_LABEL[status.step]}</button>}
                       </div>
                     )}
-
-                    <dl className="detail-list">
-                      <dt>Site</dt><dd><a className="link-inline" href={p.url} target="_blank" rel="noreferrer noopener">{p.url} <ExternalLink size={11} /></a></dd>
-                      <dt>Origens aceitas</dt><dd>{[safeOrigin(p.url), ...p.origins].filter(Boolean).join(', ')}</dd>
-                      {p.stack && <><dt>Stack</dt><dd>{p.stack}</dd></>}
-                      {p.description && <><dt>Descrição (SEO)</dt><dd>{p.description}</dd></>}
-                      <dt>Chaves</dt><dd>{k.length ? k.map((t) => `${t.name}${t.env === 'test' ? ' (teste)' : ''}`).join(', ') : 'Nenhuma ativa.'} <button type="button" className="acc-link" onClick={goKeys}>Emitir ou revogar</button></dd>
-                    </dl>
-                    <div className="row-actions" style={{ marginTop: 16 }}>
-                      <button type="button" className="btn btn-sm" onClick={() => setEditing(p)}><Pencil size={12} /> Editar projeto</button>
-                      <button type="button" className="btn btn-sm btn-danger" onClick={() => setUnplug(p)}><Unplug size={12} /> Desconectar</button>
+                    <div className="cp-cols-body">
+                      <section>
+                        <div className="cp-sec-head">
+                          <h3>Formulários</h3>
+                          {!isSite && <button type="button" className="btn btn-sm" onClick={() => setFormOf({ project: p, form: null })}><Plus size={12} /> Adicionar</button>}
+                        </div>
+                        {isSite && p.forms.length === 0 ? (
+                          <p className="cp-empty">Os formulários do site (Diagnóstico, Materiais e Newsletter) já entram sozinhos, sem chave nem seletor. <a className="link-inline" href="#/formularios">Ver formulários</a></p>
+                        ) : p.forms.length === 0 ? (
+                          <p className="cp-empty">Nenhum formulário cadastrado.</p>
+                        ) : (
+                          <ul className="cp-forms">
+                            {p.forms.map((f) => {
+                              const mapped = Object.keys(f.fields).map((x) => FIELD_LABEL[x as LeadField] ?? x);
+                              return (
+                                <li key={f.id}>
+                                  <div className="cell-stack">
+                                    <span className="cell-primary">{f.name}</span>
+                                    <span className="cp-form-meta"><code className="mono">{f.selector}</code><span>{mapped.length ? `Campos: ${mapped.join(', ')}` : 'Campos automáticos'}</span></span>
+                                  </div>
+                                  <span className="cp-form-count">{number(f.submissions)} {f.submissions === 1 ? 'envio' : 'envios'}</span>
+                                  <div className="row-actions">
+                                    <button type="button" className="icon-btn bare" onClick={() => setFormOf({ project: p, form: f })} aria-label={`Editar ${f.name}`} title="Editar"><Pencil size={14} /></button>
+                                    <button type="button" className="icon-btn bare" onClick={() => setRemoving({ project: p, form: f })} aria-label={`Remover ${f.name}`} title="Remover"><Trash2 size={14} /></button>
+                                  </div>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </section>
+                      <section>
+                        <div className="cp-sec-head"><h3>Detalhes</h3><a className="link-inline" href={p.url} target="_blank" rel="noreferrer noopener">Abrir site <ExternalLink size={11} /></a></div>
+                        <dl className="cp-details">
+                          <dt>Fonte do lead</dt><dd>{p.sourceName}</dd>
+                          {!isSite && <><dt>Chaves ativas</dt><dd>{!keys ? 'Não carregaram' : keys.length ? keys.map((t) => `${t.name}${t.env === 'test' ? ' (teste)' : ''}`).join(', ') : 'Nenhuma'} <button type="button" className="acc-link" onClick={goKeys}>Gerenciar</button></dd></>}
+                          <dt>Origens aceitas</dt><dd>{[...new Set([safeOrigin(p.url), ...p.origins])].filter(Boolean).map((o) => <span key={o} className="cp-origin">{o}</span>)}</dd>
+                          <dt>Conversões</dt><dd>{p.mediaConversions ? 'Enviadas à Meta e ao GA4' : isSite ? 'Pelo próprio site' : 'Não enviadas'}</dd>
+                          {p.stack && <><dt>Stack</dt><dd>{p.stack}</dd></>}
+                          {p.description && <><dt>Descrição</dt><dd>{p.description}</dd></>}
+                        </dl>
+                        <div className="row-actions cp-actions">
+                          <button type="button" className="btn btn-sm" onClick={() => setEditing(p)}><Pencil size={12} /> Editar projeto</button>
+                          <button type="button" className="btn btn-sm btn-ghost btn-danger" onClick={() => setUnplug(p)}><Unplug size={12} /> Desconectar</button>
+                        </div>
+                      </section>
                     </div>
                   </div>
                 )}
@@ -185,6 +208,16 @@ function ProjectsPane({ goKeys }: { goKeys: () => void }) {
           description="O connect.js e as chaves deste projeto deixam de aceitar envios na hora. Os leads que já chegaram ficam. As chaves continuam na lista: revogue em Chaves de API."
           onClose={() => setUnplug(null)}
           footer={<><button type="button" className="btn" onClick={() => setUnplug(null)}>Cancelar</button><button type="button" className="btn btn-solid acc-btn-danger" onClick={() => void confirmUnplug()}>Desconectar agora</button></>}
+        />
+      )}
+      {removing && (
+        <PopupDialog
+          eyebrow="REMOVER FORMULÁRIO"
+          tone="danger"
+          title={`Remover “${removing.form.name}”?`}
+          description="O connect.js para de observar este formulário e os próximos envios dele deixam de virar lead. Os leads que já chegaram ficam."
+          onClose={() => setRemoving(null)}
+          footer={<><button type="button" className="btn" onClick={() => setRemoving(null)}>Cancelar</button><button type="button" className="btn btn-solid acc-btn-danger" onClick={() => void confirmRemove()}>Remover</button></>}
         />
       )}
     </>
@@ -291,8 +324,20 @@ function FormPanel({ project, form, onClose }: { project: ApiProject; form: Trac
   );
 }
 
+function CodeSample({ code, label }: { code: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => navigator.clipboard?.writeText(code)
+    .then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); })
+    .catch(() => pushErro('Não consegui copiar', 'Selecione o texto e copie à mão.'));
+  return (
+    <div className="cp-code">
+      <pre tabIndex={0} aria-label={label}><code>{code}</code></pre>
+      <button type="button" className="btn btn-sm" onClick={() => void copy()}><Copy size={12} /> {copied ? 'Copiado' : 'Copiar'}</button>
+    </div>
+  );
+}
+
 function IntegrationsPane() {
-  const projects = useApiProjects().data ?? [];
   const testHtml = `<form id="form-contato">
   <input name="nome" placeholder="Seu nome" required>
   <input name="email" type="email" placeholder="Seu e-mail" required>
@@ -302,41 +347,47 @@ function IntegrationsPane() {
   <input name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px">
   <button type="submit">Enviar</button>
 </form>`;
-  const [copied, setCopied] = useState(false);
+  const curl = `curl -X POST ${location.origin}/api/connect/leads \\
+  -H "Authorization: Bearer kld_live_…" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "form": "#form-contato",
+    "lead": {
+      "nome": "Maria Souza",
+      "email": "maria@exemplo.com",
+      "telefone": "11999998888",
+      "mensagem": "Quero saber mais"
+    }
+  }'`;
   return (
-    <Panel>
-      <section className="panel-card">
-        <h2 className="section-title">Como conectar uma página (connect.js)</h2>
-        <ol className="text-sm" style={{ margin: '0 0 12px', paddingLeft: 18, display: 'grid', gap: 6 }}>
-          <li>Em <strong>Projetos</strong>, conecte o site ({projects.length ? `${projects.length} conectado${projects.length > 1 ? 's' : ''}` : 'nenhum ainda'}) e cadastre o seletor do formulário.</li>
-          <li>Em <strong>Chaves de API</strong>, emita uma <strong>chave do snippet</strong> do projeto (produção <code>kld_live_</code> ou teste <code>kld_test_</code>). O token aparece uma única vez, já com a tag pronta.</li>
-          <li>Cole a tag antes de <code>&lt;/body&gt;</code>. O script não toca no seu HTML nem no seu CSS e não bloqueia o envio normal do formulário.</li>
-          <li>Cada envio cria um <strong>lead</strong> (não uma oportunidade) no funil do projeto, com a fonte do projeto e a atribuição (UTMs, página). Chaves de teste marcam o lead com a tag <em>Teste</em>.</li>
+    <div className="cp-guide">
+      <section>
+        <h2>Conectar uma página</h2>
+        <ol className="cp-steps">
+          <li><strong>Cadastre o site e o formulário</strong><span>Na aba Projetos, informe o endereço da página e o seletor do formulário.</span></li>
+          <li><strong>Emita a chave do snippet</strong><span>Na aba Chaves de API. Ela aparece uma única vez, já dentro da tag pronta para colar.</span></li>
+          <li><strong>Cole a tag antes de <code>&lt;/body&gt;</code></strong><span>O script não muda o visual da página nem atrapalha o envio normal do formulário.</span></li>
+          <li><strong>Envie um teste e confira em Leads</strong><span>Cada envio cria um lead no funil do projeto, com a página e a campanha de origem. Com chave de teste, ele recebe a tag Teste.</span></li>
         </ol>
-        <p className="text-xs text-muted" style={{ margin: 0 }}>A chave do snippet só escreve leads daquele projeto e só vale vinda da página cadastrada (Origin). Chave de leitura (<code>leads:read</code>, <code>ads:read</code>) nunca vai no HTML: o servidor nem emite uma chave que misture os dois. Limite: 10 envios por minuto por IP e 60 por chave.</p>
+        <p className="cp-guide-note">A chave do snippet só cria leads daquele projeto e só funciona na página cadastrada. O limite é de 10 envios por minuto por visitante e 60 por chave. Chaves de leitura nunca vão no código da página.</p>
       </section>
-      <section className="panel-card">
-        <h2 className="section-title">API direta (servidor para servidor)</h2>
-        <p className="section-sub">O servidor da página faz o mesmo POST, sem o navegador:</p>
-        <pre className="acc-code-block">{`curl -X POST ${location.origin}/api/connect/leads \\
-  -H "Authorization: Bearer kld_live_…" -H "Content-Type: application/json" \\
-  -d '{"form":"#form-contato","lead":{"nome":"Maria Souza","email":"maria@exemplo.com","telefone":"11999998888","mensagem":"Quero saber mais"}}'`}</pre>
+      <section>
+        <h2>Formulário de teste</h2>
+        <p>Cole na página para conferir a conexão. O campo <code>website</code> é uma armadilha para robôs: se vier preenchido, o envio é descartado.</p>
+        <CodeSample code={testHtml} label="Código do formulário de teste" />
       </section>
-      <section className="panel-card">
-        <h2 className="section-title">Formulário de teste</h2>
-        <p className="section-sub">Um formulário mínimo para colar na página e conferir o lead em Leads. O campo <code>website</code> é o honeypot: preenchido, o envio é descartado.</p>
-        <div className="code-box">
-          <code style={{ whiteSpace: 'pre-wrap' }}>{testHtml}</code>
-          <button type="button" className="btn btn-sm" onClick={() => { void navigator.clipboard?.writeText(testHtml).then(() => setCopied(true)).catch(() => undefined); }}><Copy size={12} /> {copied ? 'Copiado' : 'Copiar'}</button>
-        </div>
+      <section>
+        <h2>Envio pelo servidor</h2>
+        <p>Para quem prefere mandar o lead pelo servidor da página, sem o script no navegador.</p>
+        <CodeSample code={curl} label="Exemplo de envio pelo servidor" />
       </section>
-      <section className="panel-card">
-        <h2 className="section-title">Outras conexões</h2>
-        <ul className="row-list" style={{ margin: 0 }}>
-          <li className="row-item"><div className="cell-stack"><span className="cell-primary">Formulário do site público</span><span className="text-xs text-muted">Os formulários do site (Diagnóstico e Materiais) enviam leads direto para o funil Q4 pela fonte Site Kalidash.</span></div><a className="btn btn-sm" href="#/formularios">Abrir formulários</a></li>
-          <li className="row-item"><div className="cell-stack"><span className="cell-primary">Webhooks de entrada e de saída</span><span className="text-xs text-muted">Configurados em Configurações.</span></div><a className="btn btn-sm" href="#/configuracoes/webhooks">Abrir</a></li>
+      <section>
+        <h2>Outras conexões</h2>
+        <ul className="cp-links">
+          <li><div><strong>Formulários do site</strong><span>Diagnóstico e Materiais já mandam os leads sozinhos, pela fonte Site Kalidash.</span></div><a className="btn btn-sm" href="#/formularios">Abrir formulários</a></li>
+          <li><div><strong>Webhooks</strong><span>Entrada e saída de dados com outros sistemas, em Configurações.</span></div><a className="btn btn-sm" href="#/configuracoes/webhooks">Abrir webhooks</a></li>
         </ul>
       </section>
-    </Panel>
+    </div>
   );
 }

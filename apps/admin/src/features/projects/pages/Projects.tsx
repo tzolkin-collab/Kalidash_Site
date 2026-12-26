@@ -28,7 +28,7 @@ function randomHex(bytes: number) {
   return [...buf].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-const SUBTITLE = 'As LPs, sites e formulários que a Kalidash lança, com o Connect instalado. Daqui saem também as integrações e as chaves de API.';
+const SUBTITLE = 'Os sites e LPs da Kalidash que mandam leads para o CRM.';
 
 // Com a API ligada (CRM_API=1 e login AUTH_API=1) a tela é real e grava no servidor (components/ProjectsLive.tsx).
 // Sem elas segue o exemplo em memória de antes, com o aviso.
