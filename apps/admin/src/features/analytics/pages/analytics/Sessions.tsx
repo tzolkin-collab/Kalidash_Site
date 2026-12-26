@@ -76,9 +76,9 @@ export default function Sessions({ a }: { a: Acquisition }) {
 
   const pickedChannel = stats.channels.find((c) => c.key === channel);
   const visits = stats.funnel[0].reached;
-  const filterCount: Record<SessionFilter, number> = {
-    todas: sessions.length, parciais: stats.partial, convertidas: stats.funnel[3].reached, 'ao-vivo': stats.live,
-  };
+  // Com um canal escolhido, a contagem dos filtros é a da lista dele.
+  const count = (f: SessionFilter) => filterSessions(sessions, f, channel).length;
+  const filterCount: Record<SessionFilter, number> = { todas: count('todas'), parciais: count('parciais'), convertidas: count('convertidas'), 'ao-vivo': count('ao-vivo') };
 
   return (
     <>
@@ -122,7 +122,8 @@ export default function Sessions({ a }: { a: Acquisition }) {
           })}
         </ol>
         <p className="an-note">
-          Visitou: abriu alguma página. CTA: clicou num botão de diagnóstico, WhatsApp, e-mail ou download. Formulário: começou a
+          Visitou: abriu alguma página. CTA: clicou num botão de diagnóstico, WhatsApp, e-mail ou download ({stats.ctaClicks} {stats.ctaClicks === 1 ? 'visita clicou' : 'visitas clicaram'}) ou
+          foi direto ao formulário. Formulário: começou a
           preencher (o que foi digitado não é gravado, só até onde a pessoa foi). Enviou: virou lead ou se inscreveu.
         </p>
       </section>

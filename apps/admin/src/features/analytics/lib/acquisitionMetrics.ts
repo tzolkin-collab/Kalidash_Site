@@ -1,6 +1,6 @@
 import type { Lead, Pipeline } from '../../../shared/domain.ts';
 import type { Opportunity } from '../../../shared/types.ts';
-import { attributionOf, campaignOf, channelOf, contentOf, hasTracking, isSiteLead, landingOf } from './channels.ts';
+import { attributionOf, campaignOf, channelOf, contentOf, hasTracking, isSiteLead, landingKey, landingOf } from './channels.ts';
 import { campaignKey, campaignSpellings } from '../../../shared/lib/utm.ts';
 import type { Channel, Touch } from './channels.ts';
 import { stageInfo, toCents } from '../../dashboard/lib/salesMetrics.ts';
@@ -157,7 +157,7 @@ export const byOrganicPiece = (rows: Outcome[], touch: Touch = 'first'): GroupRo
 /** Páginas de entrada que geram lead. */
 export const byLanding = (rows: Outcome[]): GroupRow[] =>
   groupBy(rows, (o) => {
-    const path = landingOf(o.lead);
+    const path = landingKey(o.lead);
     return path ? { key: path, label: path } : null;
   });
 

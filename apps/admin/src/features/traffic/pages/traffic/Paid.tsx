@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { FlaskConical } from 'lucide-react';
 import { paidSample } from '../../lib/paidSample';
-import { METRICS, PAID_PERIODS, accountOverview, inPeriod, mergeAds, periodDays, sum } from '../../lib/paidMedia';
+import { METRICS, PAID_PERIODS, accountOverview, inPeriod, mergeAds, periodDays, sum, withoutCrm } from '../../lib/paidMedia';
 import type { AdAccountInfo, Period } from '../../lib/paidMedia';
 import { useShell } from '../../../../shared/lib/shell';
 import { CustomSelect, EmptyState, ErrorBanner, Tabs } from '../../../../shared/components/ui';
@@ -12,6 +12,8 @@ import { joinCrm } from '../../lib/paidJoin';
 import { cohort, outcomes } from '../../../analytics/lib/acquisitionMetrics';
 import { useOpportunities } from '../../../crm/lib/useOpportunities';
 import { useStore } from '../../../../shared/lib/store';
+import { retryCrmSync, useCrmError } from '../../../crm/lib/crmSync';
+import { useCrmMode } from '../../../../shared/lib/crmMode';
 import { leadsStore } from '../../../crm/mocks/leads';
 import { pipelinesStore } from '../../../workflow/mocks/pipelines';
 import PaidCampaigns from './PaidCampaigns';
@@ -52,12 +54,17 @@ export default function Paid({ view }: { view?: string }) {
 
   const [leads] = useStore(leadsStore);
   const [pipelines] = useStore(pipelinesStore);
-  const { opportunities } = useOpportunities();
+  const { opportunities, loading: oppLoading, error: oppError, reload: reloadOpps } = useOpportunities();
+  const crmMode = useCrmMode();
+  const crmError = useCrmError();
+  // Até o CRM chegar (ou se ele falhar), leads, vendas e faturamento são desconhecidos ("—"): zero viraria prejuízo falso.
+  const crmFailed = !!oppError || !!crmError;
+  const crmReady = !crmFailed && !oppLoading && crmMode !== 'loading';
   // Último toque: o anúncio do último clique (o utm_content leva o ID). Arquivados ficam fora, como no Analytics.
-  const joined = useMemo(() => (real && report ? joinCrm(report.rows, outcomes(cohort(leads, null), opportunities, pipelines, 'last'), days) : null), [real, report, leads, opportunities, pipelines, days]);
+  const joined = useMemo(() => (real && report && crmReady ? joinCrm(report.rows, outcomes(cohort(leads, null), opportunities, pipelines, 'last'), days) : null), [real, report, crmReady, leads, opportunities, pipelines, days]);
   // Exemplo só quando a API diz que não há conta conectada: erro ou carregando nunca viram número inventado.
   const isSample = report?.configured === false;
-  const data = useMemo(() => joined?.rows ?? (isSample ? sample : []), [joined, isSample, sample]);
+  const data = useMemo(() => joined?.rows ?? (isSample ? sample : real && report ? withoutCrm(report.rows) : []), [joined, isSample, sample, real, report]);
   // As contas que a API leu (inclusive as sem entrega no período e as que falharam); nos exemplos, as das linhas.
   const accounts = useMemo<AdAccountInfo[]>(
     () => (report?.accounts?.length ? report.accounts : [...new Map(data.map((r) => [r.accountId, r.accountName]))].map(([id, name]) => ({ id, name }))),
@@ -97,9 +104,10 @@ export default function Paid({ view }: { view?: string }) {
       {!current_ && <LoadingState prefix="Lendo" items={['as campanhas', 'os anúncios', 'o investimento do período', 'os leads de cada anúncio']} hint="A primeira leitura do período na Meta pode levar alguns segundos." />}
       {report?.warning && !failure && <p className="tr-hint" role="status">{report.warning}</p>}
       {picked?.error && !failure && <ErrorBanner title={`Não consegui ler a conta ${picked.name}`} onRetry={() => setAttempt((n) => n + 1)}>{picked.error}</ErrorBanner>}
+      {real && crmFailed && <ErrorBanner title="Não consegui ler o CRM" onRetry={() => { retryCrmSync(); reloadOpps(); }}>O gasto está certo, mas leads, vendas e faturamento aparecem como “—” até o CRM carregar.</ErrorBanner>}
       {foreign.length > 0 && <ErrorBanner title="Moeda da conta">{foreign.map((a) => `${a.name} usa ${a.currency}`).join('; ')}: esses valores de gasto não estão em reais.</ErrorBanner>}
       {joined && joined.unmatched > 0 && <p className="tr-hint">{joined.unmatched} {joined.unmatched === 1 ? 'lead de Meta Ads não foi ligado' : 'leads de Meta Ads não foram ligados'} a um anúncio (UTM fora do padrão ou anúncio sem entrega no período).</p>}
-      {current_ && !failure && rows.length === 0 && !isSample ? (
+      {current_ && !failure && rows.length === 0 && !isSample && !accounts.some((a) => a.error && (!account || a.id === account)) ? (
         <EmptyState title="Nenhum anúncio entregue no período">
           Não houve gasto nem impressões nas contas conectadas para o intervalo selecionado.
         </EmptyState>

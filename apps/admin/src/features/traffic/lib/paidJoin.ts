@@ -1,5 +1,5 @@
 import type { Outcome } from '../../analytics/lib/acquisitionMetrics.ts';
-import { attributionOf } from '../../analytics/lib/channels.ts';
+import { OWN_MEDIUMS, attributionOf } from '../../analytics/lib/channels.ts';
 import { campaignKey } from '../../../shared/lib/utm.ts';
 import { dayBR } from '../../../shared/lib/day.ts';
 import type { AdRow } from './paidMedia.ts';
@@ -13,6 +13,11 @@ export type MetaRow = Omit<AdRow, 'leads' | 'qualified' | 'sales' | 'revenue'>;
 
 /** A identidade de campanha da API (CampaignKey): sem acento, minúsculo, "-", "_" e espaço iguais. */
 const key = campaignKey;
+
+// Só o ID é prova de anúncio. Pelo nome, um link orgânico com a mesma campanha e o mesmo utm_content ("stories") casaria
+// com o anúncio: o lead tem que ser da Meta ou não ter um meio da nossa convenção orgânica nem ser de outra plataforma.
+const ORGANIC = new Set<string>(OWN_MEDIUMS.map((m) => m.id));
+const byNameOk = (o: Outcome, medium: string) => o.channel.key === 'meta_ads' || (o.channel.group !== 'pago' && !ORGANIC.has(medium.toLowerCase()));
 
 export type Joined = { rows: AdRow[]; unmatched: number };
 
@@ -36,7 +41,7 @@ export function joinCrm(meta: MetaRow[], outcomes: Outcome[], period: { from: st
     if (day < period.from || day > period.to) continue;
     const a = attributionOf(o.lead);
     const content = a.utm_content ?? '';
-    const id = ads.has(content) ? content : content && a.utm_campaign ? byName.get(`${key(a.utm_campaign)}|${key(content)}`) : undefined;
+    const id = ads.has(content) ? content : content && a.utm_campaign && byNameOk(o, a.utm_medium ?? '') ? byName.get(`${key(a.utm_campaign)}|${key(content)}`) : undefined;
     if (!id) {
       if (o.channel.key === 'meta_ads') unmatched++;
       continue;

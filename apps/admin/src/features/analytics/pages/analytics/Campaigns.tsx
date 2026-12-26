@@ -4,7 +4,7 @@ import { METRICS, metricValue, series } from '../../lib/analyticsSeries';
 import type { MetricId } from '../../lib/analyticsSeries';
 import { byCampaign, byLanding, byOrganicPiece, signupsByPage } from '../../lib/acquisitionMetrics';
 import type { GroupRow, Outcome } from '../../lib/acquisitionMetrics';
-import { campaignOf, landingOf } from '../../lib/channels';
+import { campaignOf, landingKey } from '../../lib/channels';
 import { campaignKey } from '../../../../shared/lib/utm';
 import { currencyNote, mergeCampaigns } from '../../lib/spend';
 import type { CampaignRow } from '../../lib/spend';
@@ -72,7 +72,7 @@ export default function Campaigns({ a, go }: { a: Acquisition; go: (path: string
     return (o: Outcome) => {
       if (dim === 'channel') return o.channel.key === selected.key;
       if (dim === 'campaign') return campaignKey(campaignOf(o.lead, a.touch)) === campaignKey(selected.label);
-      if (dim === 'landing') return landingOf(o.lead) === selected.key;
+      if (dim === 'landing') return landingKey(o.lead) === selected.key;
       return byOrganicPiece([o], a.touch)[0]?.key === selected.key;
     };
   }, [selected, dim, a.touch]);

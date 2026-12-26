@@ -212,6 +212,18 @@ export function campaignLabelOf(lead: Pick<Lead, 'customData'>, touch: Touch = '
 }
 
 /** Página de entrada (só o caminho): landing_page do primeiro toque, ou a página do formulário. */
+/**
+ * Página de entrada como identidade: no site, só o caminho; num projeto conectado, com o domínio dele. Sem isso a "/" de
+ * uma LP somava com a página inicial do site.
+ */
+export function landingKey(lead: Pick<Lead, 'origin' | 'customData'>): string {
+  const path = landingOf(lead);
+  if (!path || isSiteLead(lead)) return path;
+  const a = attributionOf(lead);
+  const host = hostOf(a.landing_page || a.page_url).replace(/^www\./, '');
+  return host ? `${host}${path === '/' ? '' : path}` : path;
+}
+
 export function landingOf(lead: Pick<Lead, 'customData'>): string {
   const a = attributionOf(lead);
   const raw = a.landing_page || a.page_url || '';

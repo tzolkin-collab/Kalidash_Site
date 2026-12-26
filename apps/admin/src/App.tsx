@@ -32,6 +32,7 @@ import { useCan } from './features/access/lib/permissions';
 import { initials } from './shared/lib/format';
 import { localUserStore } from './features/access/mocks/team';
 import { useStore } from './shared/lib/store';
+import { loadDarkTheme, saveDarkTheme } from './shared/lib/theme';
 import { LoadingState } from './shared/components/LoadingState';
 import { loadAutomationServer } from './features/email/lib/automationsApi';
 
@@ -60,6 +61,15 @@ function NotFound({ path }: { path: string }) {
     <Page>
       <PageHeader title="Página não encontrada" />
       <EmptyState title={`Não existe nada em ${path}`}>Use o menu lateral para voltar.</EmptyState>
+    </Page>
+  );
+}
+
+function NoPermission() {
+  return (
+    <Page>
+      <PageHeader title="Sem permissão" />
+      <EmptyState title="Você não tem acesso a esta página">Ela existe, mas o seu perfil não a abre. Peça a permissão a um Admin.</EmptyState>
     </Page>
   );
 }
@@ -102,11 +112,12 @@ export default function App() {
     // Se o servidor roda os passos de funil, o motor do navegador (events.ts) não repete esses passos.
     void loadAutomationServer();
   }, [authSettled]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [isDarkMode, setIsDarkMode] = useState(false);
+  const [isDarkMode, setIsDarkMode] = useState(loadDarkTheme);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDarkMode);
+    saveDarkTheme(isDarkMode);
     return () => { document.documentElement.classList.remove('dark'); };
   }, [isDarkMode]);
 
@@ -160,14 +171,14 @@ export default function App() {
       page = <Dashboard />;
       break;
     case 'analytics':
-      page = can.has('analytics:read') ? <Analytics view={second} /> : <NotFound path={`${path} (sem permissão)`} />;
+      page = can.has('analytics:read') ? <Analytics view={second} /> : <NoPermission />;
       break;
     case 'leads':
       page = <Leads />;
       break;
     case 'oportunidades':
-      if (second === 'pipelines' && third === 'nova') page = can.managePipelines ? <PipelineBuilder onBack={() => navigate('/oportunidades/pipelines')} /> : <NotFound path={`${path} (sem permissão)`} />;
-      else if (second === 'pipelines') page = can.managePipelines ? <PipelineSettings pipelineId={third} /> : <NotFound path={`${path} (sem permissão)`} />;
+      if (second === 'pipelines' && third === 'nova') page = can.managePipelines ? <PipelineBuilder onBack={() => navigate('/oportunidades/pipelines')} /> : <NoPermission />;
+      else if (second === 'pipelines') page = can.managePipelines ? <PipelineSettings pipelineId={third} /> : <NoPermission />;
       else page = <Opportunities />;
       break;
     case 'tarefas':
@@ -180,7 +191,7 @@ export default function App() {
       page = <Clients />;
       break;
     case 'automacoes':
-      if (second === 'workflow' && third) page = can.managePipelines ? <TaskWorkflow key={third} pipelineId={third} /> : <NotFound path={`${path} (sem permissão)`} />;
+      if (second === 'workflow' && third) page = can.managePipelines ? <TaskWorkflow key={third} pipelineId={third} /> : <NoPermission />;
       else if (second === 'regras') {
         page = (
           <AutomationRuleEditor
@@ -195,25 +206,25 @@ export default function App() {
       else page = <Automations key="root" />;
       break;
     case 'blog':
-      page = can.manageBlog ? <Blog postId={second} /> : <NotFound path={`${path} (sem permissão)`} />;
+      page = can.manageBlog ? <Blog postId={second} /> : <NoPermission />;
       break;
     case 'materiais':
-      page = can.manageBlog ? <Materials materialId={second} /> : <NotFound path={`${path} (sem permissão)`} />;
+      page = can.manageBlog ? <Materials materialId={second} /> : <NoPermission />;
       break;
     case 'formularios':
-      page = can.manageBlog ? <Forms key={second ?? 'lista'} formId={second} /> : <NotFound path={`${path} (sem permissão)`} />;
+      page = can.manageBlog ? <Forms key={second ?? 'lista'} formId={second} /> : <NoPermission />;
       break;
     case 'newsletter':
       page = <Newsletter />;
       break;
     case 'links':
-      page = can.manageBlog ? <Traffic view="links" /> : <NotFound path={`${path} (sem permissão)`} />; // endereço antigo
+      page = can.manageBlog ? <Traffic view="links" /> : <NoPermission />; // endereço antigo
       break;
     case 'trafego':
-      page = can.manageBlog ? <Traffic view={second} sub={third} /> : <NotFound path={`${path} (sem permissão)`} />;
+      page = can.manageBlog ? <Traffic view={second} sub={third} /> : <NoPermission />;
       break;
     case 'projetos':
-      page = <Projects />;
+      page = can.manageKeys ? <Projects /> : <NoPermission />;
       break;
     case 'configuracoes':
       page = <SettingsPage key={second ?? 'profile'} initialTab={second} />;
@@ -260,7 +271,7 @@ export default function App() {
               {NAV_GROUPS.map((group, i) => (
                 <div key={group.title ?? i}>
                   {group.title && <div className="nav-group-title">{group.title}</div>}
-                  {group.items.filter((it) => (it.path !== '/analytics' || can.has('analytics:read')) && ((it.path !== '/blog' && it.path !== '/trafego' && it.path !== '/materiais' && it.path !== '/formularios') || can.manageBlog)).map(({ path: to, label, Icon, beta }) => {
+                  {group.items.filter((it) => (it.path !== '/analytics' || can.has('analytics:read')) && (it.path !== '/projetos' || can.manageKeys) && ((it.path !== '/blog' && it.path !== '/trafego' && it.path !== '/materiais' && it.path !== '/formularios') || can.manageBlog)).map(({ path: to, label, Icon, beta }) => {
                     const active = isActive(path === '/' ? '/dashboard' : path, to);
                     return (
                       <a key={to} href={`#${to}`} className={`nav-link ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined} onClick={() => setIsMobileMenuOpen(false)}>

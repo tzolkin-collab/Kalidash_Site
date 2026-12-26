@@ -84,6 +84,24 @@ export function loadHistoryFor(entity: EntityKind, id: string) {
 /** As 500 mais recentes de todos os registros (Auditoria). */
 export const loadRecentHistory = () => load('limit=500');
 
+const PAGE = 500;
+const MAX_PAGES = 20;
+
+/** O histórico desde `since` (null = todo), página a página. complete=false: parou no limite ou uma página falhou. */
+export async function loadHistorySince(since: number | null): Promise<{ complete: boolean }> {
+  const from = since === null ? '' : `&since=${encodeURIComponent(new Date(since).toISOString())}`;
+  try {
+    for (let i = 0; i < MAX_PAGES; i++) {
+      const res = await get(`/api/crm/history?limit=${PAGE}&offset=${i * PAGE}${from}`);
+      if (!res.ok) return { complete: false };
+      const list = (await res.json()) as ChangeEntry[];
+      adopt(list);
+      if (list.length < PAGE) return { complete: true };
+    }
+  } catch { /* cai no parcial */ }
+  return { complete: false };
+}
+
 // Registrado já no import: o gancho useHistory chama isto quando a ficha abre ou o modo vira 'api'.
 setHistoryLoader(loadHistoryFor);
 

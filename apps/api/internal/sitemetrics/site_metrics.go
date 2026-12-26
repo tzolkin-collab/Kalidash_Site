@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -369,12 +370,25 @@ func buildSiteMetrics(period string, cur ga4Range, prev *ga4Range, reports []ga4
 		}
 		m.Daily = append(m.Daily, siteDay{Date: d, Users: metricInt(row.MetricValues[0].Value), Sessions: metricInt(row.MetricValues[1].Value)})
 	}
-	// 2: páginas (caminho, título).
+	// 2: páginas (caminho, título). O GA4 separa a mesma página por título (mudou o título, virou outra linha): soma as
+	// visualizações por caminho, com o título mais visto. Usuários são únicos e não se somam: fica o maior.
+	pageAt := map[string]int{}
 	for _, row := range at(2).Rows {
 		if len(row.DimensionValues) < 2 || len(row.MetricValues) < 2 {
 			continue
 		}
-		m.Pages = append(m.Pages, sitePage{Path: row.DimensionValues[0].Value, Title: row.DimensionValues[1].Value, Views: metricInt(row.MetricValues[0].Value), Users: metricInt(row.MetricValues[1].Value)})
+		pg := sitePage{Path: row.DimensionValues[0].Value, Title: row.DimensionValues[1].Value, Views: metricInt(row.MetricValues[0].Value), Users: metricInt(row.MetricValues[1].Value)}
+		if i, ok := pageAt[pg.Path]; ok {
+			m.Pages[i].Views += pg.Views
+			m.Pages[i].Users = max(m.Pages[i].Users, pg.Users)
+			continue
+		}
+		pageAt[pg.Path] = len(m.Pages)
+		m.Pages = append(m.Pages, pg)
+	}
+	sort.SliceStable(m.Pages, func(i, j int) bool { return m.Pages[i].Views > m.Pages[j].Views })
+	if len(m.Pages) > 8 {
+		m.Pages = m.Pages[:8]
 	}
 	rowsOf := func(r ga4Report) []siteRow {
 		out := []siteRow{}
@@ -415,7 +429,7 @@ func fetchSiteMetrics(ctx context.Context, property string, acc *ga4Account, per
 	requests := []map[string]any{
 		{"dateRanges": totalRanges, "metrics": metric("activeUsers", "newUsers", "sessions", "screenPageViews", "engagementRate", "averageSessionDuration")},
 		{"dateRanges": []ga4Range{cur}, "dimensions": dim("date"), "metrics": metric("activeUsers", "sessions"), "orderBys": []map[string]any{{"dimension": map[string]string{"dimensionName": "date"}}}, "limit": 400},
-		{"dateRanges": []ga4Range{cur}, "dimensions": dim("pagePath", "pageTitle"), "metrics": metric("screenPageViews", "activeUsers"), "orderBys": desc("screenPageViews"), "limit": 8},
+		{"dateRanges": []ga4Range{cur}, "dimensions": dim("pagePath", "pageTitle"), "metrics": metric("screenPageViews", "activeUsers"), "orderBys": desc("screenPageViews"), "limit": 200},
 		{"dateRanges": []ga4Range{cur}, "dimensions": dim("sessionDefaultChannelGroup"), "metrics": metric("sessions"), "orderBys": desc("sessions"), "limit": 8},
 		{"dateRanges": []ga4Range{cur}, "dimensions": dim("sessionSourceMedium"), "metrics": metric("sessions"), "orderBys": desc("sessions"), "limit": 8},
 	}

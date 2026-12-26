@@ -216,7 +216,7 @@ Em Meu perfil, a foto vale só neste navegador; em outro, aparece a do Google. O
 
 ### m7-02 · Convidar uma pessoa
 - **Tela:** aba **Equipe e acessos**.
-- **Ação:** clicar em **Convidar pessoa**, preencher nome, e-mail e perfil, enviar e mostrar o status "Convite enviado".
+- **Ação:** clicar em **Convidar pessoa**, preencher nome, e-mail e perfil, liberar o acesso e mostrar o status "Aguardando 1º acesso" (nenhum e-mail é enviado: avise a pessoa).
 - **Na tela:** "O convite não manda e-mail: avise você mesmo"
 
 ```narracao id=m7-02

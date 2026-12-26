@@ -41,7 +41,8 @@ test('contas da aba: funil acumulado, canais, formulários e visitantes', () => 
   assert.deepEqual(s.forms, [{ key: 'diagnostico', started: 2, sent: 1 }]);
   assert.deepEqual(s.campaigns, [{ key: 'busca', sessions: 1, sent: 1 }]);
   const google = s.channels.find((c) => c.key === 'google_ads')!;
-  assert.deepEqual([google.sessions, google.cta, google.forms, google.sent], [1, 1, 1, 1]);
+  // foi direto ao formulário: não clicou em CTA
+  assert.deepEqual([google.sessions, google.cta, google.forms, google.sent], [1, 0, 1, 1]);
   assert.equal(filterSessions(list, 'parciais').length, 1);
   assert.equal(filterSessions(list, 'todas', 'direto').length, 3);
 });

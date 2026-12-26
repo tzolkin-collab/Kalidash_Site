@@ -43,16 +43,33 @@ function layerRow(name: string, counts: HealthCount[]): LayerRow {
 export function deliveryLayers(counts: HealthCount[]): LayerRow[] {
   const meta = counts.filter((c) => c.layer === 'meta');
   const ga4 = counts.filter((c) => c.layer === 'ga4');
-  // Cada evento offline é registrado uma vez com o status das duas camadas: conta pela camada que entregou.
-  const offAll = counts.filter((c) => OFFLINE.has(c.name));
-  const offLayer = offAll.some((c) => c.layer === 'meta' && c.status === 'sent') ? 'meta' : 'ga4';
-  const offline = offAll.filter((c) => c.layer === offLayer);
-  const off = tally(offline);
+  const offline = counts.filter((c) => OFFLINE.has(c.name));
   return [
     layerRow('Meta (API de Conversões)', meta),
     layerRow('GA4 pelo servidor', ga4),
-    off.sent
-      ? { name: 'Conversões offline', state: off.failed ? 'bad' : 'ok', status: off.failed ? 'Com falhas' : 'Entregando', detail: `Lead qualificado e venda do CRM voltando para a Meta e o GA4 (${perEvent(offline)}).` }
-      : { name: 'Conversões offline', state: 'idle', status: 'Sem envios', detail: 'Nenhum lead qualificado ou venda nos últimos 30 dias. Quando houver, o CRM avisa a Meta e o GA4.' },
+    offlineRow(offline),
   ];
+}
+
+/**
+ * Lead qualificado e venda do CRM. Cada evento é registrado uma vez por destino (Meta e GA4): os dois são avaliados em
+ * separado, para a falha de um não sumir atrás do envio do outro, e o detalhe conta cada evento uma vez.
+ */
+function offlineRow(counts: HealthCount[]): LayerRow {
+  const name = 'Conversões offline';
+  const per = (['meta', 'ga4'] as const).map((layer) => {
+    const own = counts.filter((c) => c.layer === layer);
+    return { layer: layer === 'meta' ? 'a Meta' : 'o GA4', own, t: tally(own) };
+  });
+  const list = (xs: typeof per) => xs.map((x) => x.layer).join(' e ');
+  const sent = per.filter((x) => x.t.sent);
+  const failed = per.filter((x) => x.t.failed);
+  const skipped = per.filter((x) => x.t.skipped && !x.t.sent && !x.t.failed);
+  if (failed.length) {
+    const ok = sent.length ? ` Entregou para ${list(sent)} (${perEvent(sent[0].own)}).` : '';
+    return { name, state: 'bad', status: 'Com falhas', detail: `Lead qualificado e venda do CRM falharam para ${list(failed)} (${failed.reduce((k, x) => k + x.t.failed, 0)}).${ok} Veja os últimos erros abaixo.` };
+  }
+  if (sent.length) return { name, state: 'ok', status: 'Entregando', detail: `Lead qualificado e venda do CRM voltando para ${list(sent)} (${perEvent(sent[0].own)}).${skipped.length ? ` Sem credencial para ${list(skipped)}.` : ''}` };
+  if (skipped.length) return { name, state: 'warn', status: 'Sem credencial', detail: `Houve lead qualificado ou venda, mas nada foi entregue: o servidor está sem credencial para ${list(skipped)}.` };
+  return { name, state: 'idle', status: 'Sem envios', detail: 'Nenhum lead qualificado ou venda nos últimos 30 dias. Quando houver, o CRM avisa a Meta e o GA4.' };
 }

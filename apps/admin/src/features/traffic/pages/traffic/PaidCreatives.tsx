@@ -31,11 +31,11 @@ export default function PaidCreatives({ rows }: { rows: AdRow[] }) {
   const [open, setOpen] = useState('');
 
   const groups = useMemo(() => creativeGroups(rows), [rows]);
-  const waste = groups.filter((g) => !g.leads && g.spend > 0);
+  const waste = groups.filter((g) => g.leads === 0 && g.spend > 0);
   const filtering = onlyWaste && waste.length > 0;
   const q = search.trim().toLowerCase();
   const list = groups
-    .filter((g) => (!format || g.format === format) && (!filtering || (!g.leads && g.spend > 0))
+    .filter((g) => (!format || g.format === format) && (!filtering || (g.leads === 0 && g.spend > 0))
       && (!q || `${g.name} ${g.creativeIds.join(' ')} ${g.ads.map((a) => `${a.adId} ${a.adName}`).join(' ')}`.toLowerCase().includes(q)))
     .sort((a, b) => compareNullsLast(metric(order.id).value(a), metric(order.id).value(b), order.desc));
   const selected = groups.find((g) => g.key === open);
@@ -112,7 +112,7 @@ function Detail({ group: g, onClose }: { group: CreativeGroup; onClose: () => vo
           {COLUMNS.map((id) => <div key={id}><dt>{metric(id).label}</dt><dd>{show(metric(id).value(g), metric(id).kind)}</dd></div>)}
         </dl>
         <h3>IDs do criativo no Meta</h3>
-        <p className="tr-ids">{g.creativeIds.map((id) => <code key={id}>{id}</code>)}</p>
+        <p className="tr-ids">{g.creativeIds.length ? g.creativeIds.map((id) => <code key={id}>{id}</code>) : 'A Meta não devolveu o ID (anúncio apagado).'}</p>
         <h3>Onde está rodando</h3>
         <ul className="tr-links">
           {g.ads.map((a) => (

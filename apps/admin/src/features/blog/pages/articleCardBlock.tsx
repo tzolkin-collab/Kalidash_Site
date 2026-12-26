@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { BlockNoteSchema, defaultBlockSpecs } from '@blocknote/core';
-import type { PartialBlock } from '@blocknote/core';
 import { createReactBlockSpec } from '@blocknote/react';
 import { Crop, ImagePlus, Trash2 } from 'lucide-react';
 import type { Article, BlogCategory } from '../../../shared/domain';
@@ -19,7 +18,7 @@ type Editing = { source: File | string; mode: 'new' | 'edit' } | null;
  *
  * É um bloco do BlockNote que aponta pra um Article real (articleId). As props são um retrato
  * do artigo — título, resumo e capa são editáveis aqui mesmo e o admin grava de volta no
- * Article quando a Galeria é salva (ver saveCardEdits em Blog.tsx). A posição do bloco no
+ * Article quando a Galeria é salva (ver GalleryEditor.tsx). A posição do bloco no
  * documento é a ordem no site, e o primeiro cartão é o destaque (mesma regra do /blog: index 0).
  * A UI aqui é neutra (admin): o visual de verdade é o do site, visto no iframe de preview. */
 
@@ -447,27 +446,3 @@ export const blogSchema = BlockNoteSchema.create({
     ...guideBlockSpecs,
   },
 });
-
-type Card = PartialBlock<typeof blogSchema.blockSchema>;
-
-/** Deixa os cartões do documento em dia com os artigos de verdade: atualiza o retrato, tira os
- *  cartões de artigos que não existem mais ou foram despublicados, e (com `appendMissing`)
- *  acrescenta no fim um cartão por artigo publicado que ainda não está na galeria. */
-export function syncCards(blocks: Card[], articles: Article[], appendMissing: boolean): Card[] {
-  const live = new Map(articles.filter((a) => a.published && a.slug !== 'blog-global').map((a) => [a.id, a]));
-  const seen = new Set<string>();
-  const out: Card[] = [];
-  for (const b of blocks) {
-    if (b.type !== CARD_TYPE) { out.push(b); continue; }
-    const id = (b.props as { articleId?: string } | undefined)?.articleId ?? '';
-    if (!id) { out.push(b); continue; }
-    const a = live.get(id);
-    if (!a || seen.has(id)) continue;
-    seen.add(id);
-    out.push({ ...b, props: cardPropsFrom(a) });
-  }
-  if (appendMissing) {
-    for (const a of live.values()) if (!seen.has(a.id)) out.push({ type: CARD_TYPE, props: cardPropsFrom(a) });
-  }
-  return out;
-}

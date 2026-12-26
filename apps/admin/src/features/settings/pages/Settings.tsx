@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BellRing, Camera, LogOut, Mail, Plus, RotateCcw, Trash2, Upload, Volume2 } from 'lucide-react';
+import { BellRing, Camera, LogOut, Plus, RotateCcw, Trash2, Upload, Volume2 } from 'lucide-react';
 import type { Role, TeamMember } from '../../../shared/domain';
 import { initials } from '../../../shared/lib/format';
 import { newId, useStore } from '../../../shared/lib/store';
@@ -101,16 +101,16 @@ function ProfileTab() {
     const reader = new FileReader();
     reader.onload = () => {
       const url = reader.result as string;
-      if (me.id) {
-        try { localStorage.setItem('kalidash_user_avatar_' + me.id, url); } catch {}
-      }
+      let stored = false;
+      try { localStorage.setItem('kalidash_user_avatar_' + me.id, url); stored = true; } catch { /* imagem grande demais ou sem armazenamento */ }
       setTeam((prev) => prev.map((m) => (m.id === me.id ? { ...m, avatarUrl: url } : m)));
       if (auth.status === 'in') {
         authStore.set((s) => ({ ...s, user: s.user ? { ...s.user, avatarUrl: url } : undefined }));
       } else {
         localUserStore.set((u) => ({ ...u, avatarUrl: url }));
       }
-      pushNotificacao('Foto de perfil atualizada', 'A foto do seu perfil foi salva com sucesso.');
+      if (stored) pushNotificacao('Foto trocada neste navegador', 'Em outro navegador ou computador continua a foto da sua conta Google.');
+      else pushErro('A foto não ficou guardada', 'Ela some ao recarregar a página. Tente uma imagem menor.');
     };
     reader.readAsDataURL(file);
   };
@@ -126,7 +126,7 @@ function ProfileTab() {
     } else {
       localUserStore.set((u) => ({ ...u, avatarUrl: undefined }));
     }
-    pushNotificacao('Foto de perfil removida', 'A foto do seu perfil foi removida.');
+    pushNotificacao('Foto removida', 'A foto escolhida neste navegador foi removida.');
   };
 
   if (!me) return <EmptyState title="Perfil indisponível" />;
@@ -175,6 +175,7 @@ function ProfileTab() {
         <div className="cell-stack" style={{ flex: 1, minWidth: '200px' }}>
           <span className="cell-primary" style={{ fontSize: '18px', fontWeight: 600 }}>{me.name}</span>
           <span className="text-muted">{me.email}</span>
+          <span className="text-xs text-muted">A foto carregada aqui aparece só neste navegador.</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px' }}>
             <LabelBadge tone={me.role === 'ADMIN' ? 'accent' : me.role === 'MANAGER' ? 'info' : 'neutral'}>{ROLE_LABEL[me.role]}</LabelBadge>
             <label htmlFor="profile-photo-input" className="btn btn-sm" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
@@ -296,7 +297,7 @@ function TeamTab() {
                       {(Object.keys(ROLE_LABEL) as Role[]).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
                     </CustomSelect>
                   </td>
-                  <td><StatusBadge tone={m.status === 'ACTIVE' ? 'success' : m.status === 'DISABLED' ? 'neutral' : 'warning'}>{m.status === 'ACTIVE' ? 'Ativo' : m.status === 'DISABLED' ? 'Desativado' : 'Convite enviado'}</StatusBadge></td>
+                  <td><StatusBadge tone={m.status === 'ACTIVE' ? 'success' : m.status === 'DISABLED' ? 'neutral' : 'warning'}>{m.status === 'ACTIVE' ? 'Ativo' : m.status === 'DISABLED' ? 'Desativado' : 'Aguardando 1º acesso'}</StatusBadge></td>
                   <td className="text-muted">{when(m.lastAccess)}</td>
                   <td>
                     {readOnly ? null : m.status === 'DISABLED' ? (
@@ -375,9 +376,9 @@ function InvitePanel({ onClose, onInvite, existing }: { onClose: () => void; onI
   return (
     <SidePanel
       title="Convidar pessoa"
-      subtitle="Ela entra com a conta Google do mesmo e-mail."
+      subtitle="O acesso é liberado na hora, mas nenhum e-mail é enviado: avise a pessoa para entrar com a conta Google deste endereço."
       onClose={onClose}
-      footer={<><button type="button" className="btn" disabled={busy} onClick={onClose}>Cancelar</button><button type="button" className="btn btn-solid" disabled={busy || !name.trim() || !emailOk || duplicate} onClick={() => void submit()}><Mail size={14} /> {busy ? 'Enviando…' : 'Enviar convite'}</button></>}
+      footer={<><button type="button" className="btn" disabled={busy} onClick={onClose}>Cancelar</button><button type="button" className="btn btn-solid" disabled={busy || !name.trim() || !emailOk || duplicate} onClick={() => void submit()}><Plus size={14} /> {busy ? 'Liberando…' : 'Liberar acesso'}</button></>}
     >
       <div className="form-stack">
         <Field label="Nome"><input className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>

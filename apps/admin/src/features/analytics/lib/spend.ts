@@ -35,11 +35,15 @@ export function byPlatform(r: SpendReport | null): Record<SpendPlatform, number>
 export const platformOfChannel = (channelKey: string): SpendPlatform | undefined =>
   (Object.keys(PLATFORM_CHANNEL) as SpendPlatform[]).find((k) => PLATFORM_CHANNEL[k] === channelKey);
 
+/** A plataforma está ligada e respondeu. Leitura que falhou é gasto desconhecido ("—"), nunca R$ 0. */
+const measured = (r: SpendReport | null, p: SpendPlatform): boolean => !!r?.configured[p] && !r.errors?.[p];
+const measuredPlatforms = (r: SpendReport | null) => (Object.keys(PLATFORM_CHANNEL) as SpendPlatform[]).filter((p) => measured(r, p));
+
 /** Gasto de um canal do Analytics (só Meta Ads e Google Ads têm); undefined quando o canal não é de mídia medida. */
 export function channelSpend(r: SpendReport | null, channelKey: string): number | undefined {
   if (!r) return undefined;
   const p = platformOfChannel(channelKey);
-  if (!p || !r.configured[p]) return undefined;
+  if (!p || !measured(r, p)) return undefined;
   return byPlatform(r)[p];
 }
 
@@ -59,25 +63,29 @@ export function currencyNote(r: SpendReport | null): string {
 }
 
 /** Gasto do recorte da página: tudo, ou só o canal escolhido. Sem total quando as moedas não batem. */
-export function totalSpend(r: SpendReport | null, channelKey = ''): number | undefined {
+export function totalSpend(r: SpendReport | null, channelKey = '', paidChannel = false): number | undefined {
   if (!anyConfigured(r)) return undefined;
   if (channelKey) {
-    // Canal de uma plataforma que não está ligada: o gasto é desconhecido ("—"), não R$ 0. Orgânico não custa: 0.
+    // Plataforma desligada ou que falhou, e mídia paga que não medimos (LinkedIn Ads): o gasto é desconhecido ("—"),
+    // não R$ 0. Orgânico não custa: 0.
     const p = platformOfChannel(channelKey);
-    if (p && !r!.configured[p]) return undefined;
+    if (p ? !measured(r, p) : paidChannel) return undefined;
     return channelSpend(r, channelKey) ?? 0;
   }
   if (mixedCurrency(r)) return undefined;
-  const p = byPlatform(r);
-  return p.meta + p.google;
+  // Com uma das duas fora do ar, o total é só da que respondeu, e paidTotals conta só os leads dela.
+  const on = measuredPlatforms(r);
+  if (!on.length) return undefined;
+  const spent = byPlatform(r);
+  return on.reduce((n, p) => n + spent[p], 0);
 }
 
 /**
- * Resultado só dos canais de mídia medida (Meta Ads e Google Ads ligados): é o que o investimento comprou. Lead
+ * Resultado só dos canais de mídia medida (Meta Ads e Google Ads ligados e lidos): é o que o investimento comprou. Lead
  * orgânico fica fora do custo por lead qualificado e do retorno.
  */
 export function paidTotals(channels: GroupRow[], r: SpendReport | null): { qualified: number; wonCents: number } {
-  const keys = new Set((Object.keys(PLATFORM_CHANNEL) as SpendPlatform[]).filter((p) => r?.configured[p]).map((p) => PLATFORM_CHANNEL[p]));
+  const keys = new Set(measuredPlatforms(r).map((p) => PLATFORM_CHANNEL[p]));
   const out = { qualified: 0, wonCents: 0 };
   for (const c of channels) if (keys.has(c.key)) { out.qualified += c.qualified; out.wonCents += c.wonCents; }
   return out;

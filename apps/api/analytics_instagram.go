@@ -502,10 +502,12 @@ func igAccountSummary(ctx context.Context, c igConfig, id string, since, until t
 		return igSummarySpan(ctx, c, id, since, until)
 	}
 	s := &igSummary{From: since.Format(dateLayout), To: until.AddDate(0, 0, -1).Format(dateLayout)}
-	ok := false
+	ok := true // uma parte que falha derruba o ok: a soma do resto não é o período
 	var first error
+	missing := map[**int64]bool{} // faltou numa parte: a soma seria parcial, então a métrica inteira fica sem número
 	add := func(dst **int64, v *int64) {
 		if v == nil {
+			missing[dst] = true
 			return
 		}
 		if *dst == nil {
@@ -521,7 +523,7 @@ func igAccountSummary(ctx context.Context, c igConfig, id string, since, until t
 			b = until
 		}
 		part, got, err := igSummarySpan(ctx, c, id, a, b)
-		ok = ok || got
+		ok = ok && got
 		if first == nil {
 			first = err
 		}
@@ -530,6 +532,9 @@ func igAccountSummary(ctx context.Context, c igConfig, id string, since, until t
 		add(&s.Interactions, part.Interactions)
 		add(&s.ProfileViews, part.ProfileViews)
 		add(&s.FollowersGain, part.FollowersGain)
+	}
+	for dst := range missing {
+		*dst = nil
 	}
 	return s, ok, first
 }
