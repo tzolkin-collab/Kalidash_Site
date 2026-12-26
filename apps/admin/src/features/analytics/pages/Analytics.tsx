@@ -71,8 +71,9 @@ export default function Analytics({ view = '' }: { view?: string }) {
 
       {a.oppError && <ErrorBanner title="Não consegui carregar as oportunidades" onRetry={a.reload}>Pipeline e receita ficam zerados até carregar.</ErrorBanner>}
       {a.spendError && <ErrorBanner title="Não consegui ler o investimento em mídia">{a.spendError}</ErrorBanner>}
+      {a.signupsError && <ErrorBanner title="Não consegui ler as inscrições">Newsletter e material ficam fora dos números deste período. {a.signupsError}</ErrorBanner>}
       {a.spend && (Object.entries(a.spend.errors) as [SpendPlatform, string][]).map(([p, e]) => (
-        <ErrorBanner key={p} title={`Não consegui ler o investimento do ${PLATFORM_LABEL[p]}`}>{e}</ErrorBanner>
+        <ErrorBanner key={p} title={`Não consegui ler o investimento do ${PLATFORM_LABEL[p]}`}>O gasto dele fica fora do total, do custo por lead e do retorno. {e}</ErrorBanner>
       ))}
       {a.spend && (Object.entries(a.spend.warnings ?? {}) as [SpendPlatform, string][]).map(([p, w]) => (
         <div key={p} className="sample-banner" role="note"><span><strong>Investimento do {PLATFORM_LABEL[p]}:</strong> {w}</span></div>

@@ -162,7 +162,7 @@ export default function Realtime({ touch, go }: { touch: Touch; go: (path: strin
 
   return (
     <>
-      {error && <ErrorBanner title="A última leitura falhou" onRetry={() => void load()}>Mostrando os dados das {new Date(at).toLocaleTimeString('pt-BR')}.</ErrorBanner>}
+      {error && <ErrorBanner title="A última leitura falhou" onRetry={() => void load()}>Leads e cliques são da última leitura que deu certo.</ErrorBanner>}
       <p className="an-live"><span className="an-live-dot" data-off={!!error || undefined} />Atualiza a cada 15 segundos · última leitura às {new Date(at).toLocaleTimeString('pt-BR')}</p>
 
       {visitorsPanel}
