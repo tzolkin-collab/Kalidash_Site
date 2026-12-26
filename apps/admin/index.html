@@ -14,6 +14,29 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <script>
+      // Endereço antigo do painel: segue para o oficial na mesma tela (src/shared/lib/adminHost.ts).
+      // Leva só as preferências de tela, que ficam presas ao endereço; login e avisos não vão.
+      (function () {
+        var OLD = 'https://kalidash-site-admin.vercel.app', PREFS = ['theme.v1', 'dashboard.layout.v1', 'dashboard.views.v1', 'dashboard.funnel.v1', 'crm.view.v1', 'tagCategories.v1', 'tagCatOverrides.v1', 'sound.v1', 'instagram.view', 'instagram.account'];
+        var DONE = 'kalidash.mudou-de-endereco.v1';
+        if (location.hostname === 'kalidash-site-admin.vercel.app') {
+          var data = {};
+          try { PREFS.forEach(function (k) { var v = localStorage.getItem('kalidash.' + k); if (v !== null) data[k] = v; }); } catch (e) { /* sem armazenamento */ }
+          location.replace('https://admin.kalidash.com' + location.pathname + location.search + '#__prefs=' + encodeURIComponent(JSON.stringify({ hash: location.hash, data: data })));
+        } else if (location.hash.indexOf('#__prefs=') === 0) {
+          var hash = '';
+          try {
+            var got = JSON.parse(decodeURIComponent(location.hash.slice(9)));
+            hash = /^#\//.test(got.hash) ? got.hash : '';
+            // Só aceita vindo do endereço antigo, e uma vez por navegador: um link qualquer não muda preferências.
+            if (document.referrer.indexOf(OLD + '/') === 0 && !localStorage.getItem(DONE)) {
+              PREFS.forEach(function (k) { if (typeof got.data[k] === 'string') localStorage.setItem('kalidash.' + k, got.data[k]); });
+              localStorage.setItem(DONE, '1');
+            }
+          } catch (e) { /* pedaço ilegível: abre o painel sem as preferências */ }
+          history.replaceState(null, '', location.pathname + location.search + hash);
+        }
+      })();
       // Tema escuro antes do primeiro desenho (mesma chave de src/shared/lib/theme.ts): sem clarão branco ao abrir.
       try {
         if (localStorage.getItem('kalidash.theme.v1') === 'dark') {
