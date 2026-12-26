@@ -29,7 +29,7 @@ export default function FunnelWorkflowGallery() {
     <>
       <div className="pane-head">
         <p className="section-sub" style={{ margin: 0 }}>
-          Cada funil desenhado de ponta a ponta: fontes de entrada, etapas e requisitos que travam ou liberam o avanço dos negócios.
+          Cada funil desenhado de ponta a ponta: fontes, etapas, tarefas, automações e webhooks.
         </p>
         <button type="button" className="btn btn-solid" onClick={() => navigate('/oportunidades/pipelines/nova')}>
           <Plus size={14} /> Novo funil
@@ -85,6 +85,7 @@ export default function FunnelWorkflowGallery() {
                     <div className="funnel-card-stats">
                       <div><strong>{st.records}</strong><span>registros</span></div>
                       <div><strong>{st.tasks}</strong><span>requisitos</span></div>
+                      <div><strong>{p.steps.length}</strong><span>{p.steps.length === 1 ? 'automação' : 'automações'}</span></div>
                       {st.overdue > 0 && <div className="is-warn"><strong>{st.overdue}</strong><span>atrasadas</span></div>}
                       {st.blocked > 0 && <div className="is-danger"><strong>{st.blocked}</strong><span>bloqueados</span></div>}
                     </div>

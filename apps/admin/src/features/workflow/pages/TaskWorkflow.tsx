@@ -1,5 +1,5 @@
 import TagChip from '../../tags/components/TagChip';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Background, Controls, Handle, MarkerType, Position, ReactFlow } from '@xyflow/react';
 import type { Edge, Node, NodeProps, ReactFlowInstance } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -22,9 +22,11 @@ import {
   TriangleAlert,
   Upload,
   User,
+  Webhook,
   X,
+  Zap,
 } from 'lucide-react';
-import type { Pipeline, Requirement, RequirementGate, RequirementKind, Source, Stage, StageKind, TaskItem } from '../../../shared/domain';
+import type { Pipeline, Requirement, RequirementGate, RequirementKind, Source, Stage, StageKind, Step, TaskItem } from '../../../shared/domain';
 import { newId, useStore } from '../../../shared/lib/store';
 import { useShell } from '../../../shared/lib/shell';
 import { useOpportunities } from '../../crm/lib/useOpportunities';
@@ -42,9 +44,17 @@ import ColorPicker from '../../../shared/components/ColorPicker';
 import WorkflowInspector from '../components/WorkflowInspector';
 import type { InspectorSelection } from '../components/WorkflowInspector';
 import { ConnectSourcePanel, RequirementPanel, SourceDetailPanel } from '../components/PipelineEditors';
+import RuleSentence, { useRuleText } from '../components/RuleSentence';
+import { RulePanel } from '../components/RuleForm';
+import { ruleStageId, type RuleText } from '../lib/ruleSentence';
+import { refreshHooks, useAutomationServerBoot, type InboundWebhook, type OutboundWebhook } from '../../email/lib/automationsApi';
+import { useEmailBoot } from '../../email/lib/emailApi';
 import { automationsStore } from '../../email/mocks/automations';
 import { toggleRequirementTask } from '../lib/taskActions';
 import { StatusBadge, LabelBadge } from '../../../shared/components/badges';
+
+const InboundPanel = lazy(() => import('../../settings/components/WebhooksTab').then((m) => ({ default: m.InboundPanel })));
+const OutboundPanel = lazy(() => import('../../settings/components/WebhooksTab').then((m) => ({ default: m.OutboundPanel })));
 
 // Workflow do funil, da esquerda para a direita (docs/dominio.md §11): fontes entram pela esquerda,
 // cada etapa é um nó com seus requisitos, e Ganho e Perdido ficam no fim. Feito com React Flow.
@@ -62,7 +72,23 @@ export type StageData = {
   onOpen: (r: Requirement) => void;
   onAdd: (stage: Stage) => void;
   onEditStage: (stage: Stage) => void;
+  rules: RuleView[];
+  onOpenRule: (step: Step) => void;
+  onAddRule: (stage: Stage) => void;
 };
+
+/** Uma automação do funil já escrita como frase. */
+export type RuleView = { step: Step; text: RuleText };
+
+export type HookData = {
+  direction: 'in' | 'out';
+  name: string;
+  detail: string;
+  active: boolean;
+  hookId: string;
+  onOpen: () => void;
+};
+export type RulesData = { rules: RuleView[]; onOpenRule: (step: Step) => void };
 
 export type SourceData = {
   source: Source | null;
@@ -71,6 +97,8 @@ export type SourceData = {
 
 export type StageNodeType = Node<StageData, 'stage'>;
 export type SourceNodeType = Node<SourceData, 'source'>;
+export type HookNodeType = Node<HookData, 'hook'>;
+export type RulesNodeType = Node<RulesData, 'rules'>;
 
 export const GATE_TEXT: Record<RequirementGate, string> = { NONE: 'Só pendência', ENTER: 'Impede entrar', EXIT: 'Impede sair' };
 export const KIND_TEXT: Record<RequirementKind, string> = { FIELD: 'Campo do cadastro', ACTION: 'Ação' };
@@ -82,7 +110,11 @@ const PRESET_COLORS = ['#94a3b8', '#64748b', '#f59e0b', '#8b5cf6', '#3b82f6', '#
 const SelectionContext = createContext<InspectorSelection>({});
 
 const STAGE_W = 300;
+/** Abaixo disto o texto das etapas não dá para ler. */
+const READABLE_ZOOM = 0.8;
 const GAP = 90;
+const HOOK_W = 260;
+const HOOK_H = 96;
 
 function StageNode({ data }: NodeProps<StageNodeType>) {
   const { stage, requirements, records, blocked, state, reqState, onOpen, onAdd } = data;
@@ -91,6 +123,7 @@ function StageNode({ data }: NodeProps<StageNodeType>) {
   return (
     <div className={`wf-node wf-stage ${state ? `is-${state}` : ''} ${sel.stageId === stage.id && !sel.reqId ? 'is-selected' : ''}`} style={{ width: STAGE_W }}>
       <Handle type="target" position={Position.Left} />
+      <Handle type="target" position={Position.Top} id="hook" />
       <div className="wf-head" style={{ cursor: 'pointer' }} onClick={() => data.onEditStage(stage)}>
         <div className="wf-title" style={{ justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -149,8 +182,50 @@ function StageNode({ data }: NodeProps<StageNodeType>) {
             <Plus size={12} /> Adicionar tarefa
           </button>
         )}
+        {data.rules.length > 0 && <div className="wf-body-label">Automações</div>}
+        {data.rules.map((r) => <RuleButton key={r.step.id} rule={r} onOpen={data.onOpenRule} />)}
+        <button type="button" className="wf-add nodrag nopan" onClick={() => data.onAddRule(stage)}>
+          <Zap size={12} /> Adicionar automação
+        </button>
       </div>
       <Handle type="source" position={Position.Right} />
+    </div>
+  );
+}
+
+function RuleButton({ rule, onOpen }: { rule: RuleView; onOpen: (step: Step) => void }) {
+  const sel = useContext(SelectionContext);
+  const { step, text } = rule;
+  return (
+    <button type="button" className={`wf-rule nodrag nopan ${step.enabled ? '' : 'is-off'} ${sel.ruleId === step.id ? 'is-selected' : ''}`} title={step.enabled ? step.name : `${step.name} (pausada)`} onClick={() => onOpen(step)}>
+      <Zap size={12} />
+      <span><RuleSentence text={text} /></span>
+    </button>
+  );
+}
+
+/** Webhook cadastrado: de entrada (chega na etapa, por cima) ou de saída (avisa outra ferramenta, no fim do funil). */
+function HookNode({ data }: NodeProps<HookNodeType>) {
+  const sel = useContext(SelectionContext);
+  return (
+    <div className={`wf-node wf-source wf-hook ${data.active ? '' : 'is-off'} ${sel.hookId === data.hookId ? 'is-selected' : ''}`} style={{ width: HOOK_W, cursor: 'pointer' }} onClick={data.onOpen}>
+      {data.direction === 'out' && <Handle type="target" position={Position.Left} />}
+      <div className="wf-source-icon"><Webhook size={14} /></div>
+      <div className="cell-stack">
+        <strong>{data.name}</strong>
+        <span className="text-xs text-muted">{data.detail}</span>
+      </div>
+      {data.direction === 'in' && <Handle type="source" position={Position.Bottom} />}
+    </div>
+  );
+}
+
+/** Automações que valem em qualquer etapa. */
+function RulesNode({ data }: NodeProps<RulesNodeType>) {
+  return (
+    <div className="wf-node" style={{ width: 220 }}>
+      <div className="wf-head"><div className="wf-title"><strong>Em qualquer etapa</strong></div></div>
+      <div className="wf-body">{data.rules.map((r) => <RuleButton key={r.step.id} rule={r} onOpen={data.onOpenRule} />)}</div>
     </div>
   );
 }
@@ -186,7 +261,7 @@ const DEFAULT_SITE_SOURCE: Source = {
   derived: true,
 };
 
-export const nodeTypes = { stage: StageNode, source: SourceNode };
+export const nodeTypes = { stage: StageNode, source: SourceNode, hook: HookNode, rules: RulesNode };
 
 export type PanelState =
   | { mode: 'edit_req'; requirement: Requirement }
@@ -196,6 +271,9 @@ export type PanelState =
   | { mode: 'config_stage'; stage: Stage }
   | { mode: 'new_stage' }
   | { mode: 'config_source'; source: Source | null }
+  | { mode: 'rule'; step: Step; isNew: boolean }
+  | { mode: 'hook_in'; hook: InboundWebhook | null; stageId?: string }
+  | { mode: 'hook_out'; hook: OutboundWebhook | null }
   | null;
 
 export type FollowedItem = {
@@ -213,6 +291,9 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
   const [leads] = useStore(leadsStore);
   const [tasks] = useStore(tasksStore);
   const { opportunities } = useOpportunities();
+  const server = useAutomationServerBoot();
+  useEmailBoot();
+  const ruleText = useRuleText();
 
   const pipeline = pipelines.find((p) => p.id === pipelineId);
   const [followId, setFollowId] = useState('');
@@ -304,12 +385,22 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
     }
   };
 
+  // Webhooks deste funil: os de entrada que entregam nele e os de saída que ele avisa (por evento ou por regra).
+  const inbound = useMemo(() => server.inboundHooks.filter((h) => h.pipelineId === pipelineId), [server.inboundHooks, pipelineId]);
+  const outbound = useMemo(() => {
+    const called = new Set((pipeline?.steps ?? []).flatMap((s) => s.actions.filter((a) => a.actionId === 'webhook.chamar').map((a) => a.detail.replace(/^wh:/, ''))));
+    return server.outboundHooks
+      .filter((h) => h.pipelineId === pipelineId || called.has(h.id) || (!h.pipelineId && h.events.length > 0))
+      .map((h) => ({ hook: h, called: called.has(h.id), detail: outboundDetail(h, called.has(h.id), server.outboundEvents) }));
+  }, [server.outboundHooks, server.outboundEvents, pipeline, pipelineId]);
+  const rules = useMemo<RuleView[]>(() => (pipeline?.steps ?? []).map((step) => ({ step, text: ruleText(step, pipeline) })), [pipeline, ruleText]);
+
   const { nodes, edges } = useMemo(
     () =>
       pipeline
-        ? buildGraph(pipeline, followed, setPanel, completedReqIds, onOpenRequirement)
+        ? buildGraph(pipeline, followed, setPanel, completedReqIds, onOpenRequirement, { rules, inbound, outbound })
         : { nodes: [], edges: [] },
-    [pipeline, followed, completedReqIds]
+    [pipeline, followed, completedReqIds, rules, inbound, outbound]
   );
 
   const selection = useMemo<InspectorSelection>(() => {
@@ -317,6 +408,8 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
     if (panel.mode === 'edit_req' || panel.mode === 'record_task') return { reqId: panel.requirement.id, stageId: panel.requirement.stageId };
     if (panel.mode === 'new_req' || panel.mode === 'config_stage') return { stageId: panel.stage.id };
     if (panel.mode === 'config_source' && panel.source) return { sourceId: panel.source.id };
+    if (panel.mode === 'rule') return { ruleId: panel.step.id };
+    if ((panel.mode === 'hook_in' || panel.mode === 'hook_out') && panel.hook) return { hookId: panel.hook.id };
     return {};
   }, [panel]);
 
@@ -328,12 +421,20 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
     void rf.setCenter(n.position.x + w / 2, n.position.y + Math.min(h, 360) / 2, { zoom: Math.max(rf.getZoom(), 0.85), duration: 350 });
   }, [rf]);
 
-  // Reenquadra o diagrama ao abrir, trocar de funil ou recolher/abrir o painel lateral.
+  // Enquadra o funil inteiro quando dá para ler assim. Se não couber, abre pelo começo num tamanho legível
+  // e o resto fica ao lado, para arrastar; mexer no painel ou criar um webhook não tira a pessoa de onde está.
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const framedRef = useRef('');
   useEffect(() => {
     if (!rf || nodes.length === 0) return;
     const timer = window.setTimeout(() => {
-      void rf.fitView({ padding: 0.14, minZoom: 0.35, maxZoom: 0.95, duration: 240 });
-    }, 180);
+      const box = canvasRef.current?.getBoundingClientRect();
+      const all = rf.getNodesBounds(rf.getNodes());
+      const fits = !box || Math.min(box.width / all.width, box.height / all.height) * 0.86 >= READABLE_ZOOM;
+      if (fits) void rf.fitView({ padding: 0.14, maxZoom: 0.95, duration: 240 });
+      else if (framedRef.current !== pipelineId) void rf.setViewport({ x: 24 - all.x * READABLE_ZOOM, y: 24 - all.y * READABLE_ZOOM, zoom: READABLE_ZOOM }, { duration: 240 });
+      framedRef.current = pipelineId ?? '';
+    }, 260);
     return () => window.clearTimeout(timer);
   }, [rf, pipelineId, nodes.length, dockOpen]);
 
@@ -473,6 +574,18 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
     setPanel((cur) => (cur?.mode === 'config_source' && cur.source?.id === source.id ? null : cur));
   };
 
+  // Automações do funil: as mesmas da aba Regras
+  const saveRule = (step: Step) => {
+    updatePipeline((p) => ({ ...p, steps: p.steps.some((s) => s.id === step.id) ? p.steps.map((s) => (s.id === step.id ? step : s)) : [...p.steps, step] }));
+    setPanel(null);
+  };
+  const removeRule = (step: Step) => {
+    updatePipeline((p) => ({ ...p, steps: p.steps.filter((s) => s.id !== step.id) }));
+    setPanel((c) => (c?.mode === 'rule' && c.step.id === step.id ? null : c));
+  };
+  const hooksReady = server.mode === 'api';
+  const onHookSaved = () => { refreshHooks().catch((e: Error) => pushAviso('Não foi possível reler os webhooks', e.message)); };
+
   const cur = panel?.mode === 'config_stage' ? pipeline.stages.find((s) => s.id === panel.stage.id) : undefined;
   const followedStage = pipeline.stages.find((s) => s.id === followed?.stageId);
 
@@ -524,6 +637,12 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
               <button type="button" className="btn btn-sm" onClick={() => setPanel({ mode: 'config_source', source: null })}>
                 <Plus size={13} /> Nova fonte
               </button>
+              <button type="button" className="btn btn-sm" onClick={() => setPanel({ mode: 'rule', step: blankRule(), isNew: true })}>
+                <Zap size={13} /> Nova automação
+              </button>
+              <button type="button" className="btn btn-sm" disabled={!hooksReady} title={hooksReady ? undefined : 'Os webhooks precisam da API conectada'} onClick={() => setPanel({ mode: 'hook_in', hook: null })}>
+                <Webhook size={13} /> Novo webhook
+              </button>
               <button type="button" className="btn btn-sm" onClick={() => setPanel({ mode: 'config_pipeline' })}>
                 <Settings size={13} /> Configurar
               </button>
@@ -550,7 +669,7 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
       )}
 
       <div className="wf-main">
-      <div className="wf-canvas" role="region" aria-label={`Workflow de ${pipeline.name}`}>
+      <div ref={canvasRef} className="wf-canvas" role="region" aria-label={`Workflow de ${pipeline.name}`}>
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -579,7 +698,7 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
             <header className="panel-head">
               <div>
                 <h2 className="panel-title">Estrutura do funil</h2>
-                <p className="panel-subtitle">Fontes, etapas e tarefas do funil.</p>
+                <p className="panel-subtitle">Fontes, etapas, tarefas, automações e webhooks do funil.</p>
               </div>
             </header>
             <div className="panel-body">
@@ -598,6 +717,16 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
                 onNewRequirement={(s) => setPanel({ mode: 'new_req', stage: s })}
                 onOpenRequirement={(r) => setPanel({ mode: 'edit_req', requirement: r })}
                 onRemoveRequirement={removeRequirement}
+                rules={rules}
+                onNewRule={() => setPanel({ mode: 'rule', step: blankRule(), isNew: true })}
+                onOpenRule={(step) => setPanel({ mode: 'rule', step, isNew: false })}
+                onToggleRule={(step, enabled) => updatePipeline((p) => ({ ...p, steps: p.steps.map((s) => (s.id === step.id ? { ...s, enabled } : s)) }))}
+                onRemoveRule={removeRule}
+                inbound={inbound}
+                outbound={outbound}
+                hooksReady={hooksReady}
+                onOpenInbound={(hook) => setPanel({ mode: 'hook_in', hook })}
+                onOpenOutbound={(hook) => setPanel({ mode: 'hook_out', hook })}
               />
             </div>
           </>
@@ -879,6 +1008,28 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
         </SidePanel>
       )}
 
+      {/* Automação e webhooks do funil */}
+      {panel?.mode === 'rule' && (
+        <RulePanel
+          key={panel.step.id}
+          pipeline={pipeline}
+          initial={panel.step}
+          isNew={panel.isNew}
+          serverStatus={server.status ?? null}
+          onClose={() => setPanel(null)}
+          onSave={saveRule}
+          onDelete={() => removeRule(panel.step)}
+        />
+      )}
+      <Suspense fallback={null}>
+        {panel?.mode === 'hook_in' && (
+          <InboundPanel key={panel.hook?.id ?? 'new-in'} hook={panel.hook} preset={{ pipelineId, stageId: panel.stageId }} onClose={() => setPanel(null)} onSaved={onHookSaved} />
+        )}
+        {panel?.mode === 'hook_out' && (
+          <OutboundPanel key={panel.hook?.id ?? 'new-out'} hook={panel.hook} events={server.outboundEvents} preset={{ pipelineId }} onClose={() => setPanel(null)} onSaved={onHookSaved} />
+        )}
+      </Suspense>
+
       {/* Fontes: conectar uma nova (formulário real) ou ajustar a existente */}
       {panel?.mode === 'config_source' && !panel.source && (
         <ConnectSourcePanel pipeline={pipeline} onClose={() => setPanel(null)} onConnect={handleConnectSource} />
@@ -927,14 +1078,39 @@ export default function TaskWorkflow({ pipelineId }: { pipelineId: string }) {
   );
 }
 
+const blankRule = (stage?: Stage): Step => ({
+  id: newId('step'),
+  key: newId('key'),
+  phase: 'sale',
+  name: '',
+  triggerId: !stage ? 'oportunidade.mudou_de_etapa' : stage.kind === 'WON' ? 'oportunidade.ganha' : stage.kind === 'LOST' ? 'oportunidade.perdida' : stage.kind === 'LEAD' ? 'lead.criado' : 'oportunidade.mudou_de_etapa',
+  stageId: stage?.id,
+  actions: [{ id: newId('sa'), actionId: 'tarefa.criar', detail: '', delayDays: 0 }],
+  enabled: true,
+});
+
+const EVENT_SHORT: Record<string, string> = { 'oportunidade.criada': 'criada', 'oportunidade.mudou_de_etapa': 'mudou de etapa', 'oportunidade.ganha': 'ganha', 'oportunidade.perdida': 'perdida' };
+
+/** Quando o webhook de saída é avisado, em uma linha. */
+function outboundDetail(h: OutboundWebhook, called: boolean, events: Record<string, string>): string {
+  const on = h.events.map((e) => EVENT_SHORT[e] ?? events[e] ?? e);
+  const text = [on.length ? `Avisa: ${on.join(', ')}` : '', called ? 'Chamado por automação' : ''].filter(Boolean).join(' · ');
+  return `${text || 'Só quando uma automação chamar'}${h.active ? '' : ' · desligado'}`;
+}
+
+export type OutboundView = { hook: OutboundWebhook; called: boolean; detail: string };
+
 export function buildGraph(
   pipeline: Pipeline,
   followed: { id: string; stageId: string; done?: string[] } | null,
   setPanel: (p: PanelState) => void,
   completedReqIds?: Set<string>,
-  onOpenReq?: (r: Requirement) => void
+  onOpenReq?: (r: Requirement) => void,
+  extras: { rules: RuleView[]; inbound: InboundWebhook[]; outbound: OutboundView[] } = { rules: [], inbound: [], outbound: [] },
 ) {
-  const nodes: (StageNodeType | SourceNodeType)[] = [];
+  const nodes: (StageNodeType | SourceNodeType | HookNodeType | RulesNodeType)[] = [];
+  const openRule = (step: Step) => setPanel({ mode: 'rule', step, isNew: false });
+  const rulesOf = (stageId: string | null) => extras.rules.filter((r) => ruleStageId(r.step, pipeline.stages, extras.inbound) === stageId);
   const edges: Edge[] = [];
 
   const stageIndex = (id: string) => pipeline.stages.findIndex((s) => s.id === id);
@@ -1002,6 +1178,9 @@ export function buildGraph(
         },
         onAdd: (st) => setPanel({ mode: 'new_req', stage: st }),
         onEditStage: (st) => setPanel({ mode: 'config_stage', stage: st }),
+        rules: rulesOf(stage.id),
+        onOpenRule: openRule,
+        onAddRule: (st) => setPanel({ mode: 'rule', step: blankRule(st), isNew: true }),
       },
     };
   };
@@ -1009,7 +1188,14 @@ export function buildGraph(
   main.forEach((s, i) => nodes.push(stageNode(s, firstX + i * (STAGE_W + GAP), 0)));
   const endX = firstX + main.length * (STAGE_W + GAP);
   if (won) nodes.push(stageNode(won, endX, 0));
-  if (lost) nodes.push(stageNode(lost, endX, 190));
+  // Perdido fica abaixo de Ganho: a altura acompanha o que cada etapa mostra, mais os webhooks que entram em Perdido.
+  const hooksOf = (stageId: string) => extras.inbound.filter((h) => h.stageId === stageId);
+  const heightOf = (s: Stage) => 190 + pipeline.requirements.filter((r) => r.stageId === s.id).length * 64 + (rulesOf(s.id).length ? 24 + rulesOf(s.id).length * 96 : 0);
+  const lostY = (won ? heightOf(won) + 40 : 0) + (lost ? hooksOf(lost.id).length * HOOK_H : 0);
+  if (lost) nodes.push(stageNode(lost, endX, lostY));
+
+  const anywhere = rulesOf(null);
+  if (anywhere.length) nodes.push({ id: 'rules-any', type: 'rules', position: { x: 0, y: sources.length * 110 + 20 }, draggable: false, data: { rules: anywhere, onOpenRule: openRule } });
 
   const passed = (stageId: string) => followed !== null && stageIndex(stageId) <= currentIdx;
   const edge = (id: string, source: string, target: string, opts: Partial<Edge> = {}, active = false): Edge => ({
@@ -1035,6 +1221,22 @@ export function buildGraph(
     if (next) edges.push(edge(`e-${s.id}`, s.id, next.id, {}, passed(next.id)));
   });
   const lastOpen = main[main.length - 1];
+  // Webhooks de entrada pousam em cima da etapa de destino.
+  for (const st of pipeline.stages) {
+    const target = nodes.find((n) => n.id === st.id);
+    if (!target) continue;
+    hooksOf(st.id).forEach((h, i) => {
+      nodes.push({ id: `hook-${h.id}`, type: 'hook', position: { x: target.position.x + (STAGE_W - HOOK_W) / 2, y: target.position.y - 30 - (i + 1) * HOOK_H }, draggable: false, data: { direction: 'in', hookId: h.id, name: h.name, active: h.active, detail: h.active ? `Webhook de entrada · ${h.received} ${h.received === 1 ? 'recebido' : 'recebidos'}` : 'Webhook de entrada · desligado', onOpen: () => setPanel({ mode: 'hook_in', hook: h }) } });
+      if (i === 0) edges.push(edge(`e-hook-${h.id}`, `hook-${h.id}`, st.id, { targetHandle: 'hook', style: { strokeDasharray: '5 5' } }));
+    });
+  }
+  // Webhooks de saída ficam depois do fim, ligados a Ganho e Perdido quando avisam esses eventos.
+  extras.outbound.forEach(({ hook: h, detail }, i) => {
+    nodes.push({ id: `hook-${h.id}`, type: 'hook', position: { x: endX + STAGE_W + GAP, y: i * (HOOK_H + 14) }, draggable: false, data: { direction: 'out', hookId: h.id, name: h.name, active: h.active, detail, onOpen: () => setPanel({ mode: 'hook_out', hook: h }) } });
+    if (!h.active) return;
+    if (won && h.events.includes('oportunidade.ganha')) edges.push(edge(`e-out-won-${h.id}`, won.id, `hook-${h.id}`, { style: { strokeDasharray: '5 5' } }));
+    if (lost && h.events.includes('oportunidade.perdida')) edges.push(edge(`e-out-lost-${h.id}`, lost.id, `hook-${h.id}`, { style: { strokeDasharray: '5 5' } }));
+  });
   if (lastOpen && lost) edges.push(edge('e-lost', lastOpen.id, lost.id, { style: { strokeDasharray: '5 5' } }));
 
   return { nodes, edges };

@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, CircleDot, FileInput, Globe, Lock, Pencil, Plug, Plus, Trash2, Upload, X } from 'lucide-react';
-import type { Pipeline, Requirement, Source, SourceType, Stage, StageKind } from '../../../shared/domain';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, CircleDot, FileInput, Globe, Lock, Pencil, Plug, Plus, Trash2, Upload, Webhook, X, Zap } from 'lucide-react';
+import type { Pipeline, Requirement, Source, SourceType, Stage, StageKind, Step } from '../../../shared/domain';
+import type { InboundWebhook, OutboundWebhook } from '../../email/lib/automationsApi';
+import { ruleTextPlain, type RuleText } from '../lib/ruleSentence';
 import { isDefaultPipeline } from '../lib/workflowDiff';
 import { Switch } from '../../../shared/components/ui';
 import { LabelBadge } from '../../../shared/components/badges';
@@ -20,7 +22,7 @@ const SOURCE_TYPE: Record<SourceType, string> = { FORM: 'Formulário', MANUAL: '
 const STAGE_KIND: Record<StageKind, string> = { LEAD: 'Lead', OPEN: 'Aberta', WON: 'Ganha', LOST: 'Perdida' };
 const GATE_SHORT = { NONE: '', ENTER: 'Impede entrar', EXIT: 'Impede sair' } as const;
 
-export type InspectorSelection = { stageId?: string; reqId?: string; sourceId?: string };
+export type InspectorSelection = { stageId?: string; reqId?: string; sourceId?: string; ruleId?: string; hookId?: string };
 
 export type InspectorProps = {
   pipeline: Pipeline;
@@ -37,6 +39,17 @@ export type InspectorProps = {
   onNewRequirement: (s: Stage) => void;
   onOpenRequirement: (r: Requirement) => void;
   onRemoveRequirement: (r: Requirement) => void;
+  rules: { step: Step; text: RuleText }[];
+  onNewRule: () => void;
+  onOpenRule: (s: Step) => void;
+  onToggleRule: (s: Step, enabled: boolean) => void;
+  onRemoveRule: (s: Step) => void;
+  inbound: InboundWebhook[];
+  outbound: { hook: OutboundWebhook; detail: string }[];
+  /** Sem a API conectada não há como cadastrar webhook. */
+  hooksReady: boolean;
+  onOpenInbound: (h: InboundWebhook | null) => void;
+  onOpenOutbound: (h: OutboundWebhook | null) => void;
 };
 
 /** Lixeira com confirmação na própria linha: um clique pergunta, o segundo remove. */
@@ -175,6 +188,53 @@ export default function WorkflowInspector(p: InspectorProps) {
             </div>
           );
         })}
+      </Section>
+
+      <Section title="Automações" count={p.rules.length} onAdd={p.onNewRule} addLabel="Nova automação">
+        {p.rules.length === 0 && <p className="insp-empty">Nada roda sozinho neste funil ainda.</p>}
+        {p.rules.map(({ step, text }) => (
+          <div key={step.id} className={`insp-row ${selection.ruleId === step.id ? 'is-selected' : ''}`}>
+            <button type="button" className="insp-main" title={ruleTextPlain(text)} onClick={() => p.onOpenRule(step)}>
+              <span className="insp-icon"><Zap size={13} /></span>
+              <span className="insp-text">
+                <span className="insp-title">{step.name || 'Regra sem nome'}</span>
+                <span className="insp-meta">{ruleTextPlain(text)}</span>
+              </span>
+            </button>
+            <Switch checked={step.enabled} onChange={(v) => p.onToggleRule(step, v)} label={`Automação ${step.name} ligada`} />
+            <TrashButton label={step.name || 'automação'} warning="As ações agendadas por ela são canceladas." onConfirm={() => p.onRemoveRule(step)} />
+          </div>
+        ))}
+      </Section>
+
+      <Section title="Webhooks de entrada" count={p.inbound.length} onAdd={p.hooksReady ? () => p.onOpenInbound(null) : undefined} addLabel="Novo">
+        {p.inbound.length === 0 && <p className="insp-empty">{p.hooksReady ? 'Nenhuma ferramenta de fora envia para este funil.' : 'Os webhooks aparecem com a API conectada.'}</p>}
+        {p.inbound.map((h) => (
+          <div key={h.id} className={`insp-row ${selection.hookId === h.id ? 'is-selected' : ''}`}>
+            <button type="button" className="insp-main" onClick={() => { p.onFocusNode(`hook-${h.id}`); p.onOpenInbound(h); }}>
+              <span className="insp-icon"><Webhook size={13} /></span>
+              <span className="insp-text">
+                <span className="insp-title">{h.name}</span>
+                <span className="insp-meta">Leva para {pipeline.stages.find((s) => s.id === h.stageId)?.name ?? 'etapa que não existe mais'}{h.active ? '' : ' · desligado'}</span>
+              </span>
+            </button>
+          </div>
+        ))}
+      </Section>
+
+      <Section title="Webhooks de saída" count={p.outbound.length} onAdd={p.hooksReady ? () => p.onOpenOutbound(null) : undefined} addLabel="Novo">
+        {p.outbound.length === 0 && <p className="insp-empty">{p.hooksReady ? 'Este funil não avisa nenhuma outra ferramenta.' : 'Os webhooks aparecem com a API conectada.'}</p>}
+        {p.outbound.map(({ hook: h, detail }) => (
+          <div key={h.id} className={`insp-row ${selection.hookId === h.id ? 'is-selected' : ''}`}>
+            <button type="button" className="insp-main" onClick={() => { p.onFocusNode(`hook-${h.id}`); p.onOpenOutbound(h); }}>
+              <span className="insp-icon"><Webhook size={13} /></span>
+              <span className="insp-text">
+                <span className="insp-title">{h.name}</span>
+                <span className="insp-meta">{detail}</span>
+              </span>
+            </button>
+          </div>
+        ))}
       </Section>
     </div>
   );
