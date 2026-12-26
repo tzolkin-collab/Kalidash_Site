@@ -8,7 +8,7 @@ import type { LeadMetrics, OriginRow, TaskMetrics } from '../lib/dashboardMetric
 import type { Period, SalesMetrics } from '../lib/salesMetrics';
 import { PERIODS } from '../lib/salesMetrics';
 import { shortSource } from '../../crm/lib/sourceName';
-import { topRows } from '../lib/commercialMetrics';
+import { firstRows, topRows } from '../lib/commercialMetrics';
 import type { Cycle, DayPoint, FirstContact, Row, WeekPoint, WinRate } from '../lib/commercialMetrics';
 import type { ChangeEntry, TaskItem } from '../../../shared/domain';
 import type { Opportunity } from '../../../shared/types';
@@ -214,7 +214,7 @@ const CHANNEL_PT: Record<string, string> = {
   'Organic Search': 'Busca orgânica', Direct: 'Direto', Referral: 'Sites de referência', 'Organic Social': 'Redes sociais',
   'Paid Search': 'Busca paga', 'Paid Social': 'Redes sociais pagas', Email: 'E-mail', Display: 'Display', 'Organic Video': 'Vídeo orgânico',
   'Paid Video': 'Vídeo pago', 'Organic Shopping': 'Shopping orgânico', 'Paid Shopping': 'Shopping pago', 'Cross-network': 'Várias redes',
-  Affiliates: 'Afiliados', SMS: 'SMS', 'Mobile Push Notifications': 'Notificações push', Audio: 'Áudio', Unassigned: 'Não atribuído', '(other)': 'Outros',
+  Affiliates: 'Afiliados', SMS: 'SMS', 'Mobile Push Notifications': 'Notificações push', Audio: 'Áudio', 'AI Assistant': 'Assistentes de IA', Unassigned: 'Não atribuído', '(other)': 'Outros',
 };
 const channelPt = (c: string) => CHANNEL_PT[c] ?? c;
 const sourcePt = (s: string) => s.replace('(direct) / (none)', 'Direto').replace('(not set)', 'não definido').replace(' / organic', ' · orgânico').replace(' / referral', ' · referência').replace(' / cpc', ' · pago');
@@ -368,7 +368,7 @@ export const WIDGETS: WidgetDef[] = [
   // ---- Vendas: comercial ----
   panel('sales-by-owner', 'Ganho por responsável', 'Vendas', UserRound, 'Valor ganho e contratos de cada pessoa no período.', 6, (d) => (
     <RankBars
-      rows={d.c.owners.slice(0, 6).map((r) => ({ key: r.label, label: r.label, amount: r.cents ?? 0, text: `${formatCurrency((r.cents ?? 0) / 100)} · ${r.count}` }))}
+      rows={firstRows(d.c.owners, 6).map((r) => ({ key: r.label, label: r.label, amount: r.cents ?? 0, text: `${formatCurrency((r.cents ?? 0) / 100)} · ${r.count}` }))}
       empty={emptyRows('Nada ganho no período', 'Os contratos ganhos aparecem aqui, por responsável.')}
     />
   ), (d) => `Ganho por responsável · ${periodLabel(d.period).toLowerCase()}`),
@@ -388,7 +388,7 @@ export const WIDGETS: WidgetDef[] = [
   )),
   panel('by-pipeline', 'Valor em aberto por funil', 'Vendas', Filter, 'Quanto há em andamento em cada funil.', 6, (d) => (
     <RankBars
-      rows={d.c.byPipeline.slice(0, 6).map((r) => ({ key: r.label, label: r.label, amount: r.cents ?? 0, text: `${formatCurrency((r.cents ?? 0) / 100)} · ${r.count}` }))}
+      rows={firstRows(d.c.byPipeline, 6).map((r) => ({ key: r.label, label: r.label, amount: r.cents ?? 0, text: `${formatCurrency((r.cents ?? 0) / 100)} · ${r.count}` }))}
       empty={emptyRows('Nada em aberto', 'As oportunidades abertas aparecem aqui, por funil.')}
     />
   )),

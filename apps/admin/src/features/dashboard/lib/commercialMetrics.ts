@@ -23,7 +23,11 @@ const byCountThenLabel = (a: Row, b: Row) => b.count - a.count || a.label.locale
 
 /** Maior N linhas; o resto vira "Outros" (some se não sobrar nada). */
 export function topRows(rows: Row[], top: number): Row[] {
-  const sorted = [...rows].sort(byCountThenLabel);
+  return firstRows([...rows].sort(byCountThenLabel), top);
+}
+
+/** As primeiras linhas na ordem em que vieram; o que passa do limite vira "Outros", para a soma continuar inteira. */
+export function firstRows(sorted: Row[], top: number): Row[] {
   if (sorted.length <= top) return sorted;
   const rest = sorted.slice(top);
   const cents = rest.some((r) => r.cents !== undefined) ? rest.reduce((n, r) => n + (r.cents ?? 0), 0) : undefined;
