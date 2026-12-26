@@ -150,7 +150,7 @@ export default function PipelineBuilder({ onBack }: { onBack: () => void }) {
           </div>
           <ul className="row-list">
             {stages.map((s, i) => (
-              <li key={s.key} className="row-item">
+              <li key={s.key} className="row-item stage-row">
                 <span className="mini-dot" style={{ background: s.color }} />
                 <input className="input" value={s.name} onChange={(e) => setStage(s.key, { name: e.target.value })} aria-label="Nome da etapa" />
                 <CustomSelect className="select" style={{ width: '130px' }} value={s.kind} onChange={(e) => setStage(s.key, { kind: e.target.value as StageKind, color: colorFor(e.target.value as StageKind) })} aria-label="Tipo da etapa">

@@ -504,11 +504,11 @@ html, body, * { scrollbar-width: none; }
     opacity: 1;
     transform: translateX(-100%); /* Oculta a barra lateral */
     transition: transform 0.3s ease;
-    box-shadow: 4px 0 24px rgba(0,0,0,0.1);
     z-index: 1000;
   }
   .sidebar.mobile-open {
     transform: translateX(0); /* Mostra a barra lateral */
+    box-shadow: 4px 0 24px rgba(0,0,0,0.1); /* só aberta: fechada, a sombra vazava na borda esquerda da tela */
   }
 
   /* Fundo escuro atrás da sidebar no mobile. Fica logo abaixo de .sidebar (1000) */
@@ -700,6 +700,7 @@ html, body, * { scrollbar-width: none; }
     border-bottom: none;
     padding-top: 0;
   }
+  .data-table-cards td > .empty-state { width: 100%; }
   /* Conteúdo rico (nome + badges, duas linhas...): empilha em vez de espremer numa linha só. */
   .data-table-cards td.cell-block {
     flex-direction: column;

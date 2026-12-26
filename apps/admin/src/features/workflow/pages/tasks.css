@@ -417,3 +417,11 @@
     min-block-size: auto;
   }
 }
+
+/* Celular: os recortes rolam numa linha só, como as abas das outras telas. */
+@media (max-width: 768px) {
+  .tasks-tabs { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .tasks-tabs::-webkit-scrollbar { display: none; }
+  .tasks-tab { flex: none; min-height: 40px; }
+  .tasks-view-btn { min-height: 36px; }
+}
