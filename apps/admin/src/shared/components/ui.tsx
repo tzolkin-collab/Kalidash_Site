@@ -138,7 +138,7 @@ export function PageHeader({ title, subtitle, actions, back }: HeaderProps) {
             </button>
           )}
           <h1 className="page-title">{title}</h1>
-          {subtitle && <p className="page-subtitle">{subtitle}</p>}
+          {subtitle && <p className="page-subtitle" data-keep={back ? true : undefined}>{subtitle}</p>}
         </div>
       </div>
       {actions && <div className="page-actions">{actions}</div>}

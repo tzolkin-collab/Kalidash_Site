@@ -8,12 +8,12 @@ export function PwaPrompt() {
   return (
     <>
       {!online && (
-        <div role="status" style={{ ...bar, top: 12, background: '#7a4b00' }}>
+        <div role="status" style={{ ...bar, top: 'calc(12px + env(safe-area-inset-top))', background: '#7a4b00' }}>
           Sem conexão. Você vê a última tela carregada; dados e ações do CRM só voltam quando a rede voltar.
         </div>
       )}
       {needRefresh && (
-        <div role="alert" style={{ ...bar, bottom: 12 }}>
+        <div role="alert" style={{ ...bar, bottom: 'calc(12px + var(--dock-space, 0px))' }}>
           <span>Há uma versão nova do Kalidash. Salve o que estiver editando antes de atualizar.</span>
           <button type="button" onClick={updateApp} style={{ padding: '4px 12px', borderRadius: 6, border: 0, cursor: 'pointer', fontWeight: 600 }}>Atualizar</button>
         </div>

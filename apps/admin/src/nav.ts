@@ -44,5 +44,8 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
+/** Barra de baixo do celular: só telas que todo perfil abre; o resto fica no menu. */
+export const MOBILE_DOCK: NavItem[] = ['/dashboard', '/leads', '/oportunidades', '/tarefas'].flatMap((path) => NAV_GROUPS.flatMap((g) => g.items).filter((it) => it.path === path));
+
 /** Uma rota está ativa quando o caminho é o dela ou começa por ele (ex.: /tarefas/q4). */
 export const isActive = (current: string, item: string) => current === item || current.startsWith(`${item}/`);
