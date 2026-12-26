@@ -11,6 +11,8 @@ export type Counts = {
   clicks: number; // cliques no link
   pageViews: number;
   views3s: number; // reproduções de 3 s; 0 em imagem
+  /** Impressões só dos vídeos (o divisor do Hook). Sai do formato em cada linha; as somas o carregam. */
+  videoImpressions?: number;
   leads: number;
   qualified: number;
   sales: number;
@@ -45,13 +47,23 @@ export type AdRow = Counts & {
   thumbnailUrl?: string;
 };
 
-const KEYS: (keyof Counts)[] = ['spend', 'impressions', 'clicks', 'pageViews', 'views3s', 'leads', 'qualified', 'sales', 'revenue'];
+type CountKey = Exclude<keyof Counts, 'videoImpressions'>;
+const KEYS: CountKey[] = ['spend', 'impressions', 'clicks', 'pageViews', 'views3s', 'leads', 'qualified', 'sales', 'revenue'];
 const zero = (): Counts => ({ spend: 0, impressions: 0, clicks: 0, pageViews: 0, views3s: 0, leads: 0, qualified: 0, sales: 0, revenue: 0 });
+const videoImpressions = (r: Counts & { format?: AdRow['format'] }): number => r.videoImpressions ?? (r.format === 'video' ? r.impressions : 0);
 export function sum(rows: Counts[]): Counts {
   const t = zero();
-  for (const r of rows) for (const k of KEYS) t[k] += r[k];
-  return t;
+  let video = 0;
+  for (const r of rows) {
+    for (const k of KEYS) t[k] += r[k];
+    video += videoImpressions(r);
+  }
+  return { ...t, videoImpressions: video };
 }
+
+/** Linhas da Meta sem o CRM lido: leads, vendas e faturamento são desconhecidos (NaN, que a tela mostra como "—"), não zero. */
+export const withoutCrm = (rows: Omit<AdRow, 'leads' | 'qualified' | 'sales' | 'revenue'>[]): AdRow[] =>
+  rows.map((r) => ({ ...r, leads: NaN, qualified: NaN, sales: NaN, revenue: NaN }));
 
 const div = (a: number, b: number): number | null => (b > 0 ? a / b : null);
 
@@ -59,7 +71,7 @@ export type MetricKind = 'money' | 'int' | 'pct' | 'times';
 export type Metric = { id: string; label: string; kind: MetricKind; hint: string; value: (c: Counts) => number | null; on: boolean };
 
 /** As métricas na ordem das colunas. `on` = aparece sem a pessoa escolher. */
-export const METRICS: Metric[] = [
+const ALL_METRICS: Metric[] = [
   { id: 'spend', label: 'Gasto', kind: 'money', hint: 'Valor investido', value: (c) => c.spend, on: true },
   { id: 'sales', label: 'Vendas', kind: 'int', hint: 'Oportunidades ganhas no CRM', value: (c) => c.sales, on: true },
   { id: 'cpa', label: 'CPA', kind: 'money', hint: 'Gasto ÷ vendas', value: (c) => div(c.spend, c.sales), on: true },
@@ -81,8 +93,11 @@ export const METRICS: Metric[] = [
   { id: 'cpv', label: 'CPV', kind: 'money', hint: 'Gasto ÷ visualizações de página', value: (c) => div(c.spend, c.pageViews), on: false },
   { id: 'connect', label: 'Conexão', kind: 'pct', hint: 'Visualizações de página ÷ cliques', value: (c) => div(c.pageViews, c.clicks), on: false },
   { id: 'pageConv', label: 'Conv. da página', kind: 'pct', hint: 'Leads ÷ visualizações de página', value: (c) => div(c.leads, c.pageViews), on: false },
-  { id: 'hook', label: 'Hook (3 s)', kind: 'pct', hint: 'Reproduções de 3 segundos ÷ impressões, só em vídeo', value: (c) => (c.views3s > 0 ? div(c.views3s, c.impressions) : null), on: false },
+  { id: 'hook', label: 'Hook (3 s)', kind: 'pct', hint: 'Reproduções de 3 segundos ÷ impressões dos vídeos', value: (c) => (c.views3s > 0 ? div(c.views3s, videoImpressions(c)) : null), on: false },
 ];
+
+/** Número desconhecido (CRM não lido) vira null em toda métrica que depende dele. */
+export const METRICS: Metric[] = ALL_METRICS.map((m) => ({ ...m, value: (c) => { const v = m.value(c); return v === null || Number.isNaN(v) ? null : v; } }));
 
 /** Junta os dias de cada anúncio numa linha só. */
 export function mergeAds(rows: AdRow[]): AdRow[] {
@@ -125,13 +140,15 @@ export const LEVELS: { id: Level; label: string }[] = [
   { id: 'account', label: 'Contas' }, { id: 'campaign', label: 'Campanhas' }, { id: 'adset', label: 'Conjuntos' }, { id: 'ad', label: 'Anúncios' },
 ];
 
-export type LevelRow = Counts & { id: string; name: string; context: string; status?: Status; budget?: number };
+export type LevelRow = Counts & { id: string; name: string; context: string; status?: Status; budget?: number; /** false: a Meta não devolveu a estrutura (anúncio apagado). */ known: boolean };
 
 export function byLevel(rows: AdRow[], level: Level): LevelRow[] {
   const map = new Map<string, { first: AdRow; list: AdRow[] }>();
   for (const r of rows) {
     const id = level === 'account' ? r.accountId : level === 'campaign' ? r.campaignId : level === 'adset' ? r.adsetId : r.adId;
     const g = map.get(id) ?? { first: r, list: [] };
+    // Anúncio apagado (ou cuja estrutura não veio) chega como pausado e sem orçamento: não fala pela campanha.
+    if (!g.first.creativeId && r.creativeId) g.first = r;
     g.list.push(r);
     map.set(id, g);
   }
@@ -140,7 +157,8 @@ export function byLevel(rows: AdRow[], level: Level): LevelRow[] {
     id,
     name: level === 'account' ? first.accountName : level === 'campaign' ? first.campaignName : level === 'adset' ? first.adsetName : first.adName,
     context: level === 'account' ? first.accountId : level === 'campaign' ? first.accountName : level === 'adset' ? first.campaignName : first.adsetName,
-    status: level === 'campaign' ? first.campaignStatus : level === 'adset' ? first.adsetStatus : level === 'ad' ? first.adStatus : undefined,
+    status: !first.creativeId ? undefined : level === 'campaign' ? first.campaignStatus : level === 'adset' ? first.adsetStatus : level === 'ad' ? first.adStatus : undefined,
+    known: !!first.creativeId,
     budget: level === 'campaign' ? first.campaignBudget : level === 'adset' ? first.adsetBudget : undefined,
   }));
 }
@@ -205,9 +223,9 @@ export function creativeGroups(daily: AdRow[]): CreativeGroup[] {
   rows.forEach((_, i) => { const root = find(i); groups.set(root, [...(groups.get(root) ?? []), i]); });
   return [...groups.values()].map((idx) => {
     const ads = idx.map((i) => rows[i]);
-    const creativeIds = [...new Set(ads.map((a) => a.creativeId))];
-    const match: Match = new Set(idx.map((i) => strong[i])).size > 1 ? 'nome' : creativeIds.length > 1 ? 'arquivo' : 'id';
+    const creativeIds = [...new Set(ads.map((a) => a.creativeId).filter(Boolean))];
+    const match: Match = new Set(idx.map((i) => strong[i])).size > 1 ? 'nome' : creativeIds.length > 1 ? 'arquivo' : creativeIds.length ? 'id' : 'nome';
     const top = [...ads].sort((a, b) => b.spend - a.spend)[0];
-    return { ...sum(ads), key: creativeIds.slice().sort().join('+'), name: top.adName, format: top.format, match, creativeIds, accounts: [...new Set(ads.map((a) => a.accountName))], ads };
+    return { ...sum(ads), key: (creativeIds.length ? creativeIds : ads.map((a) => `ad:${a.adId}`)).slice().sort().join('+'), name: top.adName, format: top.format, match, creativeIds, accounts: [...new Set(ads.map((a) => a.accountName))], ads };
   });
 }

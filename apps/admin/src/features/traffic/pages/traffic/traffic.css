@@ -151,6 +151,9 @@ button.tr-item:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .og-period { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 14px; }
 .og-span { font-size: 13.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .og-nochart { display: grid; place-items: center; height: 240px; margin: 0; padding: 0 24px; font-size: 14px; color: var(--text-muted); text-align: center; }
+/* Cinco números no Orgânico: uma linha só no computador, e o último ocupa a largura quando cai em duas colunas. */
+@media (min-width: 761px) { .og-metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .og-metrics .an-metric:last-child { grid-column: 1 / -1; border-left: 0; } }
 .og-table { max-height: none; }
 .og-table th:first-child, .og-table td:first-child { width: 100%; }
 .og-row { cursor: pointer; }
