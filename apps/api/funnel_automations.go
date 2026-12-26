@@ -1,7 +1,9 @@
 package main
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -100,6 +102,7 @@ type funnelStep struct {
 	Name            string          `json:"name"`
 	TriggerID       string          `json:"triggerId"`
 	StageID         string          `json:"stageId,omitempty"`
+	WebhookID       string          `json:"webhookId,omitempty"` // só em webhook.recebido: vazio = qualquer webhook do funil
 	FieldKey        string          `json:"fieldKey,omitempty"`
 	OnlyIfEmpty     bool            `json:"onlyIfEmpty,omitempty"`
 	ConditionMatch  string          `json:"conditionMatch,omitempty"`
@@ -124,6 +127,7 @@ type funnelEvent struct {
 	EntityName     string
 	Depth          int    // 0 = pessoa ou webhook; cada automação que dispara outra soma 1
 	OccurrenceKey  string // preenchido em eventos repetíveis (ex.: lead.novo_envio) com janela anti-clique-duplo
+	WebhookID      string // webhook de entrada que disparou (webhook.recebido)
 	SourceOverride string // fonte do envio atual em re-engajamento, sem sobrescrever o 1º toque do lead
 }
 
@@ -158,6 +162,7 @@ var serverEvents = map[string]bool{
 	"lead.criado": true, "lead.novo_envio": true, "lead.qualificado": true, "lead.descartado": true, "lead.sem_contato": true,
 	"oportunidade.criada": true, "oportunidade.mudou_de_etapa": true,
 	"oportunidade.ganha": true, "oportunidade.perdida": true, "oportunidade.parada": true,
+	"webhook.recebido": true,
 }
 
 // matchingSteps escolhe os passos que rodam para o evento: ligados, do mesmo gatilho, com a condição de etapa
@@ -170,6 +175,9 @@ func matchingSteps(steps []funnelStep, ev funnelEvent) []funnelStep {
 			continue
 		}
 		if s.StageID != "" && s.StageID != ev.StageID {
+			continue
+		}
+		if s.WebhookID != "" && s.WebhookID != ev.WebhookID {
 			continue
 		}
 		if s.OnlyIfEmpty || s.FieldKey != "" {
@@ -323,6 +331,27 @@ func afterOpportunityCreated(oppID string, depth int) {
 	}
 	emitFunnelEvent(funnelEvent{Event: "oportunidade.criada", PipelineID: info.PipelineID, StageID: info.Stage, EntityKind: "opportunity", EntityID: oppID, EntityName: info.Title, Depth: depth})
 	emitOutboundWebhooks("oportunidade.criada", info, "")
+}
+
+// afterInboundWebhook: um webhook de entrada foi aceito e a oportunidade já está na etapa dele. occurrence separa
+// envios diferentes para a mesma oportunidade: o mesmo corpo reenviado pela ferramenta de fora não repete a regra.
+func afterInboundWebhook(h inboundWebhook, res inboundResult, occurrence string) {
+	if db == nil || res.Status != "OK" || res.OpportunityID == "" {
+		return
+	}
+	info, err := loadOppInfo(res.OpportunityID)
+	if err != nil {
+		log.Printf("⚠️ automações (webhook %s em %s): %v", h.ID, res.OpportunityID, err)
+		return
+	}
+	emitFunnelEvent(funnelEvent{Event: "webhook.recebido", PipelineID: info.PipelineID, StageID: info.Stage, EntityKind: "opportunity",
+		EntityID: res.OpportunityID, EntityName: info.Title, OccurrenceKey: occurrence, WebhookID: h.ID})
+}
+
+// inboundOccurrence identifica um envio pelo webhook e pelo corpo.
+func inboundOccurrence(hookID string, body []byte) string {
+	sum := sha256.Sum256(append([]byte(hookID+"\n"), body...))
+	return hex.EncodeToString(sum[:8])
 }
 
 // afterLeadCreated: lead novo vindo de fora (formulário, projeto conectado, webhook de entrada).

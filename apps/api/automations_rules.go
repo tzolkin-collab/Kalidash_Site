@@ -553,10 +553,13 @@ func evaluateJobStillWanted(j autoJob, step funnelStep, stepFound bool, ctx auto
 		}
 	}
 	if j.EntityKind == "opportunity" {
-		if ctx.StageKind == "WON" && j.Event != "oportunidade.ganha" {
+		// O próprio evento pode ter levado a oportunidade ao ganho ou à perda (webhook "compra paga → Ganho", mudou para
+		// Ganho): enquanto ela segue na etapa do evento, a ação ainda vale.
+		sameStage := j.StageID != "" && j.StageID == ctx.StageID
+		if !sameStage && ctx.StageKind == "WON" && j.Event != "oportunidade.ganha" {
 			return "Cancelado: a oportunidade já foi ganha"
 		}
-		if ctx.StageKind == "LOST" && j.Event != "oportunidade.perdida" {
+		if !sameStage && ctx.StageKind == "LOST" && j.Event != "oportunidade.perdida" {
 			return "Cancelado: a oportunidade já foi perdida"
 		}
 		if step.StageID != "" && ctx.StageID != "" && ctx.StageID != step.StageID {

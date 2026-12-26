@@ -439,3 +439,35 @@ func TestAutomationStatusPayload(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchingStepsPorWebhookDeEntrada(t *testing.T) {
+	act := []stepAction{{ID: "a1", ActionID: "tag.adicionar", Detail: "Pagou"}}
+	steps := []funnelStep{
+		{ID: "um", Key: "k1", TriggerID: "webhook.recebido", WebhookID: "in_1", Actions: act, Enabled: true},
+		{ID: "outro", Key: "k2", TriggerID: "webhook.recebido", WebhookID: "in_2", Actions: act, Enabled: true},
+		{ID: "qualquer", Key: "k3", TriggerID: "webhook.recebido", Actions: act, Enabled: true},
+	}
+	got := matchingSteps(steps, funnelEvent{Event: "webhook.recebido", WebhookID: "in_1"})
+	if len(got) != 2 || got[0].ID != "um" || got[1].ID != "qualquer" {
+		t.Errorf("regras do webhook in_1: %+v", got)
+	}
+	if inboundOccurrence("in_1", []byte("{}")) != inboundOccurrence("in_1", []byte("{}")) {
+		t.Error("o mesmo corpo reenviado tem de dar a mesma chave")
+	}
+	if inboundOccurrence("in_1", []byte("{}")) == inboundOccurrence("in_2", []byte("{}")) {
+		t.Error("webhooks diferentes não dividem a chave")
+	}
+}
+
+func TestWebhookQueGanhaNaoCancelaAPropriaRegra(t *testing.T) {
+	step := funnelStep{ID: "s1", Enabled: true}
+	j := autoJob{Event: "webhook.recebido", EntityKind: "opportunity", StageID: "q4:ganho"}
+	won := autoEntityContext{Kind: "opportunity", StageID: "q4:ganho", StageKind: "WON"}
+	if r := evaluateJobStillWanted(j, step, true, won); r != "" {
+		t.Errorf("a regra do webhook que ganhou a venda foi cancelada: %s", r)
+	}
+	j.StageID = "q4:neg"
+	if r := evaluateJobStillWanted(j, step, true, won); r == "" {
+		t.Error("ganha depois do evento: a ação agendada devia ser cancelada")
+	}
+}

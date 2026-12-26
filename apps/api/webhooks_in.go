@@ -332,6 +332,7 @@ func handleInboundWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	res := processInbound(h, r.Header.Get("Content-Type"), body, clientIP(r))
+	afterInboundWebhook(h, res, inboundOccurrence(h.ID, body))
 	code := http.StatusOK
 	if res.Status == "FAILED" {
 		code = http.StatusUnprocessableEntity
@@ -759,6 +760,7 @@ func handleInboundWebhookTest(w http.ResponseWriter, r *http.Request) {
 		body = sampleInboundBody(h.Mapping)
 	}
 	res := processInbound(h, "application/json", body, "")
+	afterInboundWebhook(h, res, wfID("teste")) // cada teste conta como um envio novo, mesmo com o corpo igual
 	writeJSON(w, http.StatusOK, map[string]any{"result": res, "body": json.RawMessage(body)})
 }
 

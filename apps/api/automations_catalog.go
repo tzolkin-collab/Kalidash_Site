@@ -28,6 +28,7 @@ var serverEventLabels = map[string]string{
 	"oportunidade.ganha":          "Quando a oportunidade é ganha",
 	"oportunidade.perdida":        "Quando a oportunidade é perdida",
 	"oportunidade.parada":         "Quando a oportunidade fica parada na etapa",
+	"webhook.recebido":            "Quando um webhook de entrada é recebido",
 }
 
 // catalogItem: o que a tela precisa para montar um seletor sem inventar texto.
