@@ -4,6 +4,7 @@ import App from './App.tsx'
 import { ErrorBoundary } from './shared/components/ErrorBoundary.tsx'
 import { PwaPrompt } from './shared/components/PwaPrompt.tsx'
 import { initPwa } from './shared/lib/pwa.ts'
+import { initViewport } from './shared/lib/viewport.ts'
 
 // Após um deploy novo, chunks antigos podem retornar 404; recarrega uma única vez (trava de 15s contra loop).
 window.addEventListener('vite:preloadError', (event) => {
@@ -17,6 +18,7 @@ window.addEventListener('vite:preloadError', (event) => {
 })
 
 initPwa()
+initViewport()
 
 createRoot(document.getElementById('root')!).render(
   <ErrorBoundary>
