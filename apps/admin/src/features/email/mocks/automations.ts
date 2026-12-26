@@ -25,6 +25,7 @@ export const EVENTS: CatalogItem[] = [
   { id: 'oportunidade.ganha', label: 'Oportunidade ganha', category: 'Oportunidades', detail: 'Chegou a uma etapa do tipo Ganha.' },
   { id: 'oportunidade.perdida', label: 'Oportunidade perdida', category: 'Oportunidades', detail: 'Chegou a uma etapa do tipo Perdida, com o motivo.' },
   { id: 'oportunidade.parada', label: 'Oportunidade parada na etapa', category: 'Oportunidades', detail: 'Passou dos dias de alerta configurados na etapa.' },
+  { id: 'webhook.recebido', label: 'Webhook recebido', category: 'Oportunidades', detail: 'Um webhook de entrada foi aceito e a oportunidade chegou à etapa dele.' },
   { id: 'tarefa.criada', label: 'Tarefa criada', category: 'Pendências', detail: 'Um requisito de etapa gerou uma tarefa.' },
   { id: 'tarefa.concluida', label: 'Tarefa concluída', category: 'Pendências', detail: 'Alguém cumpriu o requisito.' },
   { id: 'tarefa.atrasada', label: 'Tarefa atrasada', category: 'Pendências', detail: 'Passou do prazo do requisito.' },

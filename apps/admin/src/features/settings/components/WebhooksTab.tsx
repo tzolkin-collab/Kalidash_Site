@@ -6,7 +6,7 @@ import { CustomSelect, EmptyState, ErrorBanner, Field, PopupDialog, SidePanel, S
 import { StatusBadge } from '../../../shared/components/badges';
 import { pipelinesStore } from '../../workflow/mocks/pipelines';
 import {
-  createInbound, createOutbound, deleteInbound, deleteOutbound, DELIVERY_STATUS, EMPTY_MAPPING, getOutbound, INBOUND_STATUS,
+  automationStore, createInbound, createOutbound, deleteInbound, deleteOutbound, DELIVERY_STATUS, EMPTY_MAPPING, getOutbound, INBOUND_STATUS,
   listDeliveries, listInbound, listInboundEvents, listOutbound, retryDelivery, rotateInbound, testInbound, testOutbound,
   updateInbound, updateOutbound,
 } from '../../email/lib/automationsApi';
@@ -17,7 +17,7 @@ import type { InboundEvent, InboundInput, InboundWebhook, OutboundInput, Outboun
 // ganha ou perdida, o Kalidash manda um POST assinado. Tudo grava na API (webhooks_in.go, webhooks_out.go).
 
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
-const inboundURL = (h: InboundWebhook) => `${API_URL}${h.path ?? `/api/webhooks/in/${h.token ?? ''}`}`;
+export const inboundURL = (h: InboundWebhook) => `${API_URL}${h.path ?? `/api/webhooks/in/${h.token ?? ''}`}`;
 
 type Loaded = { mode: 'loading' | 'api' | 'off'; error?: string; outbound: OutboundWebhook[]; events: Record<string, string>; inbound: InboundWebhook[] };
 
@@ -50,6 +50,7 @@ export function WebhooksTab() {
       if (probe.status === 404) { setState({ mode: 'off', outbound: [], events: {}, inbound: [] }); return; }
       const [out, inbound] = await Promise.all([listOutbound(), listInbound()]);
       setState({ mode: 'api', outbound: out.webhooks, events: out.events, inbound });
+      automationStore.set((s) => ({ ...s, outboundHooks: out.webhooks, outboundEvents: out.events, inboundHooks: inbound }));
     } catch (e) {
       setState({ mode: 'off', outbound: [], events: {}, inbound: [], error: e instanceof TypeError || !(e instanceof Error) ? 'A API não respondeu.' : e.message });
     }
@@ -178,9 +179,9 @@ const inputOfOutbound = (h: OutboundWebhook): OutboundInput => ({
 });
 const inputOfInbound = (h: InboundWebhook): InboundInput => ({ name: h.name, pipelineId: h.pipelineId, stageId: h.stageId, requireSignature: h.requireSignature, mapping: h.mapping, active: h.active });
 
-function OutboundPanel({ hook, events, onClose, onSaved }: { hook: OutboundWebhook | null; events: Record<string, string>; onClose: () => void; onSaved: () => void }) {
+export function OutboundPanel({ hook, events, preset, onClose, onSaved }: { hook: OutboundWebhook | null; events: Record<string, string>; preset?: Partial<OutboundInput>; onClose: () => void; onSaved: (h: OutboundWebhook) => void }) {
   const [pipelines] = useStore(pipelinesStore);
-  const [form, setForm] = useState<OutboundInput>(() => (hook ? inputOfOutbound(hook) : { name: '', url: 'https://', events: ['oportunidade.ganha'], pipelineId: '', active: true, bodyTemplate: '' }));
+  const [form, setForm] = useState<OutboundInput>(() => (hook ? inputOfOutbound(hook) : { name: '', url: 'https://', events: ['oportunidade.ganha'], pipelineId: '', active: true, bodyTemplate: '', ...preset }));
   const [headerRows, setHeaderRows] = useState<{ key: string; value: string }[]>([]);
   const [clearHeaders, setClearHeaders] = useState(false);
   const [secret, setSecret] = useState<string | undefined>();
@@ -211,7 +212,7 @@ function OutboundPanel({ hook, events, onClose, onSaved }: { hook: OutboundWebho
       const got = saved ? await updateOutbound(saved.id, payload) : await createOutbound(payload);
       if (got.secret) setSecret(got.secret);
       setSaved(got);
-      onSaved();
+      onSaved(got);
       if (saved) onClose();
     } catch (e) { setError(e instanceof Error ? e.message : 'Erro'); } finally { setBusy(false); }
   };
@@ -321,10 +322,10 @@ function OutboundPanel({ hook, events, onClose, onSaved }: { hook: OutboundWebho
   );
 }
 
-function InboundPanel({ hook, onClose, onSaved }: { hook: InboundWebhook | null; onClose: () => void; onSaved: () => void }) {
+export function InboundPanel({ hook, preset, onClose, onSaved }: { hook: InboundWebhook | null; preset?: Partial<InboundInput>; onClose: () => void; onSaved: (h: InboundWebhook) => void }) {
   const [pipelines] = useStore(pipelinesStore);
   const [form, setForm] = useState<InboundInput>(() => (hook ? inputOfInbound(hook) : {
-    name: '', pipelineId: pipelines.find((p) => p.isDefault)?.id ?? pipelines[0]?.id ?? '', stageId: '', requireSignature: false, mapping: EMPTY_MAPPING, active: true,
+    name: '', pipelineId: pipelines.find((p) => p.isDefault)?.id ?? pipelines[0]?.id ?? '', stageId: '', requireSignature: false, mapping: EMPTY_MAPPING, active: true, ...preset,
   }));
   const [saved, setSaved] = useState<InboundWebhook | null>(hook);
   const [statusText, setStatusText] = useState((hook?.mapping.statusValues ?? []).join(', '));
@@ -339,14 +340,14 @@ function InboundPanel({ hook, onClose, onSaved }: { hook: InboundWebhook | null;
     try {
       const got = saved ? await updateInbound(saved.id, input) : await createInbound(input);
       setSaved(got);
-      onSaved();
+      onSaved(got);
       if (saved) onClose();
     } catch (e) { setError(e instanceof Error ? e.message : 'Erro'); } finally { setBusy(false); }
   };
 
   const rotate = async () => {
     if (!saved) return;
-    try { setSaved(await rotateInbound(saved.id)); onSaved(); } catch (e) { setError(e instanceof Error ? e.message : 'Erro'); }
+    try { const got = await rotateInbound(saved.id); setSaved(got); onSaved(got); } catch (e) { setError(e instanceof Error ? e.message : 'Erro'); }
   };
 
   const created = !hook && saved;
@@ -399,7 +400,7 @@ function InboundPanel({ hook, onClose, onSaved }: { hook: InboundWebhook | null;
   );
 }
 
-function DeliveriesPanel({ hook, events, onClose }: { hook: OutboundWebhook; events: Record<string, string>; onClose: () => void }) {
+export function DeliveriesPanel({ hook, events, onClose }: { hook: OutboundWebhook; events: Record<string, string>; onClose: () => void }) {
   const [rows, setRows] = useState<WebhookDelivery[] | null>(null);
   const [error, setError] = useState('');
   const load = useCallback(() => { listDeliveries(hook.id).then(setRows).catch((e: Error) => setError(e.message)); }, [hook.id]);
@@ -429,7 +430,7 @@ function DeliveriesPanel({ hook, events, onClose }: { hook: OutboundWebhook; eve
   );
 }
 
-function InboundEventsPanel({ hook, onClose }: { hook: InboundWebhook; onClose: () => void }) {
+export function InboundEventsPanel({ hook, onClose }: { hook: InboundWebhook; onClose: () => void }) {
   const [rows, setRows] = useState<InboundEvent[] | null>(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<string | null>(null);

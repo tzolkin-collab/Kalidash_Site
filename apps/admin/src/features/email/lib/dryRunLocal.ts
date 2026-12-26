@@ -309,6 +309,7 @@ export function simulateStepLocal(
     'oportunidade.parada',
     'oportunidade.ganha',
     'oportunidade.perdida',
+    'webhook.recebido',
   ];
   const knownActions = status?.serverActions ?? Object.keys(ACTION_LABELS);
   const triggerSupported = knownEvents.includes(step.triggerId);

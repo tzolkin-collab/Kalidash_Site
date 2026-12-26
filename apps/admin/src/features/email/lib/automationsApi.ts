@@ -58,9 +58,9 @@ export type AutomationRun = {
   doneAt?: string;
 };
 
-type AutomationState = { mode: ServerMode; status?: AutomationStatus; runs: AutomationRun[]; outboundHooks: OutboundWebhook[]; error?: string };
+type AutomationState = { mode: ServerMode; status?: AutomationStatus; runs: AutomationRun[]; outboundHooks: OutboundWebhook[]; /** Eventos que disparam um webhook de saída sozinho: id → nome. */ outboundEvents: Record<string, string>; inboundHooks: InboundWebhook[]; error?: string };
 
-export const automationStore = createStore<AutomationState>({ mode: 'loading', runs: [], outboundHooks: [] });
+export const automationStore = createStore<AutomationState>({ mode: 'loading', runs: [], outboundHooks: [], outboundEvents: {}, inboundHooks: [] });
 export const useAutomationServer = () => useStore(automationStore)[0];
 
 const failure = (res: Response) => (res.status === 403 ? 'Você não tem permissão para isso (gerenciar automações).' : `A API respondeu ${res.status}.`);
@@ -71,17 +71,18 @@ export async function loadAutomationServer(): Promise<void> {
   try {
     const res = await apiFetch('/api/automations/status');
     if (!res.ok) {
-      automationStore.set({ mode: 'off', runs: [], outboundHooks: [], error: res.status === 404 ? undefined : failure(res) });
+      automationStore.set({ mode: 'off', runs: [], outboundHooks: [], outboundEvents: {}, inboundHooks: [], error: res.status === 404 ? undefined : failure(res) });
       return;
     }
     const status = (await res.json()) as AutomationStatus;
-    const [runs, out] = await Promise.all([
+    const [runs, out, inbound] = await Promise.all([
       call<AutomationRun[]>('/api/automations/runs?limit=200'),
       listOutbound().catch(() => ({ webhooks: [] as OutboundWebhook[], events: {} })),
+      listInbound().catch(() => [] as InboundWebhook[]),
     ]);
-    automationStore.set({ mode: 'api', status, runs, outboundHooks: out.webhooks });
+    automationStore.set({ mode: 'api', status, runs, outboundHooks: out.webhooks, outboundEvents: out.events, inboundHooks: inbound });
   } catch {
-    automationStore.set({ mode: 'off', runs: [], outboundHooks: [] });
+    automationStore.set({ mode: 'off', runs: [], outboundHooks: [], outboundEvents: {}, inboundHooks: [] });
   }
 }
 
@@ -91,6 +92,12 @@ export function useAutomationServerBoot() {
     if (state.mode === 'loading') void loadAutomationServer();
   }, [state.mode]);
   return state;
+}
+
+/** Relê os webhooks cadastrados (depois de criar ou editar um, para as regras e o funil visual verem na hora). */
+export async function refreshHooks(): Promise<void> {
+  const [out, inbound] = await Promise.all([listOutbound(), listInbound()]);
+  automationStore.set((s) => ({ ...s, outboundHooks: out.webhooks, outboundEvents: out.events, inboundHooks: inbound }));
 }
 
 export async function refreshRuns(): Promise<void> {
