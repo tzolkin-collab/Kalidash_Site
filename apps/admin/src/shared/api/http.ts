@@ -1,9 +1,10 @@
 // Cliente HTTP único do admin para a API em Go. Toda chamada passa por aqui: a URL base, o corpo em JSON e a
 // leitura do erro ({"error": "..."}) ficam num lugar só. O cookie da sessão e a volta ao login no 401 são do
 // fetch instalado em features/access/auth.ts (vale para tudo que começa com API_URL).
+import { apiBase } from '../lib/adminHost';
 
 /** URL da API em Go. Sobrescreva com VITE_API_URL (ex.: no .env.local) fora do ambiente local. */
-export const API_URL: string = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
+export const API_URL: string = apiBase(globalThis.location?.hostname, import.meta.env.VITE_API_URL);
 
 export type ApiInit = Omit<RequestInit, 'body'> & {
   /** Corpo que vira JSON (com Content-Type: application/json). */
