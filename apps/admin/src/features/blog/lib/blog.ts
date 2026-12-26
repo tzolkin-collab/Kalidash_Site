@@ -96,29 +96,6 @@ export async function uploadImageNotifying(file: File): Promise<string> {
   }
 }
 
-export type BlogSettings = {
-  preTitle: string;
-  titlePrefix: string;
-  titleSpan: string;
-  description: string;
-};
-
-export async function getBlogSettings(): Promise<BlogSettings> {
-  const res = await apiFetch(`/api/blog/settings`, { credentials: 'include' });
-  if (!res.ok) throw new Error(`Não foi possível carregar as configurações do blog (${res.status}).`);
-  return res.json();
-}
-
-export async function updateBlogSettings(settings: BlogSettings): Promise<BlogSettings> {
-  const res = await apiFetch(`/api/blog/settings`, {
-    method: 'PUT',
-    credentials: 'include',
-    json: settings,
-  });
-  if (!res.ok) throw new Error(await res.text() || `Não foi possível salvar as configurações do blog (${res.status}).`);
-  return res.json();
-}
-
 const CATEGORIES_BASE = '/api/blog/categories';
 
 export type BlogCategoryInput = {
