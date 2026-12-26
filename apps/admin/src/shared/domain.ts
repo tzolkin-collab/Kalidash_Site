@@ -137,6 +137,8 @@ export type Step = {
   triggerId: string;
   /** Condição: só vale para esta etapa. */
   stageId?: string;
+  /** Só no gatilho webhook.recebido: qual webhook de entrada; vazio vale para qualquer um do funil. */
+  webhookId?: string;
   /** Condição: só vale para este campo (evento campo.mudou e empresa.criada). */
   fieldKey?: string;
   onlyIfEmpty?: boolean;

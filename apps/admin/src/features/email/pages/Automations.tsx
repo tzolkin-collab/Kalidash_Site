@@ -1,19 +1,20 @@
 import { Suspense, lazy, useMemo, useState } from 'react';
-import { GitBranch, Plus, RefreshCw, RotateCcw, Settings } from 'lucide-react';
+import { GitBranch, Plus, RefreshCw, RotateCcw, Settings, X } from 'lucide-react';
 import type { Pipeline, Step } from '../../../shared/domain';
 import { useShell } from '../../../shared/lib/shell';
 import { newId, useStore } from '../../../shared/lib/store';
 import { pipelinesStore } from '../../workflow/mocks/pipelines';
 import {
   RULE_RECIPES,
-  RuleRow,
-  formatActionParts,
   triggerTitle,
 } from '../../workflow/components/StepsEditor';
-import { useEmail } from '../lib/emailApi';
+import RuleCard from '../../workflow/components/RuleCard';
+import RuleSentence, { useRuleText } from '../../workflow/components/RuleSentence';
+import { ruleTextPlain } from '../../workflow/lib/ruleSentence';
+import { useEmailBoot } from '../lib/emailApi';
 import { RUN_STATUS, classifyStepExecution, refreshRuns, retryRun, useAutomationServerBoot } from '../lib/automationsApi';
 import type { AutomationRun } from '../lib/automationsApi';
-import { CustomSelect, EmptyState, Page, PageHeader, SearchBox, SidePanel, StatCard, Tabs } from '../../../shared/components/ui';
+import { CustomSelect, EmptyState, Page, PageHeader, SearchBox, SidePanel, Tabs } from '../../../shared/components/ui';
 import { LoadingState } from '../../../shared/components/LoadingState';
 import { StatusBadge } from '../../../shared/components/badges';
 import './automations.css';
@@ -25,10 +26,10 @@ const HubspotPanel = lazy(() => import('../components/HubspotPanel').then((m) =>
 const WebhooksTab = lazy(() => import('../../settings/components/WebhooksTab').then((m) => ({ default: m.WebhooksTab })));
 
 type Tab = 'automations' | 'workflows' | 'emails' | 'webhooks' | 'runs';
-type ExecFilter = '' | 'server' | 'partial' | 'browser';
 
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
+type RuleRef = { pipelineId: string; stepId: string; name: string };
 type RuleEntry = {
   pipeline: Pipeline;
   step: Step;
@@ -41,7 +42,9 @@ export default function Automations({ initialTab = 'automations' }: { initialTab
   const { navigate } = useShell();
   const [pipelines, setPipelines] = useStore(pipelinesStore);
   const [tab, setTab] = useState<Tab>(initialTab);
-  const email = useEmail();
+  const email = useEmailBoot();
+  const ruleText = useRuleText();
+  const [historyOf, setHistoryOf] = useState<RuleRef | null>(null);
   const serverState = useAutomationServerBoot();
 
   const onServer = serverState.mode === 'api' && !!serverState.status?.funnel;
@@ -49,7 +52,6 @@ export default function Automations({ initialTab = 'automations' }: { initialTab
   const activePipelines = useMemo(() => pipelines.filter((p) => !p.archivedAt), [pipelines]);
 
   const [selectedPipelineId, setSelectedPipelineId] = useState<string>('all');
-  const [execFilter, setExecFilter] = useState<ExecFilter>('');
   const [search, setSearch] = useState('');
   const [recipesOpen, setRecipesOpen] = useState(false);
 
@@ -74,28 +76,36 @@ export default function Automations({ initialTab = 'automations' }: { initialTab
     const q = search.trim().toLowerCase();
     return allEntries.filter((entry) => {
       if (effectivePipelineId !== 'all' && entry.pipeline.id !== effectivePipelineId) return false;
-      if (execFilter === 'server' && entry.execMode !== 'server') return false;
-      if (execFilter === 'partial' && !entry.execPartial) return false;
-      if (execFilter === 'browser' && (entry.execMode !== 'browser' || entry.execPartial)) return false;
       if (!q) return true;
       const hay = [
         entry.step.name,
         entry.pipeline.name,
         triggerTitle(entry.step.triggerId),
-        ...entry.step.actions.map((a) => {
-          const parts = formatActionParts(a, activePipelines, email.templates);
-          return `${parts.verb} ${parts.main} ${parts.pill ?? ''}`;
-        }),
+        ruleTextPlain(ruleText(entry.step, entry.pipeline)),
       ]
         .join(' ')
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [allEntries, effectivePipelineId, execFilter, search, activePipelines, email.templates]);
+  }, [allEntries, effectivePipelineId, search, ruleText]);
+
+  const lastRunOf = useMemo(() => {
+    const out = new Map<string, AutomationRun>();
+    const at = (r: AutomationRun) => r.doneAt ?? r.runAt;
+    for (const r of serverState.runs) {
+      const key = `${r.pipelineId}:${r.stepId}`;
+      const cur = out.get(key);
+      if (r.doneAt && (!cur || at(r) > at(cur))) out.set(key, r);
+    }
+    return out;
+  }, [serverState.runs]);
 
   const totalRules = allEntries.length;
-  const activeServerRules = allEntries.filter((e) => e.step.enabled && e.execMode === 'server').length;
-  const funnelsWithRules = useMemo(() => activePipelines.filter((p) => p.steps.length > 0).length, [activePipelines]);
+  // Modelos prontos, só os que este servidor sabe rodar.
+  const models = useMemo(() => {
+    const events = serverState.status?.serverEvents;
+    return RULE_RECIPES.map((recipe) => ({ recipe, step: recipe.build() })).filter((m) => !events?.length || events.includes(m.step.triggerId));
+  }, [serverState.status]);
   const activeEmailCount = email.mode === 'api' ? email.flows.filter((f) => f.active).length : undefined;
 
   const updatePipelineSteps = (pipelineId: string, fn: (steps: Step[]) => Step[]) => {
@@ -108,12 +118,11 @@ export default function Automations({ initialTab = 'automations' }: { initialTab
     navigate(`/automacoes/regras/${pid}/nova`);
   };
 
-  const openRecipe = (recipeIndex: number) => {
-    const recipe = RULE_RECIPES[recipeIndex];
+  const openRecipe = (recipeId: string) => {
     const pid = pickedPipeline?.id ?? activePipelines[0]?.id ?? '';
-    if (!recipe || !pid) return;
+    if (!pid) return;
     setRecipesOpen(false);
-    navigate(`/automacoes/regras/${pid}/receita-${recipe.id}`);
+    navigate(`/automacoes/regras/${pid}/receita-${recipeId}`);
   };
 
   const targetRecipeFunnelName = pickedPipeline?.name ?? activePipelines[0]?.name ?? 'seu funil';
@@ -122,17 +131,12 @@ export default function Automations({ initialTab = 'automations' }: { initialTab
     <Page>
       <PageHeader
         title="Automações"
-        subtitle="Regras executadas automaticamente quando um lead entra ou um negócio avança."
+        subtitle="O que o Kalidash faz sozinho quando algo acontece."
         actions={
           tab === 'automations' && activePipelines.length > 0 ? (
-            <>
-              <button type="button" className="btn" onClick={() => setRecipesOpen(true)}>
-                Usar receita
-              </button>
-              <button type="button" className="btn btn-solid" onClick={() => openBlankRule()}>
-                <Plus size={14} /> Nova regra
-              </button>
-            </>
+            <button type="button" className="btn btn-solid" onClick={() => setRecipesOpen(true)}>
+              <Plus size={14} /> Nova regra
+            </button>
           ) : undefined
         }
       />
@@ -146,29 +150,12 @@ export default function Automations({ initialTab = 'automations' }: { initialTab
           { id: 'runs' as Tab, label: 'Histórico', count: onServer ? serverState.runs.length : undefined },
         ]}
         value={tab}
-        onChange={setTab}
+        onChange={(t) => { setHistoryOf(null); setTab(t); }}
       />
 
       {tab === 'automations' && (
         <>
-          <div className="stat-grid stat-grid-3">
-            <StatCard
-              label="Regras ativas no servidor"
-              value={onServer ? activeServerRules : 'Desligado'}
-              tone={onServer ? 'success' : 'warning'}
-              hint={onServer ? 'Executadas em segundo plano a cada 15s' : 'Conecte a API para rodar com o admin fechado'}
-            />
-            <StatCard
-              label="Funis configurados"
-              value={`${funnelsWithRules} de ${activePipelines.length}`}
-              hint={`${totalRules} ${totalRules === 1 ? 'regra no total' : 'regras no total'}`}
-            />
-            <StatCard
-              label="Execuções recentes"
-              value={onServer ? serverState.runs.length : 0}
-              hint="Ações disparadas pelo servidor"
-            />
-          </div>
+          {serverState.mode === 'off' && <p className="rule-note">Sem a API conectada, as regras só rodam com o painel aberto.</p>}
 
           {activePipelines.length === 0 ? (
             <EmptyState
@@ -184,7 +171,7 @@ export default function Automations({ initialTab = 'automations' }: { initialTab
           ) : (
             <>
               <div className="toolbar">
-                <SearchBox value={search} onChange={setSearch} placeholder="Buscar regra, funil, gatilho ou ação…" />
+                <SearchBox value={search} onChange={setSearch} placeholder="Buscar regra…" />
                 <CustomSelect
                   className="select select-sm"
                   value={effectivePipelineId}
@@ -197,17 +184,6 @@ export default function Automations({ initialTab = 'automations' }: { initialTab
                       {p.name} ({p.steps.length})
                     </option>
                   ))}
-                </CustomSelect>
-                <CustomSelect
-                  className="select select-sm"
-                  value={execFilter}
-                  onChange={(e) => setExecFilter(e.target.value as ExecFilter)}
-                  aria-label="Filtrar por execução"
-                >
-                  <option value="">Todas as execuções</option>
-                  <option value="server">No servidor</option>
-                  <option value="partial">Roda parcialmente</option>
-                  <option value="browser">Só no navegador</option>
                 </CustomSelect>
                 {pickedPipeline && (
                   <span className="toolbar-end row-actions">
@@ -222,83 +198,44 @@ export default function Automations({ initialTab = 'automations' }: { initialTab
               </div>
 
               {filteredEntries.length > 0 ? (
-                <div className="table-card">
-                  <div className="table-scroll">
-                    <table className="data-table data-table-cards auto-rules-table">
-                      <thead>
-                        <tr>
-                          <th>Regra</th>
-                          <th>Quando</th>
-                          <th>Então faz</th>
-                          <th>Execução</th>
-                          <th style={{ width: effectivePipelineId === 'all' ? '132px' : '168px' }} />
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredEntries.map(({ pipeline, step, index }) => {
-                          const stageName = pipeline.stages.find((s) => s.id === step.stageId)?.name;
-                          const canMove = effectivePipelineId !== 'all';
-                          return (
-                            <RuleRow
-                              key={`${pipeline.id}:${step.id}`}
-                              step={step}
-                              pipelineName={effectivePipelineId === 'all' ? pipeline.name : undefined}
-                              stageName={stageName}
-                              customFields={pipeline.customFields}
-                              pipelines={activePipelines}
-                              emailTemplates={email.templates}
-                              serverStatus={serverStatus}
-                              onToggle={(enabled) =>
-                                updatePipelineSteps(pipeline.id, (steps) => steps.map((s) => (s.id === step.id ? { ...s, enabled } : s)))
-                              }
-                              onEdit={() => navigate(`/automacoes/regras/${pipeline.id}/${step.id}`)}
-                              onDuplicate={() =>
-                                updatePipelineSteps(pipeline.id, (steps) => [
-                                  ...steps,
-                                  {
-                                    ...step,
-                                    id: newId('step'),
-                                    key: newId('key'),
-                                    name: `${step.name} (cópia)`,
-                                    actions: step.actions.map((a) => ({ ...a, id: newId('sa') })),
-                                  },
-                                ])
-                              }
-                              onDelete={() =>
-                                updatePipelineSteps(pipeline.id, (steps) => steps.filter((s) => s.id !== step.id))
-                              }
-                              onMoveUp={
-                                canMove && index > 0
-                                  ? () =>
-                                      updatePipelineSteps(pipeline.id, (steps) => {
-                                        const next = [...steps];
-                                        [next[index - 1], next[index]] = [next[index], next[index - 1]];
-                                        return next;
-                                      })
-                                  : undefined
-                              }
-                              onMoveDown={
-                                canMove && index < pipeline.steps.length - 1
-                                  ? () =>
-                                      updatePipelineSteps(pipeline.id, (steps) => {
-                                        const next = [...steps];
-                                        [next[index + 1], next[index]] = [next[index], next[index + 1]];
-                                        return next;
-                                      })
-                                  : undefined
-                              }
-                            />
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              ) : search || execFilter ? (
+                <ul className="rule-list">
+                  {filteredEntries.map(({ pipeline, step, index }) => {
+                    const canMove = effectivePipelineId !== 'all';
+                    const swap = (to: number) => () =>
+                      updatePipelineSteps(pipeline.id, (steps) => {
+                        const next = [...steps];
+                        [next[to], next[index]] = [next[index], next[to]];
+                        return next;
+                      });
+                    return (
+                      <RuleCard
+                        key={`${pipeline.id}:${step.id}`}
+                        step={step}
+                        pipeline={pipeline}
+                        showPipeline={effectivePipelineId === 'all'}
+                        serverStatus={serverStatus}
+                        lastRun={lastRunOf.get(`${pipeline.id}:${step.id}`)}
+                        onToggle={(enabled) => updatePipelineSteps(pipeline.id, (steps) => steps.map((s) => (s.id === step.id ? { ...s, enabled } : s)))}
+                        onEdit={() => navigate(`/automacoes/regras/${pipeline.id}/${step.id}`)}
+                        onDuplicate={() =>
+                          updatePipelineSteps(pipeline.id, (steps) => [
+                            ...steps,
+                            { ...step, id: newId('step'), key: newId('key'), name: `${step.name} (cópia)`, actions: step.actions.map((a) => ({ ...a, id: newId('sa') })) },
+                          ])
+                        }
+                        onDelete={() => updatePipelineSteps(pipeline.id, (steps) => steps.filter((s) => s.id !== step.id))}
+                        onHistory={() => { setHistoryOf({ pipelineId: pipeline.id, stepId: step.id, name: step.name || 'Regra sem nome' }); setTab('runs'); }}
+                        onMoveUp={canMove && index > 0 ? swap(index - 1) : undefined}
+                        onMoveDown={canMove && index < pipeline.steps.length - 1 ? swap(index + 1) : undefined}
+                      />
+                    );
+                  })}
+                </ul>
+              ) : search ? (
                 <EmptyState
                   title="Nenhuma regra corresponde ao filtro"
                   action={
-                    <button type="button" className="btn" onClick={() => { setSearch(''); setExecFilter(''); }}>
+                    <button type="button" className="btn" onClick={() => { setSearch(''); }}>
                       Limpar filtros
                     </button>
                   }
@@ -309,17 +246,12 @@ export default function Automations({ initialTab = 'automations' }: { initialTab
                 <EmptyState
                   title={`Nenhuma regra em ${targetRecipeFunnelName}`}
                   action={
-                    <div className="row-actions">
-                      <button type="button" className="btn btn-solid" onClick={() => openBlankRule()}>
-                        <Plus size={14} /> Nova regra
-                      </button>
-                      <button type="button" className="btn" onClick={() => setRecipesOpen(true)}>
-                        Escolher receita pronta
-                      </button>
-                    </div>
+                    <button type="button" className="btn btn-solid" onClick={() => setRecipesOpen(true)}>
+                      <Plus size={14} /> Nova regra
+                    </button>
                   }
                 >
-                  Crie uma regra do zero ou comece por uma receita pronta do servidor.
+                  Uma regra faz sozinha o que a equipe faria à mão. Comece por um modelo pronto.
                 </EmptyState>
               )}
             </>
@@ -347,32 +279,17 @@ export default function Automations({ initialTab = 'automations' }: { initialTab
         </Suspense>
       )}
 
-      {tab === 'runs' && <ServerRuns runs={serverState.runs} onServer={onServer} />}
+      {tab === 'runs' && <ServerRuns runs={serverState.runs} onServer={onServer} rule={historyOf} onClearRule={() => setHistoryOf(null)} />}
 
       {recipesOpen && (
-        <SidePanel
-          title="Receitas prontas"
-          subtitle={`Aplicar em ${targetRecipeFunnelName}. Abre no construtor para você revisar antes de salvar.`}
-          onClose={() => setRecipesOpen(false)}
-          footer={
-            <button type="button" className="btn" onClick={() => setRecipesOpen(false)}>
-              Fechar
-            </button>
-          }
-        >
-          <ul className="auto-recipe-list">
-            {RULE_RECIPES.map((r, idx) => (
-              <li key={r.id} className="auto-recipe-item">
-                <div className="auto-recipe-lead">
-                  {r.icon}
-                  <div className="auto-recipe-copy">
-                    <strong>{r.title}</strong>
-                    <span>{r.desc}</span>
-                    <span className="auto-recipe-flow">{r.flowSummary}</span>
-                  </div>
-                </div>
-                <button type="button" className="btn btn-sm" onClick={() => openRecipe(idx)}>
-                  Usar
+        <SidePanel title="Nova regra" subtitle="Escolha a mais parecida com o que você quer. Dá para mudar tudo antes de salvar." onClose={() => setRecipesOpen(false)}>
+          <ul className="rule-models">
+            <li><button type="button" className="rule-model is-blank" onClick={() => { setRecipesOpen(false); openBlankRule(); }}><Plus size={15} /> <strong>Começar do zero</strong></button></li>
+            {models.map(({ recipe, step }) => (
+              <li key={recipe.id}>
+                <button type="button" className="rule-model" onClick={() => openRecipe(recipe.id)}>
+                  <strong>{recipe.title}</strong>
+                  <RuleSentence text={ruleText(step, undefined)} />
                 </button>
               </li>
             ))}
@@ -384,11 +301,11 @@ export default function Automations({ initialTab = 'automations' }: { initialTab
 }
 
 /** Execuções gravadas pelo servidor (AutomationJob): cada ação de cada passo, com tentativa e erro. */
-function ServerRuns({ runs, onServer }: { runs: AutomationRun[]; onServer: boolean }) {
+function ServerRuns({ runs, onServer, rule, onClearRule }: { runs: AutomationRun[]; onServer: boolean; rule: RuleRef | null; onClearRule: () => void }) {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const shown = status ? runs.filter((r) => r.status === status) : runs;
+  const shown = runs.filter((r) => (!status || r.status === status) && (!rule || (r.stepId === rule.stepId && r.pipelineId === rule.pipelineId)));
   const reload = () => {
     setBusy(true);
     refreshRuns().catch((e: Error) => setError(e.message)).finally(() => setBusy(false));
@@ -414,6 +331,7 @@ function ServerRuns({ runs, onServer }: { runs: AutomationRun[]; onServer: boole
           {Object.entries(RUN_STATUS).map(([id, m]) => <option key={id} value={id}>{m.label}</option>)}
         </CustomSelect>
         <button type="button" className="btn btn-sm" disabled={busy} onClick={reload}><RefreshCw size={12} /> Atualizar</button>
+        {rule && <button type="button" className="btn btn-sm" onClick={onClearRule} title="Ver todas as regras">Só: {rule.name} <X size={12} /></button>}
       </div>
       {error && <p className="text-xs text-danger">{error}</p>}
       <div className="table-card">

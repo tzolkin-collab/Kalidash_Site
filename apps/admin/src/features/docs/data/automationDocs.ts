@@ -20,17 +20,18 @@ export const AUTOMATION_TEAM_DOC: DocSection = {
     {
       kind: 'prose',
       paragraphs: [
-        'Cada funil tem regras do tipo "QUANDO acontecer → SE atender às condições → ENTÃO execute em ordem". Com as automações de funil ligadas, o servidor roda tudo sozinho (leads do site, LPs conectadas, compras por webhook ou alertas de SLA/estagnação), mesmo com o navegador fechado.',
-        'Na tabela de Automações, a coluna Execução mostra com transparência o que roda "No servidor", o que "Roda parcialmente" e o que depende de o disparo de e-mail estar ligado. Ao abrir uma regra no editor em tela cheia, você pode clicar em "Testar regra" / "Executar simulação" contra qualquer lead ou oportunidade real sem gravar nada no CRM.',
+        'Cada regra tem duas partes: "Quando" (o que acontece) e "Então" (o que o Kalidash faz, em ordem). "Só em alguns casos" acrescenta filtros. "Nova regra" começa por modelos prontos. Com as automações de funil ligadas, o servidor roda tudo sozinho (leads do site, LPs conectadas, compras por webhook ou alertas de SLA/estagnação), mesmo com o navegador fechado.',
+        'Na lista de Automações, a regra só traz um aviso quando algo impede que ela rode inteira no servidor (por exemplo, o envio de e-mail desligado). Ao abrir uma regra, "Testar com um registro" simula contra qualquer lead ou oportunidade real sem gravar nada no CRM.',
+        'As mesmas regras aparecem em Funis visuais, dentro de cada etapa, junto com os webhooks: os de entrada chegam por cima da etapa de destino e os de saída ficam depois do fim do funil. Dá para criar e editar regras e webhooks direto ali.',
       ],
     },
     {
       kind: 'table',
-      caption: 'O que o motor do servidor executa hoje (10 gatilhos e 14 ações)',
+      caption: 'O que o motor do servidor executa hoje (11 gatilhos e 14 ações)',
       columns: ['Recurso', 'O que faz'],
       rows: [
-        ['Gatilhos (10)', 'Novo lead entrou, Lead enviou outro formulário (re-engajamento na dedup D29), Lead qualificado, Lead descartado, Lead sem contato (SLA), Oportunidade criada, Mudou de etapa, Oportunidade parada na etapa, Oportunidade ganha, Oportunidade perdida.'],
-        ['Condições (SE / E / OU) e fluxo', 'Filtra por Fonte, Origem, Valor, Prioridade, Etapa, Tags, UTMs (utm_source, utm_campaign, utm_medium, utm_content) ou campos personalizados do funil e respostas de formulário. Com "Parar de avaliar regras abaixo" (stopAfterMatch), uma regra VIP impede que a regra padrão de rodízio abaixo rode junto.'],
+        ['Gatilhos (11)', 'Novo lead entrou, Lead enviou outro formulário (re-engajamento na dedup D29), Lead qualificado, Lead descartado, Lead sem contato (SLA), Oportunidade criada, Mudou de etapa, Oportunidade parada na etapa, Oportunidade ganha, Oportunidade perdida, Webhook recebido (qualquer um do funil ou um webhook de entrada específico).'],
+        ['Condições (SE / E / OU) e fluxo', 'Filtra por Fonte, Origem, Valor, Prioridade, Etapa, Tags, UTMs (utm_source, utm_campaign, utm_medium, utm_content) ou campos personalizados do funil e respostas de formulário. Com "Quando esta regra rodar, não rodar as que vêm depois dela" (stopAfterMatch), uma regra VIP impede que a regra padrão de rodízio abaixo rode junto.'],
         ['Ações (14)', 'Enviar e-mail com modelo (com todas as variáveis do registro escapadas com segurança), Criar tarefa (atribuída automaticamente ao responsável do registro) / concluir tarefa, Notificar alguém da equipe (sino real), Criar nota automática, Definir campo personalizado (sem sobrescrever UTMs/respostas), Adicionar/remover tag, Definir prioridade, Mover de etapa, Abrir oportunidade em outro funil (pós-venda herdando origem/UTMs/respostas), Atribuir responsável (pessoa fixa ou rodízio do funil) e Chamar webhook (URL direta ou destino com cabeçalhos cifrados + JSON customizado para WhatsApp/Slack/n8n).'],
         ['Atraso inteligente e variáveis', 'Atraso em minutos, horas ou dias (ex.: tarefa com prazo de 30 min para follow-up). Ações agendadas são canceladas automaticamente (status Cancelado) se o lead for qualificado/descartado, a oportunidade avançar/fechar ou as condições não baterem mais na hora de rodar. Textos, e-mails e corpos JSON aceitam variáveis dinâmicas como {{lead.nome}}, {{primeiro_nome}}, {{empresa}}, {{valor}}, {{fonte}}, {{utm_campaign}}, {{etapa}} e {{custom.chave}}.'],
       ],

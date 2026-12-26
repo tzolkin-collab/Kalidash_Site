@@ -123,6 +123,7 @@ Use este guia ao consultar, diagnosticar, simular ou criar automações de funil
 - **Roteamento exclusivo:** marque ` + "`stopAfterMatch: true`" + ` quando a primeira regra que bater deve impedir regras seguintes do mesmo gatilho.
 - **Pós-venda ao ganhar:** ação ` + "`oportunidade.abrir`" + ` no gatilho ` + "`oportunidade.ganha`" + ` copia origem/UTMs e ` + "`customData`" + ` sem duplicar receita (` + "`value = NULL`" + `).
 - **Variáveis disponíveis:** ` + "`{{nome}}`" + `, ` + "`{{primeiro_nome}}`" + `, ` + "`{{email}}`" + `, ` + "`{{telefone}}`" + `, ` + "`{{empresa}}`" + `, ` + "`{{origem}}`" + `, ` + "`{{fonte}}`" + `, ` + "`{{etapa}}`" + `, ` + "`{{funil}}`" + `, ` + "`{{valor}}`" + `, ` + "`{{responsavel}}`" + `, ` + "`{{utm_source}}`" + `, ` + "`{{utm_campaign}}`" + `, ` + "`{{utm_medium}}`" + `, ` + "`{{custom.<chave>}}`" + `.
+- **Regra ao receber um webhook:** gatilho ` + "`webhook.recebido`" + ` com ` + "`webhookId`" + ` (id de ` + "`listar_webhooks_de_entrada`" + `; vazio vale para qualquer webhook do funil). Roda na oportunidade, depois que ela chega à etapa do webhook.
 - **Auditoria pós-ativação:** acompanhe execuções em ` + "`listar_execucoes_de_automacao`" + `, e-mails em ` + "`listar_fila_de_email`" + ` e webhooks em ` + "`listar_envios_de_webhook`" + `.
 `
 

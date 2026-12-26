@@ -325,3 +325,62 @@ func hmacHex(secret, body string) string {
 	mac.Write([]byte(body))
 	return hex.EncodeToString(mac.Sum(nil))
 }
+
+// Regra "webhook recebido": roda só para o webhook escolhido, vale mesmo quando o webhook ganha a venda, não repete com
+// o mesmo corpo e roda de novo quando chega um envio diferente.
+func TestIntegrationRegraDeWebhookRecebido(t *testing.T) {
+	funnelDB(t)
+	mk := func(name, stage string) inboundWebhook {
+		var h inboundWebhook
+		res := call(handleInboundWebhooks, "POST", "/api/webhooks/inbound", "", map[string]any{"name": name, "pipelineId": "q4", "stageId": stage})
+		if res.code != http.StatusCreated {
+			t.Fatalf("webhook %s: %d %s", name, res.code, res.body)
+		}
+		_ = json.Unmarshal(res.body, &h)
+		return h
+	}
+	pago, outro := mk("Pago", "q4:ganho"), mk("Outro", "q4:neg")
+	pipes, err := loadPipelines("q4", false)
+	if err != nil || len(pipes) != 1 {
+		t.Fatalf("funil q4: %v", err)
+	}
+	q4 := pipes[0]
+	q4.Steps = mustJSON([]funnelStep{{ID: "st-wh", Key: "wh", Phase: "sale", Name: "Pagou", TriggerID: "webhook.recebido", WebhookID: pago.ID, Enabled: true,
+		Actions: []stepAction{{ID: "a-wh", ActionID: "nota.criar", Detail: "Pagamento recebido"}}}})
+	if err := writePipeline(&q4, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	send := func(h inboundWebhook, body string) {
+		t.Helper()
+		r := httptest.NewRequest("POST", h.Path, strings.NewReader(body))
+		r.SetPathValue("token", strings.TrimPrefix(h.Path, "/api/webhooks/in/"))
+		rec := httptest.NewRecorder()
+		handleInboundWebhook(rec, r)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("envio: %d %s", rec.Code, rec.Body.String())
+		}
+		// DATETIME arredonda para o segundo: dois segundos à frente, a fila de agora já venceu.
+		for i := 0; i < 5 && runAutomationsOnce(time.Now().Add(2*time.Second)) > 0; i++ {
+		}
+	}
+	done := func(want int) {
+		t.Helper()
+		var n, total int
+		if err := db.QueryRow(`SELECT COALESCE(SUM(status = 'DONE'), 0), COUNT(*) FROM AutomationJob WHERE stepId = 'st-wh'`).Scan(&n, &total); err != nil {
+			t.Fatal(err)
+		}
+		if n != want || total != want {
+			var status, result, lastError string
+			_ = db.QueryRow(`SELECT status, result, lastError FROM AutomationJob WHERE stepId = 'st-wh' ORDER BY createdAt DESC LIMIT 1`).Scan(&status, &result, &lastError)
+			t.Fatalf("execuções da regra: %d feitas de %d, esperava %d (última: %s %s %s)", n, total, want, status, result, lastError)
+		}
+	}
+	send(outro, `{"email":"lia@exemplo.com","id":1}`)
+	done(0)
+	send(pago, `{"email":"lia@exemplo.com","id":2}`)
+	done(1)
+	send(pago, `{"email":"lia@exemplo.com","id":2}`)
+	done(1)
+	send(pago, `{"email":"lia@exemplo.com","id":3}`)
+	done(2)
+}
