@@ -4,6 +4,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"kalidash-logs/internal/platform/period"
@@ -19,7 +20,7 @@ import (
 //   GET /api/blog/links/stats?from=AAAA-MM-DD&to=AAAA-MM-DD   (blog:read; to entra; sem datas: os últimos 28 dias)
 //   → { days, from, to, prevFrom, clicksSince, current: {linkId: {clicks, leads, signups}}, previous: {...}, daily: [...] }
 //     from..to é o período (to incluído, até hoje); prevFrom..from é o anterior, do mesmo tamanho. daily traz um dia
-//     por posição, de prevFrom até to (2 × days), com os cliques e leads dos links ativos.
+//     por posição, de prevFrom até to (2 × days), com os cliques e leads dos links orgânicos (e os cliques dos arquivados).
 
 const campaignLinkClickDaySchema = `
 CREATE TABLE IF NOT EXISTS CampaignLinkClickDay (
@@ -85,6 +86,9 @@ func parseStatsPeriod(q url.Values, now time.Time) (time.Time, time.Time, error)
 	return period.Parse(q, now, period.Opts{DefaultDays: defaultStatDays, MaxDays: maxStatDays})
 }
 
+// paidLinkMediums: utm_medium de anúncio (a mesma lista de isPaidLink em organicCompare.ts, no admin).
+var paidLinkMediums = map[string]bool{"cpc": true, "ppc": true, "paid": true, "paid_social": true, "paidsocial": true, "cpm": true, "display": true, "sponsored": true}
+
 // buildLinkStatsRange: o período [from, to) e o anterior, do mesmo tamanho.
 func buildLinkStatsRange(from, to time.Time) (linkStats, error) {
 	days := int(to.Sub(from).Hours()/24 + 0.5)
@@ -108,9 +112,10 @@ func buildLinkStatsRange(from, to time.Time) (linkStats, error) {
 	}
 
 	owners := linkOwners(links) // UTMs → o link que leva os leads delas (atribuição exclusiva)
-	active := map[string]bool{}
+	active, paid := map[string]bool{}, map[string]bool{}
 	for _, l := range links {
 		active[l.ID] = true
+		paid[l.ID] = paidLinkMediums[strings.ToLower(strings.TrimSpace(l.UTMMedium))]
 	}
 	daily := make([]dayCount, 0, 2*days)
 	index := map[string]int{}
@@ -124,7 +129,8 @@ func buildLinkStatsRange(from, to time.Time) (linkStats, error) {
 			bucket = st.Current
 		}
 		bucket[id] = bucket[id].plus(c)
-		if i, ok := index[day]; ok {
+		// A série é a do Orgânico: link de anúncio tem os números dele, mas não entra no gráfico (nem nos cartões).
+		if i, ok := index[day]; ok && !paid[id] {
 			daily[i].linkCount = daily[i].plus(c)
 		}
 	}

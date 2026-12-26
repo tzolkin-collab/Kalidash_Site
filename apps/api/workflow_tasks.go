@@ -278,7 +278,7 @@ func handleTasks(w http.ResponseWriter, r *http.Request) {
 			q += ` AND ` + clause
 			args = append(args, own...)
 		}
-		q += ` ORDER BY done, dueAt IS NULL, dueAt, createdAt DESC LIMIT 500`
+		q += ` ORDER BY done, dueAt IS NULL, dueAt, createdAt DESC LIMIT 5000`
 		rows, err := db.Query(q, args...)
 		if err != nil {
 			writeErr(w, err)
