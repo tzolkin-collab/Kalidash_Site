@@ -74,6 +74,8 @@ export function sessionChannel(s: Pick<SiteSession, 'origin' | 'referrer' | 'lan
 }
 
 /** Lead parcial: começou um formulário (passou do foco no primeiro campo) e não enviou. */
+/** Clicou mesmo num CTA: quem foi direto ao formulário passa desta etapa sem ter clicado. */
+export const clickedCta = (s: Pick<SiteSession, 'step' | 'events'>) => s.step === 'cta' || !!s.events?.some((e) => e.name === 'cta_click');
 export const isPartial = (s: Pick<SiteSession, 'step' | 'converted'>) => s.step === 'formulario' && !s.converted;
 export const campaignOfSession = (s: Pick<SiteSession, 'origin'>) => s.origin.utm_campaign || '';
 
@@ -98,6 +100,8 @@ export type SessionStats = {
   pagesPerSession: number;
   /** visitas com uma página só e menos de 10 segundos */
   bounces: number;
+  /** visitas com clique num CTA de verdade (sem as que pularam direto para o formulário) */
+  ctaClicks: number;
   funnel: { id: SessionStep; label: string; reached: number }[];
   partial: number;
   live: number;
@@ -114,10 +118,34 @@ function bump<T extends { key: string }>(map: Map<string, T>, key: string, make:
   f(row);
 }
 
+/**
+ * Formulários que a visita começou e se cada um foi enviado. `formName` guarda só o último; a visita que assinou a
+ * newsletter e depois abriu o diagnóstico tem os dois nos eventos.
+ */
+function formsOf(s: SiteSession): Map<string, boolean> {
+  const out = new Map<string, boolean>();
+  let last = '';
+  let sentAny = false;
+  for (const e of s.events ?? []) {
+    const form = e.data?.form || '';
+    if (form && (e.name === 'form_start' || e.name === 'form_step' || e.name === 'form_submit')) {
+      last = form;
+      if (!out.has(form)) out.set(form, false);
+    } else if (e.name === 'lead' || e.name === 'signup') {
+      const done = form || last;
+      if (done) { out.set(done, true); sentAny = true; }
+    }
+  }
+  if (!out.size && s.formName) out.set(s.formName, !!s.converted);
+  else if (s.converted && !sentAny && s.formName) out.set(s.formName, true);
+  return out;
+}
+
 export function sessionStats(list: SiteSession[]): SessionStats {
   const visitors = new Set<string>();
   const newVisitors = new Set<string>();
   const reached = STEPS.map(() => 0);
+  let ctaClicks = 0;
   const channels = new Map<string, ChannelRow>();
   const campaigns = new Map<string, { key: string; sessions: number; sent: number }>();
   const landings = new Map<string, { key: string; sessions: number; sent: number }>();
@@ -137,13 +165,15 @@ export function sessionStats(list: SiteSession[]): SessionStats {
     if (n <= 1 && s.durationSecs < 10) bounces++;
     const idx = stepIdx(s.step);
     for (let i = 0; i <= idx; i++) reached[i]++;
+    const cta = clickedCta(s);
+    if (cta) ctaClicks++;
     if (isPartial(s)) partial++;
     if (s.live) live++;
     const sent = s.converted ? 1 : 0;
     const c = sessionChannel(s);
     bump(channels, c.key, () => ({ key: c.key, label: c.label, group: c.group, sessions: 0, cta: 0, forms: 0, sent: 0 }), (r) => {
       r.sessions++;
-      if (idx >= 1) r.cta++;
+      if (cta) r.cta++;
       if (idx >= 2) r.forms++;
       r.sent += sent;
     });
@@ -151,7 +181,7 @@ export function sessionStats(list: SiteSession[]): SessionStats {
     if (camp) bump(campaigns, camp, () => ({ key: camp, sessions: 0, sent: 0 }), (r) => { r.sessions++; r.sent += sent; });
     const landing = s.landingPath || '/';
     bump(landings, landing, () => ({ key: landing, sessions: 0, sent: 0 }), (r) => { r.sessions++; r.sent += sent; });
-    if (s.formName) bump(forms, s.formName, () => ({ key: s.formName, started: 0, sent: 0 }), (r) => { r.started++; r.sent += sent; });
+    for (const [form, done] of formsOf(s)) bump(forms, form, () => ({ key: form, started: 0, sent: 0 }), (r) => { r.started++; if (done) r.sent++; });
     const dev = s.device || 'desconhecido';
     bump(devices, dev, () => ({ key: dev, sessions: 0 }), (r) => { r.sessions++; });
   }
@@ -163,7 +193,9 @@ export function sessionStats(list: SiteSession[]): SessionStats {
     avgSecs: list.length ? Math.round(secs / list.length) : 0,
     pagesPerSession: list.length ? pages / list.length : 0,
     bounces,
-    funnel: STEPS.map((st, i) => ({ id: st.id, label: st.label, reached: reached[i] })),
+    ctaClicks,
+    // O funil é acumulado: quem foi direto ao formulário conta na etapa do CTA, e o nome diz isso.
+    funnel: STEPS.map((st, i) => ({ id: st.id, label: st.id === 'cta' ? 'Clicou em CTA ou foi além' : st.label, reached: reached[i] })),
     partial,
     live,
     channels: desc(channels, (r) => r.sessions),

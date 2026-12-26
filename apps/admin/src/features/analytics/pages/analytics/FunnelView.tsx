@@ -22,7 +22,12 @@ export default function FunnelView({ a }: { a: Acquisition }) {
   const byChannel = useMemo(() => {
     if (!pipeline) return [];
     return a.channels
-      .map((c) => ({ channel: c, data: funnel(a.rows.filter((o) => o.channel.key === c.key), a.opportunities, pipeline) }))
+      .map((c) => {
+        const own = a.rows.filter((o) => o.channel.key === c.key);
+        // Só o que foi ganho neste funil: o total do canal soma todos os funis.
+        const wonCents = own.reduce((n, o) => n + (o.lead.pipelineId === pipeline.id ? o.wonCents : 0), 0);
+        return { channel: c, wonCents, data: funnel(own, a.opportunities, pipeline) };
+      })
       .filter((x) => x.data.total > 0)
       .sort((x, y) => y.data.total - x.data.total);
   }, [a.channels, a.rows, a.opportunities, pipeline]);
@@ -91,7 +96,7 @@ export default function FunnelView({ a }: { a: Acquisition }) {
               <table className="data-table an-table an-heat">
                 <thead><tr><th>Canal</th>{data.steps.map((st) => <th key={st.id} className="an-num">{st.name}</th>)}<th className="an-num">Valor ganho</th></tr></thead>
                 <tbody>
-                  {byChannel.map(({ channel, data: d }) => (
+                  {byChannel.map(({ channel, wonCents, data: d }) => (
                     <tr key={channel.key}>
                       <td><div className="an-cell"><ChannelLogo channel={channel.key} name={channel.label} domain={a.projectDomain.get(channel.key)} /><span className="cell-primary">{channel.label}</span></div></td>
                       {d.steps.map((st, i) => (
@@ -99,7 +104,7 @@ export default function FunnelView({ a }: { a: Acquisition }) {
                           {st.reached}{i > 0 && <span className="an-sub">{share(st.reached, d.total)}</span>}
                         </td>
                       ))}
-                      <td className="an-num">{channel.wonCents ? money(channel.wonCents) : '—'}</td>
+                      <td className="an-num">{wonCents ? money(wonCents) : '—'}</td>
                     </tr>
                   ))}
                 </tbody>

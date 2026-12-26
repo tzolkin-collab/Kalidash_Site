@@ -10,14 +10,16 @@ import { pipelinesStore } from '../../workflow/mocks/pipelines';
 import { leadsStore } from '../../crm/mocks/leads';
 import { tasksStore } from '../../workflow/mocks/tasks';
 import { useCrmMode } from '../../../shared/lib/crmMode';
-import { useSyncMode } from '../../workflow/lib/workflowSync';
+import { reloadPipelines, reloadTasks, useSyncMode } from '../../workflow/lib/workflowSync';
 import { leadMetrics, leadOrigins, overdueTasks, taskMetrics } from '../lib/dashboardMetrics';
-import { activityByDay, activityByPerson, activityKinds, cpfReveals, discardReasons, firstContact, leadCampaigns, leadsBetween, lostCents, lostReasons, openByPipeline, openTasksByAssignee, periodWindows, salesCycle, weeklyTrend, winRate, wonBetween, wonByOwner } from '../lib/commercialMetrics';
+import { activityByDay, activityByPerson, activityKinds, cpfReveals, discardReasons, firstContact, firstMeasuredDay, leadCampaigns, leadsBetween, lostCents, lostReasons, openByPipeline, openTasksByAssignee, periodWindows, salesCycle, weeklyTrend, winRate, wonBetween, wonByOwner } from '../lib/commercialMetrics';
 import { changeRatio } from '../../../shared/lib/format';
 import { isSiteLead } from '../../analytics/lib/channels';
 import { historyStore } from '../../crm/lib/history';
-import { loadRecentHistory } from '../../crm/lib/historySync';
-import { PERIODS, salesMetrics, stageInfo } from '../lib/salesMetrics';
+import { loadHistorySince } from '../../crm/lib/historySync';
+import { reloadCrm } from '../../crm/lib/crmSync';
+import { pushErro } from '../../../shared/lib/notify';
+import { PERIODS, periodStart, salesMetrics, stageInfo } from '../lib/salesMetrics';
 import { funnelPrefKey, funnelRows, loadFunnelPref, pickFunnelPipeline, saveFunnelPref } from '../lib/funnelData';
 import { activePipelines } from '../../workflow/lib/stages';
 import type { Period } from '../lib/salesMetrics';
@@ -45,8 +47,12 @@ import { EmptyState, ErrorBanner, Page, PageHeader, PopupDialog, SidePanel } fro
 // o período escolhido (data de ganho). Contas em lib/salesMetrics.ts, em centavos. Leads e tarefas só têm número
 // quando o CRM e o workflow estão na API; os widgets "Exemplo" usam os gráficos da galeria, com números inventados.
 
+/** Blocos que contam o histórico de mudanças. */
+const HISTORY_WIDGET = /^(activity-|cpf-)/;
+const reloadPipelinesAndTasks = async () => (await Promise.all([reloadPipelines(), reloadTasks()])).every(Boolean);
+
 export default function Dashboard() {
-  const { all: opportunities, loading, error, reload } = useAllOpportunities();
+  const { all: opportunities, loading, error, reload: reloadOpps } = useAllOpportunities();
   const { navigate } = useShell();
   const auth = useAuth();
   const key = layoutKey(auth.user?.id);
@@ -74,6 +80,22 @@ export default function Dashboard() {
   const can = useCan();
   const canSite = can.has('analytics:read');
   const [site, setSite] = useState<SiteState>({ status: 'loading' });
+  // "Atualizar" relê tudo o que a tela mostra. Antes só as oportunidades voltavam do servidor.
+  const [refresh, setRefresh] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const reload = async () => {
+    reloadOpps();
+    setRefresh((n) => n + 1);
+    setRefreshing(true);
+    try {
+      const done = await Promise.all([crmMode === 'api' ? reloadCrm() : true, syncMode === 'api' ? reloadPipelinesAndTasks() : true]);
+      if (done.includes(false)) throw new Error('parcial');
+    } catch {
+      pushErro('Parte do Dashboard não atualizou', 'Os números anteriores continuam na tela. Confira a conexão e tente de novo.');
+    } finally {
+      setRefreshing(false);
+    }
+  };
   const wantsSite = layout.some((i) => i.id.startsWith('site-'));
   useEffect(() => {
     if (!wantsSite) return;
@@ -96,7 +118,7 @@ export default function Dashboard() {
       }
     })();
     return () => { alive = false; };
-  }, [period, wantsSite, canSite, auth.status]);
+  }, [period, wantsSite, canSite, auth.status, refresh]);
   // Recarrega layout/visões sempre que troca a chave do usuário ANTES de aplicar a migração única dos widgets do site.
   useEffect(() => { setLayout(loadLayout(key, WIDGETS)); }, [key]);
   useEffect(() => { setViews(loadViews(vkey, WIDGETS)); }, [vkey]);
@@ -123,8 +145,16 @@ export default function Dashboard() {
   const funnelPipe = pickFunnelPipeline(pipelines, funnelPref);
   const chooseFunnel = (id: string) => { setFunnelPref(id); saveFunnelPref(fkey, id); };
 
-  // Os widgets de atividade leem o histórico recente (as 500 últimas ações); só existe com o CRM na API.
-  useEffect(() => { if (crmMode === 'api') void loadRecentHistory(); }, [crmMode]);
+  // Os widgets de atividade contam o histórico de mudanças: baixa todas as páginas do período (e pelo menos 12 semanas,
+  // que é a janela dos gráficos). Antes vinham só as 500 últimas ações e as contagens paravam aí, sem aviso.
+  const [historyPartial, setHistoryPartial] = useState(false);
+  useEffect(() => {
+    if (crmMode !== 'api') return;
+    let live = true;
+    const start = periodStart(period, new Date());
+    void loadHistorySince(start === null ? null : Math.min(start, Date.now() - 84 * 86_400_000)).then((r) => { if (live) setHistoryPartial(!r.complete); });
+    return () => { live = false; };
+  }, [crmMode, period, refresh]);
 
   const update = (next: Layout) => { setLayout(next); saveLayout(key, next); };
   const commitViews = (next: typeof views) => { setViews(next); saveViews(vkey, next); };
@@ -142,17 +172,22 @@ export default function Dashboard() {
   const stats = useMemo(() => {
     const m = salesMetrics(opportunities, pipelines, period);
     const isKind = (stage: string, kind: string) => stageInfo(stage, pipelines)?.kind === kind;
-    const won = opportunities.filter((o) => isKind(o.stage, 'WON'));
-    const open = opportunities.filter((o) => isKind(o.stage, 'OPEN'));
+    // Registro ainda na fase de lead não é oportunidade: fica fora do total e da conversão, como nas outras contas.
+    const deals = opportunities.filter((o) => !o.isLead);
+    const won = deals.filter((o) => isKind(o.stage, 'WON'));
+    const open = opportunities.filter((o) => !o.isLead && isKind(o.stage, 'OPEN'));
     return {
       ...m,
-      total: opportunities.length,
-      conversion: opportunities.length ? won.length / opportunities.length : 0,
+      total: deals.length,
+      conversion: deals.length ? won.length / deals.length : 0,
       // Funil escolhido no widget (ou o primeiro ativo): etapas de lead contam leads; as demais, oportunidades.
       byStage: funnelRows(funnelPipe, opportunities, leads, pipelines).map((r) => ({ id: r.id, label: r.label, color: r.color, count: r.count, value: r.cents / 100, isLead: r.isLeadStage })),
       biggest: [...open].sort((a, b) => (b.value || 0) - (a.value || 0)).slice(0, 5),
     };
   }, [opportunities, pipelines, period, leads, funnelPipe]);
+
+  // "Tudo" não tem janela: os leads do site contam só desde que o Analytics começou a medir as sessões.
+  const siteSince = site.status === 'ok' ? firstMeasuredDay(site.data.daily) : null;
 
   const data: DashData = {
     period, loading, stats, navigate, site,
@@ -175,7 +210,7 @@ export default function Dashboard() {
       const sparks = { wonSpark: weekly('won-value'), leadsSpark: weekly('leads-created') };
       if (!w) {
         const live = leads.filter((l) => !l.archivedAt);
-        return { wonCents: stats.wonCents, wonCount: stats.wonCount, wonDelta: null, newLeads: live.length, siteLeads: live.filter(isSiteLead).length, leadsDelta: null, hasPrevious: false, ...sparks };
+        return { wonCents: stats.wonCents, wonCount: stats.wonCount, wonDelta: null, newLeads: live.length, siteLeads: leadsBetween(leads.filter(isSiteLead), siteSince ?? 0, Date.now()), leadsDelta: null, hasPrevious: false, ...sparks };
       }
       const cur = wonBetween(opportunities, pipelines, w.from, w.to);
       const prev = wonBetween(opportunities, pipelines, w.prevFrom, w.prevTo);
@@ -183,7 +218,7 @@ export default function Dashboard() {
       // "Visita → lead" divide só os leads do site pelas sessões: outbound e projetos conectados não passam pelo site.
       const siteLeads = leadsBetween(leads.filter(isSiteLead), w.from, w.to);
       return { wonCents: cur.cents, wonCount: cur.count, wonDelta: changeRatio(cur.cents, prev.cents), newLeads: nl, siteLeads, leadsDelta: changeRatio(nl, leadsBetween(leads, w.prevFrom, w.prevTo)), hasPrevious: true, ...sparks };
-    }, [opportunities, pipelines, period, leads, tasks, history, stats.wonCents, stats.wonCount]),
+    }, [opportunities, pipelines, period, leads, tasks, history, siteSince, stats.wonCents, stats.wonCount]),
     c: useMemo(() => ({
       owners: wonByOwner(opportunities, pipelines, period),
       lost: lostReasons(opportunities, pipelines),
@@ -238,13 +273,16 @@ export default function Dashboard() {
           </>
         ) : (
           <>
-            <button type="button" className="btn" onClick={reload} disabled={loading}><RefreshCw size={14} /> Atualizar</button>
+            <button type="button" className="btn" onClick={() => void reload()} disabled={loading || refreshing}><RefreshCw size={14} /> Atualizar</button>
             <button type="button" className="btn" onClick={() => setEditing(true)}><SlidersHorizontal size={14} /> Personalizar</button>
           </>
         )}
       />
 
-      {error && <ErrorBanner title={error} onRetry={reload}>Os números abaixo ficam zerados até carregar.</ErrorBanner>}
+      {error && <ErrorBanner title={error} onRetry={() => void reload()}>Os números abaixo ficam zerados até carregar.</ErrorBanner>}
+      {historyPartial && layout.some((i) => HISTORY_WIDGET.test(i.id) || i.config?.measure === 'actions') && (
+        <p className="tr-hint" role="status">Os blocos de atividade da equipe contam só parte do histórico deste período. Escolha um período menor para ver tudo.</p>
+      )}
 
       <div className="chip-row" role="group" aria-label="Período do valor ganho">
         {PERIODS.map((p) => (

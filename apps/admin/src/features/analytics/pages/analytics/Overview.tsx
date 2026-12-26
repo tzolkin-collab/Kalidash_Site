@@ -6,7 +6,7 @@ import { changeRatio } from '../../../../shared/lib/format';
 import { dayBR } from '../../../../shared/lib/day';
 import { ChartFallback } from '../../../../shared/components/ChartFallback';
 import { unitFor } from '../../lib/analyticsSeries';
-import type { Point } from '../../lib/analyticsSeries';
+import type { Point, Unit } from '../../lib/analyticsSeries';
 import { readout } from '../../lib/acquisitionMetrics';
 import { costPer, roas } from '../../lib/spend';
 import { BarList } from '../../components/parts';
@@ -36,25 +36,27 @@ const CHANNEL_PT: Record<string, string> = {
   'paid social': 'Social pago', referral: 'Sites que indicam', email: 'E-mail', unassigned: 'Sem classificação',
   'organic video': 'Vídeo orgânico', 'paid video': 'Vídeo pago', display: 'Display', 'cross-network': 'Várias redes (Google)',
   'organic shopping': 'Shopping orgânico', 'paid shopping': 'Shopping pago', affiliates: 'Afiliados', sms: 'SMS',
-  'paid other': 'Outros pagos', 'mobile push notifications': 'Notificações push', other: 'Outros', social: 'Social', search: 'Busca',
+  'paid other': 'Outros pagos', 'mobile push notifications': 'Notificações push', 'ai assistant': 'Assistentes de IA', other: 'Outros', social: 'Social', search: 'Busca',
 };
 const channelPT = (label: string) => CHANNEL_PT[label.trim().toLowerCase()] ?? label;
 
-/** Pontos do gráfico a partir de contagens por dia (AAAA-MM-DD), agrupados por semana ou mês em períodos longos. */
-function dayPoints(byDay: Map<string, number>, from: string, to: string): Point[] {
+/**
+ * Pontos do gráfico a partir de contagens por dia (AAAA-MM-DD), em blocos de `unit`. Os blocos são contados a partir do
+ * fim, para o último ser sempre cheio (antes, um mês de 1 dia no fim parecia uma queda); o primeiro pode ser parcial.
+ */
+function dayPoints(byDay: Map<string, number>, from: string, to: string, unit: Unit): Point[] {
   const start = Date.parse(from + 'T12:00:00Z');
   const end = Date.parse(to + 'T12:00:00Z');
   if (!(end >= start)) return [];
-  const unit = unitFor(end - start);
   const size = unit === 'day' ? 1 : unit === 'week' ? 7 : 30;
   const out: Point[] = [];
-  for (let t = start; t <= end; t += size * DAY) {
+  for (let last = end; last >= start; last -= size * DAY) {
     let n = 0;
-    const last = Math.min(t + (size - 1) * DAY, end);
+    const t = Math.max(last - (size - 1) * DAY, start);
     for (let d = t; d <= last; d += DAY) n += byDay.get(new Date(d).toISOString().slice(0, 10)) ?? 0;
     out.push({ start: t, end: last, current: n, previous: null });
   }
-  return out;
+  return out.reverse();
 }
 
 type Traffic = {
@@ -116,7 +118,9 @@ export default function Overview({ a, go }: { a: Acquisition; go: (path: string)
     if (src.sessions.status === 'ok') return fromTracker(src.sessions.data, !!src.sessions.demo, src.range);
     return null;
   }, [src.ga4, src.sessions, src.range]);
-  const points = useMemo(() => (traffic ? dayPoints(traffic.daily[metric], traffic.from, traffic.to) : []), [traffic, metric]);
+  // Visitante é gente única: somar os dias de uma semana contaria a mesma pessoa várias vezes, então fica sempre por dia.
+  const unit: Unit = metric === 'visitors' || !traffic ? 'day' : unitFor(Date.parse(traffic.to) - Date.parse(traffic.from));
+  const points = useMemo(() => (traffic ? dayPoints(traffic.daily[metric], traffic.from, traffic.to, unit) : []), [traffic, metric, unit]);
   const stats = useMemo(() => (src.sessions.status === 'ok' ? sessionStats(src.sessions.data) : null), [src.sessions]);
 
   const loading = !traffic && (src.ga4.status === 'loading' || src.sessions.status === 'loading');
@@ -141,7 +145,7 @@ export default function Overview({ a, go }: { a: Acquisition; go: (path: string)
         </div>
         {loading ? <ChartFallback className="an-chart-wait" /> : traffic ? (
           <Suspense fallback={<ChartFallback className="an-chart-wait" />}>
-            <TrendChart points={points} unit={unitFor(Date.parse(traffic.to) - Date.parse(traffic.from))} label={label} isMoney={false} height={240} />
+            <TrendChart points={points} unit={unit} label={label} isMoney={false} height={240} />
           </Suspense>
         ) : <p className="an-note">Não consegui ler as visitas: {src.sessions.status === 'error' ? src.sessions.error : 'sem dados'}.</p>}
         <TrafficSource src={src} traffic={traffic} />
@@ -178,7 +182,7 @@ export default function Overview({ a, go }: { a: Acquisition; go: (path: string)
             ))}
           </ol>
           <p className="an-sub">
-            {stats.partial ? `${stats.partial} ${stats.partial === 1 ? 'pessoa começou' : 'pessoas começaram'} um formulário e não enviou. ` : ''}
+            {stats.partial ? `${stats.partial} ${stats.partial === 1 ? 'pessoa começou um formulário e não enviou' : 'pessoas começaram um formulário e não enviaram'}. ` : ''}
             Rastreador de sessões do site{src.sessions.status === 'ok' && src.sessions.demo ? ' (exemplo, sem a API)' : ', no ar desde 01/12/2026'}.
             {src.sessions.status === 'ok' && src.sessions.truncated && ' O período tem mais de 3.000 visitas: os números contam as 3.000 mais recentes. Escolha um período menor para ver tudo.'}
           </p>
@@ -213,7 +217,15 @@ function TrafficSource({ src, traffic }: { src: SiteSources; traffic: Traffic | 
       </p>
     );
   }
-  const why = src.ga4.status === 'off' ? src.ga4.reason : src.ga4.status === 'error' ? src.ga4.error : undefined;
+  // Ligado, mas a leitura falhou agora: é outro problema, e não se resolve com o passo a passo de ligar.
+  if (src.ga4.status === 'error') {
+    return (
+      <p className="an-note an-source">
+        <SiteLogo /> O Google Analytics não respondeu agora ({src.ga4.error}). Estes números vêm do nosso rastreador de sessões, no ar desde 01/12/2026.
+      </p>
+    );
+  }
+  const why = src.ga4.status === 'off' ? src.ga4.reason : undefined;
   return (
     <div className="an-note an-source an-source-off">
       <p>

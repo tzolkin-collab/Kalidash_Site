@@ -28,8 +28,7 @@ export function useAcquisition() {
   const [channel, setChannel] = useState('');
   const [health, setHealth] = useState<TrackingHealth | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
-  const [spend, setSpend] = useState<SpendReport | null>(null);
-  const [spendError, setSpendError] = useState<string | null>(null);
+  const [spendLoaded, setSpendLoaded] = useState<{ key: string; report?: SpendReport; error?: string } | null>(null);
 
   useEffect(() => {
     loadTrackingHealth(30).then(setHealth).catch((e: unknown) => setHealthError(e instanceof Error ? e.message : 'erro'));
@@ -51,25 +50,36 @@ export function useAcquisition() {
   const spendTo = dayBR(spendToMs);
   // /api/analytics/signups limita a janela a 732 dias: clampa para não devolver 400 em bases antigas.
   const signupsFrom = dayBR(Math.max(spendFromMs, spendToMs - 730 * 86_400_000));
+  // O gasto vale só para o período em que foi lido: antes, até a resposta nova chegar (ou se ela falhasse), o gasto do
+  // período anterior era dividido pelos leads do novo.
+  const spendKey = `${spendFrom}|${spendTo}`;
   useEffect(() => {
     let live = true;
+    const key = `${spendFrom}|${spendTo}`;
     loadSpend(spendFrom, spendTo)
-      .then((r) => { if (live) { setSpend(r); setSpendError(null); } })
-      .catch((e: unknown) => { if (live) setSpendError(e instanceof Error ? e.message : 'erro'); });
+      .then((r) => { if (live) setSpendLoaded({ key, report: r }); })
+      .catch((e: unknown) => { if (live) setSpendLoaded({ key, error: e instanceof Error ? e.message : 'erro' }); });
     return () => { live = false; };
   }, [spendFrom, spendTo]);
+  const spendNow = spendLoaded?.key === spendKey ? spendLoaded : null;
+  const spend = spendNow?.report ?? null;
+  const spendError = spendNow?.error ?? null;
   const spendOn = anyConfigured(spend);
 
   // Inscrições na newsletter e pedidos de material do período (lista da newsletter: não são leads desde 30/11).
-  const [signupFacts, setSignupFacts] = useState<SignupFact[]>([]);
-  const [signupsError, setSignupsError] = useState<string | null>(null);
+  const [signupsLoaded, setSignupsLoaded] = useState<{ key: string; facts?: SignupFact[]; error?: string } | null>(null);
+  const signupsKey = `${signupsFrom}|${spendTo}`;
   useEffect(() => {
     let live = true;
+    const key = `${signupsFrom}|${spendTo}`;
     loadSignups(signupsFrom, spendTo)
-      .then((r) => { if (live) { setSignupFacts(r); setSignupsError(null); } })
-      .catch((e: unknown) => { if (live) setSignupsError(e instanceof Error ? e.message : 'erro'); });
+      .then((r) => { if (live) setSignupsLoaded({ key, facts: r }); })
+      .catch((e: unknown) => { if (live) setSignupsLoaded({ key, error: e instanceof Error ? e.message : 'erro' }); });
     return () => { live = false; };
   }, [signupsFrom, spendTo]);
+  const signupsNow = signupsLoaded?.key === signupsKey ? signupsLoaded : null;
+  const signupFacts = useMemo(() => signupsNow?.facts ?? [], [signupsNow]);
+  const signupsError = signupsNow?.error ?? null;
 
   const all = useMemo(() => outcomes(cohort(leads, win), opportunities, pipelines, touch), [leads, win, opportunities, pipelines, touch]);
   const channels = useMemo(() => byChannel(all), [all]);
@@ -137,7 +147,7 @@ export function useAcquisition() {
     period, setPeriod, touch, setTouch, channel, setChannel,
     pickedLabel: channelRows.find((c) => c.key === channel)?.label,
     health, healthError, signups, signupsError,
-    spend, spendError, spendOn, spent: totalSpend(spend, channel), paid, pickedPlatform,
+    spend, spendError, spendOn, spent: totalSpend(spend, channel, channelRows.find((c) => c.key === channel)?.group === 'pago'), paid, pickedPlatform,
     spendOfChannel: spendOn ? (key: string) => channelSpend(spend, key) : undefined,
     win, prevWin, all, rows, prevRows, s, prev, q, channels, channelRows, campaigns, campaignsOther,
   };

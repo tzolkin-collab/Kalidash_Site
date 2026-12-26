@@ -191,6 +191,14 @@ function flushNow(): Promise<void> {
   return run;
 }
 
+/** Relê pessoas, empresas e leads do servidor, depois de gravar o que estiver pendente. */
+export async function reloadCrm(): Promise<boolean> {
+  if (crmModeStore.get() !== 'api') return false;
+  await flushNow();
+  const all = await Promise.all(specs.map((s) => hydrateDetailed(s)));
+  return all.every((r) => r.ok || r.forbidden); // 403: coleção que a pessoa não pode ver, não é falha
+}
+
 export type QualifyOnServer =
   | { ok: true; lead: Lead; opportunityId: string; movedTasks: number }
   | { ok: false; title: string; detail: string; blockers?: string[] };

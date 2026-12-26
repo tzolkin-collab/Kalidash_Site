@@ -84,7 +84,7 @@ export default function PaidCampaigns({ rows, sample }: { rows: AdRow[]; sample?
   const download = () => {
     const header = [SINGULAR[level], 'ID', ...(withStatus ? ['Situação'] : []), ...(withBudget ? ['Orçamento/dia'] : []), ...metrics.map((m) => m.label)];
     const lines = (marked.length ? marked : table).map((r) => [
-      r.name, r.id, ...(withStatus ? [r.status === 'ACTIVE' ? 'Ativo' : 'Pausado'] : []), ...(withBudget ? [show(r.budget ?? null, 'money')] : []), ...metrics.map((m) => show(m.value(r), m.kind)),
+      r.name, r.id, ...(withStatus ? [r.status === 'ACTIVE' ? 'Ativo' : r.status ? 'Pausado' : 'Desconhecido'] : []), ...(withBudget ? [show(r.budget ?? null, 'money')] : []), ...metrics.map((m) => show(m.value(r), m.kind)),
     ]);
     const text = [header, ...lines].map((line) => line.map(csvCell).join(';')).join('\r\n');
     const url = URL.createObjectURL(new Blob([`﻿${text}`], { type: 'text/csv;charset=utf-8' }));
@@ -158,7 +158,8 @@ export default function PaidCampaigns({ rows, sample }: { rows: AdRow[]; sample?
                 <td className="tr-name">
                   <span className="tr-cell">
                     <input type="checkbox" checked={mine.includes(r.id)} onChange={(e) => mark(e.target.checked ? [...mine, r.id] : mine.filter((x) => x !== r.id))} aria-label={`Marcar ${r.name}`} />
-                    {withStatus && <button type="button" role="switch" aria-checked={r.status === 'ACTIVE'} disabled className="tr-switch" aria-label={`${r.name}: ${r.status === 'ACTIVE' ? 'ativa' : 'pausada'}`} title="Ligar e pausar por aqui exige a permissão de gestão de anúncios no Meta"><span /></button>}
+                    {withStatus && !r.status && <span className="an-sub" title="A Meta não devolveu a situação (anúncio apagado)">?</span>}
+                    {withStatus && r.status && <button type="button" role="switch" aria-checked={r.status === 'ACTIVE'} disabled className="tr-switch" aria-label={`${r.name}: ${r.status === 'ACTIVE' ? 'ativa' : 'pausada'}`} title="Ligar e pausar por aqui exige a permissão de gestão de anúncios no Meta"><span /></button>}
                     <BrandLogo provider="meta" name="Meta" size={18} />
                     <span className="tr-label">
                       {NEXT[level] ? <button type="button" className="tr-drill" onClick={() => drill(r)}>{r.name}</button> : <span className="cell-primary">{r.name}</span>}
@@ -166,7 +167,7 @@ export default function PaidCampaigns({ rows, sample }: { rows: AdRow[]; sample?
                     </span>
                   </span>
                 </td>
-                {withBudget && <td className="an-num">{r.budget === undefined ? <span className="an-sub">{level === 'campaign' ? 'por conjunto' : 'na campanha'}</span> : show(r.budget, 'money')}</td>}
+                {withBudget && <td className="an-num">{!r.known ? '—' : r.budget === undefined ? <span className="an-sub">{level === 'campaign' ? 'por conjunto' : 'na campanha'}</span> : show(r.budget, 'money')}</td>}
                 {metrics.map((m) => {
                   const v = m.value(r);
                   const signed = m.id === 'profit' || m.id === 'roi' || m.id === 'margin';

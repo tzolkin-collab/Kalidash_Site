@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  activityByDay, activityByPerson, activityKinds, cpfReveals, discardReasons, firstContact, leadCampaigns, lostCents, lostReasons,
+  activityByDay, activityByPerson, activityKinds, cpfReveals, discardReasons, firstContact, firstMeasuredDay, leadCampaigns, lostCents, lostReasons,
   leadsBetween, openByPipeline, openTasksByAssignee, periodWindows, salesCycle, topRows, weeklyTrend, winRate, wonBetween, wonByOwner,
 } from '../src/features/dashboard/lib/commercialMetrics.ts';
 import { changeRatio } from '../src/shared/lib/format.ts';
@@ -163,4 +163,11 @@ test('ganho e leads entre duas datas, e variação percentual', () => {
   assert.equal(changeRatio(150, 100), 0.5);
   assert.equal(changeRatio(50, 100), -0.5);
   assert.equal(changeRatio(10, 0), null);
+});
+
+test('primeiro dia medido: ignora dias sem sessão e fora de ordem', () => {
+  assert.equal(firstMeasuredDay([]), null);
+  assert.equal(firstMeasuredDay([{ date: '2026-11-01', sessions: 0 }]), null);
+  const since = firstMeasuredDay([{ date: '2026-11-05', sessions: 3 }, { date: '2026-11-01', sessions: 0 }, { date: '2026-11-03', sessions: 1 }]);
+  assert.equal(since, Date.parse('2026-11-03T00:00:00-03:00'));
 });

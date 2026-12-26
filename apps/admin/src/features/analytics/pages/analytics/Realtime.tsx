@@ -162,7 +162,7 @@ export default function Realtime({ touch, go }: { touch: Touch; go: (path: strin
 
   return (
     <>
-      {error && <ErrorBanner title="A última leitura falhou" onRetry={() => void load()}>Mostrando os dados das {new Date(at).toLocaleTimeString('pt-BR')}.</ErrorBanner>}
+      {error && <ErrorBanner title="A última leitura falhou" onRetry={() => void load()}>Leads e cliques são da última leitura que deu certo.</ErrorBanner>}
       <p className="an-live"><span className="an-live-dot" data-off={!!error || undefined} />Atualiza a cada 15 segundos · última leitura às {new Date(at).toLocaleTimeString('pt-BR')}</p>
 
       {visitorsPanel}
@@ -208,7 +208,7 @@ export default function Realtime({ touch, go }: { touch: Touch; go: (path: strin
             rows={[...byChannel].sort((a, b) => b[1].n - a[1].n).map(([key, v]) => ({ icon: <ChannelLogo channel={key} name={v.label} domain={v.domain} />, key, label: v.label, value: v.n, display: String(v.n) }))}
           />
         </Card>
-        <Card title="Links clicados" note="Total de cliques de cada link curto" action="Ver no Orgânico" onAction={() => go('/trafego')}>
+        <Card title="Links clicados" note="Total de cliques de cada link curto" action="Ver os links" onAction={() => go('/trafego/links')}>
           <BarList
             empty={linksFailed ? 'Não consegui ler os links (sem permissão ou a API não respondeu).' : 'Nenhum clique em link de divulgação ainda.'} head={['Link', 'Cliques']}
             rows={clicked.map((l) => ({

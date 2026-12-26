@@ -7,7 +7,7 @@ import type { CampaignLink, LinkStats } from '../../lib/campaignLinks';
 import { belongsTo, listCreatives } from '../../lib/creatives';
 import type { Creative } from '../../lib/creatives';
 import { ChannelCreatives } from './ChannelCreatives';
-import { byCreative, byNetwork, conversion, inPeriod, isPaidLink, totals } from '../../lib/organicCompare';
+import { byCreative, byNetwork, conversion, inPeriod, isPaidLink, looseLinks, totals } from '../../lib/organicCompare';
 import { FORMAT_LABEL, engagementRate, interactions } from '../../lib/instagram';
 import type { IgReport } from '../../lib/instagram';
 import { loadInstagram, savedIgAccount } from '../../lib/instagramApi';
@@ -17,7 +17,7 @@ import { MediaThumb } from '../../../../shared/components/MediaThumb';
 import { Section } from '../../../analytics/components/parts';
 import { PeriodPicker } from './PeriodPicker';
 import { lastDays, spanDays } from '../../lib/period';
-import { addDays, todayBR } from '../../../../shared/lib/day';
+import { addDays, dayBR, todayBR } from '../../../../shared/lib/day';
 import type { Period } from '../../lib/period';
 import { Delta } from '../../../../shared/components/Delta';
 import { changeRatio as change, changeTone, formatChange as signed, formatNumber as int, formatPct as pct } from '../../../../shared/lib/format';
@@ -55,7 +55,7 @@ export default function OrganicOverview() {
   const key = `${period.from}|${period.to}`;
   const [statsLoaded, setStatsLoaded] = useState<{ key: string; stats: LinkStats | null } | null>(null);
   const [statsError, setStatsError] = useState(false);
-  const [igLoaded, setIgLoaded] = useState<{ key: string; report: IgReport | null } | null>(null);
+  const [igLoaded, setIgLoaded] = useState<{ key: string; report: IgReport | null; error?: string } | null>(null);
   const [metric, setMetric] = useState<Metric | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const { channels } = useChannels(); // fixos + lugares cadastrados pela equipe
@@ -79,7 +79,7 @@ export default function OrganicOverview() {
     // O Instagram é complemento: se falhar, o resto da página continua.
     loadInstagram(savedIgAccount(), false, period)
       .then((r) => { if (live) setIgLoaded({ key, report: r }); })
-      .catch(() => { if (live) setIgLoaded({ key, report: null }); });
+      .catch((e: unknown) => { if (live) setIgLoaded({ key, report: null, error: e instanceof Error ? e.message : 'erro' }); });
     return () => { live = false; };
   }, [period, key]);
 
@@ -89,6 +89,7 @@ export default function OrganicOverview() {
   const stats = statsLoaded?.key === key ? statsLoaded.stats : null;
   const statsWaiting = !statsError && !stats;
   const ig = igReady && igLoaded.report?.account ? igLoaded.report : null;
+  const igError = igReady ? igLoaded.error ?? igLoaded.report?.error : undefined;
   const s = ig?.summary;
   const ps = ig?.previous;
 
@@ -99,17 +100,21 @@ export default function OrganicOverview() {
   const previous = useMemo(() => (data && stats ? inPeriod(organicLinks, stats.previous) : null), [data, organicLinks, stats]);
   const networks = useMemo(() => byNetwork(channels, current), [channels, current]); // já na ordem da tabela
   // Peças com link (não todas as peças cadastradas): o "N links de M peças" do resumo.
+  const loose = useMemo(() => (data ? looseLinks(organicLinks, data.creatives).length : 0), [data, organicLinks]);
   const pieces = useMemo(() => (data ? data.creatives.filter((c) => organicLinks.some((l) => belongsTo(l.utm_content, c.id))).length : 0), [data, organicLinks]);
   const prevNetworks = useMemo(() => (previous ? byNetwork(channels, previous) : null), [channels, previous]);
   const t = totals(networks);
   const pt = prevNetworks ? totals(prevNetworks) : null;
 
-  const posts = useMemo(() => {
-    if (!ig || !s) return [];
-    const from = at(s.from) - 12 * 3600e3;
-    const to = at(s.to) + 12 * 3600e3;
-    return ig.media.filter((p) => { const t = Date.parse(p.timestamp); return t >= from && t < to; }).sort((a, b) => (b.reach ?? -1) - (a.reach ?? -1)).slice(0, 6);
-  }, [ig, s]);
+  // Pelo dia de publicação no Brasil e pelo período escolhido (o resumo da Meta termina ontem e deixava o post de hoje fora).
+  const allPosts = useMemo(() => {
+    if (!ig) return [];
+    return ig.media.filter((p) => { const d = dayBR(Date.parse(p.timestamp)); return d >= period.from && d <= period.to; }).sort((a, b) => (b.reach ?? -1) - (a.reach ?? -1));
+  }, [ig, period]);
+  const posts = allPosts.slice(0, 6);
+  // A API lê só os posts mais recentes: se o mais antigo deles é posterior ao início do período, pode faltar post.
+  const oldest = ig?.media.length ? dayBR(Math.min(...ig.media.map((p) => Date.parse(p.timestamp)))) : '';
+  const postsPartial = !!ig && ig.media.length >= 30 && oldest > period.from;
 
   const charts = useMemo((): Record<Metric, Point[] | null> => {
     const daily = stats?.daily ?? []; // API antiga não manda a série: fica sem gráfico, não quebra
@@ -136,9 +141,13 @@ export default function OrganicOverview() {
   const chosenMeta = metrics.find((m) => m.id === chosen)!;
   const series = charts[chosen];
 
+  // Links arquivados (e, na API antiga, os pagos) entram na série diária, mas não nos cartões: diz a diferença.
+  const kind = chosen === 'clicks' || chosen === 'leads' || chosen === 'signups' ? chosen : null;
+  const extra = kind && series && stats ? Math.max(0, series.reduce((n, p) => n + p.current, 0) - t[kind]) : 0;
+
   const path = [
-    s?.reach ? `${pct(ratio(s.profileViews, s.reach))} das contas alcançadas visitaram o perfil` : '',
-    t.clicks ? `${pct(conversion(t))} dos cliques nos links viraram lead` : 'nenhum clique nos links no período',
+    s?.reach ? `${int(Math.round((ratio(s.profileViews, s.reach) ?? 0) * 100))} visitas ao perfil a cada 100 contas alcançadas` : '',
+    statsWaiting ? 'contando os cliques nos links' : t.clicks ? `${pct(conversion(t))} dos cliques nos links viraram lead` : 'nenhum clique nos links no período',
   ].filter(Boolean).join('; ');
 
   return (
@@ -153,13 +162,14 @@ export default function OrganicOverview() {
       </div>
 
       <section className="an-panel" aria-label="Orgânico no período">
-        <div className="an-metrics" role="tablist" aria-label="Métrica do gráfico">
+        <div className="an-metrics og-metrics" role="tablist" aria-label="Métrica do gráfico">
           {metrics.map((m) => (
             <button key={m.id} type="button" role="tab" aria-selected={chosen === m.id} className="an-metric" onClick={() => setMetric(m.id)}>
               <span className="an-metric-label">{m.label}</span>
-              <span className="an-metric-value">{m.instagram && !igReady ? '…' : int(m.value)}</span>
+              <span className="an-metric-value">{(m.instagram ? !igReady : statsWaiting) ? '…' : int(m.value)}</span>
               {m.instagram && !igReady ? <span className="dash-delta" data-tone="flat">Lendo o Instagram</span>
-                : m.value === undefined ? <span className="dash-delta" data-tone="flat">{!m.instagram ? 'Sem dados' : !ig ? 'Sem conta do Instagram' : m.id === 'reach' && spanDays(period) > 30 ? 'A Meta dá até 30 dias' : 'Sem dados'}</span>
+                : !m.instagram && statsWaiting ? <span className="dash-delta" data-tone="flat">Contando os links</span>
+                : m.value === undefined ? <span className="dash-delta" data-tone="flat">{!m.instagram ? 'Sem dados' : !ig ? (igError ? 'Não consegui ler' : 'Sem conta do Instagram') : m.id === 'reach' && spanDays(period) > 30 ? 'A Meta dá até 30 dias' : 'Sem dados'}</span>
                 : <Delta value={change(m.value, m.prev)} hasPrevious />}
             </button>
           ))}
@@ -172,18 +182,23 @@ export default function OrganicOverview() {
           <p className="og-nochart">
             {chosen === 'profileViews'
               ? 'A Meta entrega as visitas ao perfil só como total do período, sem o número de cada dia.'
-              : chosenMeta.instagram && !igReady ? 'Lendo o Instagram…' : 'Sem números dia a dia para mostrar.'}
+              : chosenMeta.instagram && !igReady ? 'Lendo o Instagram…' : !chosenMeta.instagram && statsWaiting ? 'Contando os cliques e os leads…' : 'Sem números dia a dia para mostrar.'}
           </p>
         )}
         <p className="an-note">
           {path.charAt(0).toUpperCase() + path.slice(1)}.
           {ig && <> Conta @{ig.account?.username}{period.to === todayBR() ? '; alcance e visitas vão até ontem (a Meta fecha o dia depois)' : ''}.</>}
+          {igError && <> Instagram: {igError.replace(/\.$/, '')}.</>}
+          {ig?.warning && <> {ig.warning.replace(/\.$/, '')}.</>}
+          {extra > 0 && <> O gráfico inclui {int(extra)} de links que não estão na tabela (arquivados).</>}
           {stats?.clicksSince && stats.clicksSince > stats.prevFrom && <> Cliques por dia contam desde {short(stats.clicksSince)}.</>}
         </p>
       </section>
 
-      <Section title="Canais" note={`${int(t.links)} links de ${int(pieces)} ${pieces === 1 ? 'peça' : 'peças'}. Abra um canal para ver as peças e cada lugar.`}>
-        {!t.links ? (
+      <Section title="Canais" note={`${int(organicLinks.length - loose)} links de ${int(pieces)} ${pieces === 1 ? 'peça' : 'peças'}${loose ? ` e ${int(loose)} ${loose === 1 ? 'avulso' : 'avulsos'}` : ''}. Abra um canal para ver as peças e cada lugar.`}>
+        {statsWaiting ? (
+          <LoadingState items={['os cliques e os leads de cada canal']} compact />
+        ) : !t.links ? (
           <EmptyState title="Nenhum link de divulgação ainda" action={<button type="button" className="btn btn-solid" onClick={() => navigate('/trafego/links')}>Criar links</button>}>
             Cadastre a peça em Links e use o link de cada lugar: o clique e o lead voltam para cá.
           </EmptyState>
@@ -251,9 +266,9 @@ export default function OrganicOverview() {
       </Section>
 
       {ig && (
-        <Section title="Posts do período" note={`Publicados por @${ig.account?.username} no período, pelo alcance.`}>
+        <Section title="Posts do período" note={`Publicados por @${ig.account?.username} no período, pelo alcance${allPosts.length > posts.length ? ` (os ${posts.length} maiores de ${allPosts.length})` : ''}.${postsPartial ? ` A leitura traz só os ${ig.media.length} posts mais recentes, desde ${short(oldest)}.` : ''}`}>
           {!posts.length ? (
-            <p className="an-none">Nenhum post publicado no período. <button type="button" className="an-link" onClick={() => navigate('/trafego/instagram')}>Ver todos os posts</button></p>
+            <p className="an-none">{postsPartial ? 'Nenhum dos posts mais recentes é deste período.' : 'Nenhum post publicado no período.'} <button type="button" className="an-link" onClick={() => navigate('/trafego/instagram')}>Ver todos os posts</button></p>
           ) : (
             <div className="tr-table og-table">
               <table className="data-table an-table">

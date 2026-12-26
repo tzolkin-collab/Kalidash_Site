@@ -23,7 +23,11 @@ const byCountThenLabel = (a: Row, b: Row) => b.count - a.count || a.label.locale
 
 /** Maior N linhas; o resto vira "Outros" (some se não sobrar nada). */
 export function topRows(rows: Row[], top: number): Row[] {
-  const sorted = [...rows].sort(byCountThenLabel);
+  return firstRows([...rows].sort(byCountThenLabel), top);
+}
+
+/** As primeiras linhas na ordem em que vieram; o que passa do limite vira "Outros", para a soma continuar inteira. */
+export function firstRows(sorted: Row[], top: number): Row[] {
   if (sorted.length <= top) return sorted;
   const rest = sorted.slice(top);
   const cents = rest.some((r) => r.cents !== undefined) ? rest.reduce((n, r) => n + (r.cents ?? 0), 0) : undefined;
@@ -262,6 +266,13 @@ export function periodWindows(period: Period, now = new Date()): Windows | null 
   else prevFrom = from - (to - from);
   const prevTo = period === 'month' || period === 'year' ? Math.min(prevFrom + (to - from), from - 1) : prevFrom + (to - from);
   return { from, to, prevFrom, prevTo };
+}
+
+/** Primeiro dia com sessão medida pelo Analytics (início em Brasília). No período "Tudo" a conta visita → lead começa
+ *  nele: lead de antes da medição não tem sessão do outro lado. null = nenhuma sessão medida. */
+export function firstMeasuredDay(daily: { date: string; sessions: number }[]): number | null {
+  const days = daily.filter((d) => d.sessions > 0).map((d) => d.date).sort();
+  return days.length ? startBR(days[0]) : null;
 }
 
 /** Valor e quantidade de oportunidades ganhas com `wonAt` entre `from` e `to`. */

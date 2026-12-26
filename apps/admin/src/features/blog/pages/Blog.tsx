@@ -3,7 +3,7 @@ import { getDefaultReactSlashMenuItems, SuggestionMenuController, useCreateBlock
 import { BlockNoteView } from '@blocknote/mantine';
 import { filterSuggestionItems } from '@blocknote/core';
 import type { PartialBlock } from '@blocknote/core';
-import { ArticleCardsContext, blogSchema, CARD_TYPE, CTA_TYPE, FORM_TYPE, RICH_HTML_RE, SPLIT_MEDIA_TYPE, TWO_COLUMNS_TYPE, syncCards } from './articleCardBlock';
+import { blogSchema, CARD_TYPE, CTA_TYPE, FORM_TYPE, RICH_HTML_RE, SPLIT_MEDIA_TYPE, TWO_COLUMNS_TYPE } from './articleCardBlock';
 import { guideSlashItems } from './guideBlocks';
 import { pt as blockNoteLocalePt } from '@blocknote/core/locales';
 import '@blocknote/mantine/style.css';
@@ -16,8 +16,8 @@ import { useImagePicker } from '../../../shared/lib/useImagePicker';
 import { FormattingToolbarWithCrop } from './ImageCropToolbar';
 import type { Article, BlogCategory } from '../../../shared/domain';
 import { formatDate } from '../../../shared/lib/format';
-import { createArticle, deleteArticle, listArticles, updateArticle, uploadImageNotifying, getBlogSettings, updateBlogSettings, checkSlugAvailable, listBlogCategories, createBlogCategory, updateBlogCategory, deleteBlogCategory, reorderBlogCategories } from '../lib/blog';
-import type { ArticleInput, BlogSettings, BlogCategoryInput } from '../lib/blog';
+import { createArticle, deleteArticle, listArticles, updateArticle, uploadImageNotifying, checkSlugAvailable, listBlogCategories, createBlogCategory, updateBlogCategory, deleteBlogCategory, reorderBlogCategories } from '../lib/blog';
+import type { ArticleInput, BlogCategoryInput } from '../lib/blog';
 import { teamStore } from '../../access/mocks/team';
 import { listMaterials } from '../../materials/lib/materials';
 import type { Material } from '../../materials/lib/materials';
@@ -127,9 +127,7 @@ export default function Blog({ postId }: { postId?: string }) {
         key={editing.id}
         article={editing}
         isNew={editing.id === 'novo'}
-        otherArticles={(articles ?? []).filter((a) => a.id !== editing.id)}
         blogCategories={blogCategories}
-        onCategoriesChange={setBlogCategories}
         onBack={() => shell.navigate('/blog')}
         onSaved={(saved, isNew) => {
           setArticles((prev) => {
@@ -231,7 +229,7 @@ export default function Blog({ postId }: { postId?: string }) {
                       <tr key={a.id} className="clickable" onClick={() => shell.navigate(`/blog/${a.id}`)}>
                         <td className="cell-block" data-label="Artigo">
                           <div className="cell-stack">
-                            <span className="cell-primary">{a.featured && <Star size={12} style={{ verticalAlign: '-1px', marginRight: '4px', color: '#eab308', fill: '#eab308' }} />}{a.title || 'Sem título'}</span>
+                            <span className="cell-primary">{a.featured && <Star aria-label="Marcado como destaque" size={12} style={{ verticalAlign: '-1px', marginRight: '4px', color: '#eab308', fill: '#eab308' }} />}{a.title || 'Sem título'}</span>
                             <span className="text-xs text-muted mono">/blog/{a.slug || '…'}</span>
                           </div>
                         </td>
@@ -253,59 +251,6 @@ export default function Blog({ postId }: { postId?: string }) {
     </Page>
   );
 }
-
-export function BlogSettingsForm() {
-  const [settings, setSettings] = useState<BlogSettings | null>(null);
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    getBlogSettings().then(setSettings).catch(e => setError(e.message));
-  }, []);
-
-  if (!settings) return <div style={{ padding: '24px' }}>{error || 'Carregando...'}</div>;
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setError('');
-    setSaved(false);
-    try {
-      await updateBlogSettings(settings);
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <form onSubmit={handleSubmit} className="stack">
-      {error && <div className="task-callout" style={{ borderColor: '#ef4444' }}>{error}</div>}
-      <Field label="Pre-título">
-        <input type="text" className="input" value={settings.preTitle} onChange={e => setSettings({ ...settings, preTitle: e.target.value })} required />
-      </Field>
-      <Field label="Título (Parte 1)">
-        <input type="text" className="input" value={settings.titlePrefix} onChange={e => setSettings({ ...settings, titlePrefix: e.target.value })} required />
-      </Field>
-      <Field label="Título (Destaque)">
-        <input type="text" className="input" value={settings.titleSpan} onChange={e => setSettings({ ...settings, titleSpan: e.target.value })} required />
-      </Field>
-      <Field label="Descrição">
-        <textarea className="input" rows={3} value={settings.description} onChange={e => setSettings({ ...settings, description: e.target.value })} required />
-      </Field>
-      <div style={{ marginTop: '16px' }}>
-        <button type="submit" className="btn btn-solid" disabled={saving}>
-          {saving ? 'Salvando...' : saved ? 'Salvo!' : 'Salvar configurações'}
-        </button>
-      </div>
-    </form>
-  );
-}
-
 
 function BlogCategoriesManager({
   categories,
@@ -713,7 +658,7 @@ function MaterialBannerDialog({ value, materials, error, hasBanner, onChange, on
       <div className="form-stack">
         {!hasBanner && (
           <p className="field-hint" role="status">
-            <AlertTriangle size={13} style={{ verticalAlign: '-2px' }} /> Este artigo ainda não tem o bloco "Material gratuito". A escolha vale quando ele entrar no texto.
+            <AlertTriangle size={13} style={{ verticalAlign: '-2px' }} /> O texto deste artigo não traz o bloco "Material gratuito". {value ? 'O site monta o banner sozinho, antes das perguntas frequentes ou no fim do texto.' : 'Escolha um material e o site monta o banner sozinho.'}
           </p>
         )}
         {error && <ErrorBanner title="Não deu para listar os materiais">{error}</ErrorBanner>}
@@ -737,7 +682,7 @@ function MaterialBannerDialog({ value, materials, error, hasBanner, onChange, on
   );
 }
 
-function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCategoriesChange, onBack, onSaved, onDeleted }: { article: Article; isNew: boolean; otherArticles: Article[]; blogCategories: BlogCategory[]; onCategoriesChange: (next: BlogCategory[]) => void; onBack: () => void; onSaved: (a: Article, isNew: boolean) => void; onDeleted: (id: string) => void }) {
+function ArticleEditor({ article, isNew, blogCategories, onBack, onSaved, onDeleted }: { article: Article; isNew: boolean; blogCategories: BlogCategory[]; onBack: () => void; onSaved: (a: Article, isNew: boolean) => void; onDeleted: (id: string) => void }) {
   const [team] = useStore(teamStore);
   const [title, setTitle] = useState(article.title);
   const [slug, setSlug] = useState(article.slug);
@@ -772,10 +717,6 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
   const [tick, setTick] = useState(0); // a cada edição: reenvia o rascunho pro preview
   const [view, setView] = useState<'edit' | 'split' | 'preview'>('split');
   const [seoModalOpen, setSeoModalOpen] = useState(false);
-  const [flashId, setFlashId] = useState<string | null>(null);
-  const [previewCategorySlug, setPreviewCategorySlug] = useState<string | null>(null);
-  const [quickCatName, setQuickCatName] = useState('');
-  const [addingQuickCat, setAddingQuickCat] = useState(false);
   const shell = useShell();
   // dirtyRef acompanha dirty na hora: a guarda de saída lê o ref, porque salvar um artigo novo já navega para o
   // endereço dele antes da próxima renderização.
@@ -784,14 +725,11 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
   const touch = () => { setSaved(false); markDirty(true); setTick((t) => t + 1); };
   useLeaveGuard(() => dirtyRef.current, setLeaveTarget);
 
-  const isGlobal = article.slug === 'blog-global';
-
   // Validação em tempo real da disponibilidade de slug
   const [slugChecking, setSlugChecking] = useState(false);
   const [slugStatus, setSlugStatus] = useState<{ available: boolean; cleanSlug: string; reason?: string } | null>(null);
 
   useEffect(() => {
-    if (isGlobal) return;
     const trimmed = slug.trim();
     if (!trimmed) {
       setSlugStatus(null);
@@ -812,7 +750,7 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
         });
     }, 300);
     return () => clearTimeout(timer);
-  }, [slug, isGlobal, isNew, article.id]);
+  }, [slug, isNew, article.id]);
 
   const slugHint = useMemo(() => {
     if (slug.trim() === '') {
@@ -836,16 +774,14 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
     return `/blog/${slug}`;
   }, [slug, slugChecking, slugStatus, title]);
 
-  const slugInvalid = !isGlobal && slug.trim() !== '' && slugStatus?.available === false;
+  const slugInvalid = slug.trim() !== '' && slugStatus?.available === false;
 
   // bodyJson é a fonte de verdade (documento nativo do BlockNote); body (HTML) é só o export pro
   // site. Artigo sem bodyJson (migrado do mock antigo, nunca passou pelo BlockNote) começa vazio
   // aqui e é preenchido logo abaixo por tryParseHTMLToBlocks — uma conversão única, na entrada.
-  // Na Galeria Principal o documento tem, além do texto de abertura, um cartão por artigo
-  // publicado (syncCards deixa os cartões em dia com os artigos e acrescenta os que faltam).
   const initialContentRef = useRef<PartialBlock[] | undefined>(
     article.bodyJson
-      ? (isGlobal ? syncCards(JSON.parse(article.bodyJson), otherArticles, true) : JSON.parse(article.bodyJson)) as PartialBlock[]
+      ? JSON.parse(article.bodyJson) as PartialBlock[]
       : undefined,
   );
   const editor = useCreateBlockNote({
@@ -856,7 +792,7 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
   });
 
   // Artigo em HTML próprio (ver RICH_HTML_RE): guarda como o editor leu o texto, para saber se a pessoa mudou algo.
-  const richSource = !isGlobal && !article.bodyJson && RICH_HTML_RE.test(article.body ?? '');
+  const richSource = !article.bodyJson && RICH_HTML_RE.test(article.body ?? '');
   const parsedHtmlRef = useRef<string | null>(null);
   const [bodyChanged, setBodyChanged] = useState(false);
   const keepBody = richSource && !bodyChanged;
@@ -870,36 +806,14 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
   // useLayoutEffect (não useEffect): roda antes do primeiro paint, evita um flash de conteúdo
   // vazio enquanto o HTML legado é convertido pra blocos.
   useLayoutEffect(() => {
-    if (!article.bodyJson && (article.body || isGlobal)) {
-      const blocks = article.body ? editor.tryParseHTMLToBlocks(article.body) : [];
-      editor.replaceBlocks(editor.document, isGlobal ? syncCards(blocks as never, otherArticles, true) as never : blocks);
+    if (!article.bodyJson && article.body) {
+      editor.replaceBlocks(editor.document, editor.tryParseHTMLToBlocks(article.body));
     }
     if (richSource) parsedHtmlRef.current = editor.blocksToHTMLLossy(editor.document);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /** Grava de volta nos artigos o que foi editado nos cartões (título, resumo, capa). */
-  const saveCardEdits = async () => {
-    const cards = editor.document.filter((b) => b.type === CARD_TYPE);
-    for (const card of cards) {
-      const p = card.props as { articleId: string; title: string; excerpt: string; coverImageUrl: string; coverImagePos: number; category?: string };
-      const source = otherArticles.find((a) => a.id === p.articleId);
-      if (!source) continue;
-      const nextPrimary = (p.category ?? '').trim();
-      const curPrimary = source.categories?.[0] ?? '';
-      const nextCategories = nextPrimary
-        ? [nextPrimary, ...(source.categories ?? []).slice(1).filter((c) => c.toLowerCase() !== nextPrimary.toLowerCase())]
-        : source.categories;
-      const changed = p.title !== source.title || p.excerpt !== source.excerpt
-        || p.coverImageUrl !== (source.coverImageUrl ?? '') || p.coverImagePos !== source.coverImagePos
-        || (nextPrimary !== curPrimary);
-      if (!changed) continue;
-      await updateArticle(source.id, { ...source, title: p.title, excerpt: p.excerpt, coverImageUrl: p.coverImageUrl || undefined, coverImagePos: p.coverImagePos, categories: nextCategories });
-    }
-  };
-
-  // Os cartões não entram no HTML do hero: o site monta a grade a partir dos artigos de
-  // verdade, na ordem dos cartões que estão no bodyJson.
+  // Cartões de artigo só existem na Galeria principal: se um vier colado no texto, não entra no HTML do artigo.
   const heroHtml = () => editor.blocksToHTMLLossy(editor.document.filter((b) => b.type !== CARD_TYPE));
   // O HTML que vai para o site: o original, enquanto o texto de um artigo em HTML próprio não foi mexido.
   const bodyHtml = () => (keepBody ? article.body : heroHtml());
@@ -938,8 +852,7 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
       // Vão sempre, mesmo vazios: a API mantém o que não vem no corpo, e apagar o campo tem que valer.
       ogImageUrl: ogImageUrl.trim(), canonicalUrl: canonicalUrl.trim(), noindex, gateMaterial,
     };
-    const request = (isGlobal ? saveCardEdits() : Promise.resolve())
-      .then(() => (isNew ? createArticle(input) : updateArticle(article.id, input)));
+    const request = isNew ? createArticle(input) : updateArticle(article.id, input);
     request
       .then((result) => { setSaved(true); markDirty(false); onSaved(result, isNew); })
       .catch((e) => setSaveError(e instanceof Error ? e.message : 'Não foi possível salvar.'))
@@ -985,24 +898,6 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
 
   // Rascunho que o site renderiza no iframe: mesmo HTML que vai ser salvo, sem salvar.
   const buildPayload = () => {
-    if (isGlobal) {
-      const items = editor.document
-        .filter((b) => b.type === CARD_TYPE && (b.props as { articleId?: string }).articleId)
-        .map((b) => {
-          const p = b.props as { articleId: string; title: string; excerpt: string; coverImageUrl: string; coverImagePos: number; category?: string; meta: string; authorName: string };
-          const source = otherArticles.find((a) => a.id === p.articleId);
-          const itemCats = p.category
-            ? [p.category, ...(source?.categories ?? []).filter((c) => c.toLowerCase() !== p.category!.toLowerCase())]
-            : (source?.categories ?? []);
-          return { id: p.articleId, blockId: b.id, title: p.title, excerpt: p.excerpt, coverImageUrl: p.coverImageUrl || null, coverImagePos: p.coverImagePos, categories: itemCats, meta: p.meta, authorName: p.authorName, href: '#' };
-        });
-      return {
-        heroHtml: heroHtml(),
-        items,
-        categoriesCatalog: blogCategories.map((c) => ({ name: c.name, slug: c.slug, description: c.description, hidden: c.hidden })),
-        activeCategorySlug: previewCategorySlug,
-      };
-    }
     return {
       title, excerpt, categories: categories.split(',').map((t) => t.trim()).filter(Boolean), authorName,
       coverImageUrl: coverImageUrl || null, coverImagePos, body: bodyHtml(), publishedAt: article.publishedAt ?? new Date().toISOString(),
@@ -1010,8 +905,6 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
   };
 
   const scrollToBlock = (id: string) => {
-    setFlashId(id);
-    window.setTimeout(() => setFlashId((cur) => (cur === id ? null : cur)), 1400);
     const el = document.querySelector<HTMLElement>(`.bn-block-outer[data-id="${id}"]`);
     el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     if (el && !el.querySelector('.gcard')) {
@@ -1122,8 +1015,8 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
               editor.insertBlocks([{ type: CTA_TYPE }], current, 'after');
             },
           },
-          ...(!isGlobal ? guideSlashItems(editor) : []),
-          ...(!isGlobal ? [{
+          ...guideSlashItems(editor),
+          {
             title: 'Formulário',
             subtext: 'Inscrição na newsletter neste ponto do artigo, com título e botão próprios',
             aliases: ['formulario', 'formulário', 'form', 'newsletter', 'inscricao', 'inscrição', 'email', 'e-mail', 'captura'],
@@ -1133,17 +1026,7 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
               const current = editor.getTextCursorPosition().block;
               editor.insertBlocks([{ type: FORM_TYPE }], current, 'after');
             },
-          }] : []),
-          ...(isGlobal ? [{
-            title: 'Cartão de artigo',
-            subtext: 'Um artigo do blog na galeria',
-            aliases: ['artigo', 'card', 'cartao', 'post'],
-            group: 'Blog',
-            onItemClick: () => {
-              const current = editor.getTextCursorPosition().block;
-              editor.insertBlocks([{ type: CARD_TYPE }], current, 'after');
-            },
-          }] : []),
+          },
         ], query)}
       />
     </BlockNoteView>
@@ -1200,7 +1083,7 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
   return (
     <Page>
       <PageHeader
-        title={title || (isGlobal ? 'Galeria Principal do Blog' : 'Novo artigo')}
+        title={title || 'Novo artigo'}
         subtitle={
           saveError ? (
             <span className="editor-save-state" data-state="error" role="alert">{saveError}</span>
@@ -1215,7 +1098,7 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
         actions={
           <>
             <button type="button" className="btn" onClick={leave}>Voltar</button>
-            {!isNew && !isGlobal && (
+            {!isNew && (
               <button type="button" className="btn btn-danger" onClick={() => setDeleteDialogOpen(true)}>
                 <Trash2 size={14} /> Excluir
               </button>
@@ -1248,64 +1131,62 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
               </div>
             </div>
 
-            {!isGlobal && (
-              <div className="super-bar-right">
-                <button
-                  type="button"
-                  className={`status-pill ${published ? 'is-published' : 'is-draft'}`}
-                  onClick={togglePublished}
-                  title={published ? 'Clique para mudar para Rascunho' : 'Clique para Publicar este artigo'}
-                >
-                  <span className="status-dot" />
-                  <span>{published ? 'Publicado' : 'Rascunho'}</span>
-                </button>
+            <div className="super-bar-right">
+              <button
+                type="button"
+                className={`status-pill ${published ? 'is-published' : 'is-draft'}`}
+                onClick={togglePublished}
+                title={published ? 'Clique para mudar para Rascunho' : 'Clique para Publicar este artigo'}
+              >
+                <span className="status-dot" />
+                <span>{published ? 'Publicado' : 'Rascunho'}</span>
+              </button>
 
-                <button
-                  type="button"
-                  className={`feature-pill ${featured ? 'is-featured' : ''}`}
-                  onClick={toggleFeatured}
-                  title={featured ? 'Artigo em destaque no topo da galeria' : 'Destacar este artigo'}
-                >
-                  <Star size={13} fill={featured ? 'currentColor' : 'none'} />
-                  <span>{featured ? 'Destaque ativo' : 'Destaque'}</span>
-                </button>
+              <button
+                type="button"
+                className={`feature-pill ${featured ? 'is-featured' : ''}`}
+                onClick={toggleFeatured}
+                title="Marca o artigo com a estrela. Depois que a Galeria principal é salva, quem decide a ordem no site é ela: para pôr este artigo no topo, use Blog > Galeria principal."
+              >
+                <Star size={13} fill={featured ? 'currentColor' : 'none'} />
+                <span>{featured ? 'Destaque ativo' : 'Destaque'}</span>
+              </button>
 
-                <div className="super-bar-slug" title={slugHint}>
-                  <Link2 size={13} className="text-muted" />
-                  <span className="slug-prefix">/blog/</span>
-                  <input
-                    className={`slug-input ${slugInvalid ? 'is-invalid' : slugStatus?.available ? 'is-available' : ''}`}
-                    value={slug}
-                    onChange={(e) => { setSlug(e.target.value); touch(); }}
-                    placeholder={clientSlugify(title) || 'gerado do título ao salvar'}
-                  />
-                  {slugStatus?.available && <span className="slug-badge is-ok" title="Disponível">✓</span>}
-                  {slugInvalid && <span className="slug-badge is-err" title={slugHint}>✗</span>}
-                </div>
-
-                <button
-                  type="button"
-                  className={`btn btn-sm super-bar-seo-btn ${seoTitle || seoDescription || ogImageUrl || canonicalUrl || noindex ? 'has-seo' : ''}`}
-                  onClick={() => setSeoModalOpen(true)}
-                  title="Configurar prévia e títulos para o Google"
-                >
-                  <Globe size={13} />
-                  <span>SEO & Google</span>
-                  {(seoTitle || seoDescription || ogImageUrl || canonicalUrl || noindex) && <span className="seo-dot" />}
-                </button>
-
-                <button
-                  type="button"
-                  className={`btn btn-sm super-bar-seo-btn ${gateMaterial ? 'has-seo' : ''}`}
-                  onClick={openMaterialModal}
-                  title="Escolher o material que o banner Material gratuito entrega"
-                >
-                  <Gift size={13} />
-                  <span>Material do banner</span>
-                  {gateMaterial && <span className="seo-dot" />}
-                </button>
+              <div className="super-bar-slug" title={slugHint}>
+                <Link2 size={13} className="text-muted" />
+                <span className="slug-prefix">/blog/</span>
+                <input
+                  className={`slug-input ${slugInvalid ? 'is-invalid' : slugStatus?.available ? 'is-available' : ''}`}
+                  value={slug}
+                  onChange={(e) => { setSlug(e.target.value); touch(); }}
+                  placeholder={clientSlugify(title) || 'gerado do título ao salvar'}
+                />
+                {slugStatus?.available && <span className="slug-badge is-ok" title="Disponível">✓</span>}
+                {slugInvalid && <span className="slug-badge is-err" title={slugHint}>✗</span>}
               </div>
-            )}
+
+              <button
+                type="button"
+                className={`btn btn-sm super-bar-seo-btn ${seoTitle || seoDescription || ogImageUrl || canonicalUrl || noindex ? 'has-seo' : ''}`}
+                onClick={() => setSeoModalOpen(true)}
+                title="Configurar prévia e títulos para o Google"
+              >
+                <Globe size={13} />
+                <span>SEO & Google</span>
+                {(seoTitle || seoDescription || ogImageUrl || canonicalUrl || noindex) && <span className="seo-dot" />}
+              </button>
+
+              <button
+                type="button"
+                className={`btn btn-sm super-bar-seo-btn ${gateMaterial ? 'has-seo' : ''}`}
+                onClick={openMaterialModal}
+                title="Escolher o material que o banner Material gratuito entrega"
+              >
+                <Gift size={13} />
+                <span>Material do banner</span>
+                {gateMaterial && <span className="seo-dot" />}
+              </button>
+            </div>
             {slugInvalid && (
               <div className="slug-msg" role="alert" style={{ color: '#ef4444', fontSize: 12, padding: '4px 2px 0' }}>{slugHint}</div>
             )}
@@ -1314,83 +1195,6 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
           <div className="editor-split" data-view={view}>
             <div className="editor-pane">
               <div className="editor-box">
-                {isGlobal ? (
-                  <ArticleCardsContext.Provider value={{ articles: otherArticles, categories: blogCategories, flashId }}>
-                    <div className="global-gallery-header" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                      <p className="editor-hint" style={{ margin: 0 }}>
-                        Você está editando a <strong>Galeria Principal</strong> (/blog): o texto de abertura, as categorias de postagem e a ordem dos cartões. O primeiro cartão visível é o destaque. Arraste pelo <strong>⋮⋮</strong> para reordenar ou troque a categoria direto no cartão.
-                      </p>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center', paddingTop: '4px' }}>
-                        <span className="text-xs text-muted" style={{ marginRight: '4px' }}>Simular filtro no preview:</span>
-                        <button
-                          type="button"
-                          className={`btn btn-xs ${previewCategorySlug === null ? 'btn-solid' : ''}`}
-                          onClick={() => { setPreviewCategorySlug(null); setTick((t) => t + 1); }}
-                        >
-                          Todos
-                        </button>
-                        {blogCategories.map((c) => (
-                          <button
-                            key={c.id}
-                            type="button"
-                            className={`btn btn-xs ${previewCategorySlug === c.slug ? 'btn-solid' : ''}`}
-                            onClick={() => { setPreviewCategorySlug(c.slug); setTick((t) => t + 1); }}
-                          >
-                            {c.name}{c.hidden ? ' (oculta)' : ''}
-                          </button>
-                        ))}
-                        {addingQuickCat ? (
-                          <span style={{ display: 'inline-flex', gap: '4px', alignItems: 'center' }}>
-                            <input
-                              className="input"
-                              style={{ height: '24px', width: '130px', fontSize: '12px', padding: '0 8px' }}
-                              placeholder="Nova categoria…"
-                              value={quickCatName}
-                              onChange={(e) => setQuickCatName(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' && quickCatName.trim()) {
-                                  e.preventDefault();
-                                  createBlogCategory({ name: quickCatName.trim(), slug: clientSlugify(quickCatName.trim()), sortOrder: blogCategories.length })
-                                    .then((created) => {
-                                      onCategoriesChange([...blogCategories, created]);
-                                      setQuickCatName('');
-                                      setAddingQuickCat(false);
-                                      setTick((t) => t + 1);
-                                    })
-                                    .catch(() => undefined);
-                                }
-                              }}
-                            />
-                            <button
-                              type="button"
-                              className="btn btn-xs btn-solid"
-                              onClick={() => {
-                                if (!quickCatName.trim()) return;
-                                createBlogCategory({ name: quickCatName.trim(), slug: clientSlugify(quickCatName.trim()), sortOrder: blogCategories.length })
-                                  .then((created) => {
-                                    onCategoriesChange([...blogCategories, created]);
-                                    setQuickCatName('');
-                                    setAddingQuickCat(false);
-                                    setTick((t) => t + 1);
-                                  })
-                                  .catch(() => undefined);
-                              }}
-                            >
-                              Criar
-                            </button>
-                            <button type="button" className="btn btn-xs" onClick={() => { setAddingQuickCat(false); setQuickCatName(''); }}>×</button>
-                          </span>
-                        ) : (
-                          <button type="button" className="btn btn-xs" onClick={() => setAddingQuickCat(true)}>
-                            <Plus size={11} /> + Categoria
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    {richNotice}
-                    {editorView}
-                  </ArticleCardsContext.Provider>
-                ) : (
                   <div className="article-canvas-container">
                     <article className="article-canvas">
                       {/* 1. Header Meta: Categoria, Data, Tempo de Leitura (Idêntico ao Preview do Site) */}
@@ -1596,12 +1400,11 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
                       </div>
                     </article>
                   </div>
-                )}
               </div>
             </div>
 
             <div className="editor-preview-pane">
-              <PreviewFrame kind={isGlobal ? 'gallery' : 'article'} tick={tick} getPayload={buildPayload} onFocus={onPreviewFocus} />
+              <PreviewFrame kind="article" tick={tick} getPayload={buildPayload} onFocus={onPreviewFocus} />
             </div>
           </div>
         </div>
@@ -1637,41 +1440,37 @@ function ArticleEditor({ article, isNew, otherArticles, blogCategories, onCatego
               />
             </Field>
             <div className="serp" aria-label="Prévia no Google">
-              <div className="serp-url">kalidash.com › blog {slug !== 'blog-global' && `› ${slug || clientSlugify(title) || '…'}`}</div>
+              <div className="serp-url">kalidash.com › blog › {slug || clientSlugify(title) || '…'}</div>
               <div className="serp-title">{shownTitle.slice(0, 60)}</div>
               <div className="serp-desc">{shownDescription.slice(0, 160)}</div>
             </div>
-            {!isGlobal && (
-              <>
-                <Field label="Imagem de compartilhamento" hint="WhatsApp / LinkedIn (1200 × 630). Vazio: usa a capa.">
-                  <input
-                    className="input"
-                    value={ogImageUrl}
-                    maxLength={500}
-                    placeholder={coverImageUrl || 'https://… ou /imagem.png'}
-                    onChange={(e) => { setOgImageUrl(e.target.value); touch(); }}
-                  />
-                </Field>
-                <Field label="URL canônica" hint="Só se publicado antes em outro site. Vazio: este artigo.">
-                  <input
-                    className="input"
-                    value={canonicalUrl}
-                    maxLength={500}
-                    placeholder="https://…"
-                    onChange={(e) => { setCanonicalUrl(e.target.value); touch(); }}
-                  />
-                </Field>
-                <label className="check-row">
-                  <input type="checkbox" checked={noindex} onChange={(e) => { setNoindex(e.target.checked); touch(); }} />
-                  <span>
-                    <strong>Esconder do Google</strong>
-                    <span className="field-hint" style={{ display: 'block' }}>Fora da busca e do sitemap (acessível só pelo link).</span>
-                  </span>
-                </label>
-                {article.updatedBy && (
-                  <p className="field-hint">Última edição por {article.updatedBy}.</p>
-                )}
-              </>
+            <Field label="Imagem de compartilhamento" hint="WhatsApp / LinkedIn (1200 × 630). Vazio: usa a capa.">
+              <input
+                className="input"
+                value={ogImageUrl}
+                maxLength={500}
+                placeholder={coverImageUrl || 'https://… ou /imagem.png'}
+                onChange={(e) => { setOgImageUrl(e.target.value); touch(); }}
+              />
+            </Field>
+            <Field label="URL canônica" hint="Só se publicado antes em outro site. Vazio: este artigo.">
+              <input
+                className="input"
+                value={canonicalUrl}
+                maxLength={500}
+                placeholder="https://…"
+                onChange={(e) => { setCanonicalUrl(e.target.value); touch(); }}
+              />
+            </Field>
+            <label className="check-row">
+              <input type="checkbox" checked={noindex} onChange={(e) => { setNoindex(e.target.checked); touch(); }} />
+              <span>
+                <strong>Esconder do Google</strong>
+                <span className="field-hint" style={{ display: 'block' }}>Fora da busca e do sitemap (acessível só pelo link).</span>
+              </span>
+            </label>
+            {article.updatedBy && (
+              <p className="field-hint">Última edição por {article.updatedBy}.</p>
             )}
           </div>
         </PopupDialog>
