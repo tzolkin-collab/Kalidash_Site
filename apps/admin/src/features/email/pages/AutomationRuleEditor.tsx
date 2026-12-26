@@ -1,17 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowDown,
-  ArrowUp,
-  CircleAlert,
-  Play,
-  Plus,
-  RefreshCw,
-  RotateCcw,
-  Save,
-  Trash2,
-  X,
-} from 'lucide-react';
-import type { Pipeline, Step, StepAction, StepCondition, StepConditionOperator, StepPhase } from '../../../shared/domain';
+import { ChevronDown, Play, RefreshCw, RotateCcw, Save } from 'lucide-react';
+import type { Pipeline, Step } from '../../../shared/domain';
 import { newId, useStore } from '../../../shared/lib/store';
 import { useShell } from '../../../shared/lib/shell';
 import { pipelinesStore } from '../../workflow/mocks/pipelines';
@@ -19,10 +8,9 @@ import { leadsStore } from '../../crm/mocks/leads';
 import { companiesStore } from '../../crm/mocks/people';
 import { useAllOpportunities } from '../../crm/lib/useAllOpportunities';
 import { resolveStage } from '../../workflow/lib/stages';
-import { ACTIONS, CATEGORIES } from '../mocks/automations';
-import { useEmail } from '../lib/emailApi';
-import { classifyStepExecution } from '../lib/stepExecution';
-import { actionText } from '../../workflow/lib/steps';
+import { useRuleText } from '../../workflow/components/RuleSentence';
+import RuleForm, { cleanRule, ruleReady } from '../../workflow/components/RuleForm';
+import { autoRuleName } from '../../workflow/lib/ruleSentence';
 import {
   RUN_STATUS,
   dryRunAutomation,
@@ -35,24 +23,9 @@ import {
   type DryRunEntityContext,
   type DryRunResult,
 } from '../lib/dryRunLocal';
-import {
-  ActionDetail,
-  CONDITION_OPS,
-  CREATED_EVENTS,
-  FIELD_OPTIONS,
-  OPP_ONLY_ACTIONS,
-  RULE_RECIPES,
-  TRIGGER_META,
-  formatConditionFieldLabel,
-  readDelay,
-  renderConditionFieldOptions,
-  summarizeConditions,
-  triggerTitle,
-  writeDelay,
-  type DelayUnit,
-} from '../../workflow/components/StepsEditor';
+import { CONDITION_OPS, RULE_RECIPES, formatConditionFieldLabel } from '../../workflow/components/StepsEditor';
 import { CustomSelect, EmptyState, Field, Page, PageHeader, Switch, Tabs } from '../../../shared/components/ui';
-import { LabelBadge, SampleBadge, StatusBadge } from '../../../shared/components/badges';
+import { LabelBadge, StatusBadge } from '../../../shared/components/badges';
 import './automations.css';
 
 type SideTab = 'test' | 'history';
@@ -82,7 +55,7 @@ export default function AutomationRuleEditor({
   const [leads] = useStore(leadsStore);
   const [companies] = useStore(companiesStore);
   const { all: opportunities } = useAllOpportunities();
-  const email = useEmail();
+  const ruleText = useRuleText();
   const serverState = useAutomationServerBoot();
 
   const onServer = serverState.mode === 'api' && !!serverState.status?.funnel;
@@ -291,77 +264,10 @@ export default function AutomationRuleEditor({
     );
   }
 
-  const stageOptions = currentPipeline.stages.map((s) => ({ value: s.id, label: s.name }));
-  const taskTags = currentPipeline.taskTags ?? [];
-
-  const patchStep = (change: Partial<Step>) => {
-    setDraft({ pipelineId: activePipelineId, step: { ...step, ...change } });
-  };
-  const setAction = (id: string, change: Partial<StepAction>) =>
-    patchStep({ actions: step.actions.map((a) => (a.id === id ? { ...a, ...change } : a)) });
-  const moveAction = (i: number, d: number) => {
-    const t = i + d;
-    if (t < 0 || t >= step.actions.length) return;
-    const next = [...step.actions];
-    [next[i], next[t]] = [next[t], next[i]];
-    patchStep({ actions: next });
-  };
-
-  const conditions = step.conditions ?? [];
-  const updateCondition = (index: number, change: Partial<StepCondition>) => {
-    patchStep({ conditions: conditions.map((c, idx) => (idx === index ? { ...c, ...change } : c)) });
-  };
-  const removeCondition = (index: number) => {
-    const next = conditions.filter((_, idx) => idx !== index);
-    patchStep({ conditions: next.length > 0 ? next : undefined });
-  };
-
-  const serverEventSet = serverStatus?.serverEvents?.length ? new Set(serverStatus.serverEvents) : null;
-  const serverActionSet = serverStatus?.serverActions?.length ? new Set(serverStatus.serverActions) : null;
-  const availableTriggers = serverEventSet ? TRIGGER_META.filter((t) => serverEventSet.has(t.id)) : TRIGGER_META;
-  const leadTriggers = availableTriggers.filter((t) => t.id.startsWith('lead.'));
-  const oppTriggers = availableTriggers.filter((t) => !t.id.startsWith('lead.'));
-  const selectedTriggerDesc = TRIGGER_META.find((t) => t.id === step.triggerId)?.desc;
-  const isLegacyTrigger = !TRIGGER_META.some((t) => t.id === step.triggerId);
-  const isLeadTrigger = step.triggerId.startsWith('lead.');
-
-  const selectableActions = (currentId: string) =>
-    (serverActionSet ? ACTIONS.filter((x) => serverActionSet.has(x.id) || x.id === currentId) : ACTIONS)
-      .filter((x) => !isLeadTrigger || x.id === currentId || !OPP_ONLY_ACTIONS.has(x.id));
-
-  const supportsFields = serverStatus?.fieldConditions !== false || Boolean(step.fieldKey);
-  const needsField = supportsFields && (step.triggerId === 'campo.mudou' || CREATED_EVENTS.includes(step.triggerId));
-  const missingDetail = step.actions.some((a) => {
-    if (a.actionId === 'tarefa.criar') return (a.detail.split('|')[0] ?? '').trim() === '';
-    if (a.actionId === 'campo.definir') return (a.detail.split('|')[0] ?? '').trim() === '';
-    return a.actionId !== 'notificar.equipe' && a.detail.trim() === '';
-  });
-  const valid = step.name.trim() !== '' && step.actions.length > 0 && (step.triggerId !== 'campo.mudou' || Boolean(step.fieldKey));
-  const exec = classifyStepExecution(
-    {
-      triggerId: step.triggerId,
-      actions: step.actions,
-      fieldKey: needsField ? step.fieldKey : undefined,
-      onlyIfEmpty: needsField && step.triggerId !== 'campo.mudou' ? step.onlyIfEmpty : undefined,
-    },
-    serverStatus,
-  );
-
-  const stageLabel = stageOptions.find((o) => o.value === step.stageId)?.label;
-  const condLabel = summarizeConditions(step, currentPipeline.customFields);
-  const actionsSummary = step.actions.map((a) => actionText(a)).join(' e ');
-  const derivedPhase: StepPhase = step.triggerId === 'oportunidade.ganha' ? 'post-sale' : 'sale';
+  const text = ruleText(step, currentPipeline);
 
   const handleSave = () => {
-    const cleanStep: Step = {
-      ...step,
-      phase: derivedPhase,
-      name: step.name.trim(),
-      fieldKey: needsField ? step.fieldKey : undefined,
-      onlyIfEmpty: needsField && step.triggerId !== 'campo.mudou' ? step.onlyIfEmpty : undefined,
-      conditions: conditions.length > 0 ? conditions : undefined,
-      conditionMatch: conditions.length > 1 ? step.conditionMatch ?? 'all' : undefined,
-    };
+    const cleanStep = cleanRule(step, autoRuleName(text));
     setPipelines((prev) =>
       prev.map((p) => {
         if (p.id !== activePipelineId) return p;
@@ -432,364 +338,45 @@ export default function AutomationRuleEditor({
     <Page>
       <PageHeader
         back={{ label: 'Voltar para Automações', to: '/automacoes' }}
-        title={isNew ? step.name.trim() || 'Nova regra automática' : step.name || 'Editar regra'}
-        subtitle={`${currentPipeline.name} · Fluxo completo com condições e simulação antes de salvar.`}
+        title={isNew ? step.name.trim() || 'Nova regra' : step.name || 'Editar regra'}
+        subtitle={currentPipeline.name}
         actions={
           <div className="row-actions">
             <label className="auto-switch-inline">
-              <Switch checked={step.enabled} onChange={(enabled) => patchStep({ enabled })} label="Ativar regra" />
+              <Switch checked={step.enabled} onChange={(enabled) => setDraft({ pipelineId: activePipelineId, step: { ...step, enabled } })} label="Ativar regra" />
               <span className="text-xs text-muted">{step.enabled ? 'Ativa' : 'Pausada'}</span>
             </label>
-            <button type="button" className="btn btn-solid" onClick={handleSave} disabled={!valid || missingDetail}>
+            <button type="button" className="btn btn-solid" onClick={handleSave} disabled={!ruleReady(step)}>
               <Save size={13} /> Salvar regra
             </button>
           </div>
         }
       />
 
-      <div className="auto-editor-grid">
-        {/* Coluna esquerda: fluxo estruturado (Identificação -> Gatilho -> Condições -> Ações) */}
+      <div className="rule-page">
         <div className="auto-flow">
           <section className="panel-card">
-            <div className="form-stack">
-              <div className="auto-split">
-                <Field label="Nome da regra">
-                  <input
-                    className="input"
-                    value={step.name}
-                    onChange={(e) => patchStep({ name: e.target.value })}
-                    placeholder="Ex.: Follow-up rápido de Diagnóstico"
-                  />
-                </Field>
+            {activePipelines.length > 1 && (
+              <div className="rule-funnel">
                 <Field label="Funil">
                   <CustomSelect
                     className="select"
                     value={activePipelineId}
                     disabled={!isNew}
-                    onChange={(e) => setDraft({ pipelineId: e.target.value, step: { ...step, stageId: undefined } })}
+                    onChange={(e) => setDraft({ pipelineId: e.target.value, step: { ...step, stageId: undefined, webhookId: undefined } })}
                   >
-                    {activePipelines.map((p) => (
-                      <option key={p.id} value={p.id}>{p.name}</option>
-                    ))}
+                    {activePipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                   </CustomSelect>
                 </Field>
               </div>
-              <p className="auto-preview" role="status">
-                Quando <strong>{triggerTitle(step.triggerId).toLowerCase()}</strong>
-                {stageLabel ? <> na etapa <strong>{stageLabel}</strong></> : null}
-                {condLabel ? <> ({condLabel})</> : null}, o Kalidash vai{' '}
-                <strong>{actionsSummary || 'executar as ações configuradas abaixo'}</strong>.
-              </p>
-            </div>
-          </section>
-
-          <div className="auto-flow-connector" aria-hidden="true">
-            <ArrowDown size={14} />
-          </div>
-
-          {/* Nó 1: Gatilho */}
-          <section className="panel-card auto-flow-node">
-            <div className="auto-node-head">
-              <div className="auto-node-title">
-                <span className="auto-node-num" aria-hidden="true">1</span>
-                <h2 className="section-title" style={{ margin: 0 }}>Quando acontecer</h2>
-              </div>
-              {!step.enabled ? (
-                <StatusBadge tone="neutral">Pausada</StatusBadge>
-              ) : exec.mode === 'server' ? (
-                <StatusBadge tone="success">Roda no servidor</StatusBadge>
-              ) : exec.partial ? (
-                <StatusBadge tone="warning">Roda parcialmente</StatusBadge>
-              ) : exec.mode === 'browser' ? (
-                <SampleBadge>Só no navegador</SampleBadge>
-              ) : null}
-            </div>
-
-            <div className="form-stack">
-              <div className="auto-trigger-groups" role="radiogroup" aria-label="Gatilho da regra">
-                {leadTriggers.length > 0 && (
-                  <div>
-                    <span className="auto-trigger-group-label">Leads</span>
-                    <div className="auto-trigger-grid">
-                      {leadTriggers.map((t) => {
-                        const selected = step.triggerId === t.id;
-                        return (
-                          <button
-                            key={t.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={selected}
-                            title={t.desc}
-                            className={`auto-trigger-option ${selected ? 'is-selected' : ''}`}
-                            onClick={() => patchStep({ triggerId: t.id })}
-                          >
-                            {t.icon}
-                            <span className="auto-trigger-copy"><strong>{t.title}</strong></span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-                {oppTriggers.length > 0 && (
-                  <div>
-                    <span className="auto-trigger-group-label">Oportunidades</span>
-                    <div className="auto-trigger-grid">
-                      {oppTriggers.map((t) => {
-                        const selected = step.triggerId === t.id;
-                        return (
-                          <button
-                            key={t.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={selected}
-                            title={t.desc}
-                            className={`auto-trigger-option ${selected ? 'is-selected' : ''}`}
-                            onClick={() => patchStep({ triggerId: t.id })}
-                          >
-                            {t.icon}
-                            <span className="auto-trigger-copy"><strong>{t.title}</strong></span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-              {selectedTriggerDesc && <p className="auto-trigger-desc">{selectedTriggerDesc}</p>}
-
-              {isLegacyTrigger && (
-                <div className="task-callout" role="note">
-                  <CircleAlert size={15} />
-                  <div className="text-xs">
-                    Gatilho antigo (<code className="mono">{step.triggerId}</code>): não roda automaticamente no servidor. Escolha um dos gatilhos acima.
-                  </div>
-                </div>
-              )}
-
-              {stageOptions.length > 0 && (
-                <Field label="Filtrar por etapa (opcional)" hint="Deixe em branco para valer em qualquer etapa do funil.">
-                  <CustomSelect className="select" value={step.stageId ?? ''} onChange={(e) => patchStep({ stageId: e.target.value || undefined })}>
-                    <option value="">Qualquer etapa</option>
-                    {stageOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                  </CustomSelect>
-                </Field>
-              )}
-
-              {needsField && (
-                <div className="auto-split">
-                  <Field label="Campo">
-                    <CustomSelect className="select" value={step.fieldKey ?? ''} onChange={(e) => patchStep({ fieldKey: e.target.value || undefined })}>
-                      <option value="">{step.triggerId === 'campo.mudou' ? 'Escolha o campo…' : 'Qualquer'}</option>
-                      {FIELD_OPTIONS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
-                    </CustomSelect>
-                  </Field>
-                  {step.triggerId !== 'campo.mudou' && step.fieldKey && (
-                    <label className="check-row" style={{ alignSelf: 'end', paddingBottom: '8px' }}>
-                      <input type="checkbox" checked={Boolean(step.onlyIfEmpty)} onChange={(e) => patchStep({ onlyIfEmpty: e.target.checked })} />
-                      <span>Só se vazio na criação</span>
-                    </label>
-                  )}
-                </div>
-              )}
-            </div>
-          </section>
-
-          <div className="auto-flow-connector" aria-hidden="true">
-            <ArrowDown size={14} />
-          </div>
-
-          {/* Nó 2: Condições SE / E / OU */}
-          <section className="panel-card auto-flow-node">
-            <div className="auto-node-head">
-              <div className="auto-node-title">
-                <span className="auto-node-num" aria-hidden="true">2</span>
-                <h2 className="section-title" style={{ margin: 0 }}>Se atender aos critérios <span className="text-xs text-muted" style={{ fontWeight: 400 }}>(opcional)</span></h2>
-              </div>
-              <div className="row-actions">
-                {conditions.length > 1 && (
-                  <CustomSelect
-                    className="select select-sm"
-                    value={step.conditionMatch ?? 'all'}
-                    onChange={(e) => patchStep({ conditionMatch: e.target.value as 'all' | 'any' })}
-                    aria-label="Modo das condições"
-                  >
-                    <option value="all">Todas (E)</option>
-                    <option value="any">Qualquer uma (OU)</option>
-                  </CustomSelect>
-                )}
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => patchStep({ conditions: [...conditions, { field: 'sourceName', op: 'contains', value: '' }] })}
-                >
-                  <Plus size={12} /> Condição
-                </button>
-              </div>
-            </div>
-
-            {conditions.length === 0 ? (
-              <p className="field-hint" style={{ margin: 0 }}>
-                Sem filtros extras: dispara para qualquer registro deste gatilho. Clique em <strong>+ Condição</strong> para filtrar por Fonte, Origem, Valor, Tag, UTMs ou campos personalizados do funil.
-              </p>
-            ) : (
-              <div className="auto-cond-list">
-                {conditions.map((c, idx) => {
-                  const isUnary = c.op === 'empty' || c.op === 'not_empty';
-                  return (
-                    <div key={idx} className={`auto-cond-row ${isUnary ? 'is-unary' : ''}`}>
-                      <CustomSelect
-                        className="select select-sm"
-                        value={c.field}
-                        onChange={(e) => updateCondition(idx, { field: e.target.value })}
-                        aria-label="Campo da condição"
-                      >
-                        {renderConditionFieldOptions(currentPipeline.customFields, c.field)}
-                      </CustomSelect>
-                      <CustomSelect
-                        className="select select-sm"
-                        value={c.op}
-                        onChange={(e) => updateCondition(idx, { op: e.target.value as StepConditionOperator })}
-                        aria-label="Operador da condição"
-                      >
-                        {CONDITION_OPS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                      </CustomSelect>
-                      {!isUnary && (
-                        <input
-                          className="input"
-                          value={c.value ?? ''}
-                          onChange={(e) => updateCondition(idx, { value: e.target.value })}
-                          placeholder="Valor…"
-                          aria-label="Valor da condição"
-                        />
-                      )}
-                      <button type="button" className="icon-btn bare" onClick={() => removeCondition(idx)} aria-label="Remover condição">
-                        <X size={13} />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
             )}
-          </section>
-
-          <div className="auto-flow-connector" aria-hidden="true">
-            <ArrowDown size={14} />
-          </div>
-
-          {/* Nó 3: Ações em ordem */}
-          <section className="panel-card auto-flow-node">
-            <div className="auto-node-head">
-              <div className="auto-node-title">
-                <span className="auto-node-num" aria-hidden="true">3</span>
-                <h2 className="section-title" style={{ margin: 0 }}>Então execute em ordem</h2>
-              </div>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => patchStep({ actions: [...step.actions, { id: newId('sa'), actionId: 'tarefa.criar', detail: '', delayDays: 0 }] })}
-              >
-                <Plus size={12} /> Adicionar ação
-              </button>
-            </div>
-
-            <ul className="action-editor">
-              {step.actions.map((a, i) => {
-                const delay = readDelay(a);
-                return (
-                  <li key={a.id} className="action-row">
-                    <div className="action-row-head">
-                      <span className="action-index">Ação {i + 1}</span>
-                      <div className="row-actions">
-                        <button type="button" className="icon-btn bare" disabled={i === 0} onClick={() => moveAction(i, -1)} aria-label="Subir ação"><ArrowUp size={13} /></button>
-                        <button type="button" className="icon-btn bare" disabled={i === step.actions.length - 1} onClick={() => moveAction(i, 1)} aria-label="Descer ação"><ArrowDown size={13} /></button>
-                        <button type="button" className="icon-btn bare" onClick={() => patchStep({ actions: step.actions.filter((x) => x.id !== a.id) })} aria-label="Remover ação"><Trash2 size={13} /></button>
-                      </div>
-                    </div>
-                    <Field label="O que fazer">
-                      <CustomSelect
-                        className="select"
-                        value={a.actionId}
-                        onChange={(e) => {
-                          const nextId = e.target.value;
-                          const def = nextId === 'ciclo.definir' ? 'LEAD' : nextId === 'prioridade.definir' ? 'HIGH' : nextId === 'notificar.equipe' ? 'Responsável do registro' : '';
-                          setAction(a.id, { actionId: nextId, detail: def });
-                        }}
-                        aria-label="Ação"
-                      >
-                        {CATEGORIES.map((c) => {
-                          const items = selectableActions(a.actionId).filter((x) => x.category === c);
-                          return items.length ? (
-                            <optgroup key={c} label={c}>
-                              {items.map((x) => (
-                                <option key={x.id} value={x.id}>
-                                  {x.label}{serverActionSet && !serverActionSet.has(x.id) ? ' (só no navegador)' : ''}
-                                </option>
-                              ))}
-                            </optgroup>
-                          ) : null;
-                        })}
-                      </CustomSelect>
-                    </Field>
-                    <ActionDetail action={a} stageOptions={stageOptions} taskTags={taskTags} customFields={currentPipeline.customFields} currentPipelineId={currentPipeline.id} onChange={(detail) => setAction(a.id, { detail })} />
-                    {a.actionId === 'email.enviar' && (!email.configured || exec.emailOff) && (
-                      <div className="task-callout" role="note">
-                        <CircleAlert size={15} />
-                        <span className="text-xs">
-                          O disparo automático de e-mail está desligado neste servidor no momento; configure a conta de envio para esta ação sair.
-                        </span>
-                      </div>
-                    )}
-                    <div className="action-delay">
-                      <span className="text-xs text-muted">{a.actionId === 'tarefa.criar' ? 'Prazo da tarefa' : 'Atraso antes de rodar'}</span>
-                      <input
-                        className="input"
-                        type="number"
-                        min={0}
-                        value={delay.amount}
-                        onChange={(e) => setAction(a.id, writeDelay(Number(e.target.value), delay.unit))}
-                        aria-label="Tempo de atraso"
-                      />
-                      <CustomSelect
-                        className="select select-sm"
-                        value={delay.unit}
-                        onChange={(e) => setAction(a.id, writeDelay(delay.amount, e.target.value as DelayUnit))}
-                        aria-label="Unidade de atraso"
-                      >
-                        <option value="min">min</option>
-                        <option value="h">horas</option>
-                        <option value="d">dias</option>
-                      </CustomSelect>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-            {(step.actions.some((a) => a.actionId !== 'tarefa.criar' && ((a.delayMinutes ?? 0) > 0 || a.delayDays > 0)) || step.cancelOnAdvance === false) && (
-              <label className="check-row" style={{ marginTop: '10px' }}>
-                <input
-                  type="checkbox"
-                  checked={step.cancelOnAdvance !== false}
-                  onChange={(e) => patchStep({ cancelOnAdvance: e.target.checked ? undefined : false })}
-                />
-                <span>Cancelar ações agendadas se o registro avançar, mudar de status ou deixar de atender às condições</span>
-              </label>
-            )}
-            <label className="check-row" style={{ marginTop: '8px' }}>
-              <input
-                type="checkbox"
-                checked={Boolean(step.stopAfterMatch)}
-                onChange={(e) => patchStep({ stopAfterMatch: e.target.checked || undefined })}
-              />
-              <span>Parar de avaliar regras abaixo deste gatilho quando esta regra disparar (roteamento exclusivo)</span>
-            </label>
-            {step.actions.length === 0 && <p className="text-xs text-muted">Inclua ao menos uma ação.</p>}
-            {missingDetail && <p className="text-xs" style={{ color: 'var(--tc-warning)', margin: '8px 0 0' }}>Preencha o detalhe de cada ação para salvar.</p>}
+            <RuleForm step={step} pipeline={currentPipeline} serverStatus={serverStatus} onChange={(next) => setDraft({ pipelineId: activePipelineId, step: next })} />
           </section>
         </div>
 
-        {/* Coluna direita: workbench sticky com Testar regra (dry-run) e Histórico desta regra */}
-        <aside ref={sideRef} className="panel-card auto-editor-side" aria-label="Simulador e histórico da regra">
+        <details className="panel-card rule-extra">
+          <summary><ChevronDown size={13} /> Testar com um registro e ver o histórico</summary>
+          <section ref={sideRef} aria-label="Teste e histórico da regra">
           <Tabs
             tabs={[
               { id: 'test' as SideTab, label: 'Testar regra' },
@@ -936,7 +523,8 @@ export default function AutomationRuleEditor({
               )}
             </div>
           )}
-        </aside>
+          </section>
+        </details>
       </div>
     </Page>
   );
