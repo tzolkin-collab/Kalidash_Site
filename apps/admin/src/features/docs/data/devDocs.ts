@@ -51,16 +51,21 @@ export const DEV_DOCS: DocSection[] = [
         kind: 'prose',
         paragraphs: [
           'Em src/shared/lib/router.ts, a função read() lê window.location.hash removendo #/ e faz fallback automático para window.location.pathname quando o hash está vazio. Isso permite que URLs limpas como /docs, /docs/dev-api-crm-workflow e /autorizar-agente funcionem nativamente.',
-          'Em apps/admin/vercel.json, os rewrites garantem que /api/:path* e /auth/:path* sejam proxied para a API em Go na origem configurada, enquanto /autorizar-agente, /docs e /docs/:path* entregam /index.html.',
+          'Em apps/admin/vercel.json, os rewrites repassam /api, /auth, /.well-known, /oauth e /connect.js para a API em Go, enquanto /autorizar-agente, /docs e /docs/:path* entregam /index.html. Rota nova da API fora desses prefixos precisa de regra nova ali e em pwaRoutes.ts.',
+          'O painel mora em admin.kalidash.com. No host antigo (kalidash-site-admin.vercel.app), os redirects levam o login e a volta do Google para o domínio novo, e um script no index.html leva as outras telas junto com as preferências do navegador. /api e /connect.js continuam respondendo no host antigo, por causa de páginas conectadas que o usam.',
         ],
       },
       {
         kind: 'code',
-        title: 'apps/admin/vercel.json (rewrites atuais)',
+        title: 'apps/admin/vercel.json',
         language: 'json',
         code: `{
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "npx --yes pnpm@9.15.9 install --frozen-lockfile",
+  "redirects": [
+    { "source": "/auth/google/login", "has": [{ "type": "host", "value": "kalidash-site-admin.vercel.app" }], "destination": "https://admin.kalidash.com/auth/google/login", "permanent": false },
+    { "source": "/auth/google/callback", "has": [{ "type": "host", "value": "kalidash-site-admin.vercel.app" }], "destination": "https://admin.kalidash.com/auth/google/callback", "permanent": false }
+  ],
   "rewrites": [
     { "source": "/api/:path*", "destination": "https://systembots-apika.rzkso2.easypanel.host/api/:path*" },
     { "source": "/auth/:path*", "destination": "https://systembots-apika.rzkso2.easypanel.host/auth/:path*" },

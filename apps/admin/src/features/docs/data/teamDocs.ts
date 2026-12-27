@@ -89,12 +89,14 @@ export const TEAM_DOCS: DocSection[] = [
       {
         kind: 'heading',
         id: 'navegacao-e-notificacoes',
-        text: 'Notificações, tema claro/escuro e atalhos',
+        text: 'Menu, celular, notificações e tema',
       },
       {
         kind: 'prose',
         paragraphs: [
           'No rodapé do menu lateral esquerdo você encontra o sino de Notificações, o botão para alternar entre tema claro e escuro, e o acesso rápido ao seu perfil clicando no seu nome e avatar.',
+          'No celular, a barra de baixo traz Dashboard, Leads, Oportunidades, Tarefas e Menu; o resto das telas, o sino, o tema e o seu perfil ficam no Menu. Tocar na tela em que você já está volta ao começo dela.',
+          'O endereço do painel é admin.kalidash.com. Dá para instalar como aplicativo: no Chrome ou Edge, menu → Instalar Kalidash; no iPhone, Compartilhar → Adicionar à Tela de Início. Quando sai uma versão nova, aparece um aviso com o botão Atualizar: salve o que estiver editando antes de clicar.',
           'O sino de notificações alerta sobre novos leads e tarefas próximas do vencimento. Você pode ativar som ou notificações do navegador diretamente dentro do painel do sino. Em qualquer tema (claro ou escuro), todas as listas e popups adaptam o contraste automaticamente.',
         ],
       },
@@ -335,7 +337,7 @@ export const TEAM_DOCS: DocSection[] = [
           },
           {
             label: 'Automações e Workflow da etapa',
-            detail: 'Logo na aba Etapas você também acessa o botão para abrir e ajustar os fluxos visuais e automações disparadas por cada estágio.',
+            detail: 'O funil visual (Automações → Funis visuais) mostra as regras e os webhooks de cada etapa. Ali dá para criar e editar automações, webhooks, tarefas e etapas sem trocar de tela.',
           },
         ],
       },

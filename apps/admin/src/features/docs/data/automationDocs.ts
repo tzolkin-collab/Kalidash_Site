@@ -8,21 +8,64 @@ export const AUTOMATION_TEAM_DOC: DocSection = {
   audience: 'team',
   group: 'Conteúdo & Conexões',
   title: 'Automações de funil e webhooks',
-  subtitle: 'Motor no servidor, condições SE/E/OU, variáveis, simulador de regras e webhooks de entrada/saída',
-  summary: 'Regras de funil que rodam 24/7 no servidor com condições SE/E/OU, atraso em minutos/horas/dias, variáveis {{...}}, simulação antes de salvar (Testar regra) e webhooks para ligar Simpla, ManyChat, Zapier ou HubSpot.',
+  subtitle: 'Criar uma regra em Quando e Então, ver e editar no funil visual e ligar webhooks de entrada e saída',
+  summary: 'Como criar uma regra por um modelo pronto, onde ela aparece no funil visual, como testar antes de ligar e como usar webhooks para conversar com Simpla, ManyChat, Zapier ou HubSpot.',
   readingTime: '7 min',
   areas: ['Conteúdo & Conexões', 'CRM & Vendas'],
-  keywords: ['automacoes', 'automação', 'webhook', 'webhooks', 'simpla', 'checkout', 'zapier', 'hubspot', 'pos-venda', 'conversao offline', 'meta', 'ganho', 'execucoes', 'passos', 'condicoes', 'variaveis', 'simular', 'testar', 'claude', 'mcp'],
+  keywords: ['automacoes', 'automação', 'webhook', 'webhooks', 'simpla', 'checkout', 'zapier', 'hubspot', 'pos-venda', 'conversao offline', 'meta', 'ganho', 'execucoes', 'passos', 'condicoes', 'variaveis', 'simular', 'testar', 'claude', 'mcp', 'regra', 'regras', 'quando', 'entao', 'modelo pronto', 'funil visual', 'funis visuais'],
   routeLink: '/automacoes',
   routeLabel: 'Abrir Automações',
   blocks: [
+    { kind: 'heading', id: 'criar-regra', text: 'Criar uma regra: Quando e Então' },
+    {
+      kind: 'prose',
+      paragraphs: [
+        'Uma regra faz sozinha o que a equipe faria à mão. Ela tem só duas partes: "Quando" diz o que acontece, e "Então" diz o que o Kalidash faz. Exemplo: Quando uma oportunidade muda de etapa para Proposta, então criar tarefa "Cobrar retorno da proposta" com prazo de 2 dias.',
+      ],
+    },
+    {
+      kind: 'steps',
+      items: [
+        { title: '1. Clique em Nova regra', description: 'Em Automações → Regras, escolha o modelo mais parecido com o que você quer ou "Começar do zero". Nada é salvo até você clicar em Salvar regra.' },
+        { title: '2. Confira o Quando', description: 'Escolha o acontecimento e, se fizer sentido, a etapa. "Só em alguns casos" acrescenta filtros, como fonte, valor ou tag.' },
+        { title: '3. Confira o Então', description: 'Escolha a ação e preencha os campos dela. "E também…" acrescenta outra ação; "Definir prazo" e "Esperar antes de fazer" cuidam do tempo.' },
+        { title: '4. Teste e salve', description: 'Abra "Testar com um registro e ver o histórico" para simular com um lead ou oportunidade real, sem gravar nada. O nome é opcional: em branco, a regra leva o nome do que ela faz.' },
+      ],
+    },
+    {
+      kind: 'prose',
+      paragraphs: [
+        'Na lista, a chave ao lado de cada regra liga e pausa. O menu "…" serve para duplicar, ver o histórico, mudar a ordem (com um funil escolhido) e excluir.',
+      ],
+    },
+    { kind: 'heading', id: 'funil-visual', text: 'Funis visuais: a regra dentro da etapa' },
+    {
+      kind: 'prose',
+      paragraphs: [
+        'As regras da lista e as do funil visual são as mesmas: o que muda em um lugar muda no outro. Cada funil mostra só as regras dele, e as pausadas aparecem mais apagadas. Clique numa regra para editar ali mesmo ou use "Adicionar automação" dentro da etapa.',
+      ],
+    },
+    {
+      kind: 'table',
+      caption: 'Onde cada item aparece no funil',
+      columns: ['Item', 'Onde fica'],
+      rows: [
+        ['Regra com etapa escolhida', 'Dentro da etapa.'],
+        ['Lead novo / Oportunidade criada', 'Na primeira etapa de lead / na primeira etapa aberta.'],
+        ['Oportunidade ganha ou perdida', 'Na etapa Ganha ou Perdida.'],
+        ['Webhook recebido', 'Na etapa para onde aquele webhook leva a oportunidade.'],
+        ['Regra sem etapa (ex.: oportunidade parada)', 'No quadro "Em qualquer etapa", no começo do funil.'],
+        ['Webhooks de entrada', 'Acima da etapa de destino.'],
+        ['Webhooks de saída', 'Depois do fim do funil.'],
+        ['Fluxos prontos de e-mail', 'Não aparecem no funil: ficam na aba E-mails e HubSpot.'],
+      ],
+    },
     { kind: 'heading', id: 'o-que-roda-no-servidor', text: 'O que roda no servidor' },
     {
       kind: 'prose',
       paragraphs: [
-        'Cada regra tem duas partes: "Quando" (o que acontece) e "Então" (o que o Kalidash faz, em ordem). "Só em alguns casos" acrescenta filtros. "Nova regra" começa por modelos prontos. Com as automações de funil ligadas, o servidor roda tudo sozinho (leads do site, LPs conectadas, compras por webhook ou alertas de SLA/estagnação), mesmo com o navegador fechado.',
+        'Com as automações de funil ligadas, o servidor roda tudo sozinho (leads do site, LPs conectadas, compras por webhook ou alertas de SLA/estagnação), mesmo com o navegador fechado.',
         'Na lista de Automações, a regra só traz um aviso quando algo impede que ela rode inteira no servidor (por exemplo, o envio de e-mail desligado). Ao abrir uma regra, "Testar com um registro" simula contra qualquer lead ou oportunidade real sem gravar nada no CRM.',
-        'As mesmas regras aparecem em Funis visuais, dentro de cada etapa, junto com os webhooks: os de entrada chegam por cima da etapa de destino e os de saída ficam depois do fim do funil. Dá para criar e editar regras e webhooks direto ali.',
       ],
     },
     {
@@ -35,6 +78,12 @@ export const AUTOMATION_TEAM_DOC: DocSection = {
         ['Ações (14)', 'Enviar e-mail com modelo (com todas as variáveis do registro escapadas com segurança), Criar tarefa (atribuída automaticamente ao responsável do registro) / concluir tarefa, Notificar alguém da equipe (sino real), Criar nota automática, Definir campo personalizado (sem sobrescrever UTMs/respostas), Adicionar/remover tag, Definir prioridade, Mover de etapa, Abrir oportunidade em outro funil (pós-venda herdando origem/UTMs/respostas), Atribuir responsável (pessoa fixa ou rodízio do funil) e Chamar webhook (URL direta ou destino com cabeçalhos cifrados + JSON customizado para WhatsApp/Slack/n8n).'],
         ['Atraso inteligente e variáveis', 'Atraso em minutos, horas ou dias (ex.: tarefa com prazo de 30 min para follow-up). Ações agendadas são canceladas automaticamente (status Cancelado) se o lead for qualificado/descartado, a oportunidade avançar/fechar ou as condições não baterem mais na hora de rodar. Textos, e-mails e corpos JSON aceitam variáveis dinâmicas como {{lead.nome}}, {{primeiro_nome}}, {{empresa}}, {{valor}}, {{fonte}}, {{utm_campaign}}, {{etapa}} e {{custom.chave}}.'],
       ],
+    },
+    {
+      kind: 'callout',
+      tone: 'info',
+      title: 'Não achou "Um webhook é recebido"?',
+      body: 'A tela só oferece os gatilhos que o servidor em uso sabe rodar. Se esse não aparece em "Quando", a API publicada ainda é anterior a ele; os outros funcionam normalmente.',
     },
     {
       kind: 'callout',
@@ -52,7 +101,7 @@ export const AUTOMATION_TEAM_DOC: DocSection = {
     {
       kind: 'steps',
       items: [
-        { title: 'Abra o template ou o passo do funil de venda', description: 'Crie um passo com o gatilho "Oportunidade ganha".' },
+        { title: 'Comece pelo modelo "Abrir o pós-venda ao vender"', description: 'Em Automações → Nova regra, com o funil de venda escolhido no filtro. O "Quando" já vem como oportunidade ganha.' },
         { title: 'Ação "Abrir oportunidade em outro funil"', description: 'Escolha o funil de pós-venda e, se quiser, a etapa. Sem etapa, ela entra na primeira etapa aberta.' },
         { title: 'Pronto', description: 'Cada ganho abre uma oportunidade no outro funil, para o mesmo contato e empresa. Ganhar de novo não duplica.' },
       ],
@@ -61,8 +110,8 @@ export const AUTOMATION_TEAM_DOC: DocSection = {
     {
       kind: 'prose',
       paragraphs: [
-        'Os e-mails saem sempre pela fila do servidor (Automações → E-mails automáticos → histórico), com nova tentativa se o envio falhar. Há dois jeitos de disparar:',
-        'Fluxos prontos (lead novo, inscrição na newsletter, pedido de material, cliente ganho): é só ligar e escolher o modelo. Passos de funil: a ação "Enviar e-mail com um modelo" usa um modelo da página E-mails.',
+        'Os e-mails saem sempre pela fila do servidor (Automações → E-mails e HubSpot), com nova tentativa se o envio falhar. Há dois jeitos de disparar:',
+        'Fluxos prontos (lead novo, inscrição na newsletter, pedido de material, cliente ganho): é só ligar e escolher o modelo. Regras de funil: a ação "Enviar e-mail com um modelo" usa um modelo da página E-mails.',
       ],
     },
     { kind: 'heading', id: 'webhooks', text: 'Webhooks (Automações → Webhooks)' },
@@ -79,7 +128,7 @@ export const AUTOMATION_TEAM_DOC: DocSection = {
         {
           title: 'Saída: avisar outra ferramenta',
           description: 'Quando uma oportunidade é criada, muda de etapa, é ganha ou perdida, o Kalidash envia um POST para o endereço cadastrado (HubSpot, Zapier, Make…). Se o destino estiver fora do ar, tenta de novo até 5 vezes.',
-          meta: 'O botão de teste manda um exemplo na hora.',
+          meta: 'O botão de teste manda um exemplo na hora. Para avisar só em certos casos, use a ação "Chamar webhook" numa regra.',
           routeLink: '/automacoes/webhooks',
         },
       ],
@@ -87,8 +136,9 @@ export const AUTOMATION_TEAM_DOC: DocSection = {
     {
       kind: 'faq',
       items: [
-        { question: 'Chegou uma compra e nada aconteceu. Onde vejo?', answer: 'Em Configurações → Webhooks, no ícone de histórico do webhook de entrada. Cada envio aparece como Processado, Ignorado (status fora da lista aceita) ou Falhou, com o motivo e o corpo recebido.' },
-        { question: 'Um passo falhou. Dá para tentar de novo?', answer: 'Sim. Em Automações → Execuções, filtre por "Falhou" e use o botão de tentar de novo. O motivo do erro aparece na linha.' },
+        { question: 'Chegou uma compra e nada aconteceu. Onde vejo?', answer: 'Em Automações → Webhooks, no ícone "Últimos recebidos" do webhook de entrada. Cada envio aparece como Processado, Ignorado (status fora da lista aceita) ou Falhou, com o motivo e o corpo recebido.' },
+        { question: 'Uma regra falhou. Dá para tentar de novo?', answer: 'Sim. Em Automações → Histórico, use o botão "Tentar de novo" na linha que falhou. O motivo do erro aparece nela.' },
+        { question: 'Como uso uma ferramenta que o Kalidash não conhece?', answer: 'Cadastre um webhook de saída com o endereço dela e escolha-o na ação "Chamar webhook" de uma regra. O cadastro aceita cabeçalhos secretos e um corpo JSON próprio, com as variáveis do registro. O botão "Cadastrar" ao lado da escolha abre isso sem sair da regra.' },
         { question: 'O endereço do webhook de entrada vazou.', answer: 'Edite o webhook e clique em "Gerar novo endereço e chave". O antigo para de funcionar na hora; atualize o endereço na ferramenta de fora.' },
       ],
     },
@@ -123,9 +173,17 @@ export const AUTOMATION_DEV_DOC: DocSection = {
     {
       kind: 'prose',
       paragraphs: [
-        'Os eventos lead.criado, oportunidade.criada, oportunidade.mudou_de_etapa, oportunidade.ganha e oportunidade.perdida leem Pipeline.config.steps e gravam uma linha de AutomationJob por ação. A chave de idempotência é pipeline:passo:ação:evento:etapa:tipo:id, então o mesmo evento repetido não duplica nada.',
+        'Os 11 eventos do servidor (lead.criado, lead.novo_envio, lead.qualificado, lead.descartado, lead.sem_contato, oportunidade.criada, oportunidade.mudou_de_etapa, oportunidade.parada, oportunidade.ganha, oportunidade.perdida e webhook.recebido) leem Pipeline.config.steps e gravam uma linha de AutomationJob por ação. A chave de idempotência é pipeline:passo:ação:evento:etapa:tipo:id, então o mesmo evento repetido não duplica nada.',
         'Ações que o servidor não conhece ficam SKIPPED. delayDays vira runAt (menos em tarefa.criar, onde vira o prazo). Mover de etapa e abrir em outro funil disparam novos eventos até a profundidade 3, o que impede laços. Falha temporária tenta de novo com espera crescente (até 5 vezes); erro de configuração falha de vez. POST /api/automations/runs/{id}/retry devolve o job à fila.',
         'email.enviar entra na fila EmailJob (automationId "passo-de-funil", label = passo · ação). O detalhe é o id do modelo (et_… ou hs:…) ou o formato antigo "Modelo: nome".',
+      ],
+    },
+    {
+      kind: 'prose',
+      paragraphs: [
+        'webhook.recebido é emitido depois que o webhook de entrada foi aceito (OK) e a oportunidade já está na etapa dele. O passo pode trazer webhookId; vazio, vale para qualquer webhook do funil. O mesmo corpo reenviado ao mesmo webhook não repete a regra; o botão de teste conta sempre como envio novo.',
+        'GET /api/automations/status devolve serverEvents e serverActions, e a tela só oferece o que está nessas listas. Uma ação em espera é cancelada quando a oportunidade fecha, a não ser que ela continue na mesma etapa do evento que disparou a regra.',
+        'No admin, a lista, os modelos e o funil visual usam o mesmo texto (features/workflow/lib/ruleSentence.ts) e o mesmo formulário (features/workflow/components/RuleForm.tsx). ruleStageId decide em que etapa a regra aparece.',
       ],
     },
     { kind: 'heading', id: 'entrada', text: 'Webhook de entrada' },
