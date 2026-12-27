@@ -1,5 +1,5 @@
 // Refaz as telas do painel que ilustram os capítulos da Documentação (public/documentacao/telas).
-// Rode com o painel de demonstração no ar (.claude/launch.json, kalidash-admin-demo): node apps/admin/scripts/telas-docs.mjs
+// Rode com o painel de demonstração no ar (.claude/launch.json, kalidash-admin-demo): node apps/admin/scripts/telas-docs.mjs [nome da tela]
 // As imagens ficam em endereço público: a barra lateral (com o e-mail de quem está logado) fica de fora, e nome de
 // gente de verdade vira nome fictício. Avisos de "sem servidor" da demonstração também saem.
 import { createRequire } from 'node:module';
@@ -25,7 +25,8 @@ const FICTIONAL = [['Cesar Germano', 'Ana Souza'], ['Iago Braz', 'Pedro Lima'], 
 const browser = await chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch());
 const context = await browser.newContext({ viewport: { width: 1360, height: 780 }, deviceScaleFactor: 1.5, serviceWorkers: 'block' });
 await context.addInitScript(() => localStorage.setItem('kalidash.theme.v1', 'light'));
-await Promise.all(Object.entries(SCREENS).map(async ([name, route]) => {
+const only = process.argv.slice(2);
+await Promise.all(Object.entries(SCREENS).filter(([name]) => !only.length || only.includes(name)).map(async ([name, route]) => {
   const page = await context.newPage();
   await page.goto(`${base}/#${route}`);
   await page.waitForTimeout(6000);
