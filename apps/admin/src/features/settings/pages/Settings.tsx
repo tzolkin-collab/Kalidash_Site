@@ -37,7 +37,7 @@ const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('pt-BR', { da
 const ROLE_MATRIX: { role: Role; sees: string; does: string }[] = [
   { role: 'ADMIN', sees: 'Todo o funil, o dashboard, analytics e todas as configurações.', does: 'Gerencia equipe, permissões, integrações, chaves, webhooks, blog e materiais. Redistribui leads. Não pode remover o último Admin.' },
   { role: 'MANAGER', sees: 'Todo o funil, o dashboard, analytics e a lista da equipe.', does: 'Opera CRM, funis, blog, materiais, projetos conectados, chaves, automações e webhooks. Redistribui leads. Não convida nem altera papéis da equipe.' },
-  { role: 'SELLER', sees: 'Só os leads e as oportunidades em que é o responsável (escopos leads:own e opportunities:own), além do próprio perfil.', does: 'Opera os próprios leads, oportunidades e tarefas. Quem cria fica sempre como responsável; trocar o responsável é do Gerente ou Admin.' },
+  { role: 'SELLER', sees: 'Só os leads e as oportunidades em que é o responsável, além do próprio perfil.', does: 'Opera os próprios leads, oportunidades e tarefas. Quem cria fica sempre como responsável; trocar o responsável é do Gerente ou Admin.' },
 ];
 
 export default function Settings({ initialTab }: { initialTab?: string }) {
@@ -47,7 +47,7 @@ export default function Settings({ initialTab }: { initialTab?: string }) {
   const [tab, setTab] = useState<Tab>(() => resolveSettingsTab(initialTab));
   return (
     <Page>
-      <PageHeader title="Configurações" subtitle="Seu perfil, a equipe e os acessos, os agentes conectados por MCP, os webhooks de entrada e saída e o registro do que foi feito." />
+      <PageHeader title="Configurações" subtitle="Seu perfil, a equipe, os acessos e as integrações." />
       {crmError && tab !== 'webhooks' && (
         <ErrorBanner title="Não consegui sincronizar o CRM com o servidor." onRetry={() => void retryCrmSync()}>
           {crmError}
@@ -141,7 +141,7 @@ function ProfileTab() {
           {me.avatarUrl ? (
             <img src={me.avatarUrl} alt={me.name} referrerPolicy="no-referrer" className="avatar profile-avatar" style={{ width: '72px', height: '72px', borderRadius: '50%', objectFit: 'cover' }} />
           ) : (
-            <span className="avatar profile-avatar" style={{ width: '72px', height: '72px', fontSize: '24px' }}>{initials(me.name)}</span>
+            <span className="avatar profile-avatar" style={{ width: '72px', height: '72px', fontSize: '24px' }}>{initials(me.name || me.email)}</span>
           )}
           <label
             htmlFor="profile-photo-input"
@@ -173,8 +173,8 @@ function ProfileTab() {
           </label>
         </div>
         <div className="cell-stack" style={{ flex: 1, minWidth: '200px' }}>
-          <span className="cell-primary" style={{ fontSize: '18px', fontWeight: 600 }}>{me.name}</span>
-          <span className="text-muted">{me.email}</span>
+          <span className="cell-primary" style={{ fontSize: '18px', fontWeight: 600 }}>{me.name || me.email}</span>
+          {me.name && me.name !== me.email && <span className="text-muted">{me.email}</span>}
           <span className="text-xs text-muted">A foto carregada aqui aparece só neste navegador.</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px' }}>
             <LabelBadge tone={me.role === 'ADMIN' ? 'accent' : me.role === 'MANAGER' ? 'info' : 'neutral'}>{ROLE_LABEL[me.role]}</LabelBadge>
@@ -188,16 +188,13 @@ function ProfileTab() {
             )}
           </div>
         </div>
-        {auth.status === 'in' && (
-          <button type="button" className="btn" style={{ marginLeft: 'auto' }} onClick={() => void logout()}><LogOut size={14} /> Sair</button>
-        )}
       </section>
 
       {/* 2. Conta Conectada Real (Google) */}
       <section className="panel-card">
-        <h2 className="section-title" style={{ margin: '0 0 4px', fontSize: '16px', fontWeight: 600 }}>Conta Conectada</h2>
+        <h2 className="section-title" style={{ margin: '0 0 4px', fontSize: '16px', fontWeight: 600 }}>Conta conectada</h2>
         <p className="text-sm text-muted" style={{ margin: '0 0 16px' }}>
-          Conta utilizada para autenticação e acesso aos serviços do sistema.
+          É com esta conta Google que você entra no painel.
         </p>
 
         <ul className="row-list" style={{ margin: 0 }}>
@@ -218,14 +215,13 @@ function ProfileTab() {
               </span>
             </div>
 
-            <LabelBadge tone="neutral">Login SSO</LabelBadge>
           </li>
         </ul>
       </section>
 
       {/* 3. Card de Sessão & Segurança */}
       <section className="panel-card">
-        <h2 className="section-title">Sessão & Segurança</h2>
+        <h2 className="section-title">Sessão e segurança</h2>
         {auth.status === 'in' ? (
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px 16px' }}>
             <p className="text-sm text-muted" style={{ flex: '1 1 260px', margin: 0 }}>
@@ -276,7 +272,7 @@ function TeamTab() {
   return (
     <div className="settings-pane form-stack">
       <div className="pane-head" style={{ marginBottom: 0 }}>
-        <p className="section-sub" style={{ margin: 0 }}>Um único espaço de dados, vários usuários internos, três perfis base. Ajuste o que cada pessoa pode fazer na aba Permissões.</p>
+        <p className="section-sub" style={{ margin: 0 }}>Quem entra no painel e com qual perfil. O ajuste fino do que cada pessoa pode fazer fica na aba Permissões.</p>
         {!readOnly && <button type="button" className="btn btn-solid" onClick={() => setInviting(true)}><Plus size={14} /> Convidar pessoa</button>}
       </div>
 
@@ -492,11 +488,11 @@ function AuditTab() {
       <div className="toolbar"><SearchBox value={search} onChange={setSearch} placeholder="Buscar por pessoa, ação ou alvo…" /></div>
       <div className="table-card">
         <div className="table-scroll">
-          <table className="data-table">
-            <thead><tr><th>Quando</th><th>Quem</th><th>Ação</th><th>Alvo</th></tr></thead>
+          <table className="data-table data-table-cards audit-table">
+            <thead><tr><th>Ação</th><th>Quando</th><th>Quem</th><th>Alvo</th></tr></thead>
             <tbody>
               {rows.map((a) => (
-                <tr key={a.id}><td className="text-muted">{when(a.at)}</td><td>{a.actor}</td><td>{a.action}</td><td className="text-muted">{a.target}</td></tr>
+                <tr key={a.id}><td>{a.action}</td><td data-label="Quando" className="text-muted audit-when">{when(a.at)}</td><td data-label="Quem">{a.actor}</td><td data-label="Alvo" className="text-muted">{a.target}</td></tr>
               ))}
               {rows.length === 0 && <tr><td colSpan={4}><EmptyState title="Nada encontrado" /></td></tr>}
             </tbody>

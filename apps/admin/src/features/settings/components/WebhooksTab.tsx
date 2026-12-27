@@ -87,7 +87,7 @@ export function WebhooksTab() {
         ) : (
           <ul className="row-list">
             {state.inbound.map((h) => (
-              <li key={h.id} className="row-item">
+              <li key={h.id} className="row-item hook-row">
                 <div className="cell-stack" style={{ minWidth: 0 }}>
                   <span className="cell-primary">{h.name}</span>
                   <span className="text-xs text-muted">{stageLabel(h.pipelineId, h.stageId)} · {h.received} recebido(s) · último {when(h.lastReceivedAt)}</span>
@@ -117,7 +117,7 @@ export function WebhooksTab() {
         ) : (
           <ul className="row-list">
             {state.outbound.map((h) => (
-              <li key={h.id} className="row-item">
+              <li key={h.id} className="row-item hook-row">
                 <div className="cell-stack" style={{ minWidth: 0 }}>
                   <span className="cell-primary">{h.name}</span>
                   <span className="text-xs text-muted">

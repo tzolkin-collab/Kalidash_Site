@@ -178,7 +178,7 @@ function PersonAccess({ member, catalog, saved, onSaved }: { member: TeamMember;
   const isSelf = member.id === auth.user?.id;
   const readOnly = !can.manageTeam || isSelf || !!member.root || member.status === 'DISABLED';
   const reason = member.root
-    ? 'Conta Admin raiz, definida no servidor (AUTH_ROOT_ADMIN): sempre tem todas as permissões.'
+    ? 'Conta principal do painel, definida na instalação: sempre tem todas as permissões.'
     : isSelf
       ? 'Você não pode mudar o seu próprio acesso. Peça a outro Admin.'
       : member.status === 'DISABLED'

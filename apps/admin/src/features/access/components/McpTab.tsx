@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bot, Check, Copy, KeyRound, RotateCcw, Sparkles } from 'lucide-react';
+import { ChevronDown, Bot, Check, Copy, KeyRound, RotateCcw, Sparkles } from 'lucide-react';
 import { API_URL, apiFetch } from '../../../shared/api/http';
 import { useAuth } from '../lib/auth';
 import { useCan } from '../lib/permissions';
@@ -221,9 +221,10 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
 
       {(info.resources?.length ?? 0) > 0 && (
         <section>
-          <h3 className="mcp-h3">Guias integrados (Resources)</h3>
+        <details className="mcp-fold">
+          <summary><ChevronDown size={14} /> Guias que o agente consulta ({info.resources!.length})</summary>
           <p className="section-sub">
-            {info.resources!.length} guias embutidos no servidor MCP — o agente lê sob demanda (padrão visual do blog/materiais, automações v2 e operação de CRM) sem precisar instalar skill à parte.
+            O agente lê estes guias quando precisa: o padrão visual do blog e dos materiais, as automações e a operação do CRM.
           </p>
           <div className="table-card"><div className="table-scroll">
             <table className="data-table acc-table">
@@ -239,14 +240,16 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
               </tbody>
             </table>
           </div></div>
-        </section>
+        </details>
+      </section>
       )}
 
       {(info.prompts?.length ?? 0) > 0 && (
         <section>
-          <h3 className="mcp-h3">Playbooks prontos (Prompts)</h3>
+        <details className="mcp-fold">
+          <summary><ChevronDown size={14} /> Tarefas prontas para pedir ao agente ({info.prompts!.length})</summary>
           <p className="section-sub">
-            {info.prompts!.length} fluxos prontos que aparecem no menu do agente conectado (ex.: Claude) para executar tarefas completas no padrão da Kalidash.
+            Aparecem no menu do agente conectado, como o Claude, e fazem uma tarefa inteira no padrão da Kalidash.
           </p>
           <div className="table-card"><div className="table-scroll">
             <table className="data-table acc-table">
@@ -262,11 +265,13 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
               </tbody>
             </table>
           </div></div>
-        </section>
+        </details>
+      </section>
       )}
 
       <section>
-        <h3 className="mcp-h3">Ferramentas</h3>
+        <details className="mcp-fold">
+          <summary><ChevronDown size={14} /> Ferramentas que o agente pode usar ({info.tools.length})</summary>
         <p className="section-sub">
           {info.tools.length} ferramentas. O agente só vê as que as permissões de quem aprovou abrem; as que apagam ou saem do Kalidash
           (e-mail, newsletter, publicação) pedem confirmação no agente antes de rodar.
@@ -291,6 +296,7 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
             </tbody>
           </table>
         </div></div>
+        </details>
       </section>
 
       <div className="mcp-token-note">

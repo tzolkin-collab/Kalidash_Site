@@ -3770,3 +3770,19 @@ button.link-inline:hover { text-decoration: underline; text-underline-offset: 3p
 .row-menu-list button:hover, .row-menu-list button:focus-visible { background: var(--bg-surface-hover); }
 .row-menu-list button.is-danger, .row-menu-list button.is-danger svg { color: var(--tc-danger, #dc2626); }
 @media (max-width: 768px) { .row-menu-list button { min-height: 44px; } }
+
+/* ---------- Configurações: ajustes de 27/12 ---------- */
+.mcp-fold > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 0; font-size: 15px; font-weight: 600; color: var(--text-primary); cursor: pointer; list-style: none; border-top: 1px solid var(--border-subtle); }
+.mcp-fold > summary::-webkit-details-marker { display: none; }
+.mcp-fold > summary svg { color: var(--text-muted); transition: transform 140ms ease; }
+.mcp-fold[open] > summary svg { transform: rotate(180deg); }
+.mcp-fold[open] > summary { margin-bottom: 4px; }
+.audit-table .audit-when { white-space: nowrap; }
+.audit-table td:first-child { color: var(--text-primary); }
+@media (max-width: 768px) {
+  /* O texto do webhook ocupa a linha toda; a chave e os botões descem para a linha de baixo. */
+  .hook-row { flex-wrap: wrap; gap: 4px 6px; padding: 14px; }
+  .hook-row > .cell-stack { flex: 1 1 100%; }
+  .hook-row > .cell-stack .mono { white-space: nowrap; }
+  .hook-row > .icon-btn:first-of-type { margin-left: auto; }
+}
