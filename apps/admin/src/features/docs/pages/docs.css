@@ -468,6 +468,11 @@
   line-height: 1.5;
   color: var(--text-secondary);
 }
+/* No celular, tabela de 3 colunas ou mais rola para o lado em vez de quebrar as palavras no meio. */
+@media (max-width: 768px) {
+  .sdocs-table:has(th:nth-child(3)) { min-width: 560px; }
+  .sdocs-table th { overflow-wrap: normal; }
+}
 .sdocs-table tr:last-child td {
   border-bottom: 0;
 }
