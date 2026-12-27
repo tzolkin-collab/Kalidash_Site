@@ -178,7 +178,7 @@ function PersonAccess({ member, catalog, saved, onSaved }: { member: TeamMember;
   const isSelf = member.id === auth.user?.id;
   const readOnly = !can.manageTeam || isSelf || !!member.root || member.status === 'DISABLED';
   const reason = member.root
-    ? 'Conta Admin raiz, definida no servidor (AUTH_ROOT_ADMIN): sempre tem todas as permissões.'
+    ? 'Conta principal do painel, definida na instalação: sempre tem todas as permissões.'
     : isSelf
       ? 'Você não pode mudar o seu próprio acesso. Peça a outro Admin.'
       : member.status === 'DISABLED'
@@ -341,7 +341,7 @@ export function TokensTab() {
   useEffect(() => { if (live && can.manageKeys) { void loadCatalog(); void loadTokens(); void loadProjects(); } }, [live, can.manageKeys]);
 
   if (!live) return <Offline what="Criar tokens de API" />;
-  if (!can.manageKeys) return <EmptyState title="Sem permissão para tokens">Só quem tem a permissão keys:manage (Admin e Gerente por padrão) cria e revoga tokens de API.</EmptyState>;
+  if (!can.manageKeys) return <EmptyState title="Sem permissão para tokens">Só quem tem a permissão Gerenciar tokens de API (Admin e Gerente por padrão) cria e revoga tokens.</EmptyState>;
   if (tokens.status === 'error' && !tokens.data) return <LoadError message={tokens.error} onRetry={() => void loadTokens()} />;
   if (!tokens.data || !catalog.data) return <Skeleton rows={4} />;
 
@@ -368,15 +368,15 @@ export function TokensTab() {
           {t.projectId && <span className="text-xs text-muted">Snippet do projeto {projects.data?.find((p) => p.id === t.projectId)?.name ?? t.projectId}</span>}
         </div>
       </td>
-      <td>
+      <td data-label="Pode fazer">
         <div className="acc-chips" title={t.scopes.map(nameOf).join(', ')}>
-          {scopes.slice(0, 3).map((s) => <code key={s} className="acc-chip">{s}</code>)}
+          {scopes.slice(0, 3).map((s) => <span key={s} className="acc-chip acc-chip-text" title={s}>{nameOf(s)}</span>)}
           {scopes.length > 3 && <span className="acc-chip acc-chip-more">+{scopes.length - 3}</span>}
         </div>
       </td>
-      <td className="text-muted acc-nowrap">{t.lastUsedAt ? ago(t.lastUsedAt) : 'Nunca usado'}</td>
-      <td className="text-muted acc-nowrap">{t.status === 'REVOKED' ? `Revogado em ${when(t.revokedAt)}` : t.expiresAt ? `${t.status === 'EXPIRED' ? 'Expirou' : 'Expira'} em ${when(t.expiresAt)}` : 'Nunca expira'}</td>
-      <td className="text-muted">{when(t.createdAt)}{t.createdByName ? ` · ${t.createdByName}` : ''}</td>
+      <td data-label="Último uso" className="text-muted acc-nowrap">{t.lastUsedAt ? ago(t.lastUsedAt) : 'Nunca usado'}</td>
+      <td data-label="Validade" className="text-muted acc-nowrap">{t.status === 'REVOKED' ? `Revogado em ${when(t.revokedAt)}` : t.expiresAt ? `${t.status === 'EXPIRED' ? 'Expirou' : 'Expira'} em ${when(t.expiresAt)}` : 'Nunca expira'}</td>
+      <td data-label="Criado" className="text-muted">{when(t.createdAt)}{t.createdByName ? ` · ${t.createdByName}` : ''}</td>
       <td>{t.status === 'ACTIVE' && <button type="button" className="btn btn-sm btn-danger" onClick={() => setRevoking(t)}>Revogar</button>}</td>
     </tr>
     );
@@ -385,7 +385,7 @@ export function TokensTab() {
   return (
     <div className="settings-pane form-stack">
       <div className="pane-head" style={{ marginBottom: 0 }}>
-        <p className="section-sub" style={{ margin: 0 }}>Tokens dão a sistemas e automações acesso à API com só os escopos escolhidos. Valem para sempre, a menos que você defina uma validade, e podem ser revogados na hora.</p>
+        <p className="section-sub" style={{ margin: 0 }}>Um token deixa outro sistema, como o n8n ou o Zapier, usar o Kalidash só com as permissões que você escolher. Vale até você revogar ou até a validade que definir.</p>
         <button type="button" className="btn btn-solid" onClick={() => setCreating(true)}><Plus size={14} /> Criar token</button>
       </div>
 
@@ -403,8 +403,8 @@ export function TokensTab() {
         <>
           <div className="table-card">
             <div className="table-scroll">
-              <table className="data-table acc-table">
-                <thead><tr><th>Token</th><th>Escopos</th><th>Último uso</th><th>Validade</th><th>Criado</th><th style={{ width: '90px' }}></th></tr></thead>
+              <table className="data-table data-table-cards acc-table">
+                <thead><tr><th>Token</th><th>Pode fazer</th><th>Último uso</th><th>Validade</th><th>Criado</th><th style={{ width: '90px' }}></th></tr></thead>
                 <tbody>
                   {active.length === 0 ? <tr><td colSpan={6} className="text-muted" style={{ textAlign: 'center', padding: 24 }}>Nenhum token ativo.</td></tr> : active.map(row)}
                 </tbody>
@@ -416,7 +416,7 @@ export function TokensTab() {
               <button type="button" className="acc-link" onClick={() => setShowOld((v) => !v)}>{showOld ? 'Esconder' : 'Mostrar'} revogados e expirados ({old.length})</button>
               {showOld && (
                 <div className="table-card" style={{ marginTop: 8 }}>
-                  <div className="table-scroll"><table className="data-table acc-table"><tbody>{old.map(row)}</tbody></table></div>
+                  <div className="table-scroll"><table className="data-table data-table-cards acc-table"><tbody>{old.map(row)}</tbody></table></div>
                 </div>
               )}
             </div>
@@ -424,11 +424,13 @@ export function TokensTab() {
         </>
       )}
 
-      {tokens.data.length > 0 && <section className="panel-card acc-howto">
-        <h2 className="section-title">Como usar</h2>
-        <p className="text-sm text-muted" style={{ margin: '0 0 10px' }}>Envie o token no cabeçalho <code>Authorization</code>. Sem o escopo certo a API responde 403; token inválido, expirado ou revogado, 401.</p>
-        <pre className="acc-code-block">{curl('kld_live_…')}</pre>
-      </section>}
+      {tokens.data.length > 0 && (
+        <details className="mcp-fold">
+          <summary><ChevronDown size={14} /> Para quem programa: como usar o token</summary>
+          <p className="text-sm text-muted" style={{ margin: '0 0 10px' }}>Envie o token no cabeçalho <code>Authorization</code>. Sem a permissão certa a API responde 403; token inválido, expirado ou revogado, 401.</p>
+          <pre className="acc-code-block">{curl('kld_live_…')}</pre>
+        </details>
+      )}
 
       {creating && catalog.data && (
         <CreateTokenPanel

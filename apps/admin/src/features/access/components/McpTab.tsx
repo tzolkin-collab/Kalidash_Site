@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bot, Check, Copy, KeyRound, RotateCcw, Sparkles } from 'lucide-react';
+import { ChevronDown, Bot, Check, Copy, KeyRound, RotateCcw, Sparkles } from 'lucide-react';
 import { API_URL, apiFetch } from '../../../shared/api/http';
 import { useAuth } from '../lib/auth';
 import { useCan } from '../lib/permissions';
@@ -127,8 +127,8 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
     <div className="settings-pane form-stack mcp-pane">
       <div className="pane-head" style={{ marginBottom: 0 }}>
         <p className="section-sub" style={{ margin: 0 }}>
-          Conecte agentes de IA ao CRM pelo protocolo MCP. O agente entra pelo login do Kalidash: você aprova uma vez e ele passa a
-          agir em seu nome, com as suas permissões. O que ele grava fica no histórico com o nome do agente.
+          Conecte um agente de IA, como o Claude ou o ChatGPT, ao Kalidash. Você aprova uma vez e ele passa a agir em seu nome, com as
+          suas permissões. O que ele grava fica no histórico com o nome do agente.
         </p>
       </div>
 
@@ -161,7 +161,7 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
         <h3 className="mcp-h3">Agentes conectados</h3>
         <p className="section-sub">A aprovação se renova sozinha enquanto o agente for usado (expira após 30 dias parado). Revogar corta na hora.</p>
         {conns.length === 0 ? (
-          <div className="mcp-empty"><Bot size={18} /><span>Nenhum agente conectado por OAuth ainda.</span></div>
+          <div className="mcp-empty"><Bot size={18} /><span>Nenhum agente conectado ainda.</span></div>
         ) : (
           <div className="mcp-agents">
             {conns.map((c) => (
@@ -185,7 +185,7 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
         <div className="pane-head" style={{ marginBottom: 8 }}>
           <div>
             <h3 className="mcp-h3">Últimas chamadas</h3>
-            <p className="section-sub" style={{ margin: 0 }}>As 50 mais recentes desde que a API ligou.</p>
+            <p className="section-sub" style={{ margin: 0 }}>As 50 mais recentes.</p>
           </div>
           <button type="button" className="btn btn-sm" onClick={() => void load()}><RotateCcw size={13} /> Atualizar</button>
         </div>
@@ -193,7 +193,7 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
           <div className="mcp-empty"><Bot size={18} /><span>Nenhum agente chamou o servidor ainda.</span></div>
         ) : (
           <div className="table-card"><div className="table-scroll">
-            <table className="data-table acc-table">
+            <table className="data-table data-table-cards acc-table">
               <thead><tr><th>Agente</th><th>Em nome de</th><th>Ferramenta</th><th>Resultado</th><th>Quando</th></tr></thead>
               <tbody>
                 {info.calls.map((c, i) => (
@@ -207,10 +207,10 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
                         </div>
                       </div>
                     </td>
-                    <td>{c.person || '—'}</td>
-                    <td><code className="text-xs">{c.tool}</code></td>
-                    <td>{c.ok ? <StatusBadge tone="success">Ok</StatusBadge> : <StatusBadge tone="danger">Erro</StatusBadge>}</td>
-                    <td className="text-muted" style={{ whiteSpace: 'nowrap' }} title={`${new Date(c.at).toLocaleString('pt-BR')} · ${c.ms} ms`}>{ago(c.at)}</td>
+                    <td data-label="Em nome de">{c.person || '—'}</td>
+                    <td data-label="Ferramenta"><code className="text-xs">{c.tool}</code></td>
+                    <td data-label="Resultado">{c.ok ? <StatusBadge tone="success">Ok</StatusBadge> : <StatusBadge tone="danger">Erro</StatusBadge>}</td>
+                    <td data-label="Quando" className="text-muted" style={{ whiteSpace: 'nowrap' }} title={`${new Date(c.at).toLocaleString('pt-BR')} · ${c.ms} ms`}>{ago(c.at)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -221,67 +221,72 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
 
       {(info.resources?.length ?? 0) > 0 && (
         <section>
-          <h3 className="mcp-h3">Guias integrados (Resources)</h3>
+        <details className="mcp-fold">
+          <summary><ChevronDown size={14} /> Guias que o agente consulta ({info.resources!.length})</summary>
           <p className="section-sub">
-            {info.resources!.length} guias embutidos no servidor MCP — o agente lê sob demanda (padrão visual do blog/materiais, automações v2 e operação de CRM) sem precisar instalar skill à parte.
+            O agente lê estes guias quando precisa: o padrão visual do blog e dos materiais, as automações e a operação do CRM.
           </p>
           <div className="table-card"><div className="table-scroll">
-            <table className="data-table acc-table">
+            <table className="data-table data-table-cards acc-table">
               <thead><tr><th>Guia</th><th>O que ensina ao agente</th><th>Permissão</th></tr></thead>
               <tbody>
                 {info.resources!.map((r) => (
                   <tr key={r.uri ?? r.name}>
                     <td><div className="cell-stack"><span className="cell-primary">{r.title}</span><code className="text-xs text-muted">{r.uri ?? r.name}</code></div></td>
                     <td className="text-muted">{r.description}</td>
-                    <td><code className="acc-chip">{r.scope}</code></td>
+                    <td data-label="Permissão"><code className="acc-chip">{r.scope}</code></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div></div>
-        </section>
+        </details>
+      </section>
       )}
 
       {(info.prompts?.length ?? 0) > 0 && (
         <section>
-          <h3 className="mcp-h3">Playbooks prontos (Prompts)</h3>
+        <details className="mcp-fold">
+          <summary><ChevronDown size={14} /> Tarefas prontas para pedir ao agente ({info.prompts!.length})</summary>
           <p className="section-sub">
-            {info.prompts!.length} fluxos prontos que aparecem no menu do agente conectado (ex.: Claude) para executar tarefas completas no padrão da Kalidash.
+            Aparecem no menu do agente conectado, como o Claude, e fazem uma tarefa inteira no padrão da Kalidash.
           </p>
           <div className="table-card"><div className="table-scroll">
-            <table className="data-table acc-table">
-              <thead><tr><th>Playbook</th><th>O que faz</th><th>Permissão</th></tr></thead>
+            <table className="data-table data-table-cards acc-table">
+              <thead><tr><th>Tarefa</th><th>O que faz</th><th>Permissão</th></tr></thead>
               <tbody>
                 {info.prompts!.map((p) => (
                   <tr key={p.name}>
                     <td><div className="cell-stack"><span className="cell-primary">{p.title}</span><code className="text-xs text-muted">{p.name}</code></div></td>
                     <td className="text-muted">{p.description}</td>
-                    <td><code className="acc-chip">{p.scope}</code></td>
+                    <td data-label="Permissão"><code className="acc-chip">{p.scope}</code></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div></div>
-        </section>
+        </details>
+      </section>
       )}
 
       <section>
-        <h3 className="mcp-h3">Ferramentas</h3>
+        <details className="mcp-fold">
+          <summary><ChevronDown size={14} /> Ferramentas que o agente pode usar ({info.tools.length})</summary>
         <p className="section-sub">
           {info.tools.length} ferramentas. O agente só vê as que as permissões de quem aprovou abrem; as que apagam ou saem do Kalidash
           (e-mail, newsletter, publicação) pedem confirmação no agente antes de rodar.
         </p>
         <div className="toolbar"><SearchBox value={toolSearch} onChange={setToolSearch} placeholder="Buscar ferramenta, área ou permissão…" /></div>
         <div className="table-card"><div className="table-scroll">
-          <table className="data-table acc-table">
+          <table className="data-table data-table-cards acc-table">
             <thead><tr><th>Ferramenta</th><th>O que faz</th><th>Permissão</th><th>Tipo</th></tr></thead>
             <tbody>
               {filterTools(info.tools, toolSearch).map((t) => (
                 <tr key={t.name}>
                   <td><div className="cell-stack"><span className="cell-primary">{t.title}</span><code className="text-xs text-muted">{t.name}</code></div></td>
                   <td className="text-muted">{t.description}</td>
-                  <td><code className="acc-chip">{t.scope}</code></td>
-                  <td><div className="tag-row">
+                  <td data-label="Permissão"><code className="acc-chip">{t.scope}</code></td>
+                  <td data-label="Tipo"><div className="tag-row">
                     {t.readOnly ? <LabelBadge tone="neutral">Consulta</LabelBadge> : <LabelBadge tone="warning">Grava</LabelBadge>}
                     {t.destructive && <LabelBadge tone="danger">Apaga ou desfaz</LabelBadge>}
                     {t.openWorld && <LabelBadge tone="info">Sai do Kalidash</LabelBadge>}
@@ -291,6 +296,7 @@ export function McpTab({ onGoTokens }: { onGoTokens: () => void }) {
             </tbody>
           </table>
         </div></div>
+        </details>
       </section>
 
       <div className="mcp-token-note">
