@@ -114,6 +114,7 @@ Campo **explícito** de documento no formulário de lead e no cadastro:
 ## 9. Automações, e-mails e as três páginas
 
 - **E-mails** é uma página própria: gerenciar e montar templates (o editor visual), histórico de envio.
+- **Como está hoje (26/12/2026):** cada regra tem duas partes, **Quando** (gatilho, etapa e filtros) e **Então** (ações em ordem). "Nova regra" começa por modelos prontos. As regras são os `steps` do funil (`Pipeline.config.steps`) e aparecem iguais na lista e no **funil visual**, dentro da etapa. O servidor roda 11 gatilhos e 14 ações, inclusive `webhook.recebido`. O texto abaixo é a definição de 27/09.
 - **Automações** é outra página própria: **catálogo de tudo o que o sistema permite**, classificado por categoria (Fontes, Leads, Oportunidades, Pendências, Notificações, E-mails e outras que vierem), com interface própria de criação e manutenção, usando a infraestrutura, os eventos e os dados da plataforma (`lead.criado`, `oportunidade.mudou_de_etapa`, `tarefa.concluida`, `formulario.enviado`…). O catálogo de eventos não é fechado: cada pipeline pode ganhar eventos próprios, vindos de um **webhook de entrada** (ex.: um pagamento confirmado) — ver [gatilhos-personalizados.md](./gatilhos-personalizados.md).
 - **Origem da automação:** manual (criada ali) ou **gerenciada** (criada por trás dos panos por "Conectar fonte" ou "Marcar como tarefa"). As gerenciadas aparecem na lista, e apagar a fonte apaga a automação dela.
 - Cada automação mostra estado, última execução e quantidade de execuções.
@@ -152,6 +153,7 @@ Serve para **ver os funis de cima, do começo ao fim**, e o que a equipe precisa
 - Cada **etapa** é um nó, na ordem: colunas de leads, etapas abertas, e Ganho e Perdido no fim.
 - Dentro de cada nó, os **requisitos de etapa**: cada tarefa com tag, responsável e prazo, e um **cadeado** quando ela **impede entrar** ou **impede sair** (ex.: "Informar CNPJ" na Assinatura do contrato).
 - Cada nó e cada tarefa mostram **quantos registros** estão ali e **quantos estão parados** por causa dela.
+- **Automações e webhooks (26/12/2026):** as regras aparecem dentro da etapa em que valem, e as sem etapa ficam no quadro "Em qualquer etapa". Os webhooks de entrada ficam acima da etapa de destino e os de saída depois do fim do funil. Tudo se cria e edita ali. A página mora em Automações → Funis visuais (`#/automacoes/workflow/<funil>`).
 - Selecionar uma tarefa abre a configuração do requisito; dá para criar, editar e reordenar sem sair da página.
 - Selecionar um **registro** (lead ou oportunidade) destaca o **caminho dele**: o que já foi feito e o que falta em cada etapa.
 

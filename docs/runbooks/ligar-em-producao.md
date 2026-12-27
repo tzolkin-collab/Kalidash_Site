@@ -9,6 +9,8 @@
 
 ## 0. Onde o sistema está hoje (10/12/2026)
 
+> **Atualização de 26/12/2026.** Site e admin no ar com `0f965e5` (PRs 27 a 30). A **API continua em `466b839`**: o deploy de 26/12 às 18:56 terminou como `killed` às 19:03, durante o `go build` (servidor de 2 núcleos e 4 GB, carga acima de 36), e ela voltou sozinha na versão antiga, com alguns minutos de instabilidade. O deploy pendente não muda o esquema do banco. Prefira um horário de pouco uso; se cair de novo, compile fora do servidor. As linhas abaixo que citam `703b874` são o retrato de 10/12.
+
 Levantado por leitura, sem alterar nada em produção. O que foi provado de fora e o que depende de olhar o painel
 está separado de propósito.
 
@@ -24,7 +26,7 @@ está separado de propósito.
 | `EMAIL_AUTOMATIONS` / `HUBSPOT_TOKEN` | **desligados / não subiram** | Ausentes nas linhas 1–36 do painel *Ambiente* e nenhum dos dois workers iniciou após o SLA no log de boot |
 | `DATA_KEY`, `REVALIDATE_SECRET`, `CLARITY_API_TOKEN`, `GA4_PROPERTY_ID` + `GA4_SERVICE_ACCOUNT`, `META_*` | **presentes** (GA4 Data API, Meta Ads + Instagram e Meta CAPI ligadas) | Painel *Ambiente* (linhas 1–36) + log de boot (`GA4 Data API ligada`, `Meta Ads ligada`, `API de Conversões da Meta ligada`). ⚠️ **`META_TEST_EVENT_CODE` está preenchida em produção** (`tracking.go:55` marca eventos CAPI como teste) |
 | `GA4_MEASUREMENT_ID` + `GA4_API_SECRET` (envio de conversões) | **ausentes — o GA4 não recebe nenhuma conversão** | `saude_do_rastreamento` (7 dias, 13/12) → `ga4: false` e os 8 eventos (`CompleteRegistration` 4, `Lead` 2, `QualifiedLead` 1, `Purchase` 1) com `status: skipped` na camada GA4, todos `sent` na Meta. São **outras** variáveis, não as duas de leitura de relatório acima (`offline_conversions.go:29`; o próprio aviso em `internal/sitemetrics/site_metrics.go:125`) |
-| Google OAuth: domínio de volta | **volta para o `.vercel.app`** | O botão do Google usa `redirect_uri=https://kalidash-site-admin.vercel.app/auth/google/callback` e o login termina fora do domínio próprio. Variáveis: `GOOGLE_REDIRECT_URL` e `ADMIN_URL` (`auth_google.go:55,72`). Trocar só a env quebra o login: a URI tem de ser cadastrada antes no Google Cloud Console |
+| Google OAuth: domínio de volta | **termina em `admin.kalidash.com` desde 26/12/2026** (PR 29) | O `vercel.json` do admin redireciona o login e a volta do host antigo para o domínio próprio, sem mudar variável. A API ainda monta o endereço antigo: o botão do Google usa `redirect_uri=https://kalidash-site-admin.vercel.app/auth/google/callback`, que cai no redirect. Variáveis: `GOOGLE_REDIRECT_URL` e `ADMIN_URL` (`auth_google.go:55,72`). Trocar só a env quebra o login: a URI tem de ser cadastrada antes no Google Cloud Console |
 | `AUTH_ROOT_ADMIN`, `RESEND_API_KEY`/`RESEND_FROM_EMAIL`, `META_GRAPH_VERSION` | **a confirmar (linhas 37+ do editor)** | Não apareceram nas linhas 1–36 virtualizadas do CodeMirror (onde também ficam as vars de Google OAuth). Nas linhas 1–36 consta `SUPER_ADMIN_EMAIL`, nome que a API **não lê** (`auth_store.go:383` exige `AUTH_ROOT_ADMIN`) |
 | `AUTH_DEV_LOGIN` | **desligada** (correto) | `"dev":false` na mesma resposta |
 | Google OAuth + `SESSION_SECRET` | **configurados** | `"google":true`; a API não sobe sem eles com o login ligado |
@@ -58,7 +60,7 @@ rota da API **fora desses dois prefixos precisa de rewrite próprio** — foi o 
 5. **Enviar a mensagem fechada à Carol** (já registrando a newsletter como conferida e gravando).
 6. **Revisão jurídica (LGPD)** do aviso de privacidade e `/privacidade` em paralelo.
 
-7. **Login do admin no domínio próprio:** cadastrar `https://admin.kalidash.com/auth/google/callback` no OAuth client do Google Cloud **antes** de trocar `GOOGLE_REDIRECT_URL` e `ADMIN_URL` no EasyPanel (ver §0).
+7. **Tirar o endereço antigo do login (opcional; o redirect de 26/12 já resolve para a equipe):** cadastrar `https://admin.kalidash.com/auth/google/callback` no OAuth client do Google Cloud **antes** de trocar `GOOGLE_REDIRECT_URL` e `ADMIN_URL` no EasyPanel (ver §0).
 
 **Nota sobre a conferência no navegador (10/12):** a maior parte das variáveis já foi provada pelo log de boot (`09/12 18:42`) e pelas linhas 1–36 do editor do EasyPanel; apenas o trecho abaixo da linha 36 (virtualizado no CodeMirror) precisa do olhar rápido do Gustavo ao fazer o ajuste de `META_TEST_EVENT_CODE` / `AUTH_ROOT_ADMIN`.
 

@@ -108,7 +108,7 @@ Ao salvar/excluir um artigo, a API avisa o site (`POST /api/revalidate`, com
 
 ## Pré-visualização em produção (Vercel)
 
-O iframe do admin só funciona se **as duas pontas conhecerem a outra**. Hoje (05/10/2026):
+O iframe do admin só funciona se **as duas pontas conhecerem a outra**. Valores de 05/10/2026; desde então os endereços são `https://admin.kalidash.com` e `https://www.kalidash.com`, e o site libera os dois hosts do admin (conferido em 13/12/2026):
 
 | Projeto Vercel | URL de produção | Variável | Valor |
 |---|---|---|---|

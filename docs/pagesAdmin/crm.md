@@ -46,6 +46,8 @@ Ao clicar em um card ou linha, abre a ficha, **sem sair da página**. (Se a fich
 
 Vendas morrem se o lead esfriar.
 
+As regras de funil ficam em **Automações** (Quando → Então) e aparecem também no funil visual. "Lead sem contato" e "oportunidade parada" são gatilhos do servidor. Ver [dominio.md](../dominio.md) §9.
+
 ### SLA
 Gestores configuram regras de tempo de resposta (ex.: "leads novos contatados em até 2 horas"). Quebrado o SLA, o card ganha borda vermelha e um marcador de urgência.
 
