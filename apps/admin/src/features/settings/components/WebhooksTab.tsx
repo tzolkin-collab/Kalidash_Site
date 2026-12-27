@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Copy, History, KeyRound, Pencil, Plus, RotateCcw, Send, Trash2 } from 'lucide-react';
+import { ArrowDownToLine, Check, Copy, History, KeyRound, Pencil, Plus, RotateCcw, Send, Trash2 } from 'lucide-react';
+import { ProviderLogo } from '../../../shared/components/ProviderLogo';
+import { ago } from '../../access/lib/scopes';
 import { API_URL, apiFetch } from '../../../shared/api/http';
 import { useStore } from '../../../shared/lib/store';
 import { CustomSelect, EmptyState, ErrorBanner, Field, PopupDialog, SidePanel, Switch } from '../../../shared/components/ui';
@@ -78,7 +80,7 @@ export function WebhooksTab() {
         <div className="pane-head" style={{ marginBottom: 0 }}>
           <div>
             <h2 className="section-title" style={{ margin: 0 }}>Entrada: receber de outra ferramenta</h2>
-            <p className="section-sub" style={{ margin: 0 }}>Cada webhook tem um endereço próprio. Quando o checkout (ou o Zapier, a Simpla…) chama esse endereço, o Kalidash acha a oportunidade pelo e-mail, cria lead e oportunidade se não existir, e leva para a etapa escolhida. Uma etapa de ganho marca a venda com o valor recebido.</p>
+            <p className="section-sub" style={{ margin: 0 }}>Cada webhook tem um endereço próprio. Quando o checkout, o Zapier ou a Simpla chamam esse endereço, o Kalidash acha a oportunidade pelo e-mail (ou cria uma) e leva para a etapa escolhida. Se for uma etapa de ganho, a venda fica marcada com o valor recebido.</p>
           </div>
           <button type="button" className="btn btn-solid" onClick={() => setEditingIn('new')}><Plus size={14} /> Novo webhook de entrada</button>
         </div>
@@ -88,11 +90,13 @@ export function WebhooksTab() {
           <ul className="row-list">
             {state.inbound.map((h) => (
               <li key={h.id} className="row-item hook-row">
+                <span className="hook-mark" aria-hidden><ArrowDownToLine size={15} /></span>
                 <div className="cell-stack" style={{ minWidth: 0 }}>
                   <span className="cell-primary">{h.name}</span>
-                  <span className="text-xs text-muted">{stageLabel(h.pipelineId, h.stageId)} · {h.received} recebido(s) · último {when(h.lastReceivedAt)}</span>
-                  <span className="text-xs mono text-muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>POST {inboundURL(h)}</span>
+                  <span className="text-xs text-muted">Leva para {stageLabel(h.pipelineId, h.stageId)} · {h.received > 0 ? `${count(h.received, 'recebido', 'recebidos')}, o último ${ago(h.lastReceivedAt)}` : 'nada recebido ainda'}</span>
+                  <span className="text-xs mono text-muted hook-url">{inboundURL(h)}</span>
                 </div>
+                <CopyIcon text={inboundURL(h)} label={`Copiar o endereço de ${h.name}`} />
                 <Switch checked={h.active} onChange={(v) => { void act(() => updateInbound(h.id, { ...inputOfInbound(h), active: v })); }} label={`Webhook ${h.name} ativo`} />
                 <button type="button" className="icon-btn bare" title="Enviar um exemplo de compra" aria-label={`Testar ${h.name}`} onClick={() => { void testInbound(h.id).then((r) => { setNotice({ title: `Teste: ${INBOUND_STATUS[r.result.status].label}`, tone: r.result.status === 'FAILED' ? 'danger' : 'success', body: r.result.note }); void load(); }).catch((e: Error) => setNotice({ title: 'Teste falhou', tone: 'danger', body: e.message })); }}><Send size={14} /></button>
                 <button type="button" className="icon-btn bare" title="Últimos recebidos" aria-label={`Recebidos de ${h.name}`} onClick={() => setEventsOf(h)}><History size={14} /></button>
@@ -108,7 +112,7 @@ export function WebhooksTab() {
         <div className="pane-head" style={{ marginBottom: 0 }}>
           <div>
             <h2 className="section-title" style={{ margin: 0 }}>Saída: avisar outra ferramenta</h2>
-            <p className="section-sub" style={{ margin: 0 }}>Quando algo acontece com uma oportunidade, o Kalidash envia um POST assinado em segundo plano. Se o destino estiver fora do ar, tenta de novo com espera crescente (até 5 vezes).</p>
+            <p className="section-sub" style={{ margin: 0 }}>Quando algo acontece com uma oportunidade, o Kalidash avisa o endereço que você cadastrar. Se o destino estiver fora do ar, tenta de novo até 5 vezes.</p>
           </div>
           <button type="button" className="btn btn-solid" onClick={() => setEditingOut('new')}><Plus size={14} /> Novo webhook de saída</button>
         </div>
@@ -118,6 +122,7 @@ export function WebhooksTab() {
           <ul className="row-list">
             {state.outbound.map((h) => (
               <li key={h.id} className="row-item hook-row">
+                <ProviderLogo name={h.name} domain={hostOf(h.url)} size={30} />
                 <div className="cell-stack" style={{ minWidth: 0 }}>
                   <span className="cell-primary">{h.name}</span>
                   <span className="text-xs text-muted">
@@ -126,10 +131,10 @@ export function WebhooksTab() {
                     {h.headerNames && h.headerNames.length > 0 ? ` · Headers: ${h.headerNames.join(', ')}` : ''}
                     {h.bodyTemplate ? ' · JSON customizado' : ''}
                   </span>
-                  <span className="text-xs mono text-muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{h.url}</span>
+                  <span className="text-xs mono text-muted hook-url">{h.url}</span>
                 </div>
-                {h.failed > 0 && <StatusBadge tone="danger" title="Envios que esgotaram as tentativas">{h.failed} falha(s)</StatusBadge>}
-                {h.sent > 0 && <StatusBadge tone="success" title={`Último envio ${when(h.lastSentAt)}`}>{h.sent} entregue(s)</StatusBadge>}
+                {h.failed > 0 && <StatusBadge tone="danger" title="Envios que esgotaram as tentativas">{count(h.failed, 'falha', 'falhas')}</StatusBadge>}
+                {h.sent > 0 && <StatusBadge tone="success" title={`Último envio ${when(h.lastSentAt)}`}>{count(h.sent, 'entregue', 'entregues')}</StatusBadge>}
                 <Switch checked={h.active} onChange={(v) => { void act(() => updateOutbound(h.id, { ...inputOfOutbound(h), active: v })); }} label={`Webhook ${h.name} ativo`} />
                 <button type="button" className="icon-btn bare" title="Enviar um exemplo agora" aria-label={`Testar ${h.name}`} onClick={() => { void testOutbound(h.id).then((r) => setNotice({ title: r.status === 'SENT' ? 'O destino recebeu o teste' : 'O destino não aceitou o teste', tone: r.status === 'SENT' ? 'success' : 'danger', body: r.status === 'SENT' ? `Respondeu ${r.responseCode}.` : r.error || `Respondeu ${r.responseCode}.` })).catch((e: Error) => setNotice({ title: 'Teste falhou', tone: 'danger', body: e.message })); }}><Send size={14} /></button>
                 <button type="button" className="icon-btn bare" title="Envios" aria-label={`Envios de ${h.name}`} onClick={() => setDeliveriesOf(h)}><History size={14} /></button>
@@ -156,6 +161,23 @@ export function WebhooksTab() {
         </PopupDialog>
       )}
     </div>
+  );
+}
+
+function count(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+function hostOf(url: string): string | undefined {
+  try { return new URL(url).hostname; } catch { return undefined; }
+}
+
+function CopyIcon({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button type="button" className="icon-btn bare" title={copied ? 'Copiado' : 'Copiar endereço'} aria-label={label} onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1600); }).catch(() => undefined); }}>
+      {copied ? <Check size={14} /> : <Copy size={14} />}
+    </button>
   );
 }
 

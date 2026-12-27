@@ -3786,3 +3786,28 @@ button.link-inline:hover { text-decoration: underline; text-underline-offset: 3p
   .hook-row > .cell-stack .mono { white-space: nowrap; }
   .hook-row > .icon-btn:first-of-type { margin-left: auto; }
 }
+.acc-chip-text { font-family: inherit; white-space: nowrap; }
+.hook-mark { display: inline-grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 22%; background: var(--bg-surface-hover); border: 1px solid var(--border-subtle); color: var(--text-secondary); }
+.hook-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notif-list { padding: 0; }
+.notif-row { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; padding: 18px 20px; }
+.notif-row + .notif-row { border-top: 1px solid var(--border-subtle); }
+.notif-text { flex: 1 1 300px; min-width: 0; }
+.notif-text .section-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 0 0 4px; }
+.notif-text p { margin: 0; }
+.notif-text p + p { margin-top: 8px; }
+.notif-actions { display: flex; align-items: center; gap: 12px; }
+.notif-foot { margin: 0; max-width: 72ch; }
+.audit-table tr.audit-day td { padding: 18px 16px 6px; font-size: 12px; font-weight: 600; color: var(--text-secondary); border-bottom: 1px solid var(--border-subtle); background: transparent; }
+.audit-table tbody tr.audit-day:first-child td { padding-top: 8px; }
+@media (max-width: 768px) {
+  .hook-row > .hook-mark, .hook-row > .provider-logo { display: none; }
+  .notif-row { padding: 16px; }
+  .notif-actions { width: 100%; justify-content: space-between; }
+  .page .audit-table tbody tr.audit-day { display: block; padding: 10px 2px 0; border: 0; background: transparent; box-shadow: none; }
+  .page .audit-table tbody tr.audit-day td { display: block; padding: 0; border: 0; }
+}
+@media (max-width: 768px) {
+  .page .acc-table.data-table-cards td[data-label="Pode fazer"] { grid-column: 1 / -1; }
+  .acc-chip-text { white-space: normal; }
+}

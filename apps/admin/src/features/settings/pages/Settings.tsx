@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { BellRing, Camera, LogOut, Plus, RotateCcw, Trash2, Upload, Volume2 } from 'lucide-react';
 import type { Role, TeamMember } from '../../../shared/domain';
 import { initials } from '../../../shared/lib/format';
@@ -423,51 +423,54 @@ function NotificationsTab() {
 
   return (
     <div className="settings-pane form-stack">
-      <section className="panel-card">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
-          <div>
-            <h2 className="section-title" style={{ marginBottom: '4px' }}>Sons de alerta</h2>
-            <p className="text-sm text-muted" style={{ margin: 0 }}>
-              Toca um sinal sonoro curto quando chegam novos erros, avisos de bloqueio ou notificações.
-            </p>
+      <section className="panel-card notif-list">
+        <div className="notif-row">
+          <div className="notif-text">
+            <h2 className="section-title">Som de alerta</h2>
+            <p className="text-sm text-muted">Toca um sinal curto quando chega um erro, um aviso ou uma notificação.</p>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div className="notif-actions">
             <button type="button" className="btn btn-sm" onClick={() => playNotificationSound('notificacao', true)}>
               <Volume2 size={14} /> Testar som
             </button>
-            <Switch checked={sound} onChange={setSound} label="Sons de alerta" />
+            <Switch checked={sound} onChange={setSound} label="Som de alerta" />
           </div>
         </div>
-      </section>
-
-      <section className="panel-card">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginBottom: '8px' }}>
-          <h2 className="section-title" style={{ margin: 0 }}>Notificações push no navegador</h2>
-          <StatusBadge tone={permMeta.tone}>{permMeta.label}</StatusBadge>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
-          <p className="text-sm text-muted" style={{ margin: 0, flex: '1 1 280px' }}>
-            Mostra erros, avisos e notificações como aviso do navegador quando o painel está em segundo plano. A preferência vale só para este navegador.
-          </p>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div className="notif-row">
+          <div className="notif-text">
+            <h2 className="section-title">Aviso do navegador <StatusBadge tone={permMeta.tone}>{permMeta.label}</StatusBadge></h2>
+            <p className="text-sm text-muted">Mostra o aviso mesmo com o painel em outra aba ou minimizado. Vale só para este navegador.</p>
+            {okNote && <p className="text-sm" role="status" style={{ color: '#10b981' }}>{okNote}</p>}
+            {note && <p className="text-sm" role="alert" style={{ color: 'var(--danger, #ef4444)' }}>{note}</p>}
+          </div>
+          <div className="notif-actions">
             <button type="button" className="btn btn-sm" onClick={() => { void handleTestPush(); }} disabled={!supported}>
-              <BellRing size={14} /> Testar notificação
+              <BellRing size={14} /> Testar aviso
             </button>
-            <Switch checked={push} onChange={(on) => { void toggle(on); }} label="Notificações push no navegador" />
+            <Switch checked={push} onChange={(on) => { void toggle(on); }} label="Aviso do navegador" />
           </div>
         </div>
-        {okNote && <p className="text-sm" role="status" style={{ margin: '12px 0 0', color: '#10b981' }}>{okNote}</p>}
-        {note && <p className="text-sm" role="alert" style={{ margin: '12px 0 0', color: 'var(--danger, #ef4444)' }}>{note}</p>}
       </section>
-
-      <section className="panel-card">
-        <h2 className="section-title">O que não se desliga</h2>
-        <p className="text-sm text-muted" style={{ margin: 0 }}>
-          A caixa do sino (barra lateral) recebe sempre as três categorias: <strong>erros</strong> (falha de acesso ou de conexão), <strong>avisos</strong> (uma regra do sistema barrou a ação, como mover uma oportunidade com tarefa pendente) e <strong>notificações</strong> (acompanhamento do negócio). Os sons e o push do navegador são opcionais.
-        </p>
-      </section>
+      <p className="text-sm text-muted notif-foot">
+        O sino do menu recebe tudo, sempre: <strong>erros</strong> (falha de acesso ou de conexão), <strong>avisos</strong> (uma regra barrou a ação, como mover uma oportunidade com tarefa pendente) e <strong>notificações</strong> (o andamento dos negócios). Só o som e o aviso do navegador são opcionais.
+      </p>
     </div>
   );
+}
+
+function dayLabel(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'Sem data';
+  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((start(new Date()) - start(d)) / 86400000);
+  if (diff === 0) return 'Hoje';
+  if (diff === 1) return 'Ontem';
+  return d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+}
+
+function hourOf(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 }
 
 function AuditTab() {
@@ -484,16 +487,28 @@ function AuditTab() {
 
   return (
     <div className="settings-pane">
-      <p className="section-sub">Quem fez o quê e quando. O registro é só de leitura.</p>
+      <p className="section-sub">Quem fez o quê e quando. Este registro não pode ser editado nem apagado.</p>
       <div className="toolbar"><SearchBox value={search} onChange={setSearch} placeholder="Buscar por pessoa, ação ou alvo…" /></div>
       <div className="table-card">
         <div className="table-scroll">
           <table className="data-table data-table-cards audit-table">
-            <thead><tr><th>Ação</th><th>Quando</th><th>Quem</th><th>Alvo</th></tr></thead>
+            <thead><tr><th>O que aconteceu</th><th>Hora</th><th>Quem</th><th>Onde</th></tr></thead>
             <tbody>
-              {rows.map((a) => (
-                <tr key={a.id}><td>{a.action}</td><td data-label="Quando" className="text-muted audit-when">{when(a.at)}</td><td data-label="Quem">{a.actor}</td><td data-label="Alvo" className="text-muted">{a.target}</td></tr>
-              ))}
+              {rows.map((a, i) => {
+                const day = dayLabel(a.at);
+                const cut = a.action.indexOf(': ');
+                return (
+                  <Fragment key={a.id}>
+                    {(i === 0 || dayLabel(rows[i - 1].at) !== day) && <tr className="audit-day"><td colSpan={4}>{day}</td></tr>}
+                    <tr>
+                      <td><div className="cell-stack"><span className="cell-primary">{cut > 0 ? a.action.slice(0, cut) : a.action}</span>{cut > 0 && <span className="text-xs text-muted">{a.action.slice(cut + 2)}</span>}</div></td>
+                      <td data-label="Hora" className="text-muted audit-when" title={when(a.at)}>{hourOf(a.at)}</td>
+                      <td data-label="Quem">{a.actor}</td>
+                      <td data-label="Onde" className="text-muted">{a.target}</td>
+                    </tr>
+                  </Fragment>
+                );
+              })}
               {rows.length === 0 && <tr><td colSpan={4}><EmptyState title="Nada encontrado" /></td></tr>}
             </tbody>
           </table>
