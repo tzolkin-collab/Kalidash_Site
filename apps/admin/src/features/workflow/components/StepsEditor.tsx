@@ -343,6 +343,14 @@ export type RuleRecipe = {
   build: (ctx?: { otherPipelineId?: string }) => Step;
 };
 
+/** Assuntos da galeria de "Nova regra". Um modelo pode estar em mais de um. */
+export const RECIPE_TOPICS: { id: string; label: string; recipes: string[] }[] = [
+  { id: 'leads', label: 'Chegada de leads', recipes: ['diagnostico-sla', 'first-contact', 'no-contact', 'reengagement-alert', 'vip-routing'] },
+  { id: 'negociacao', label: 'Negociação', recipes: ['stage-followup', 'stale-opp-alert', 'lost-notice'] },
+  { id: 'venda', label: 'Depois da venda', recipes: ['onboarding-win', 'post-sale-handoff', 'webhook-win'] },
+  { id: 'ferramentas', label: 'Outras ferramentas', recipes: ['webhook-in', 'webhook-win'] },
+];
+
 export const RULE_RECIPES: RuleRecipe[] = [
   {
     id: 'diagnostico-sla',
@@ -396,6 +404,58 @@ export const RULE_RECIPES: RuleRecipe[] = [
       actions: [
         { id: newId('sa'), actionId: 'tarefa.criar', detail: 'Fazer primeiro contato com {{lead.nome}}|Comercial', delayDays: 1 },
         { id: newId('sa'), actionId: 'ciclo.definir', detail: 'LEAD', delayDays: 0 },
+      ],
+      enabled: true,
+    }),
+  },
+  {
+    id: 'no-contact',
+    title: 'Cobrar lead sem contato',
+    desc: 'Quando o lead passa do prazo sem contato, avisa o responsável e cria uma tarefa.',
+    icon: <Clock size={15} />,
+    build: () => ({
+      id: newId('step'),
+      key: newId('key'),
+      phase: 'sale',
+      name: 'Lead sem contato',
+      triggerId: 'lead.sem_contato',
+      actions: [
+        { id: newId('sa'), actionId: 'notificar.equipe', detail: 'Responsável do registro|{{lead.nome}} está sem contato', delayDays: 0 },
+        { id: newId('sa'), actionId: 'tarefa.criar', detail: 'Falar com {{lead.nome}}|Comercial', delayDays: 1 },
+      ],
+      enabled: true,
+    }),
+  },
+  {
+    id: 'stage-followup',
+    title: 'Criar tarefa quando o negócio muda de etapa',
+    desc: 'Escolha a etapa, como Proposta, e a tarefa que a equipe deve fazer.',
+    icon: <CheckSquare size={15} />,
+    build: () => ({
+      id: newId('step'),
+      key: newId('key'),
+      phase: 'sale',
+      name: 'Tarefa ao mudar de etapa',
+      triggerId: 'oportunidade.mudou_de_etapa',
+      actions: [
+        { id: newId('sa'), actionId: 'tarefa.criar', detail: 'Cobrar retorno de {{contato.nome}}|Comercial', delayDays: 2 },
+      ],
+      enabled: true,
+    }),
+  },
+  {
+    id: 'lost-notice',
+    title: 'Avisar quando um negócio é perdido',
+    desc: 'Avisa toda a equipe quando uma oportunidade é perdida.',
+    icon: <Flag size={15} />,
+    build: () => ({
+      id: newId('step'),
+      key: newId('key'),
+      phase: 'sale',
+      name: 'Negócio perdido',
+      triggerId: 'oportunidade.perdida',
+      actions: [
+        { id: newId('sa'), actionId: 'notificar.equipe', detail: 'Toda a equipe|{{nome}} foi perdido', delayDays: 0 },
       ],
       enabled: true,
     }),
@@ -547,6 +607,7 @@ export function ActionDetail({
   taskTags,
   customFields,
   currentPipelineId,
+  mainInSentence = false,
 }: {
   action: StepAction;
   onChange: (detail: string) => void;
@@ -554,6 +615,8 @@ export function ActionDetail({
   taskTags: string[];
   customFields?: CustomField[];
   currentPipelineId?: string;
+  /** O título da tarefa e o destinatário do aviso já estão na frase da regra (RuleForm). */
+  mainInSentence?: boolean;
 }) {
   const [team] = useStore(teamStore);
   const [pipelines] = useStore(pipelinesStore);
@@ -570,7 +633,7 @@ export function ActionDetail({
       return (
         <>
           <div className="auto-split">
-            <Field label="Título da tarefa" hint="Atribuída automaticamente ao responsável do registro.">
+            {!mainInSentence && <Field label="Título da tarefa" hint="Atribuída automaticamente ao responsável do registro.">
               <input
                 className="input"
                 value={title}
@@ -578,7 +641,7 @@ export function ActionDetail({
                 placeholder="Ex.: Ligar para o lead"
                 aria-label="Título da tarefa"
               />
-            </Field>
+            </Field>}
             <Field label="Tag (opcional)">
               <input
                 className="input"
@@ -639,7 +702,7 @@ export function ActionDetail({
       return (
         <>
           <div className="auto-split">
-            <Field label="Destinatário">
+            {!mainInSentence && <Field label="Destinatário">
               <CustomSelect
                 className="select"
                 value={target || 'Responsável do registro'}
@@ -652,7 +715,7 @@ export function ActionDetail({
                   <option key={m.id} value={m.name}>{m.name}</option>
                 ))}
               </CustomSelect>
-            </Field>
+            </Field>}
             <Field label="Mensagem (opcional)">
               <input
                 className="input"

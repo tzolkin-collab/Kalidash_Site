@@ -8,7 +8,7 @@ const METRICAS: DocSection = {
   id: 'metricas-por-aba',
   audience: 'team',
   group: 'Marketing & Métricas',
-  title: 'Analytics e Tráfego aba por aba (e por que os números não batem)',
+  title: 'Por que os números não batem',
   subtitle: 'O que cada aba responde, de onde vem cada número e o que conferir antes de levar dados para a reunião.',
   summary:
     'Guia de leitura das telas de métricas: Dashboard, as seis abas de Analytics (Visão geral, Sessões, Tempo real, Campanhas, Funil e Rastreamento) e as duas de Tráfego (Orgânico e Pago), com as três causas de divergência entre números.',
@@ -33,7 +33,7 @@ const METRICAS: DocSection = {
         ['Google Analytics (GA4)', 'Visitas, visitantes, páginas vistas e canais do site.', 'Os blocos do site avisam que o Google Analytics não está conectado.'],
         ['Microsoft Clarity', 'Comportamento: rolagem, tempo ativo, cliques de raiva e erros de script.', 'O bloco "Como as pessoas usam o site" fica fora.'],
         ['Rastreador do Kalidash', 'O caminho até o formulário, sessões gravadas e leads parciais.', 'Sessões e "Até onde a visita chega" ficam vazios.'],
-        ['Meta', 'Gasto, impressões, criativos e o perfil do Instagram.', 'A aba Pago mostra o selo de dados de exemplo.'],
+        ['Meta', 'Gasto, impressões, criativos e o perfil do Instagram.', 'A aba Pago mostra o selo de dados de exemplo. Se só a leitura falhar, o gasto aparece como "—", nunca como zero.'],
         ['CRM (base própria)', 'Leads, oportunidades, valor ganho e receita por canal.', 'Sempre disponível: é o banco do próprio Kalidash.'],
       ],
     },
@@ -120,7 +120,7 @@ const PROJETOS_CONECTADOS: DocSection = {
   id: 'projetos-conectados-lp',
   audience: 'team',
   group: 'Conteúdo & Conexões',
-  title: 'Ligar uma landing page ao CRM (connect.js)',
+  title: 'Ligar uma landing page ao CRM',
   subtitle: 'Do "Conectar projeto" ao primeiro lead de teste chegando em Leads, sem mexer no visual da página.',
   summary:
     'Passo a passo de projetos conectados: cadastrar o site e as origens aceitas, apontar o funil de entrada, cadastrar o formulário pelo seletor, emitir a chave do snippet, instalar a tag e testar com a etiqueta Teste.',
@@ -134,7 +134,7 @@ const PROJETOS_CONECTADOS: DocSection = {
       kind: 'prose',
       paragraphs: [
         'Projeto conectado é qualquer página de fora — WordPress, Next, HTML puro — que entrega formulários ao CRM. O caminho é sempre o mesmo: a página carrega o `connect.js` com a chave do projeto; no envio, o script manda os dados à API, que confere chave e origem e cria o lead no funil escolhido. O visual e o envio normal da página continuam como estavam.',
-        'A tela tem três abas: Projetos lista os sites, Integrações traz a instalação e o formulário de teste, e Chaves de API gerencia os tokens. O menu só aparece para quem tem permissão de gerenciar tokens.',
+        'A tela tem três abas: Projetos lista os sites com o funil de destino, os envios, o último envio e a situação; Integrações traz o passo a passo da instalação e o formulário de teste; e Chaves de API gerencia os tokens. O menu só aparece para quem tem permissão de gerenciar tokens.',
       ],
     },
     {
@@ -165,7 +165,7 @@ const PROJETOS_CONECTADOS: DocSection = {
       kind: 'checklist',
       title: 'Antes de dizer que a LP está conectada',
       items: [
-        { label: 'Os dois selos do cartão estão verdes', detail: 'Cada projeto mostra chaves ativas e formulários cadastrados. Sem chave, nenhum envio entra; sem formulário, o script não observa nada.' },
+        { label: 'A situação do projeto não pede nada', detail: 'A lista mostra o que falta: "Sem funil", "Falta a chave", "Falta o formulário" ou "Só em teste". "Aguardando envio" quer dizer que está tudo configurado; "Recebendo", que já chegou lead. Abra a linha para ver formulários, chaves e origens aceitas.' },
         { label: 'O teste chegou em Leads', detail: 'Copie o formulário de teste da aba Integrações, use a chave de ambiente Teste e envie: em segundos o lead aparece com as etiquetas do projeto, do formulário e a etiqueta Teste.' },
         { label: 'O limite de envios é suficiente', detail: 'O script aceita dez envios por minuto por visitante e sessenta por minuto por chave. O campo invisível website barra robôs.' },
       ],
@@ -183,7 +183,7 @@ const ACESSO_EQUIPE: DocSection = {
   id: 'acesso-equipe-chaves',
   audience: 'team',
   group: 'Conteúdo & Conexões',
-  title: 'Entrar, perfis, equipe e chaves de API',
+  title: 'Acesso, equipe e chaves',
   subtitle: 'Login com Google, o que cada perfil enxerga, como convidar alguém e o que fica registrado na auditoria.',
   summary:
     'Como funciona o acesso ao Kalidash: login só com a conta Google convidada, sessão de sete dias, os três perfis, o convite que libera o acesso sem mandar e-mail, e as oito abas de Configurações.',
@@ -196,6 +196,7 @@ const ACESSO_EQUIPE: DocSection = {
     {
       kind: 'prose',
       paragraphs: [
+        'O endereço é admin.kalidash.com. Quem abrir o endereço antigo (kalidash-site-admin.vercel.app) é levado para o novo e entra com o Google mais uma vez.',
         'O Kalidash não tem senha própria: o acesso é com a conta Google do e-mail que foi convidado, e a sessão dura sete dias desde o último uso. Se aparecer acesso negado, não é bug — é um e-mail que ainda não foi convidado ou uma conta desativada.',
         'Suas Configurações abrem clicando no seu nome, no rodapé da barra lateral. São oito abas: perfil, equipe e acessos, permissões, tokens, MCP, notificações, webhooks e auditoria. O que o seu perfil não libera aparece bloqueado em vez de sumir.',
       ],

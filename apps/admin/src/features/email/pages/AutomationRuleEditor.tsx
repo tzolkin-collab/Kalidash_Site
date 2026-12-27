@@ -9,6 +9,7 @@ import { companiesStore } from '../../crm/mocks/people';
 import { useAllOpportunities } from '../../crm/lib/useAllOpportunities';
 import { resolveStage } from '../../workflow/lib/stages';
 import { useRuleText } from '../../workflow/components/RuleSentence';
+import { Slot } from '../../workflow/components/RuleSlots';
 import RuleForm, { cleanRule, ruleReady } from '../../workflow/components/RuleForm';
 import { autoRuleName } from '../../workflow/lib/ruleSentence';
 import {
@@ -357,17 +358,11 @@ export default function AutomationRuleEditor({
         <div className="auto-flow">
           <section className="panel-card">
             {activePipelines.length > 1 && (
-              <div className="rule-funnel">
-                <Field label="Funil">
-                  <CustomSelect
-                    className="select"
-                    value={activePipelineId}
-                    disabled={!isNew}
-                    onChange={(e) => setDraft({ pipelineId: e.target.value, step: { ...step, stageId: undefined, webhookId: undefined } })}
-                  >
-                    {activePipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                  </CustomSelect>
-                </Field>
+              <div className="rule-funnel rule-say">
+                No funil{' '}
+                <Slot value={activePipelineId} disabled={!isNew} label="Funil" onChange={(pipelineId) => setDraft({ pipelineId, step: { ...step, stageId: undefined, webhookId: undefined } })}>
+                  {activePipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </Slot>
               </div>
             )}
             <RuleForm step={step} pipeline={currentPipeline} serverStatus={serverStatus} onChange={(next) => setDraft({ pipelineId: activePipelineId, step: next })} />

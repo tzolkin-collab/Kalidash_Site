@@ -45,7 +45,8 @@ As séries de vídeo que ensinam o admin para o time da Kalidash, com roteiro e 
 * [Notificações: erros, avisos e notificações personalizáveis](./notificacoes.md)
 * [Selos do admin: o conjunto fechado e qual usar](./selos.md) *(travado por teste)*
 * [Newsletter: modelo da edição mensal e como montar (HubSpot ou Resend)](./newsletter/README.md)
-* [Gatilhos personalizados: webhooks de entrada e eventos por pipeline](./gatilhos-personalizados.md)
+* [Gatilhos personalizados: webhooks de entrada e eventos por pipeline](./gatilhos-personalizados.md) *(webhooks de entrada e `webhook.recebido` prontos)*
+* [PWA do admin: instalar, atualizar, celular e endereço único](./pwa.md)
 * [Decisões Arquitetônicas (Vite vs Next, Go vs Node, MySQL sem Redis)](./architecture-decisions.md)
 * [Design do site × conteúdo do admin: contrato de atributos (blog e Home)](./blog-design-contrato.md)
 * Handoffs: [27/09 conexões e analytics](./handoffs/2026-09-27-conexoes-e-analytics.md) · [30/09 editor do blog](./handoffs/2026-09-30-editor-blog-blocknote.md) · [01/10 preview, Home e contrato](./handoffs/2026-10-01-preview-home-contrato.md)

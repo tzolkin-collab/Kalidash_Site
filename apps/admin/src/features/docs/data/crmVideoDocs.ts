@@ -28,6 +28,9 @@ const asVideo = (v: (typeof VIDEOS)[number]): DocVideo => ({
   seconds: v.seconds,
 });
 
+/** As dez aulas, em ordem: a abertura da Documentação toca a série inteira. */
+export const CRM_VIDEOS: DocVideo[] = VIDEOS.map(asVideo);
+
 /** Põe cada aula logo abaixo do título do assunto dela nas páginas escritas. */
 export function withCrmVideos(docs: DocSection[]): DocSection[] {
   return docs.map((doc) => {
@@ -47,14 +50,14 @@ const blocks: DocBlock[] = [
       'Dez aulas curtas, na ordem em que o contato anda pelo CRM. Cada uma tem narração e mostra a tela de verdade, com dados de exemplo. As mesmas aulas aparecem nas páginas escritas, ao lado do texto do assunto.',
     ],
   },
-  { kind: 'videos', layout: 'playlist', items: VIDEOS.map(asVideo) },
+  { kind: 'videos', layout: 'playlist', items: CRM_VIDEOS },
 ];
 
 export const CRM_VIDEO_DOC: DocSection = {
   id: 'crm-em-video',
   audience: 'team',
   group: 'CRM & Vendas',
-  title: 'CRM em vídeo: do lead ao cliente em dez aulas curtas',
+  title: 'CRM em vídeo',
   subtitle: 'Leads, Oportunidades, Tarefas, Pessoas & Empresas e a configuração das pipelines, mostrados na tela.',
   summary: 'Os dez vídeos do onboarding de CRM, em ordem: o caminho do contato, a fila e a ficha do lead, o quadro e a ficha da oportunidade, tarefas, cadastros, pipelines e a rotina do dia.',
   readingTime: '11 min de vídeo',

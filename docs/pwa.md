@@ -3,7 +3,13 @@
 Configuração em `apps/admin/vite.config.ts` (vite-plugin-pwa, Workbox). Só existe no build de produção; em `npm run dev` o service worker fica desligado (use `PWA_DEV=1 npm run dev` para testá-lo; ele só funciona na porta em que foi registrado, B-F6).
 
 ## Instalar
-Chrome/Edge (desktop e Android): menu > "Instalar Kalidash" (exige HTTPS em produção). iOS: Compartilhar > "Adicionar à Tela de Início". Abre em janela própria (`display: standalone`), escopo `/`.
+Chrome/Edge (desktop e Android): menu > "Instalar Kalidash" (exige HTTPS em produção). iOS: Compartilhar > "Adicionar à Tela de Início". Abre em janela própria (`display: standalone`), escopo `/`. Instale a partir de `https://admin.kalidash.com`: sair desse endereço dentro do app faz o Chrome mostrar uma barra com a URL.
+
+## Endereço único (26/12/2026)
+O login começa e termina em `admin.kalidash.com`. No host antigo (`kalidash-site-admin.vercel.app`), os `redirects` do `vercel.json` levam `/auth/google/login` e `/auth/google/callback` para o domínio novo, e um script no `index.html` leva as outras telas, com as preferências do navegador, uma vez. `/api` e `/connect.js` continuam respondendo no host antigo, porque páginas conectadas podem usá-lo.
+
+## No celular
+Até 768 px, a navegação é a barra de baixo (`shared/components/MobileDock.tsx`): Dashboard, Leads, Oportunidades, Tarefas e Menu. A faixa do sistema segue o tema (`shared/lib/theme.ts`): branca no claro, `#111111` no escuro. No iPhone, um app instalado antes pode guardar a cor antiga até ser removido e instalado de novo.
 
 ## Atualizar
 Versão nova não troca sozinha: aparece o aviso "Há uma versão nova do Kalidash" com o botão **Atualizar** (recarrega a página; salve o que estiver editando antes). A aba aberta procura versão nova a cada hora e a cada navegação.

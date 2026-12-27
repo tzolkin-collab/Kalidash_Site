@@ -1,6 +1,20 @@
 # 🔌 Gatilhos personalizados: webhooks de entrada e eventos por pipeline
 
-> Decisões de 27/09/2026, ainda em construção. Nada disto está implementado. Pesquisa de apoio: Zapier, Make e HubSpot (webhooks de entrada), Stripe e o padrão de mercado de mover negociação por webhook de pagamento — fontes na seção 6. Complementa [dominio.md](./dominio.md) §9, [benchmark-ciclo-de-vida.md](./benchmark-ciclo-de-vida.md) e [notificacoes.md](./notificacoes.md).
+> **Estado em 26/12/2026:** os webhooks de entrada e o gatilho `webhook.recebido` estão implementados, com diferenças em relação ao desenho abaixo (ver "O que foi feito"). O contrato da API está na Documentação do admin, em "Contrato de automações e webhooks".
+>
+> Decisões de 27/09/2026, guardadas como registro. Pesquisa de apoio: Zapier, Make e HubSpot (webhooks de entrada), Stripe e o padrão de mercado de mover negociação por webhook de pagamento — fontes na seção 6. Complementa [dominio.md](./dominio.md) §9, [benchmark-ciclo-de-vida.md](./benchmark-ciclo-de-vida.md) e [notificacoes.md](./notificacoes.md).
+
+## O que foi feito, e no que difere do desenho
+
+| Desenho de 27/09 | Como ficou |
+|---|---|
+| Evento com nome próprio por pipeline (§3.1, §4) | Um gatilho só, `webhook.recebido`, que pode apontar para um webhook de entrada específico ou valer para qualquer um do funil |
+| Sem registro correspondente, não dispara nada (§3) | Procura pelo e-mail; se não achar, **cria o lead e a oportunidade** com o nome do webhook como origem |
+| Freio automático por ritmo (§3.2) | Limite fixo de 120 envios por minuto por webhook (429 acima disso); não desativa sozinho |
+| Gatilhos padrão para duplicar (§3.3) | Não existe |
+| Assinatura e troca de URL (§6) | Assinatura HMAC opcional e botão "Gerar novo endereço e chave" |
+
+A regra roda depois que a oportunidade chega à etapa do webhook, e o mesmo corpo reenviado não a repete. O cadastro fica em Automações → Webhooks, em Configurações → Webhooks e dentro da própria regra ou do funil visual. Em produção, `webhook.recebido` depende do deploy da API com o commit `017f998` (até 26/12/2026 ela está em `466b839`).
 
 ## 1. O que muda
 

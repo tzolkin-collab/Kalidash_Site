@@ -205,6 +205,7 @@ export default function App() {
       }
       else if (second === 'workflows') page = <Automations key="workflows" initialTab="workflows" />;
       else if (second === 'webhooks') page = <Automations key="webhooks" initialTab="webhooks" />;
+      else if (second === 'nova') page = <Automations key="nova" gallery />;
       else page = <Automations key="root" />;
       break;
     case 'blog':

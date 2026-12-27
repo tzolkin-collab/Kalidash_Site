@@ -15,6 +15,8 @@
 
 ---
 
+**A lista (26/12/2026):** uma linha por projeto, com funil e etapa de destino, envios, último envio e **situação** (`lib/projectStatus.ts`): *Sem funil*, *Falta a chave*, *Falta o formulário*, *Só em teste*, *Aguardando envio* ou *Recebendo*. A linha abre formulários, chaves, origens aceitas e conversões. A aba Integrações virou um passo a passo com botão de copiar. A seção abaixo descreve o desenho original, da versão de exemplo.
+
 ## 📌 O que a página tem
 
 ### Projetos conectados

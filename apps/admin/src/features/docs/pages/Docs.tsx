@@ -7,27 +7,27 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
-  Clock,
   Code2,
   Copy,
   Info,
   Lightbulb,
   Link2,
   Menu,
-  Play,
   Search,
   ShieldAlert,
   Users,
   X,
 } from 'lucide-react';
 import { useShell } from '../../../shared/lib/shell';
-import { ALL_DOCS, DOC_AREAS, getAdjacentDocs, getDocById, searchDocs } from '../data';
-import type { DocArea, DocAudience, DocBlock, DocCalloutTone, DocSection, DocVideo } from '../data/types';
+import { ALL_DOCS, chapterMark, getAdjacentDocs, getDocById, partLabel, searchDocs } from '../data';
+import type { DocAudience, DocBlock, DocCalloutTone, DocSection } from '../data/types';
+import DocsHome from './DocsHome';
+import { VideoPlaylist, VideoRows } from './DocsVideo';
+import { CHAPTER_SCREENS, groupArt, screenSrc } from './docsArt';
 import './docs.css';
 
-/* Documentação estilo Stripe Docs: barra fixa com troca de audiência e atalho Ctrl+K,
- * árvore hierárquica à esquerda, leitura central com emblemas HTTP e blocos de código
- * escuros, e sumário sticky à direita acompanhando a rolagem. */
+/* Documentação como livro: capa e sumário na abertura (DocsHome), e cada seção é um capítulo numerado, com
+ * sumário à esquerda, leitura no centro e "Nesta página" à direita acompanhando a rolagem. */
 
 function CalloutIcon({ tone }: { tone: DocCalloutTone }) {
   switch (tone) {
@@ -131,83 +131,6 @@ function TableCell({ text }: { text: string }) {
   );
 }
 
-const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-
-function VideoThumb({ video }: { video: DocVideo }) {
-  return (
-    <span className="sdocs-vthumb">
-      <img src={video.poster} alt="" loading="lazy" />
-      <span className="sdocs-vthumb-play" aria-hidden="true"><Play size={14} fill="currentColor" /></span>
-      <span className="sdocs-vthumb-time">{clock(video.seconds)}</span>
-    </span>
-  );
-}
-
-/** Aulas ao lado do texto: uma linha com a capa; ao clicar, o vídeo abre ali mesmo e começa a tocar. */
-function VideoRows({ items }: { items: DocVideo[] }) {
-  const [open, setOpen] = useState<string | null>(null);
-  return (
-    <div className="sdocs-videos">
-      {items.map((video) =>
-        open === video.src ? (
-          <figure key={video.src} className="sdocs-vplayer">
-            <video src={video.src} poster={video.poster} controls autoPlay playsInline />
-            <figcaption><strong>{video.title}</strong><span>{video.caption}</span></figcaption>
-          </figure>
-        ) : (
-          <button key={video.src} type="button" className="sdocs-vrow" onClick={() => setOpen(video.src)}>
-            <VideoThumb video={video} />
-            <span className="sdocs-vrow-text">
-              <span className="sdocs-vrow-kicker">Aula em vídeo</span>
-              <strong>{video.title}</strong>
-              <span>{video.caption}</span>
-            </span>
-          </button>
-        ),
-      )}
-    </div>
-  );
-}
-
-/** A série inteira: um player só e a lista das aulas; ao acabar uma, segue para a próxima. */
-function VideoPlaylist({ items }: { items: DocVideo[] }) {
-  const [index, setIndex] = useState(0);
-  const [started, setStarted] = useState(false);
-  const video = items[index];
-  const play = (next: number) => {
-    setIndex(next);
-    setStarted(true);
-  };
-  return (
-    <div className="sdocs-playlist">
-      <figure className="sdocs-vplayer">
-        <video
-          key={video.src}
-          src={video.src}
-          poster={video.poster}
-          controls
-          autoPlay={started}
-          preload="none"
-          playsInline
-          onEnded={() => index < items.length - 1 && play(index + 1)}
-        />
-        <figcaption><strong>{index + 1}. {video.title}</strong><span>{video.caption}</span></figcaption>
-      </figure>
-      <ol className="sdocs-playlist-list">
-        {items.map((item, i) => (
-          <li key={item.src}>
-            <button type="button" className={i === index ? 'is-active' : ''} aria-current={i === index} onClick={() => play(i)}>
-              <span className="sdocs-playlist-num">{i + 1}</span>
-              <span className="sdocs-playlist-title">{item.title}</span>
-              <span className="sdocs-playlist-time">{clock(item.seconds)}</span>
-            </button>
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
-}
-
 function BlockRenderer({ block, onNavigateRoute }: { block: DocBlock; onNavigateRoute: (to: string) => void }) {
   switch (block.kind) {
     case 'heading':
@@ -237,7 +160,8 @@ function BlockRenderer({ block, onNavigateRoute }: { block: DocBlock; onNavigate
               <li key={idx} className="sdocs-step-item">
                 <span className="sdocs-step-num" aria-hidden="true">{idx + 1}</span>
                 <div className="sdocs-step-content">
-                  <strong>{item.title}</strong>
+                  {/* Alguns títulos já vêm com "1. ": o número da lista basta. */}
+                  <strong>{item.title.replace(/^\d+\.\s+/, '')}</strong>
                   <p>{item.description}</p>
                 </div>
               </li>
@@ -327,6 +251,20 @@ function BlockRenderer({ block, onNavigateRoute }: { block: DocBlock; onNavigate
   }
 }
 
+function ChapterScreen({ docId }: { docId: string }) {
+  const screen = CHAPTER_SCREENS[docId];
+  if (!screen) return null;
+  const src = screenSrc(screen.file);
+  return (
+    <figure className="sdocs-figure">
+      <a href={src} target="_blank" rel="noreferrer" aria-label={`Ampliar a imagem. ${screen.caption}`}>
+        <img src={src} alt={screen.caption} width={1665} height={1041} loading="lazy" />
+      </a>
+      <figcaption>{screen.caption} Dados de exemplo.</figcaption>
+    </figure>
+  );
+}
+
 function groupSections(sections: DocSection[]): { group: string; items: DocSection[] }[] {
   const map = new Map<string, DocSection[]>();
   for (const s of sections) {
@@ -339,13 +277,13 @@ function groupSections(sections: DocSection[]): { group: string; items: DocSecti
 
 export default function Docs({ sectionId }: { sectionId?: string }) {
   const { navigate, openMenu } = useShell();
+  const home = !sectionId;
   const resolvedDoc = useMemo(() => getDocById(sectionId), [sectionId]);
 
   const [manualAudience, setManualAudience] = useState<{ forSection?: string; value: DocAudience } | null>(null);
   const audience: DocAudience = manualAudience && manualAudience.forSection === sectionId
     ? manualAudience.value
     : resolvedDoc.audience;
-  const [area, setArea] = useState<DocArea | 'all'>('all');
   const [cmdOpen, setCmdOpen] = useState(false);
   // Só no celular: lá o índice abre e fecha, para a tela começar pelo texto.
   const [indexOpen, setIndexOpen] = useState(false);
@@ -356,8 +294,8 @@ export default function Docs({ sectionId }: { sectionId?: string }) {
   const articleRef = useRef<HTMLElement | null>(null);
 
   const navDocs = useMemo(
-    () => searchDocs('', audience, audience === 'team' ? area : 'all'),
-    [audience, area],
+    () => searchDocs('', audience, 'all'),
+    [audience],
   );
 
   const activeDoc = useMemo(() => {
@@ -371,6 +309,8 @@ export default function Docs({ sectionId }: { sectionId?: string }) {
     [activeDoc],
   );
   const currentHeading = headings.some((h) => h.id === activeHeading) ? activeHeading : (headings[0]?.id ?? '');
+  // A tela e a letra capitular entram no primeiro texto corrido do capítulo.
+  const openingIdx = activeDoc.blocks.findIndex((b) => b.kind === 'prose');
   const { prev, next } = useMemo(() => getAdjacentDocs(activeDoc), [activeDoc]);
   const searchResults = useMemo(() => searchDocs(query, 'all', 'all'), [query]);
 
@@ -413,7 +353,6 @@ export default function Docs({ sectionId }: { sectionId?: string }) {
   };
 
   const switchAudience = (nextAudience: DocAudience) => {
-    if (nextAudience === 'dev') setArea('all');
     const candidates = searchDocs('', nextAudience, 'all');
     const first = candidates[0] ?? ALL_DOCS.find((d) => d.audience === nextAudience);
     if (first) {
@@ -425,7 +364,7 @@ export default function Docs({ sectionId }: { sectionId?: string }) {
   };
 
   const copySectionLink = () => {
-    const url = `${window.location.origin}/#/docs/${activeDoc.id}`;
+    const url = `${window.location.origin}/#/docs${home ? '' : `/${activeDoc.id}`}`;
     navigator.clipboard?.writeText(url).then(() => {
       setLinkCopied(true);
       window.setTimeout(() => setLinkCopied(false), 1800);
@@ -448,8 +387,8 @@ export default function Docs({ sectionId }: { sectionId?: string }) {
             <button
               type="button"
               role="tab"
-              aria-selected={audience === 'team'}
-              className={`sdocs-seg-btn ${audience === 'team' ? 'is-active' : ''}`}
+              aria-selected={!home && audience === 'team'}
+              className={`sdocs-seg-btn ${!home && audience === 'team' ? 'is-active' : ''}`}
               onClick={() => switchAudience('team')}
             >
               <Users size={13} /> Guia da Equipe
@@ -457,8 +396,8 @@ export default function Docs({ sectionId }: { sectionId?: string }) {
             <button
               type="button"
               role="tab"
-              aria-selected={audience === 'dev'}
-              className={`sdocs-seg-btn ${audience === 'dev' ? 'is-active' : ''}`}
+              aria-selected={!home && audience === 'dev'}
+              className={`sdocs-seg-btn ${!home && audience === 'dev' ? 'is-active' : ''}`}
               onClick={() => switchAudience('dev')}
             >
               <Code2 size={13} /> API &amp; Devs
@@ -483,6 +422,7 @@ export default function Docs({ sectionId }: { sectionId?: string }) {
         </div>
       </header>
 
+      {home ? <DocsHome onOpen={openSection} /> : (
       <div className="sdocs-layout">
         <button
           type="button"
@@ -491,34 +431,13 @@ export default function Docs({ sectionId }: { sectionId?: string }) {
           aria-controls="sdocs-index"
           onClick={() => setIndexOpen((v) => !v)}
         >
-          <span>Capítulos</span>
+          <span>Sumário</span>
           <ChevronRight size={16} aria-hidden="true" />
         </button>
         <aside id="sdocs-index" className="sdocs-sidebar" data-open={indexOpen || undefined} aria-label="Índice de capítulos">
-          {audience === 'team' && (
-            <div className="sdocs-persona-box">
-              <span className="sdocs-persona-label">Filtrar por área</span>
-              <div className="sdocs-persona-pills">
-                <button
-                  type="button"
-                  className={`sdocs-persona-pill ${area === 'all' ? 'is-active' : ''}`}
-                  onClick={() => setArea('all')}
-                >
-                  Todas as áreas
-                </button>
-                {DOC_AREAS.map((a) => (
-                  <button
-                    key={a}
-                    type="button"
-                    className={`sdocs-persona-pill ${area === a ? 'is-active' : ''}`}
-                    onClick={() => setArea(a)}
-                  >
-                    {a}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          <button type="button" className="sdocs-nav-home" onClick={() => { navigate('/docs'); setIndexOpen(false); }}>
+            <ArrowLeft size={13} aria-hidden="true" /> Capa e sumário
+          </button>
 
           {groupedNav.map(({ group, items }) => (
             <div key={group} className="sdocs-nav-group">
@@ -534,6 +453,7 @@ export default function Docs({ sectionId }: { sectionId?: string }) {
                         onClick={() => openSection(item)}
                         aria-current={isCurrent ? 'page' : undefined}
                       >
+                        <span className="sdocs-nav-num">{chapterMark(item)}</span>
                         <span className="sdocs-nav-title">{item.title}</span>
                       </button>
                     </li>
@@ -547,35 +467,30 @@ export default function Docs({ sectionId }: { sectionId?: string }) {
         <main className="sdocs-main">
           <article ref={articleRef} className="sdocs-article">
             <header className="sdocs-article-header">
-              <div className="sdocs-breadcrumbs">
-                <span>{activeDoc.audience === 'team' ? 'Guia da Equipe' : 'API & Devs'}</span>
-                <ChevronRight size={13} aria-hidden="true" />
-                <span>{activeDoc.group}</span>
+              <div className="sdocs-article-head-text">
+                <p className="sdocs-kicker">{partLabel(activeDoc)}</p>
+                <h1 className="sdocs-title"><span className="sdocs-chapter-num">{chapterMark(activeDoc)}</span> {activeDoc.title}</h1>
+                <p className="sdocs-subtitle">{activeDoc.subtitle}</p>
+                <div className="sdocs-meta-row">
+                  <span>{activeDoc.readingTime}{activeDoc.readingTime.includes('vídeo') ? '' : ' de leitura'}</span>
+                  {activeDoc.routeLink && (
+                    <button type="button" className="link-inline" onClick={() => navigate(activeDoc.routeLink!)}>
+                      {activeDoc.routeLabel ?? 'Abrir tela no Kalidash'} <ArrowUpRight size={13} />
+                    </button>
+                  )}
+                </div>
               </div>
-              <h1 className="sdocs-title">{activeDoc.title}</h1>
-              <p className="sdocs-subtitle">{activeDoc.subtitle}</p>
-              <div className="sdocs-meta-row">
-                <span className="sdocs-meta-chip">
-                  <Clock size={12} aria-hidden="true" /> {activeDoc.readingTime}{activeDoc.readingTime.includes('vídeo') ? '' : ' de leitura'}
-                </span>
-                {activeDoc.areas?.map((a) => (
-                  <span key={a} className="sdocs-meta-chip">{a}</span>
-                ))}
-                {activeDoc.routeLink && (
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => navigate(activeDoc.routeLink!)}
-                  >
-                    {activeDoc.routeLabel ?? 'Abrir tela no Kalidash'} <ArrowUpRight size={13} />
-                  </button>
-                )}
-              </div>
+              <img className="sdocs-article-art" src={groupArt(activeDoc)} alt="" />
             </header>
 
             <div className="sdocs-blocks">
               {activeDoc.blocks.map((block, idx) => (
-                <BlockRenderer key={idx} block={block} onNavigateRoute={navigate} />
+                <Fragment key={idx}>
+                  {idx === openingIdx
+                    ? <div className="sdocs-opening"><BlockRenderer block={block} onNavigateRoute={navigate} /></div>
+                    : <BlockRenderer block={block} onNavigateRoute={navigate} />}
+                  {idx === openingIdx && <ChapterScreen docId={activeDoc.id} />}
+                </Fragment>
               ))}
             </div>
 
@@ -583,8 +498,8 @@ export default function Docs({ sectionId }: { sectionId?: string }) {
               <div className="sdocs-pager">
                 {prev ? (
                   <button type="button" className="sdocs-pager-btn is-prev" onClick={() => openSection(prev)}>
-                    <span className="sdocs-pager-dir"><ArrowLeft size={13} /> Anterior</span>
-                    <strong>{prev.title}</strong>
+                    <span className="sdocs-pager-dir"><ArrowLeft size={13} /> Capítulo anterior</span>
+                    <strong>{chapterMark(prev)}. {prev.title}</strong>
                   </button>
                 ) : (
                   <div />
@@ -592,18 +507,18 @@ export default function Docs({ sectionId }: { sectionId?: string }) {
 
                 {next ? (
                   <button type="button" className="sdocs-pager-btn is-next" onClick={() => openSection(next)}>
-                    <span className="sdocs-pager-dir">Próximo <ArrowRight size={13} /></span>
-                    <strong>{next.title}</strong>
+                    <span className="sdocs-pager-dir">Próximo capítulo <ArrowRight size={13} /></span>
+                    <strong>{chapterMark(next)}. {next.title}</strong>
                   </button>
                 ) : activeDoc.audience === 'team' ? (
                   <button type="button" className="sdocs-pager-btn is-next" onClick={() => switchAudience('dev')}>
-                    <span className="sdocs-pager-dir">Referência técnica <Code2 size={13} /></span>
-                    <strong>Ir para API &amp; Devs</strong>
+                    <span className="sdocs-pager-dir">Fim do manual <Code2 size={13} /></span>
+                    <strong>Seguir para o apêndice técnico</strong>
                   </button>
                 ) : (
                   <button type="button" className="sdocs-pager-btn is-next" onClick={() => switchAudience('team')}>
-                    <span className="sdocs-pager-dir">Voltar para operação <Users size={13} /></span>
-                    <strong>Ir para Guia da Equipe</strong>
+                    <span className="sdocs-pager-dir">Fim do apêndice <Users size={13} /></span>
+                    <strong>Voltar ao manual da equipe</strong>
                   </button>
                 )}
               </div>
@@ -630,13 +545,9 @@ export default function Docs({ sectionId }: { sectionId?: string }) {
               </ul>
             </div>
           )}
-
-          <div className="sdocs-rail-card">
-            <strong>Resumo rápido</strong>
-            <span>{activeDoc.summary}</span>
-          </div>
         </aside>
       </div>
+      )}
 
       {cmdOpen && (
         <div

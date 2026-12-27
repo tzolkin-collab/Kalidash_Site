@@ -26,16 +26,13 @@ export function useRuleText(): (step: Step, pipeline: Pipeline | undefined) => R
   }, triggerTitle(step.triggerId)), [pipelines, templates, inboundHooks, outboundHooks]);
 }
 
-/** Duas linhas: Quando… e Então… */
+const Parts = ({ parts }: { parts: RuleText['when'] }) => <>{parts.map((p, i) => (p.strong ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>))}</>;
+
+/** Uma frase só: "Quando isto acontece, então faz aquilo". */
 export default function RuleSentence({ text }: { text: RuleText }) {
   return (
     <span className="rule-text">
-      {(['when', 'then'] as const).map((k) => (
-        <span key={k} className="rule-line">
-          <span className="rule-word">{k === 'when' ? 'Quando' : 'Então'}</span>
-          <span>{text[k].map((p, i) => (p.strong ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>))}</span>
-        </span>
-      ))}
+      <span className="rule-word">Quando</span> <Parts parts={text.when} />, <span className="rule-word">então</span> <Parts parts={text.then} />
     </span>
   );
 }

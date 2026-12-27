@@ -8,13 +8,14 @@ import {
   RULE_RECIPES,
   triggerTitle,
 } from '../../workflow/components/StepsEditor';
+import RuleGallery from '../components/RuleGallery';
 import RuleCard from '../../workflow/components/RuleCard';
-import RuleSentence, { useRuleText } from '../../workflow/components/RuleSentence';
+import { useRuleText } from '../../workflow/components/RuleSentence';
 import { ruleTextPlain } from '../../workflow/lib/ruleSentence';
 import { useEmailBoot } from '../lib/emailApi';
 import { RUN_STATUS, classifyStepExecution, refreshRuns, retryRun, useAutomationServerBoot } from '../lib/automationsApi';
 import type { AutomationRun } from '../lib/automationsApi';
-import { CustomSelect, EmptyState, Page, PageHeader, SearchBox, SidePanel, Tabs } from '../../../shared/components/ui';
+import { CustomSelect, EmptyState, Page, PageHeader, SearchBox, Tabs } from '../../../shared/components/ui';
 import { LoadingState } from '../../../shared/components/LoadingState';
 import { StatusBadge } from '../../../shared/components/badges';
 import './automations.css';
@@ -38,7 +39,7 @@ type RuleEntry = {
   execPartial: boolean;
 };
 
-export default function Automations({ initialTab = 'automations' }: { initialTab?: Tab }) {
+export default function Automations({ initialTab = 'automations', gallery = false }: { initialTab?: Tab; gallery?: boolean }) {
   const { navigate } = useShell();
   const [pipelines, setPipelines] = useStore(pipelinesStore);
   const [tab, setTab] = useState<Tab>(initialTab);
@@ -53,7 +54,6 @@ export default function Automations({ initialTab = 'automations' }: { initialTab
 
   const [selectedPipelineId, setSelectedPipelineId] = useState<string>('all');
   const [search, setSearch] = useState('');
-  const [recipesOpen, setRecipesOpen] = useState(false);
 
   const effectivePipelineId =
     selectedPipelineId === 'all' || activePipelines.some((p) => p.id === selectedPipelineId)
@@ -121,11 +121,14 @@ export default function Automations({ initialTab = 'automations' }: { initialTab
   const openRecipe = (recipeId: string) => {
     const pid = pickedPipeline?.id ?? activePipelines[0]?.id ?? '';
     if (!pid) return;
-    setRecipesOpen(false);
     navigate(`/automacoes/regras/${pid}/receita-${recipeId}`);
   };
 
   const targetRecipeFunnelName = pickedPipeline?.name ?? activePipelines[0]?.name ?? 'seu funil';
+
+  if (gallery && activePipelines.length > 0) {
+    return <Page><RuleGallery models={models} onBlank={() => openBlankRule()} onPick={openRecipe} /></Page>;
+  }
 
   return (
     <Page>
@@ -134,7 +137,7 @@ export default function Automations({ initialTab = 'automations' }: { initialTab
         subtitle="O que o Kalidash faz sozinho quando algo acontece."
         actions={
           tab === 'automations' && activePipelines.length > 0 ? (
-            <button type="button" className="btn btn-solid" onClick={() => setRecipesOpen(true)}>
+            <button type="button" className="btn btn-solid" onClick={() => navigate('/automacoes/nova')}>
               <Plus size={14} /> Nova regra
             </button>
           ) : undefined
@@ -246,7 +249,7 @@ export default function Automations({ initialTab = 'automations' }: { initialTab
                 <EmptyState
                   title={`Nenhuma regra em ${targetRecipeFunnelName}`}
                   action={
-                    <button type="button" className="btn btn-solid" onClick={() => setRecipesOpen(true)}>
+                    <button type="button" className="btn btn-solid" onClick={() => navigate('/automacoes/nova')}>
                       <Plus size={14} /> Nova regra
                     </button>
                   }
@@ -280,22 +283,6 @@ export default function Automations({ initialTab = 'automations' }: { initialTab
       )}
 
       {tab === 'runs' && <ServerRuns runs={serverState.runs} onServer={onServer} rule={historyOf} onClearRule={() => setHistoryOf(null)} />}
-
-      {recipesOpen && (
-        <SidePanel title="Nova regra" subtitle="Escolha a mais parecida com o que você quer. Dá para mudar tudo antes de salvar." onClose={() => setRecipesOpen(false)}>
-          <ul className="rule-models">
-            <li><button type="button" className="rule-model is-blank" onClick={() => { setRecipesOpen(false); openBlankRule(); }}><Plus size={15} /> <strong>Começar do zero</strong></button></li>
-            {models.map(({ recipe, step }) => (
-              <li key={recipe.id}>
-                <button type="button" className="rule-model" onClick={() => openRecipe(recipe.id)}>
-                  <strong>{recipe.title}</strong>
-                  <RuleSentence text={ruleText(step, undefined)} />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </SidePanel>
-      )}
     </Page>
   );
 }
