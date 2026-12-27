@@ -211,8 +211,8 @@
 }
 .sdocs-article-header {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 208px;
-  gap: 28px;
+  grid-template-columns: minmax(0, 1fr) 180px;
+  gap: 32px;
   align-items: end;
   margin-bottom: 36px;
 }
@@ -1046,7 +1046,7 @@
 .sdocs-article-art {
   display: block;
   width: 100%;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 3 / 4;
   object-fit: cover;
   border-radius: 4px;
 }
@@ -1072,192 +1072,6 @@
   color: var(--text-primary);
 }
 
-/* ---- Abertura (DocsHome.tsx) ---- */
-.dhome {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  container-type: inline-size;
-}
-.dhome h1,
-.dhome h2 {
-  margin: 0;
-  font-family: 'Fraunces', Georgia, serif;
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  text-wrap: balance;
-}
-/* Roxo imperial da marca (--color-imperial no site), igual nos dois temas. */
-.dhome-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  min-height: 380px;
-  background: #28183b;
-  color: #f8f9fa;
-}
-.dhome-hero-text {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-end;
-  padding: 40px 36px 40px 40px;
-}
-.dhome-hero h1 {
-  font-size: clamp(38px, 5cqi, 60px);
-  line-height: 1.02;
-}
-.dhome-hero p {
-  max-width: 38ch;
-  margin: 18px 0 0;
-  font-size: 17px;
-  line-height: 1.5;
-  color: #dcd5e4;
-}
-.dhome-cta {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  margin-top: 18px;
-  padding: 0;
-  border: 0;
-  border-bottom: 1px solid #a88a58;
-  background: none;
-  color: #fff;
-  font: inherit;
-  font-size: 16px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.dhome-cta:hover {
-  border-bottom-color: #fff;
-}
-.dhome-cta:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 4px;
-}
-.dhome-hero img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  max-height: 460px;
-  object-fit: cover;
-  object-position: 50% 52%;
-}
-.dhome-body {
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: 48px 40px 72px;
-}
-.dhome-series h2 {
-  margin-bottom: 20px;
-  font-size: 30px;
-}
-.dhome-area {
-  display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
-  gap: 48px;
-  margin-top: 64px;
-}
-.dhome-area-head img {
-  display: block;
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
-  border-radius: 4px;
-}
-.dhome-area-head h2 {
-  margin-top: 14px;
-  font-size: 23px;
-  line-height: 1.15;
-}
-.dhome-area-head p {
-  margin: 6px 0 0;
-  font-size: 15px;
-  line-height: 1.5;
-  color: var(--text-muted);
-}
-.dhome-chapters {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-bottom: 1px solid var(--border-subtle);
-}
-.dhome-chapters button {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 3px 20px;
-  width: 100%;
-  padding: 16px 0;
-  border: 0;
-  border-top: 1px solid var(--border-subtle);
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.dhome-chapter-title {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.dhome-chapters button:hover .dhome-chapter-title {
-  color: var(--accent);
-}
-.dhome-chapters button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.dhome-chapter-time {
-  font-size: 14px;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-.dhome-chapter-sub {
-  max-width: 68ch;
-  font-size: 15px;
-  line-height: 1.5;
-  color: var(--text-secondary);
-}
-@container (min-width: 861px) {
-  .dhome-series .sdocs-playlist {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 320px;
-    gap: 32px;
-  }
-  .dhome-series .sdocs-playlist-list button {
-    padding: 11px 4px;
-    font-size: 15px;
-  }
-}
-@container (max-width: 860px) {
-  .dhome-body {
-    padding: 32px 20px 56px;
-  }
-  .dhome-area {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
-    margin-top: 48px;
-  }
-  .dhome-area-head {
-    display: grid;
-    grid-template-columns: 104px minmax(0, 1fr);
-    column-gap: 16px;
-    align-content: center;
-  }
-  .dhome-area-head img {
-    grid-row: 1 / 3;
-  }
-  .dhome-area-head h2 {
-    align-self: end;
-    margin-top: 0;
-  }
-  .dhome-area-head p {
-    align-self: start;
-  }
-}
 /* Três itens ou mais: linhas (nome à esquerda, texto à direita) em vez de cartões que sobram na última fila. */
 .sdocs-card-grid:not(.cols-2) {
   grid-template-columns: minmax(0, 1fr);
@@ -1279,17 +1093,271 @@
     object-position: 50% 30%;
   }
 }
+
+/* ---- Capítulo do livro ---- */
+.sdocs-chapter-num {
+  display: block;
+  margin-bottom: 6px;
+  font-family: 'Fraunces', Georgia, serif;
+  font-size: 84px;
+  line-height: 0.9;
+  letter-spacing: -0.04em;
+  color: var(--book-gold);
+}
+.sdocs-nav-item {
+  justify-content: flex-start;
+  align-items: baseline;
+}
+.sdocs-nav-num {
+  flex: none;
+  width: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+.sdocs-nav-item.is-active .sdocs-nav-num {
+  color: inherit;
+}
+.sdocs-opening .sdocs-prose p:first-child::first-letter {
+  float: left;
+  margin: 7px 9px 0 0;
+  font-family: 'Fraunces', Georgia, serif;
+  font-size: 66px;
+  line-height: 0.74;
+  color: var(--book-gold);
+}
+.sdocs-figure {
+  margin: 6px 0;
+}
+.sdocs-figure a {
+  display: block;
+  cursor: zoom-in;
+}
+.sdocs-figure a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.sdocs-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+}
+.sdocs-figure figcaption {
+  margin-top: 8px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+/* ---- Capa e sumário (DocsHome.tsx) ---- */
+.sdocs {
+  --book-gold: #8a6a35;
+  --book-stand: #e4dac8;
+}
+.dark .sdocs {
+  --book-gold: #c9a96c;
+  --book-stand: #1f1a16;
+}
+.dbook {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  container-type: inline-size;
+}
+.dbook h1,
+.dbook h2,
+.dbook h3 {
+  margin: 0;
+  font-family: 'Fraunces', Georgia, serif;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.dbook-spread {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+}
+.dbook-stand {
+  background: var(--book-stand);
+}
+/* O livro acompanha a rolagem do sumário. A largura também depende da altura, para caber em notebook baixo. */
+.dbook-cover {
+  position: sticky;
+  top: 40px;
+  display: flex;
+  flex-direction: column;
+  width: min(400px, 78%, calc((100dvh - 140px) * 0.72));
+  aspect-ratio: 18 / 25;
+  margin: 40px auto;
+  padding: 26px 26px 20px 40px;
+  border-radius: 3px 6px 6px 3px;
+  /* Roxo imperial da marca, igual nos dois temas; o vinco à esquerda é a lombada. */
+  background: linear-gradient(90deg, #1b1029 0, #35214d 11px, #1f1330 15px, #28183b 22px);
+  box-shadow: 4px 3px 0 -1px #f4eee1, 5px 4px 0 -1px #b9ab90, 0 18px 34px rgba(40, 24, 59, 0.28);
+  color: #f8f5ee;
+}
+.dbook-cover img {
+  display: block;
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 0;
+  object-fit: cover;
+  object-position: 50% 50%;
+  outline: 1px solid #a88a58;
+  outline-offset: 5px;
+}
+.dbook-cover h1 {
+  margin-top: 26px;
+  font-size: clamp(30px, 3.6cqi, 44px);
+  line-height: 1.02;
+}
+.dbook-cover p {
+  margin: 10px 0 0;
+  font-size: 15px;
+  line-height: 1.4;
+  color: #d8cde3;
+}
+.dbook-cover button {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #e6cd9c;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dbook-cover button:hover {
+  color: #fff;
+}
+.dbook-cover button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 4px;
+}
+.dbook-contents {
+  max-width: 660px;
+  padding: 44px 48px 56px;
+}
+.dbook-contents h2,
+.dbook-lessons h2 {
+  font-size: 34px;
+  line-height: 1.1;
+}
+.dbook-part {
+  margin-top: 34px;
+}
+.dbook-contents h2 + .dbook-part {
+  margin-top: 16px;
+}
+.dbook-part h3 {
+  font-size: 21px;
+  line-height: 1.2;
+}
+.dbook-part > p {
+  margin: 4px 0 6px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.dbook-chapters {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dbook-chapters button {
+  display: flex;
+  align-items: baseline;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+.dbook-chapters button:hover .dbook-chapter {
+  color: var(--accent);
+}
+.dbook-chapters button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.dbook-num {
+  flex: none;
+  width: 34px;
+  font-family: 'Fraunces', Georgia, serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--book-gold);
+}
+.dbook-dots {
+  flex: 1 1 24px;
+  min-width: 24px;
+  margin: 0 10px;
+  border-bottom: 2px dotted var(--border-default, var(--border-subtle));
+}
+.dbook-time {
+  flex: none;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+.dbook-lessons {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 56px 40px 72px;
+}
+.dbook-lessons h2 {
+  margin-bottom: 20px;
+}
+@container (min-width: 861px) {
+  .dbook-lessons .sdocs-playlist {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 32px;
+  }
+  .dbook-lessons .sdocs-playlist-list button {
+    padding: 11px 4px;
+    font-size: 15px;
+  }
+}
 @container (max-width: 700px) {
-  .dhome-hero {
+  .dbook-spread {
     grid-template-columns: minmax(0, 1fr);
-    min-height: 0;
   }
-  .dhome-hero img {
-    order: -1;
-    height: auto;
-    aspect-ratio: 16 / 10;
+  .dbook-cover {
+    position: relative;
+    top: 0;
+    width: min(300px, 80%);
+    margin: 28px auto 32px;
+    padding: 20px 20px 12px 32px;
   }
-  .dhome-hero-text {
-    padding: 28px 20px 24px;
+  .dbook-cover h1 {
+    font-size: 29px;
+  }
+  .dbook-contents {
+    padding: 32px 20px 40px;
+  }
+  .dbook-chapters button {
+    min-height: 48px;
+    padding: 11px 0;
+  }
+  .dbook-lessons {
+    padding: 32px 20px 56px;
+  }
+}
+@media (max-width: 860px) {
+  .sdocs-chapter-num {
+    font-size: 64px;
   }
 }

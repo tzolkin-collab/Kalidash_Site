@@ -26,9 +26,9 @@ export const AUTOMATION_TEAM_DOC: DocSection = {
     {
       kind: 'steps',
       items: [
-        { title: '1. Clique em Nova regra', description: 'Em Automações → Regras, escolha o modelo mais parecido com o que você quer ou "Começar do zero". Nada é salvo até você clicar em Salvar regra.' },
-        { title: '2. Confira o Quando', description: 'Escolha o acontecimento e, se fizer sentido, a etapa. "Só em alguns casos" acrescenta filtros, como fonte, valor ou tag.' },
-        { title: '3. Confira o Então', description: 'Escolha a ação e preencha os campos dela. "E também…" acrescenta outra ação; "Definir prazo" e "Esperar antes de fazer" cuidam do tempo.' },
+        { title: '1. Clique em Nova regra', description: 'Em Automações → Regras. Busque pelo que você quer automatizar ou escolha um assunto, como "Negociação", e use a frase mais parecida. "Começar do zero" abre uma frase em branco. Nada é salvo até você clicar em Salvar regra.' },
+        { title: '2. Complete a frase: Quando', description: 'Cada palavra sublinhada abre as opções: o acontecimento e, se fizer sentido, a etapa. "Só em alguns casos" acrescenta filtros, como fonte, valor ou tag.' },
+        { title: '3. Complete a frase: Então', description: 'Escolha a ação e o complemento dela, como a tarefa ou a pessoa avisada. O que está em amarelo ainda falta escolher. "E também…" acrescenta outra ação; "Definir prazo" e "Esperar antes de fazer" cuidam do tempo.' },
         { title: '4. Teste e salve', description: 'Abra "Testar com um registro e ver o histórico" para simular com um lead ou oportunidade real, sem gravar nada. O nome é opcional: em branco, a regra leva o nome do que ela faz.' },
       ],
     },

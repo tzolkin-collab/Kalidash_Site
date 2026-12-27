@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import {
   ALL_DOCS,
   DEV_DOCS,
@@ -9,8 +9,10 @@ import {
   getAdjacentDocs,
   getDocById,
   searchDocs,
+  BOOK_PARTS,
+  chapterMark,
 } from '../src/features/docs/data/index.ts';
-import { groupArt } from '../src/features/docs/pages/docsArt.ts';
+import { CHAPTER_SCREENS, groupArt, screenSrc } from '../src/features/docs/pages/docsArt.ts';
 
 test('docs contém capítulos válidos tanto para a equipe quanto para devs', () => {
   assert.ok(TEAM_DOCS.length >= 5);
@@ -66,12 +68,18 @@ test('getAdjacentDocs navega dentro da mesma audiência', () => {
   assert.equal(adj.next?.id, TEAM_DOCS[1].id);
 });
 
-test('a abertura lista toda área da equipe, e cada capítulo tem a sua imagem', () => {
-  const home = readFileSync(new URL('../src/features/docs/pages/DocsHome.tsx', import.meta.url), 'utf8');
-  for (const doc of TEAM_DOCS) {
-    if (doc.id !== 'guia-equipe') assert.ok(home.includes(`group: '${doc.group}'`), `área fora da abertura: ${doc.group}`);
-  }
+test('o livro numera todo capítulo em sequência, e cada um tem a sua imagem', () => {
+  const groups = new Set(BOOK_PARTS.map((p) => p.group));
+  for (const doc of TEAM_DOCS) assert.ok(groups.has(doc.group), `grupo fora do sumário: ${doc.group}`);
+  // Grupo que não está nas partes sumiria do livro inteiro: a contagem pega.
+  assert.equal(TEAM_DOCS.length, 12);
+  assert.deepEqual(TEAM_DOCS.map(chapterMark), TEAM_DOCS.map((_, i) => String(i + 1)));
+  assert.deepEqual(DEV_DOCS.map(chapterMark), ['A', 'B', 'C', 'D', 'E', 'F', 'G']);
   for (const doc of ALL_DOCS) {
     assert.ok(existsSync(new URL(`../public${groupArt(doc)}`, import.meta.url)), `sem imagem: ${doc.id}`);
+  }
+  for (const [id, screen] of Object.entries(CHAPTER_SCREENS)) {
+    assert.ok(ALL_DOCS.some((d) => d.id === id), `capítulo não existe: ${id}`);
+    assert.ok(existsSync(new URL(`../public${screenSrc(screen.file)}`, import.meta.url)), `sem tela: ${screen.file}`);
   }
 });

@@ -8,8 +8,34 @@ import type { DocArea, DocAudience, DocBlock, DocSection } from './types.ts';
 // Os vídeos vêm logo depois do "Comece por aqui": é a primeira coisa que quem chega procura. Cada aula também
 // entra na página escrita do assunto dela.
 const [START_HERE, ...OTHER_TEAM_DOCS] = withCrmVideos(BASE_TEAM_DOCS);
-export const TEAM_DOCS: DocSection[] = [START_HERE, CRM_VIDEO_DOC, ...OTHER_TEAM_DOCS, ...ONBOARDING_TEAM_DOCS, AUTOMATION_TEAM_DOC];
-export const DEV_DOCS: DocSection[] = [...BASE_DEV_DOCS, AUTOMATION_DEV_DOC];
+
+/** As partes do livro, na ordem de leitura. O grupo sem numeral é a abertura. */
+export const BOOK_PARTS: readonly { group: string; numeral?: string; line: string }[] = [
+  { group: 'Visão Geral', line: 'Para quem chegou hoje.' },
+  { group: 'CRM & Vendas', numeral: 'I', line: 'Para quem atende, qualifica e fecha.' },
+  { group: 'Marketing & Métricas', numeral: 'II', line: 'Para quem precisa saber de onde vem cada lead.' },
+  { group: 'Conteúdo & Conexões', numeral: 'III', line: 'Para quem publica, conecta páginas e deixa o Kalidash trabalhar sozinho.' },
+];
+
+// Capítulos do mesmo grupo ficam juntos: o "próximo capítulo" segue a mesma ordem do sumário.
+const inBookOrder = (docs: DocSection[], groups: string[]) => groups.flatMap((g) => docs.filter((d) => d.group === g));
+export const TEAM_DOCS: DocSection[] = inBookOrder(
+  [START_HERE, CRM_VIDEO_DOC, ...OTHER_TEAM_DOCS, ...ONBOARDING_TEAM_DOCS, AUTOMATION_TEAM_DOC],
+  BOOK_PARTS.map((p) => p.group),
+);
+const DEV_SOURCE = [...BASE_DEV_DOCS, AUTOMATION_DEV_DOC];
+export const DEV_DOCS: DocSection[] = inBookOrder(DEV_SOURCE, [...new Set(DEV_SOURCE.map((d) => d.group))]);
+
+/** Número do capítulo no livro: 1, 2, 3… na equipe; A, B, C… no apêndice técnico. */
+export const chapterMark = (doc: DocSection): string =>
+  doc.audience === 'team' ? String(TEAM_DOCS.indexOf(doc) + 1) : String.fromCharCode(65 + DEV_DOCS.indexOf(doc));
+
+/** "Parte I, CRM & Vendas", "Abertura" ou "Apêndice técnico, …". */
+export function partLabel(doc: DocSection): string {
+  if (doc.audience === 'dev') return `Apêndice técnico, ${doc.group}`;
+  const numeral = BOOK_PARTS.find((p) => p.group === doc.group)?.numeral;
+  return numeral ? `Parte ${numeral}, ${doc.group}` : 'Abertura';
+}
 export const ALL_DOCS: DocSection[] = [...TEAM_DOCS, ...DEV_DOCS];
 export const DOC_AREAS: readonly DocArea[] = ['CRM & Vendas', 'Marketing & Métricas', 'Conteúdo & Conexões'] as const;
 
