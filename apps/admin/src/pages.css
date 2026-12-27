@@ -732,8 +732,6 @@ html, body, #root, .app-wrapper, .layout { width: 100%; max-width: 100%; min-wid
 .wf-body-label { margin: 6px 4px 0; font-size: 11px; font-weight: 600; color: var(--text-muted); }
 .wf-rule { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 8px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-surface); color: var(--text-secondary); font: inherit; font-size: 12px; line-height: 1.4; text-align: left; cursor: pointer; }
 .wf-rule:hover { background: var(--bg-surface-hover); }
-.wf-rule .rule-line { display: block; }
-.wf-rule .rule-word { margin-right: 4px; }
 .wf-rule strong { color: var(--text-primary); font-weight: 600; }
 .wf-rule > span { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
 .wf-rule svg { flex: none; margin-top: 2px; color: var(--accent); }

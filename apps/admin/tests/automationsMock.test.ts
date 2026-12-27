@@ -22,3 +22,12 @@ test('a tela Automações não importa nem exibe automações mock (automationsS
   assert.equal(/runsStore/.test(page), false);
   assert.equal(/Nova automação/.test(page), false);
 });
+
+test('todo modelo de regra aparece em algum assunto da galeria, e todo assunto aponta para modelo que existe', () => {
+  const steps = readFileSync(new URL('../src/features/workflow/components/StepsEditor.tsx', import.meta.url), 'utf8');
+  const recipes = [...steps.matchAll(/^ {4}id: '([\w-]+)',\r?\n {4}title:/gm)].map((m) => m[1]);
+  const topics = steps.slice(steps.indexOf('RECIPE_TOPICS'), steps.indexOf('RULE_RECIPES: RuleRecipe[]'));
+  const listed = [...topics.matchAll(/recipes: \[([^\]]+)\]/g)].flatMap((m) => [...m[1].matchAll(/'([\w-]+)'/g)].map((x) => x[1]));
+  assert.ok(recipes.length >= 12);
+  assert.deepEqual([...new Set(listed)].sort(), [...recipes].sort());
+});

@@ -27,6 +27,25 @@ export const TRIGGER_PHRASE: Record<string, string> = {
   'webhook.recebido': 'um webhook é recebido',
 };
 
+/** O verbo de cada ação dentro da frase; o complemento (etapa, tag, pessoa) vem logo depois. */
+export const ACTION_PHRASE: Record<string, string> = {
+  'tarefa.criar': 'criar a tarefa',
+  'tarefa.concluir': 'concluir a tarefa',
+  'notificar.equipe': 'avisar',
+  'email.enviar': 'enviar o e-mail',
+  'oportunidade.mover': 'mover para a etapa',
+  'oportunidade.abrir': 'abrir oportunidade no funil',
+  'responsavel.atribuir': 'passar para',
+  'prioridade.definir': 'mudar a prioridade para',
+  'ciclo.definir': 'mudar o ciclo de vida para',
+  'tag.adicionar': 'pôr a tag',
+  'tag.remover': 'tirar a tag',
+  'nota.criar': 'registrar uma nota',
+  'campo.definir': 'preencher um campo',
+  'webhook.chamar': 'chamar um webhook',
+  'lead.qualificar': 'qualificar o lead',
+};
+
 const VAR_NAME: Record<string, string> = {
   'lead.nome': 'nome do lead', empresa: 'empresa', origem: 'origem', fonte: 'fonte', valor: 'valor', etapa: 'etapa', 'contato.nome': 'nome do contato',
 };
