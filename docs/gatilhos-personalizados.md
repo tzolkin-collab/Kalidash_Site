@@ -1,6 +1,6 @@
 # 🔌 Gatilhos personalizados: webhooks de entrada e eventos por pipeline
 
-> **Estado em 26/12/2026:** os webhooks de entrada e o gatilho `webhook.recebido` estão implementados, com diferenças em relação ao desenho abaixo (ver "O que foi feito"). O contrato da API está na Documentação do admin, em "Automações de funil e webhooks: contrato da API".
+> **Estado em 26/12/2026:** os webhooks de entrada e o gatilho `webhook.recebido` estão implementados, com diferenças em relação ao desenho abaixo (ver "O que foi feito"). O contrato da API está na Documentação do admin, em "Contrato de automações e webhooks".
 >
 > Decisões de 27/09/2026, guardadas como registro. Pesquisa de apoio: Zapier, Make e HubSpot (webhooks de entrada), Stripe e o padrão de mercado de mover negociação por webhook de pagamento — fontes na seção 6. Complementa [dominio.md](./dominio.md) §9, [benchmark-ciclo-de-vida.md](./benchmark-ciclo-de-vida.md) e [notificacoes.md](./notificacoes.md).
 

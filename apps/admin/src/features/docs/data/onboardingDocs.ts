@@ -8,7 +8,7 @@ const METRICAS: DocSection = {
   id: 'metricas-por-aba',
   audience: 'team',
   group: 'Marketing & Métricas',
-  title: 'Analytics e Tráfego aba por aba (e por que os números não batem)',
+  title: 'Por que os números não batem',
   subtitle: 'O que cada aba responde, de onde vem cada número e o que conferir antes de levar dados para a reunião.',
   summary:
     'Guia de leitura das telas de métricas: Dashboard, as seis abas de Analytics (Visão geral, Sessões, Tempo real, Campanhas, Funil e Rastreamento) e as duas de Tráfego (Orgânico e Pago), com as três causas de divergência entre números.',
@@ -120,7 +120,7 @@ const PROJETOS_CONECTADOS: DocSection = {
   id: 'projetos-conectados-lp',
   audience: 'team',
   group: 'Conteúdo & Conexões',
-  title: 'Ligar uma landing page ao CRM (connect.js)',
+  title: 'Ligar uma landing page ao CRM',
   subtitle: 'Do "Conectar projeto" ao primeiro lead de teste chegando em Leads, sem mexer no visual da página.',
   summary:
     'Passo a passo de projetos conectados: cadastrar o site e as origens aceitas, apontar o funil de entrada, cadastrar o formulário pelo seletor, emitir a chave do snippet, instalar a tag e testar com a etiqueta Teste.',
@@ -183,7 +183,7 @@ const ACESSO_EQUIPE: DocSection = {
   id: 'acesso-equipe-chaves',
   audience: 'team',
   group: 'Conteúdo & Conexões',
-  title: 'Entrar, perfis, equipe e chaves de API',
+  title: 'Acesso, equipe e chaves',
   subtitle: 'Login com Google, o que cada perfil enxerga, como convidar alguém e o que fica registrado na auditoria.',
   summary:
     'Como funciona o acesso ao Kalidash: login só com a conta Google convidada, sessão de sete dias, os três perfis, o convite que libera o acesso sem mandar e-mail, e as oito abas de Configurações.',

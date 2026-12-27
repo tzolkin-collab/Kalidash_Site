@@ -58,7 +58,7 @@ export function searchDocs(
   const normalizedQuery = normalize(query);
   const terms = normalizedQuery ? normalizedQuery.split(/\s+/).filter(Boolean) : [];
 
-  return ALL_DOCS.filter((doc) => {
+  const found = ALL_DOCS.filter((doc) => {
     if (audience !== 'all' && doc.audience !== audience) return false;
     if (area !== 'all' && (!doc.areas || !doc.areas.includes(area))) return false;
     if (terms.length === 0) return true;
@@ -75,6 +75,10 @@ export function searchDocs(
 
     return terms.every((term) => haystack.includes(term));
   });
+  if (terms.length === 0) return found;
+  // Capítulo com o termo no título vem antes de quem só o cita no texto.
+  const inTitle = (doc: DocSection) => terms.every((term) => normalize(doc.title).includes(term));
+  return [...found.filter(inTitle), ...found.filter((doc) => !inTitle(doc))];
 }
 
 export function getAdjacentDocs(section: DocSection): { prev: DocSection | null; next: DocSection | null } {
