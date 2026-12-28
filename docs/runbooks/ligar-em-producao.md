@@ -9,7 +9,7 @@
 
 ## 0. Onde o sistema está hoje (10/12/2026)
 
-> **Atualização de 26/12/2026.** Site e admin no ar com `0f965e5` (PRs 27 a 30). A **API continua em `466b839`**: o deploy de 26/12 às 18:56 terminou como `killed` às 19:03, durante o `go build` (servidor de 2 núcleos e 4 GB, carga acima de 36), e ela voltou sozinha na versão antiga, com alguns minutos de instabilidade. O deploy pendente não muda o esquema do banco. Prefira um horário de pouco uso; se cair de novo, compile fora do servidor. As linhas abaixo que citam `703b874` são o retrato de 10/12.
+> **Atualização de 28/12/2026.** Site e admin no ar com os PRs 27 a 32 (`128f2a1`). A **API está em `0f965e5`**, publicada em 26/12 por volta das 21h, e o código de `apps/api` é o mesmo do `main`. A tentativa anterior do mesmo dia, às 18:56, terminou como `killed` durante o `go build` (servidor de 2 núcleos e 4 GB, carga acima de 36), e a API voltou sozinha na versão antiga. Prefira um horário de pouco uso; se cair de novo, compile fora do servidor. As linhas abaixo que citam `703b874` são o retrato de 10/12.
 
 Levantado por leitura, sem alterar nada em produção. O que foi provado de fora e o que depende de olhar o painel
 está separado de propósito.
